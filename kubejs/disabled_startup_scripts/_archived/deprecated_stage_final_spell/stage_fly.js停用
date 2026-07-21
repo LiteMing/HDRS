@@ -1,0 +1,15 @@
+const $EntityTravelToDimensionEvent = Java.loadClass("net.minecraftforge.event.entity.EntityTravelToDimensionEvent")
+
+ForgeEvents.onEvent($EntityTravelToDimensionEvent, event => {
+    let resourceKey = event.dimension;
+    if (resourceKey.getPath() == "stage") {
+        Utils.server.runCommandSilent("/fly @p[tag=unfly]");
+        Utils.server.runCommandSilent("/tag @p remove unfly");
+        Utils.server.runCommandSilent("/tag @p add fly");
+    }
+    if (resourceKey.getPath() == "overworld") {
+        Utils.server.runCommandSilent("/fly @p[tag=fly]");
+        Utils.server.runCommandSilent("/tag @p remove fly");
+        Utils.server.runCommandSilent("/tag @p add unfly");
+    }
+})

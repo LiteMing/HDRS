@@ -1,0 +1,16 @@
+{
+  "name": "拾取与掉落",
+  "icon": "arcadiandream:point_item",
+  "category": "touhou_little_maid:stg_resources",
+  "sortnum": 2,
+  "pages": [
+    {
+      "type": "text",
+      "text": "关卡中常见的资材掉落（整合包侧）：$(br)$(li)Power / Point / Star 等会折算进弹幕战资材$(li)小妖精倒下时，往往掉落 Power、Point、Star$(br2)擦弹会推动隐藏的得点循环，逐步转化为残机或 Bomb 的碎片进度。"
+    },
+    {
+      "type": "text",
+      "text": "注意：$(k)完整的擦弹与 miss 保护$()，建立在弹幕战上下文中。$(br2)未宣战时，关卡脚本仍可能让你捡到一些东西，但你$(k)不会$()享受残机 / Bomb 那一套免死流程——弹幕仍可能直接打在血量上。"
+    }
+  ]
+}

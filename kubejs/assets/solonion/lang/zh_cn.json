@@ -1,0 +1,8 @@
+{
+    "effect.solonion.dining.description":"通过坐下获得，在此状态下才会计算套餐组合和给予套餐奖励buff",
+    "effect.solonion.dining":"开席",
+    "effect.solonion.dining_fatigue.description":"满饱食度下继续饮食获得，延长食物食用时间",
+    "effect.solonion.dining_fatigue":"饮食疲劳",
+    "effect.solonion.huge_stomach.description":"满饱和度下继续饮食获得，降低速度，提高重力，降低食物恢复的饥饿值",
+    "effect.solonion.huge_stomach":"大胃袋"
+}

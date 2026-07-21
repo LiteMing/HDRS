@@ -1,0 +1,9 @@
+{
+    "effect.youkaishomecoming.beaten.description": "大幅降低血量，超过半分钟时候倒地，可通过回血更快恢复，不可被牛奶治愈",
+    "effect.youkaishomecoming.beaten": "满身疮痍",
+    "youkaishomecoming.message.stg_enter": "已进入弹幕战",
+    "youkaishomecoming.message.stg_exit": "已退出弹幕战",
+    "youkaishomecoming.message.stg_need_spell": "需要背包或饰品栏中有符卡才能进入弹幕战",
+    "youkaishomecoming.tooltip.stg_toggle": "Shift+右键：切换弹幕战状态",
+    "youkaishomecoming.tooltip.spell_single_use": "一次性：施放后消失"
+}

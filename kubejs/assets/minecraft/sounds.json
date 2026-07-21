@@ -1,0 +1,10 @@
+{
+    "manbaout": {
+        "sounds": [
+            {
+                "name": "minecraft:entity.player.death'",
+                "stream": true
+            }
+        ]
+    }
+}

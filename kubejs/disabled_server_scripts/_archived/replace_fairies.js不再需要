@@ -1,0 +1,21 @@
+// 监听生物生成事件
+EntityEvents.spawned(event => {
+  // 检查生成的实体是否为目标
+  if (event.entity.type == 'touhou_little_maid:fairy') {
+    // 随机选择替换
+    const random = Math.random();
+    let newEntityType = random < 0.15 ? 'youkaishomecoming:rumia' : 'arcadiandream:ice_fairy';    
+
+    // 创建新的实体
+    let newEntity = event.level.createEntity(newEntityType);
+    newEntity.setPosition(event.entity.x, event.entity.y, event.entity.z);
+
+    // 移除原来的生物
+
+    event.entity.kill();
+
+
+    // 添加新的实体到世界中
+    event.level.addFreshEntity(newEntity);
+  }
+});

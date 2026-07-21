@@ -1,0 +1,5 @@
+// 在startup_scripts中
+StartupEvents.postInit(e => {
+    GamePhase.addDimensionRestriction("openworld", "minecraft:the_end");
+    GamePhase.addDimensionRestriction("openworld", "minecraft:the_nether");
+});

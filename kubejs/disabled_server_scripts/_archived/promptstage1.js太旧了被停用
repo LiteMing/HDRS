@@ -1,0 +1,29 @@
+// PlayerEvents.tick(event => {
+// if (event.player.stages.has('a')) {
+//     Utils.server.runCommandSilent('/creaturechat whitelist all --config server')
+//     Utils.server.runCommandSilent('/creaturechat blacklist youkaishomecoming:shrine_maiden --config server')
+//     Utils.server.runCommandSilent('/creaturechat blacklist youkaishomecoming:rumia --config server')
+//     Utils.server.runCommandSilent('/creaturechat blacklist youkaishomecoming:cirno --config server')
+//     Utils.server.runCommandSilent('gamestage remove @p a')
+//   }
+// if (event.player.stages.has('b')) {
+//   Utils.server.runCommandSilent('/creaturechat blacklist all --config server')
+//   Utils.server.runCommandSilent('gamestage remove @p b')
+// }
+// if (event.player.stages.has('c')) {
+//   Utils.server.runCommandSilent('/creaturechat whitelist youkaishomecoming:shrine_maiden --config server')
+//   Utils.server.runCommandSilent('gamestage remove @p c')
+// }
+// if (event.player.stages.has('a1')) {
+//   Utils.server.runCommandSilent('/creaturechat story set "主角（玩家）意外失去创造的力量，来到了熟悉而陌生的世界，所有生物（不是灵梦）似乎都能开口说话，而无论是谁都似乎暗示着不久前一处出现在樱花山坡的神社与主角（玩家）的需求息息相关" --config server')
+//   Utils.server.runCommandSilent('gamestage remove @p a1')
+// }
+// if (event.player.stages.has('c1')) {
+//   Utils.server.runCommand('/creaturechat story set "玩家找到了灵梦，但是博丽灵梦介绍她是来自幻想乡的巫女，自己也不知道为何来到了这个世界。但她能感应到主角拥有回忆并进入到散落在这个世界里的弹幕关卡的能力，也许可以通过｛任务线｝这种东西推进？" --config server')
+//   Utils.server.runCommandSilent('gamestage remove @p c1')
+// }
+// if (event.player.stages.has('c2')) {
+//   Utils.server.runCommandSilent('/creaturechat story set "灵梦解除了去往玩家其他维度的限制,她已经去过了地狱和末地维度，但关卡维度不知为何一直无法进入" --config server')
+//   Utils.server.runCommandSilent('gamestage remove @p c2')
+// }
+// })

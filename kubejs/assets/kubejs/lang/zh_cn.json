@@ -1,0 +1,10 @@
+{
+  "key.kubejs.spellcard": "触发danmaku非符",
+  "key.kubejs.bomb_spellcard": "释放spellcard符卡",
+  "key.kubejs.booster": "触发Booster",
+  "key.keybinding.spellcard": "归家之梦",
+  "item.kubejs.booster_empty": "空推进器",
+  "item.kubejs.booster_standard": "标准推进器",
+  "item.kubejs.booster_fast": "短爆发推进器",
+  "item.kubejs.booster_slow": "长续航推进器"
+}

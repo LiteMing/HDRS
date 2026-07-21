@@ -1,0 +1,16 @@
+{
+  "name": "施放的代价",
+  "icon": "minecraft:experience_bottle",
+  "category": "touhou_little_maid:stg_spells",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "text",
+      "text": "以手持方式施放动态符卡时（正常消耗路径）：$(br2)$(k)已在弹幕战中$()$(br)付出 $(k)5 点 Bomb$()。不足则符卡拒绝发动。$(br2)$(k)未在弹幕战$()$(br)付出 $(k)5 级经验$()。不足同样无法发动。$(br2)创造模式不收这份代价。$(br2)$(#666666)（旁注）键位/Bomb 槽以「不重复扣费」的路径施放时，不会再吃这套经验或 Bomb 脚本费用。$()"
+    },
+    {
+      "type": "text",
+      "text": "整合包另备$(k)Bomb 键位符卡$()（饰品栏 spellcard 槽一类）：先扣 Bomb，再施放符卡，避免与手持路径双重收费。$(br2)一次性符卡成功施放后会消失。$(br2)$(#666666)（旁注·事件）YHSpellEvents.dynamicSpellCast 可拦截施放；dynamicSpellSingleUse 在一次性消耗后触发。$()"
+    }
+  ]
+}

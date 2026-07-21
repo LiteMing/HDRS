@@ -1,0 +1,9 @@
+EntityEvents.spawned(event => {
+    const { entity } = event;
+
+    // 检查是否是对象
+    if (entity.type === 'youkaishomecoming:yukari'|| entity.type === 'youkaishomecoming:shrine_maiden'||entity.type === 'youkaishomecoming:kochiya_sanae'||entity.type === 'youkaishomecoming:youkai') {
+        // 赋予 "has_timespell" 的 Tag
+        entity.addTag('has_timespell');
+    }
+});

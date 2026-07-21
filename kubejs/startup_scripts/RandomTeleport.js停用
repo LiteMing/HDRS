@@ -1,0 +1,43 @@
+// 加载事件类
+const $RandomSpawnEvent = Java.loadClass("com.rinko1231.randomspawn.event.RandomSpawnEvent");
+// 监听传送前事件（可取消）
+ForgeEvents.onEvent($RandomSpawnEvent.Pre, event => {
+    const player = event.player;
+    const target = event.getTargetPosition();
+    const spawnType = event.getSpawnType();
+
+    // 根据传送类型发送不同消息
+    if (spawnType == $RandomSpawnEvent.SpawnType.RANDOM) {
+        player.tell(Text.of("§e你即将被随机传送至: §a" + target.getX() + ", " + target.getZ()));
+        player.tell(Text.of("§b5秒后开始传送..."));
+
+        // 可以在这里添加传送前特效
+        player.playSound("minecraft:block.portal.trigger", 1.0, 0.5);
+
+        // 示例：如果玩家有特定标签，可以取消传送
+        // if (player.hasTag("no_random_tp")) {
+        //     event.setCanceled(true);
+        //     player.tell(Text.of("§c你被禁止随机传送！"));
+        // }
+    }
+    else if (spawnType == $RandomSpawnEvent.SpawnType.STRUCTURE) {
+        const structurePos = event.getStructurePosition();
+        Utils.server.scheduleInTicks(20, () => {
+            player.tell(Text.of("§e心中浮现了一个神秘的坐标，或许应该去看看 §a(" + structurePos.getX() + ", " + structurePos.getZ() + ")"));
+        })
+
+
+    }
+});
+// 监听传送后事件
+ForgeEvents.onEvent($RandomSpawnEvent.Post, event => {
+    const player = event.player;
+    const actualPos = event.getActualPosition();
+
+
+    // 传送完成通知
+    //player.tell(Text.of("§a传送完成！当前位置: §e" + actualPos.getX() + ", " + actualPos.getY() + ", " + actualPos.getZ()));
+    player.tell(Text.of("§a一股奇怪的力量偏移了你的出生点...§e" + actualPos.getX() + ", " + actualPos.getY() + ", " + actualPos.getZ()))
+    Utils.server.runCommandSilent(`spawnpoint @p ${actualPos.getX()} ${actualPos.getY()} ${actualPos.getZ()}`)
+
+});

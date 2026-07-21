@@ -1,0 +1,165 @@
+let lastRunTime = 0;
+let lastRunTime1 = 0;
+let lastRunTime2 = 0;
+let lastRunTime3 = 0;
+let debug = 1;
+// 监听实体受伤事件
+EntityEvents.hurt(event => {
+  // DEBUG开启存档第一次时符失效/预加载schedule功能
+  if (debug=1){
+    Utils.server.scheduleInTicks(20 * 1, () => {
+      debug = 0
+    })
+  }
+    const entity = event.entity;
+    const currentTime = event.server.tickCount;
+    // 八云紫
+    if (entity.type === 'youkaishomecoming:yukari'&&entity.tags.contains("has_timespell")) {
+    // 检查血量是否低于特定值
+      if (entity.health >= entity.maxHealth * 0.2 && entity.health <= entity.maxHealth * 0.4) {
+     // 检查时间间隔 
+            if (currentTime-lastRunTime >= 20 * 15) {
+                lastRunTime = currentTime;
+    // 向玩家发送消息，提醒脚本运行
+    event.entity.playSound('touhou:spellcard',0.5,1)
+    Utils.server.tell("对方进入了时符状态，无视所受攻击，请专心躲避")
+    Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s add intimespell')
+    // 启动计时器，后提醒玩家
+            Utils.server.scheduleInTicks(20 * 15, () => {
+            entity.tags.remove("has_timespell")
+            Utils.server.tell("对方退出了时符状态")  
+            Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s remove intimespell')
+            event.entity.playSound('minecraft:entity.ender_dragon.hurt',5,0.5)
+            
+    })}
+  // 无敌
+  event.cancel();
+}}
+ // 灵梦
+ if (entity.type === 'youkaishomecoming:shrine_maiden'&&entity.tags.contains("has_timespell")) {
+  // 检查血量是否低于特定值
+    if (entity.health >= entity.maxHealth * 0.2 && entity.health <= entity.maxHealth * 0.4) {
+   // 检查时间间隔 
+          if (currentTime-lastRunTime >= 20 * 15) {
+              lastRunTime = currentTime;
+  // 向玩家发送消息，提醒脚本运行
+  event.entity.playSound('touhou:spellcard',0.5,1)
+  Utils.server.tell("对方进入了时符状态，无视所受攻击，请专心躲避")
+  Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s add intimespell')
+  // 启动计时器，后提醒玩家
+          Utils.server.scheduleInTicks(20 * 15, () => {
+          entity.tags.remove("has_timespell")
+          Utils.server.tell("对方退出了时符状态")  
+          Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s remove intimespell')
+          event.entity.playSound('minecraft:entity.ender_dragon.hurt',5,0.5)
+          
+  })}
+// 无敌
+event.cancel();
+}}
+// 早苗
+if (entity.type === 'youkaishomecoming:kochiya_sanae'&&entity.tags.contains("has_timespell")) {
+  // 检查血量是否低于特定值
+    if (entity.health >= entity.maxHealth * 0.5 && entity.health <= entity.maxHealth * 0.75) {
+   // 检查时间间隔 
+          if (currentTime-lastRunTime >= 20 * 30) {
+              lastRunTime = currentTime;
+  // 向玩家发送消息，提醒脚本运行
+  event.entity.playSound('touhou:spellcard',0.5,1)
+  Utils.server.tell("对方进入了时符状态，无视所受攻击，请专心躲避")
+  Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s add intimespell')
+
+  
+  // 启动计时器，后提醒玩家
+          Utils.server.scheduleInTicks(20 * 30, () => {
+          entity.tags.remove("has_timespell")
+          Utils.server.tell("对方退出了时符状态")  
+          Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s remove intimespell')
+          event.entity.playSound('minecraft:entity.ender_dragon.hurt',5,0.5)
+          
+  })}
+// 无敌
+event.cancel();
+}}
+// 哆来咪？//妖怪
+if (entity.type === 'youkaishomecoming:youkai'&&entity.tags.contains("has_timespell")) {
+  // 检查血量是否低于特定值
+    if (entity.health >= entity.maxHealth * 0.2 && entity.health <= entity.maxHealth * 0.4) {
+   // 检查时间间隔 
+          if (currentTime-lastRunTime >= 20 * 30) {
+              lastRunTime = currentTime;
+  // 向玩家发送消息，提醒脚本运行
+  event.entity.playSound('touhou:spellcard',0.5,1)
+  Utils.server.tell("对方进入了时符状态，无视所受攻击，请专心躲避")
+  Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s add intimespell')
+  // 启动计时器，后提醒玩家
+          Utils.server.scheduleInTicks(20 * 30, () => {
+          entity.tags.remove("has_timespell")
+          Utils.server.tell("对方退出了时符状态")  
+          Utils.server.runCommandSilent('execute as @a at @s if entity @s[distance=..50] run tag @s remove intimespell')
+          event.entity.playSound('minecraft:entity.ender_dragon.hurt',5,0.5)
+          
+  })}
+// 无敌
+event.cancel();
+}}
+if (entity.type ==='youkaishomecoming:sunny_milk'){
+   // 检查血量是否低于特定值
+   if (entity.health >= entity.maxHealth * 0.2 && entity.health < entity.maxHealth * 0.39) {
+  // 检查时间间隔 
+         if (currentTime-lastRunTime1 >= 20 * 15) {
+             lastRunTime1 = currentTime;
+ // 向玩家发送消息，提醒脚本运行
+         event.entity.playSound('touhou:spellcard',0.5,1)
+ Utils.server.tell("桑尼进入了时符状态，无视所受攻击，请专心躲避")
+ // 启动计时器，后提醒玩家
+         Utils.server.scheduleInTicks(20 * 15, () => {
+         entity.setHealth(entity.health - entity.maxHealth * 0.2);
+         Utils.server.tell("桑尼退出了时符状态")  
+         event.entity.playSound('minecraft:entity.ender_dragon.hurt',5,0.5)
+
+})}
+  // 无敌
+  event.cancel();
+}}
+if (entity.type ==='youkaishomecoming:luna_child'){
+    // 检查血量是否低于特定值
+    if (entity.health >= entity.maxHealth * 0.2 && entity.health < entity.maxHealth * 0.39) {
+  // 检查时间间隔 
+         if (currentTime-lastRunTime2 >= 20 * 15) {
+             lastRunTime2 = currentTime;
+ // 向玩家发送消息，提醒脚本运行
+ event.entity.playSound('touhou:spellcard',0.5,1)
+ Utils.server.tell("露娜进入了时符状态，无视所受攻击，请专心躲避")
+ // 启动计时器，后提醒玩家
+         Utils.server.scheduleInTicks(20 * 15, () => {
+         entity.setHealth(entity.health - entity.maxHealth * 0.2);
+         Utils.server.tell("露娜退出了时符状态")  
+         event.entity.playSound('minecraft:entity.ender_dragon.hurt',5,0.5)
+
+
+})}
+  // 无敌
+  event.cancel();
+}}
+if (entity.type ==='youkaishomecoming:star_sapphire'){
+      // 检查血量是否低于特定值
+      if (entity.health >= entity.maxHealth * 0.2 && entity.health < entity.maxHealth * 0.39) {
+  // 检查时间间隔 
+         if (currentTime-lastRunTime3 >= 20 * 15) {
+             lastRunTime3 = currentTime;
+ // 向玩家发送消息，提醒脚本运行
+ event.entity.playSound('touhou:spellcard',0.5,1)
+ Utils.server.tell("斯塔进入了时符状态，无视所受攻击，请专心躲避")
+ // 启动计时器，后提醒玩家
+         Utils.server.scheduleInTicks(20 * 15, () => {
+         entity.setHealth(entity.health - entity.maxHealth * 0.2);
+         Utils.server.tell("斯塔退出了时符状态")  
+         event.entity.playSound('minecraft:entity.ender_dragon.hurt',5,0.5)
+
+
+})}
+  // 无敌
+  event.cancel();
+}}
+  });

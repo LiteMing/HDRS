@@ -1,0 +1,20 @@
+// 监听锁定事件
+ForgeEvents.onEvent('tfar.lockon.LockOnEvents$LockOnTargetEvent', event => {
+    let target = event.getTarget();
+    Utils.server.tell(`锁定目标: ${event.getTargetName()} (ID: ${event.getTargetId()})`);
+
+});
+ 
+// 监听解锁事件
+ForgeEvents.onEvent('tfar.lockon.LockOnEvents$UnlockTargetEvent', event => {
+    let previousId = event.getPreviousTargetId();
+   Utils.server.tell(`解除锁定，之前的目标ID: ${previousId}`);
+});
+ 
+// 监听切换目标事件
+ForgeEvents.onEvent('tfar.lockon.LockOnEvents$SwitchTargetEvent', event => {
+    let oldId = event.getPreviousTargetId();
+    let newId = event.getNewTargetId();
+    console.log(`切换目标: ${oldId} -> ${newId}`);
+});
+ 

@@ -1,0 +1,132 @@
+// 监听 BladeMotionEvent 事件
+const $BladeMotionEvent = Java.loadClass("mods.flammpfeil.slashblade.event.BladeMotionEvent");
+ForgeEvents.onEvent($BladeMotionEvent, event => {
+
+    let entity = event.getEntity();
+    let combo = event.getCombo();
+    
+    // 确保是玩家实体
+    if (!entity.isPlayer()) return;
+    
+    let player = entity;
+    let comboString = combo.toString();
+    
+    // 先打印调试信息
+    console.log(`Debug: Player ${player.getName().getString()} triggered combo: ${comboString}`);
+    
+    // 检查是否是 SA 相关的连击状态
+    // 这些应该对应 ComboStateRegistry 中实际的状态名称
+    let saStates = [
+        // 需要根据实际的 ComboStateRegistry 来调整这些名称
+        'judgement_cut',
+        'judgement_cut_slash_air', 
+        'judgement_cut_slash_just',
+        'judgement_cut_end',
+        'sakura_end_left',
+        'sakura_end_right',
+        'sakura_end_left_air',
+        'sakura_end_right_air',
+        'void_slash',
+        'circle_slash',
+        'drive_vertical',
+        'drive_horizontal',
+        'wave_edge_vertical',
+        'wave_edge_horizontal',
+        'piercing',
+        'piercing_just'
+    ];
+    
+    // 检查当前连击状态是否为 SA 状态（支持部分匹配）
+    let isSA = false;
+    for (let saState of saStates) {
+        if (comboString.includes(saState)) {
+            isSA = true;
+            break;
+        }
+    }
+    
+    if (isSA) {
+        // 获取 SA 名称并格式化显示
+        let saName = getSADisplayName(comboString);
+        
+      
+        
+        // 也可以使用 actionbar 显示
+        //player.displayClientMessage(Text.of('§6SA Released: §c' + saName), true);
+           
+        // 特殊效果处理 - 虚空斩
+        if (comboString.includes('void_slash')) {
+            if(eraseActive==false&&player.experienceLevel>10){activateEraseMode(player);
+                player.setXpLevel(player.experienceLevel-=10)
+            }
+            
+        }
+        
+        // 在控制台输出日志
+        console.log(`Player ${player.getName().getString()} released SA: ${saName} (${comboString})`);
+    }
+});
+// 辅助函数：获取 SA 的显示名称
+function getSADisplayName(comboString) {
+    // 先打印原始字符串用于调试
+    console.log(`Debug: Original combo string = ${comboString}`);
+    
+    // SA 名称映射表 - 使用实际的连击状态名称
+    let saNameMap = {
+        // Judgement Cut 系列
+        'slashblade:judgement_cut': '次元斩',
+        'slashblade:judgement_cut_slash_air': '次元斩·空中',
+        'slashblade:judgement_cut_slash_just': '次元斩·完美时机', 
+        'slashblade:judgement_cut_end': '次元斩·终结',
+        
+        // Sakura End 系列
+        'slashblade:sakura_end_left': '樱花终结·左',
+        'slashblade:sakura_end_right': '樱花终结·右',
+        'slashblade:sakura_end_left_air': '樱花终结·空中左',
+        'slashblade:sakura_end_right_air': '樱花终结·空中右',
+        
+        // 其他 SA
+        'slashblade:void_slash': '虚无刀界',
+        'slashblade:circle_slash': '圆月斩',
+        'slashblade:drive_vertical': '幻影刃·纵向',
+        'slashblade:drive_horizontal': '幻影刃·横向',
+        'slashblade:wave_edge_vertical': '波刃·纵向',
+        'slashblade:wave_edge_horizontal': '波刃·横向',
+        'slashblade:piercing': '穿刺',
+        'slashblade:piercing_just': '穿刺·完美时机'
+    };
+    
+    // 首先尝试直接匹配
+    if (saNameMap[comboString]) {
+        return saNameMap[comboString];
+    }
+    
+    // 如果直接匹配失败，尝试部分匹配
+    for (let key in saNameMap) {
+        if (comboString.includes(key.replace('slashblade:', ''))) {
+            return saNameMap[key];
+        }
+    }
+    
+    // 如果都没有匹配，返回格式化的原始名称
+    let displayName = comboString
+        .replace('slashblade:', '')
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, l => l.toUpperCase()); // 首字母大写
+    
+    console.log(`Debug: No match found, returning formatted name = ${displayName}`);
+    return displayName;
+}
+// 激活擦除模式
+function activateEraseMode(player) {
+
+    
+    // 激活擦除
+    eraseActive = true;
+    player.displayClientMessage(Text.of('§b消耗10级经验，虚空斩激活了弹幕擦除效果！'),true);
+    Utils.server.scheduleInTicks(100,e=>{
+        eraseActive = false;
+        player.displayClientMessage(Text.of('§7弹幕擦除效果已结束'),true);
+    })
+
+}

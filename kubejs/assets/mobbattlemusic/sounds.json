@@ -1,0 +1,23 @@
+{
+	"non_aggro_track":
+	{
+		"category": "records",
+		"sounds": [
+			{
+				"name": "mobbattlemusic:non_aggro_track",
+				"stream": true,
+				"volume": 0.6
+			},
+			{
+				"name": "test:test",
+				"stream": true,
+				"volume": 0.6
+			},
+			{
+				"name": "arcadiandream:fairy_playground",
+				"stream": true,
+				"volume": 0.6
+			}
+		]
+	}
+}
