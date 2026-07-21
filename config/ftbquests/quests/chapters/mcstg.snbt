@@ -1,0 +1,45 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "mcstg"
+	group: ""
+	id: "5D30A1D27E9F1E16"
+	order_index: 8
+	quest_links: [ ]
+	quests: [
+		{
+			id: "5F6F015846B32E00"
+			subtitle: "ad弹幕，yh弹幕，符卡"
+			tasks: [{
+				id: "563603D5B4030385"
+				title: "你需要准备的物品"
+				type: "checkmark"
+			}]
+			x: -4.5d
+			y: -2.5d
+		}
+		{
+			id: "02222C26A0AC963A"
+			subtitle: "使用弹幕攻击或符卡瞄准并右键yh的可对战实体"
+			tasks: [{
+				id: "723383CDAF7A67EF"
+				title: "如何开启正式的弹幕对战"
+				type: "checkmark"
+			}]
+			x: 0.0d
+			y: -3.0d
+		}
+		{
+			id: "3D2D1CE2BA9A50EF"
+			subtitle: "中键锁定，（推荐飞行）这时候可按r或t切换鼠标移动\\n b和v键开关切换弹幕雷达"
+			tasks: [{
+				id: "7A7423B8BC1D0ACB"
+				title: "有关操作"
+				type: "checkmark"
+			}]
+			x: -9.0d
+			y: -3.0d
+		}
+	]
+	title: "mcSTG入门"
+}

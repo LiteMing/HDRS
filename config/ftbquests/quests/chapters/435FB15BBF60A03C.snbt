@@ -1,0 +1,2698 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "435FB15BBF60A03C"
+	group: ""
+	icon: {
+		Count: 1
+		ForgeCaps: {
+			"lhmiracleroad:punishment_cap": {
+				attribute: {
+					heavy: {
+						Amount: 10.0d
+						Name: ""
+						Operation: 0
+						UUID: [I;
+							-277941888
+							-1380956231
+							-1427413874
+							1116633915
+						]
+					}
+				}
+				heavy: 10.0d
+				recordPunishmentAttributeModifier: { }
+			}
+		}
+		id: "youkaishomecoming:reimu_hairband"
+		tag: {
+			Damage: 0
+		}
+	}
+	id: "435FB15BBF60A03C"
+	images: [
+		{
+			height: 5.0d
+			image: "youkaishomecoming:textures/mob_effect/youkaified.png"
+			rotation: 0.0d
+			width: 5.0d
+			x: -0.5d
+			y: -2.0d
+		}
+		{
+			height: 10.0d
+			image: "youkaishomecoming:item/curio/reimu_hairband"
+			rotation: 0.0d
+			width: 10.0d
+			x: -10.5d
+			y: -4.0d
+		}
+	]
+	order_index: 7
+	quest_links: [ ]
+	quests: [
+		{
+			description: [
+				"通过随机刷新的露米娅之家的箱子中概率获得4个怪肉"
+				"模组的怪物强度排列如下"
+				"1面级 - 琪露诺，桑尼，露娜"
+				"2面级 - 斯塔，米斯蒂亚，露米娅"
+				"3面级 - Ex露米娅，古明地恋"
+				"4面级 - 早苗，魔理沙"
+				"5面级 - 灵梦，克劳恩皮丝"
+				"6面级 - 八云紫，蕾米莉亚"
+			]
+			id: "36FC6BEE2D78B57D"
+			rewards: [{
+				count: 12
+				id: "71AD92E75D1960C2"
+				item: "youkaishomecoming:flesh"
+				type: "item"
+			}]
+			subtitle: "这是啥？"
+			tasks: [{
+				id: "20D5DF35799774E7"
+				item: "youkaishomecoming:flesh"
+				type: "item"
+			}]
+			title: "获得怪肉"
+			x: -0.5d
+			y: 1.0d
+		}
+		{
+			dependencies: ["41D6A99207E82F9A"]
+			description: ["吃下怪肉后获得妖怪化，妖怪化期间使用刀攻击原版人形生物会掉落怪肉，抢夺可以提高掉落。副手拿空瓶可以获得血瓶"]
+			id: "2615203F45110911"
+			rewards: [{
+				count: 8
+				id: "34987E6A5457DA9C"
+				item: "youkaishomecoming:flesh_chocolate_mousse"
+				type: "item"
+			}]
+			tasks: [
+				{
+					id: "581CAE59575BC3A3"
+					item: {
+						Count: 1
+						id: "farmersdelight:iron_knife"
+						tag: {
+							Damage: 0
+						}
+					}
+					type: "item"
+				}
+				{
+					count: 4L
+					id: "381D936E901159A4"
+					item: { Count: 4, id: "youkaishomecoming:flesh_chocolate_mousse" }
+					type: "item"
+				}
+			]
+			title: "准备好开始"
+			x: -0.5d
+			y: -3.0d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: ["吃下怪肉概率获得半妖怪化"]
+			id: "41D6A99207E82F9A"
+			rewards: [{
+				count: 4
+				id: "3BDE86DAC57BC724"
+				item: "youkaishomecoming:scarlet_devil_cake"
+				type: "item"
+			}]
+			subtitle: "进入半妖怪化"
+			tasks: [{
+				advancement: "youkaishomecoming:main/first_time"
+				criterion: ""
+				id: "296BC705D3CB35E9"
+				type: "advancement"
+			}]
+			x: -0.5d
+			y: -1.0d
+		}
+		{
+			dependencies: ["41D6A99207E82F9A"]
+			description: ["获得半妖怪化buff后接着吃人肉，使半妖怪化buff超过5分钟，即可获得20分钟的妖怪化，妖怪化下会获得一定属性，同时开始每秒极少量消耗饱食度，妖怪化下可看见所有妖怪们的归家模组中的隐藏介绍，同时怪肉变为人肉。"]
+			id: "402557D0025031B2"
+			rewards: [
+				{
+					id: "08DD240BBB3B11EA"
+					item: {
+						Count: 1
+						ForgeCaps: {
+							"lhmiracleroad:punishment_cap": {
+								attribute: {
+									heavy: {
+										Amount: 5.0d
+										Name: ""
+										Operation: 0
+										UUID: [I;
+											-1024849742
+											1735541243
+											-1529154144
+											1443825607
+										]
+									}
+								}
+								heavy: 5.0d
+								recordPunishmentAttributeModifier: { }
+							}
+						}
+						id: "youkaishomecoming:straw_hat"
+						tag: {
+							Damage: 0
+						}
+					}
+					type: "item"
+				}
+				{
+					count: 8
+					id: "564EA1097FE9008D"
+					item: "youkaishomecoming:scarlet_devil_cake"
+					type: "item"
+				}
+				{
+					count: 8
+					id: "766AB0623D7AC08C"
+					item: "youkaishomecoming:red_ball_danmaku"
+					type: "item"
+				}
+			]
+			subtitle: "我不做人啦，灵梦"
+			tasks: [{
+				advancement: "youkaishomecoming:main/powerful_being"
+				criterion: ""
+				id: "454093FB0E2D3C2A"
+				type: "advancement"
+			}]
+			x: -3.0d
+			y: -1.0d
+		}
+		{
+			dependencies: ["41D6A99207E82F9A"]
+			description: ["在特定情况下稻草帽可升级，具体方式为将稻草帽给青蛙，青蛙会获得吞掠夺者的能力，然后让青蛙在村民的注视下吞食3种不同的灾厄村民"]
+			id: "7A796DC0904C147A"
+			rewards: [{
+				id: "4A07DA44D6C80C45"
+				item: "minecraft:frog_spawn_egg"
+				type: "item"
+			}]
+			subtitle: "获得稻草帽"
+			tasks: [{
+				id: "2C9C6612E75EFCDF"
+				item: {
+					Count: 1
+					ForgeCaps: {
+						"lhmiracleroad:punishment_cap": {
+							attribute: {
+								heavy: {
+									Amount: 5.0d
+									Name: ""
+									Operation: 0
+									UUID: [I;
+										-1024849742
+										1735541243
+										-1529154144
+										1443825607
+									]
+								}
+							}
+							heavy: 5.0d
+							recordPunishmentAttributeModifier: { }
+						}
+					}
+					id: "youkaishomecoming:straw_hat"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 1.5d
+			y: -2.0d
+		}
+		{
+			dependencies: ["2615203F45110911"]
+			description: ["在处于妖怪化状态时可与露米娅交易弹幕"]
+			id: "32B0E43C73E5F7A4"
+			rewards: [{
+				count: 32
+				id: "49EEFBF3CFD19B1A"
+				item: "youkaishomecoming:red_laser"
+				type: "item"
+			}]
+			subtitle: "妖怪们的归家中有几个生物是可在特定情况交易的"
+			tasks: [{
+				count: 64L
+				id: "52E55ACA04B955D6"
+				item: { Count: 64, id: "youkaishomecoming:flesh_chocolate_mousse" }
+				type: "item"
+			}]
+			title: "准备交易"
+			x: -0.5d
+			y: -5.0d
+		}
+		{
+			dependencies: ["32B0E43C73E5F7A4"]
+			id: "6D15054F3FEA81FE"
+			rewards: [{
+				count: 8
+				id: "0FD2E48CB48D1A66"
+				item: "youkaishomecoming:red_ball_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				count: 8L
+				id: "3F17BCFF2E71DFF4"
+				item: { Count: 8, id: "youkaishomecoming:red_circle_danmaku" }
+				type: "item"
+			}]
+			x: -0.5d
+			y: -7.5d
+		}
+		{
+			dependencies: ["7A796DC0904C147A"]
+			description: ["获得本帽子后你便有了与本模组妖怪们战斗的力量了"]
+			id: "1443B4F5FC0C8D28"
+			rewards: [{
+				count: 16
+				id: "5438FF4D7BFCCFF9"
+				item: "youkaishomecoming:lime_butterfly_danmaku"
+				type: "item"
+			}]
+			subtitle: "恭喜你"
+			tasks: [{
+				id: "2E74B6F70CEB24D1"
+				item: {
+					Count: 1
+					ForgeCaps: {
+						"lhmiracleroad:punishment_cap": {
+							attribute: {
+								heavy: {
+									Amount: 10.0d
+									Name: ""
+									Operation: 0
+									UUID: [I;
+										1051958004
+										114511568
+										-1485615935
+										774294831
+									]
+								}
+							}
+							heavy: 10.0d
+							recordPunishmentAttributeModifier: { }
+						}
+					}
+					id: "youkaishomecoming:suwako_hat"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 3.0d
+			y: -2.0d
+		}
+		{
+			dependencies: ["41D6A99207E82F9A"]
+			description: ["在地狱保持半妖怪化，每5-10分钟就会有铃声响起，铃响三次后回头就会有一团光，举盾即可挡下，如此挡三次后就会获得帽子先生。注：期间不可退出半妖怪化进入妖怪化，不可离开地狱不可挡失败不可死亡"]
+			id: "388DC8A437842624"
+			subtitle: "前往地狱"
+			tasks: [{
+				advancement: "youkaishomecoming:main/mary_call"
+				criterion: ""
+				id: "285AAAFB6ADF1914"
+				type: "advancement"
+			}]
+			x: 1.0d
+			y: -3.0d
+		}
+		{
+			dependencies: ["388DC8A437842624"]
+			description: ["获得帽子先生后你就有了与本模组的妖怪们战斗的力量了"]
+			id: "58ACDBE7E87C6A35"
+			rewards: [{
+				count: 8
+				id: "2326197824F69F4C"
+				item: "youkaishomecoming:blue_butterfly_danmaku"
+				type: "item"
+			}]
+			subtitle: "是时候恭喜你"
+			tasks: [{
+				id: "20E67F0FDE755935"
+				item: {
+					Count: 1
+					ForgeCaps: {
+						"lhmiracleroad:punishment_cap": {
+							attribute: {
+								heavy: {
+									Amount: 15.0d
+									Name: ""
+									Operation: 0
+									UUID: [I;
+										1880969355
+										1071661185
+										-2042956356
+										1056386181
+									]
+								}
+							}
+							heavy: 15.0d
+							recordPunishmentAttributeModifier: { }
+						}
+					}
+					id: "youkaishomecoming:koishi_hat"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 2.0d
+			y: -4.0d
+		}
+		{
+			dependencies: ["58ACDBE7E87C6A35"]
+			description: [
+				"操纵无意识程度的能力。"
+				""
+				"当玩家在 半妖怪化 BUFF 下企图在下界的基岩上层获取帽子先生时生成。"
+			]
+			id: "3B9185A1C2500565"
+			rewards: [{
+				count: 16
+				id: "1C8233A61C0372EB"
+				item: "youkaishomecoming:blue_laser"
+				type: "item"
+			}]
+			subtitle: "紧闭的恋之瞳 古明地恋"
+			tasks: [{
+				id: "0AE8CB91313A1224"
+				item: "youkaishomecoming:spell_koishi"
+				type: "item"
+			}]
+			title: "击退古明地恋"
+			x: 3.0d
+			y: -5.0d
+		}
+		{
+			dependencies: ["27EE5FAFCA3F028D"]
+			description: [
+				"会出现在野生妖怪的家附近，中立单位，会主动攻击有半妖怪化效果的玩家。"
+				"在玩家处于妖怪化期间，可以与其以怪肉巧克力慕斯作为货币进行交易"
+				"若露米娅在生命值全满时直接遭受来自其他实体包括下落的铁砧的致命伤害，则本次攻击的伤害被限制为10点（），露米娅的强度则会转换为Extra难度，外观体现为头顶的发带被移除。"
+				"露米娅Extra："
+				"额外的对决规则：露米娅以常规形式所遭受的伤害至多不超过10点"
+				"弹幕击败会掉落发带"
+			]
+			id: "1D27A341A1F08AD1"
+			rewards: [{
+				count: 8
+				id: "4273F2065049168D"
+				item: "youkaishomecoming:black_spark_danmaku"
+				type: "item"
+			}]
+			subtitle: "宵暗的妖怪—露米娅"
+			tasks: [{
+				id: "245B615CFCC80792"
+				item: {
+					Count: 1
+					ForgeCaps: {
+						"lhmiracleroad:punishment_cap": {
+							attribute: {
+								heavy: {
+									Amount: 5.0d
+									Name: ""
+									Operation: 0
+									UUID: [I;
+										425851603
+										1139754259
+										-1187020081
+										-1625882437
+									]
+								}
+							}
+							heavy: 5.0d
+							recordPunishmentAttributeModifier: { }
+						}
+					}
+					id: "youkaishomecoming:rumia_hairband"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			title: "战胜EX露米娅"
+			x: -2.5d
+			y: -4.0d
+		}
+		{
+			dependencies: [
+				"7F87940DE65E4ED4"
+				"397887F0D0605BBE"
+				"545869402D0F7417"
+				"6425797E3B447E9F"
+				"70681E6B0F72BAF0"
+				"414F857065A4AB98"
+				"7963F016A9EFD39E"
+				"174CB4CCB97A327D"
+				"71BE2956C0F20693"
+				"6AF9397062F15AF2"
+				"24030DAAD7CE6377"
+				"0CB839771D36EFEB"
+				"3EE928557C83E7AC"
+				"5CC5CA158D8BF847"
+				"63F9D257AB69505A"
+				"28FFB6CC5B50A47D"
+				"53F20F095C7C7F98"
+				"2D2F3868BB3753D3"
+				"380D8089F761ABC6"
+				"723F858ABC26ABB6"
+				"5735C82227EA775B"
+				"488444F2A49EC842"
+				"3A6465DBAA52A6C6"
+				"57BCC37F82F87996"
+				"6D96D7FC33A05A64"
+				"1AA99C5A15C2C19E"
+				"055DB4FF88ACA83F"
+				"2349BC4976CC5EFE"
+				"5C9E7B120C72CFCA"
+				"3F3F86BE4B5BB46F"
+				"296CBC5076242FAF"
+				"2C772CB663095B74"
+				"3704DDF1AEF104B8"
+				"7777CEBC5B032476"
+				"4795062F491DD519"
+				"578176856D3CC2F8"
+				"6265509BB19FB7A2"
+				"4D8FAA44B1C70049"
+				"76941532C160E101"
+				"7C8F23C44333F5B1"
+				"730E6FA6E9965AF4"
+				"338E06B222DCAB2C"
+				"40CF9A3657B2F006"
+				"3C1B58B96CE80984"
+				"4193B1ED75662D57"
+				"7016262BFC6AFF07"
+				"0575AEB418F898E8"
+				"390B4A562F9B091E"
+				"7BAF6FC0F634DB83"
+				"01A32B2321C90C11"
+				"03F74228F613FF95"
+				"5E6D3AE3634EF819"
+				"3557BFDC3663DBB3"
+				"527EAEF74E2D73F8"
+				"4AFB863EDB2E2FB6"
+				"12A91E9A2899A2F4"
+				"28FB60B98C85C327"
+				"76F16A4EBEF281AD"
+				"1DDC5F1C5CA5B804"
+				"3EF1F97FDD4FC920"
+				"39314E1BAD1773DC"
+				"7320DA5CEE2D1FB0"
+				"730ECBB95970B7A3"
+				"7B03396B85291C27"
+				"36A485E1A1F8E95B"
+				"311EE443A3393882"
+				"17693E49C0C9A98E"
+				"5B22713B29F60508"
+				"25292725C4431CA8"
+				"75A1034FCC1ED798"
+				"7D9CEF2831FA6227"
+				"70AA6E2985B352DC"
+				"14D50FB8F5A94028"
+				"4EEE47FAD8728E8B"
+				"1BD9E1C0626B0D1C"
+				"0CB94FCB92F943E4"
+				"7EA5E94FEDBA063F"
+				"086F724C98D4A987"
+				"41D75D6D44B8EEF1"
+				"6E7ABBD9DEBABFED"
+				"19DA31AAAF25FE21"
+				"7424F89144D2BF11"
+				"38A247185E0F6DC2"
+				"05934BDB8187BFB7"
+				"21E83E185760ACEA"
+				"6FA1954B2B02C293"
+				"6C1A2B84B4CCF7AE"
+				"79A351751921110A"
+				"0826B04AF9726EFC"
+				"2615D6D9CD2E2161"
+				"2D2C238312D6896C"
+				"5BE7E2B745B11DF6"
+				"696FA630EC8BF24D"
+				"151B052403044171"
+				"04855B834DAA6137"
+			]
+			description: ["投喂灵梦妖怪的归家内所有正常食物(共88种）后，会得到灵梦的大蝴蝶结，并得到进度——满足的灵梦，或使用梦想天生与露米娅的蝴蝶结与两种任意符卡制作"]
+			id: "6036EC19A1FA0DD7"
+			rewards: [
+				{
+					command: "/lh_miracle_road points add @p 22"
+					elevate_perms: true
+					icon: "tetra:pristine_diamond"
+					id: "154C38FB09F8B26C"
+					title: "技能点数22"
+					type: "command"
+				}
+				{
+					id: "6B0D773A6B6D51C1"
+					item: "youkaishomecoming:spell_reimu"
+					type: "item"
+				}
+				{
+					count: 64
+					id: "6CC9FD47D034C7CB"
+					item: "youkaishomecoming:red_circle_danmaku"
+					type: "item"
+				}
+				{
+					count: 32
+					id: "7EC2C1102E79E63C"
+					item: "youkaishomecoming:fairy_candy"
+					type: "item"
+				}
+			]
+			tasks: [{
+				id: "2844EC0439EC9E67"
+				item: {
+					Count: 1
+					ForgeCaps: {
+						"lhmiracleroad:punishment_cap": {
+							attribute: {
+								heavy: {
+									Amount: 10.0d
+									Name: ""
+									Operation: 0
+									UUID: [I;
+										1244583414
+										-740016048
+										-1603375372
+										1998673857
+									]
+								}
+							}
+							heavy: 10.0d
+							recordPunishmentAttributeModifier: { }
+						}
+					}
+					id: "youkaishomecoming:reimu_hairband"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: -10.5d
+			y: -4.0d
+		}
+		{
+			dependencies: [
+				"402557D0025031B2"
+				"7FFF9660D0A4718C"
+			]
+			description: [
+				"在村民面前第一次食用怪肉时，会得到短暂的黑暗效果 ，并得到警告——别吃这个，最后警告。"
+				"再次食用怪肉后，在附近会刷出   博丽灵梦-乐园的巫女。并直接进入敌对状态。"
+				"在妖怪化或半妖怪化状态下攻击村民，会得到短暂的黑暗效果 ，并得到警告——喝点茶冷静一下，最后警告。"
+				"再次在妖怪化或半妖怪化状态下攻击村民后，在附近会刷出   博丽灵梦-乐园的巫女 。并直接进入敌对状态。"
+				"在有着催眠状态的村民面前食用怪肉，不会得到警告，周围也不会因此生成灵梦。"
+				"可在赛钱箱中投入8颗绿宝石或金锭召唤。"
+				"完全无法触碰的灵梦。不透明的透明人状态。"
+				""
+				"好像是灵梦的究极奥义吧，似乎只是灵梦闭上眼睛，弹幕追踪敌人的位置自动射出而已的样子。"
+				""
+				"顺便一提，刚开始这根本不是什么符卡，不过我给它安上了一个符卡的名字，让灵梦使出来玩了一下。要不然的话根本没有任何胜算。"
+				""
+				"只有这个是天生拥有此能力的灵梦才能使出的符卡。因此名字上也用了天生二字。"
+			]
+			id: "4259495BABBC4C4A"
+			rewards: [{
+				count: 16
+				id: "78F96B9FA084EAFA"
+				item: "youkaishomecoming:red_circle_danmaku"
+				type: "item"
+			}]
+			subtitle: "乐园的巫女——博丽灵梦"
+			tasks: [{
+				id: "66805497341E930E"
+				item: "youkaishomecoming:spell_reimu"
+				type: "item"
+			}]
+			title: "击退灵梦"
+			x: -4.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["68CCD6B0452EA1FC"]
+			description: [
+				"在吃人肉召唤灵梦后接着在村民面前吃人肉便会召唤雾雨魔理沙"
+				"能给予对手超强火力的符卡。因为这个用起来很爽，所以会经常用。"
+				""
+				"只是，与欢乐相反，这招的问题是破绽多多，而且不是那么难。"
+				""
+				"顺便说一下，虽然这个是用迷你八卦炉放出的激光，目前正在研究怎样去改造才能放出扩散性的Master Spark。"
+				""
+				"就算威力下降也不要紧，还是扩散的比较强。因为那是弹幕啊。"
+			]
+			id: "1F916CB0B69E0D97"
+			rewards: [{
+				count: 16
+				id: "4EAF48F0ED3B7818"
+				item: "youkaishomecoming:white_laser"
+				type: "item"
+			}]
+			subtitle: "普通的魔法使 雾雨魔理沙"
+			tasks: [{
+				id: "36784989F0B32BC2"
+				item: "youkaishomecoming:spell_marisa"
+				type: "item"
+			}]
+			title: "击败雾雨魔理沙"
+			x: 3.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["15A7885CF5BE2A59"]
+			description: [
+				"若已触发过灵梦的一次警告，则下一次在村民面前食用怪肉时概率生成。并直接进入敌对状态"
+				"这个是为了发动奇迹所必要的准备阶段，是比较特殊的符卡。"
+				""
+				"明明就是准备的仪式却做成弹幕，真是聪明啊。"
+				""
+				"这个也就是说，当我要咏唱大魔法的时候，不管怎么做，咏唱的破绽都很大。所以能将咏唱本身也做成符卡的话，就真的一石二鸟了。"
+			]
+			id: "06B0603442A01001"
+			rewards: [{
+				count: 16
+				id: "542747CD35A2C012"
+				item: "youkaishomecoming:green_spark_danmaku"
+				type: "item"
+			}]
+			subtitle: "山上的新人神明 东风谷早苗"
+			tasks: [{
+				id: "758534A65F9F8CA5"
+				item: "youkaishomecoming:spell_sanae"
+				type: "item"
+			}]
+			title: "击退东风谷早苗"
+			x: -4.0d
+			y: 4.0d
+		}
+		{
+			dependencies: ["79D10ED6343B3F14"]
+			description: [
+				"喂给蝙蝠猩红恶魔蛋糕即可召唤"
+				"以强而有力的弹幕攻击对手的符卡，这弹幕太猛了。"
+				""
+				"蕾米莉亚的射击原本就都只能通过大幅度移动来进行躲闪，感觉她像是在玩耍一般，向全方向都进行了攻击。"
+				""
+				"这样的话，除了趁势躲开以外就别无方法了吧。"
+			]
+			id: "1E3888E9C2757FDD"
+			rewards: [{
+				count: 16
+				id: "6515F871623F9EF2"
+				item: "youkaishomecoming:red_bubble_danmaku"
+				type: "item"
+			}]
+			subtitle: "红魔馆的主人—蕾米莉亚·斯卡蕾特"
+			tasks: [{
+				id: "6E1EEAE80D80C97D"
+				item: "youkaishomecoming:spell_remilia"
+				type: "item"
+			}]
+			title: "击退蕾米莉亚"
+			x: 3.0d
+			y: 4.0d
+		}
+		{
+			dependencies: ["73D6A550D082763A"]
+			description: [
+				"运送小精灵进地狱并使用弹幕击杀触发增援出现"
+				"怎么样，这招的话"
+				"应该就没人能躲过了！"
+				"我在此"
+				"宣言"
+				"此乃未曾得见的"
+				"全新地狱！"
+			]
+			id: "43FBB319A5688593"
+			rewards: [{
+				count: 16
+				id: "50552DF181605365"
+				item: "youkaishomecoming:red_laser"
+				type: "item"
+			}]
+			subtitle: "地狱的妖精 克劳恩·皮丝"
+			tasks: [{
+				id: "26B86F00989E1107"
+				item: "youkaishomecoming:spell_clownpiece"
+				type: "item"
+			}]
+			title: "击退克劳恩皮丝"
+			x: 3.5d
+			y: 2.5d
+		}
+		{
+			dependencies: ["7B57AC1DD434DEF9"]
+			description: [
+				"使用生八目鳗右键鹦鹉召唤"
+				"Chorus Master就是指挥的意思。实际上不是米斯蒂娅唱的歌，而是使役魔们在合唱这样的。"
+				""
+				"就算写的是午夜里中的合唱指挥，也没什么可怕的。就算是Chorus Master也不可怕。从一开始就不可怕。"
+				""
+				"就是说，夜雀没什么可怕的？也是，只是个第二关的BOSS而已呢。"
+			]
+			id: "32EB47B8B6E5B980"
+			rewards: [{
+				count: 16
+				id: "74EFACC582334820"
+				item: "youkaishomecoming:green_mentos_danmaku"
+				type: "item"
+			}]
+			subtitle: "夜雀妖怪 米斯蒂娅·萝蕾拉"
+			tasks: [{
+				id: "055E3E08BF547C73"
+				item: "youkaishomecoming:spell_mystia"
+				type: "item"
+			}]
+			title: "击退米斯蒂娅·萝蕾拉"
+			x: -4.5d
+			y: 2.5d
+		}
+		{
+			dependencies: ["7587B828F2651E6F"]
+			description: [
+				"使用非弹幕类伤害击败博丽灵梦时生成"
+				"被不可思议的光线所组成的编织针眼埋葬的符卡。"
+				""
+				"紫究竟使用了什么力量才能射出如此复杂的激光呢……用了镜子吗？"
+			]
+			hide_until_deps_visible: true
+			id: "7C7AD7A8256D88FF"
+			rewards: [{
+				count: 16
+				id: "1879BBF1C29BB64F"
+				item: "youkaishomecoming:red_laser"
+				type: "item"
+			}]
+			subtitle: "八云紫 境界的妖怪"
+			tasks: [{
+				id: "78E2EE1CAAACA8A4"
+				item: "youkaishomecoming:spell_yukari_laser"
+				type: "item"
+			}]
+			title: "击退八云紫"
+			x: 2.0d
+			y: 5.5d
+		}
+		{
+			dependencies: ["7587B828F2651E6F"]
+			description: [
+				"使用非弹幕类伤害击败博丽灵梦时生成"
+				"和幽幽子一样以纷飞的群蝶发动攻击的符卡。不过紫的这张符卡比起幽幽子来，惹人讨厌程度更上一层楼。"
+				""
+				"和永眠之梦的蝴蝶不同，这里的蝴蝶是以被腐尸的气息所吸引而群聚在一起为印象的蝴蝶。"
+				""
+				"真是令人毛骨悚然。"
+			]
+			hide_until_deps_visible: true
+			id: "54A251E5FF2B2056"
+			rewards: [{
+				count: 16
+				id: "4D5542F19B962A14"
+				item: "youkaishomecoming:magenta_butterfly_danmaku"
+				type: "item"
+			}]
+			subtitle: "八云紫 境界的妖怪"
+			tasks: [{
+				id: "19DCA69195636F71"
+				item: "youkaishomecoming:spell_yukari_butterfly"
+				type: "item"
+			}]
+			title: "击退八云紫"
+			x: -3.0d
+			y: 5.5d
+		}
+		{
+			id: "7F87940DE65E4ED4"
+			rewards: [{
+				id: "4D6111FE3680FB52"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "375F989B1FFE528E"
+				item: "youkaishomecoming:butter"
+				type: "item"
+			}]
+			x: -8.0d
+			y: -6.0d
+		}
+		{
+			id: "397887F0D0605BBE"
+			rewards: [{
+				id: "1DDC72A3F4F7ED4C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "17A27DBFFED5CD70"
+				item: "youkaishomecoming:tofu"
+				type: "item"
+			}]
+			x: -7.0d
+			y: -6.0d
+		}
+		{
+			id: "055DB4FF88ACA83F"
+			rewards: [{
+				id: "34BC8AA88091C82C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "02ECA9E11B60205B"
+				item: "youkaishomecoming:roe"
+				type: "item"
+			}]
+			x: -9.0d
+			y: -6.0d
+		}
+		{
+			id: "7D9CEF2831FA6227"
+			rewards: [{
+				id: "6798CAA093DBF00C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "03363CA97A158C7C"
+				item: "youkaishomecoming:cooked_mandrake_root"
+				type: "item"
+			}]
+			x: -10.0d
+			y: -6.0d
+		}
+		{
+			id: "38A247185E0F6DC2"
+			rewards: [{
+				id: "4F05F60130DDEADC"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "1F24299FF49EDA04"
+				item: "youkaishomecoming:oily_bean_curd"
+				type: "item"
+			}]
+			x: -6.0d
+			y: -6.0d
+		}
+		{
+			id: "3557BFDC3663DBB3"
+			rewards: [{
+				id: "2B46EBB995A18530"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "713E67A6D7796A50"
+				item: "youkaishomecoming:roasted_lamprey_fillet"
+				type: "item"
+			}]
+			x: -11.0d
+			y: -6.0d
+		}
+		{
+			id: "0CB839771D36EFEB"
+			rewards: [{
+				id: "1AF1F45029CF1AE6"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "6581F2CBF3C04ADC"
+				item: "youkaishomecoming:roasted_lamprey"
+				type: "item"
+			}]
+			x: -12.0d
+			y: -6.0d
+		}
+		{
+			id: "76941532C160E101"
+			rewards: [{
+				id: "690AE9BDA6715ADF"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "4896DED6A90C0025"
+				item: "youkaishomecoming:mocha"
+				type: "item"
+			}]
+			x: -13.0d
+			y: -6.0d
+		}
+		{
+			id: "545869402D0F7417"
+			rewards: [{
+				id: "0D8E53037FF1F714"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "6C17B03C9A37C884"
+				item: "youkaishomecoming:macchiato"
+				type: "item"
+			}]
+			x: -14.0d
+			y: -6.0d
+		}
+		{
+			id: "17693E49C0C9A98E"
+			rewards: [{
+				id: "36029F458550970A"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "6040F2DA0C929469"
+				item: "youkaishomecoming:cappuccino"
+				type: "item"
+			}]
+			x: -15.0d
+			y: -6.0d
+		}
+		{
+			id: "2C772CB663095B74"
+			rewards: [{
+				id: "127CB0F3F4F564D0"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "55563C43F7A144E6"
+				item: "youkaishomecoming:daiginjo"
+				type: "item"
+			}]
+			x: -14.5d
+			y: -7.0d
+		}
+		{
+			id: "3704DDF1AEF104B8"
+			rewards: [{
+				id: "77320B11CE1410A7"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "19CEFF2F142FD7D7"
+				item: "youkaishomecoming:dassai"
+				type: "item"
+			}]
+			x: -13.5d
+			y: -7.0d
+		}
+		{
+			id: "730E6FA6E9965AF4"
+			rewards: [{
+				id: "620158E3D3CB5E37"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "136A7E46D6A90C95"
+				item: "youkaishomecoming:tengu_tango"
+				type: "item"
+			}]
+			x: -12.5d
+			y: -7.0d
+		}
+		{
+			id: "01A32B2321C90C11"
+			rewards: [{
+				id: "4CE6E2295B319459"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "65F3607BCDD35319"
+				item: "youkaishomecoming:full_moons_eve"
+				type: "item"
+			}]
+			x: -11.5d
+			y: -7.0d
+		}
+		{
+			id: "311EE443A3393882"
+			rewards: [{
+				id: "3C062B20F056E3FB"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "09572263D1E948C8"
+				item: "youkaishomecoming:wind_priestesses"
+				type: "item"
+			}]
+			x: -10.5d
+			y: -7.0d
+		}
+		{
+			id: "3A6465DBAA52A6C6"
+			rewards: [{
+				id: "2681E4282DBDF882"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "5E271F708019F2B8"
+				item: "youkaishomecoming:espresso"
+				type: "item"
+			}]
+			x: -9.5d
+			y: -7.0d
+		}
+		{
+			id: "6C1A2B84B4CCF7AE"
+			rewards: [{
+				id: "4DDA27C2C3A03EED"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "079116490CC90529"
+				item: "youkaishomecoming:americano"
+				type: "item"
+			}]
+			x: -8.5d
+			y: -7.0d
+		}
+		{
+			id: "7C8F23C44333F5B1"
+			rewards: [{
+				id: "30D5FA7836D83654"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "726FDD6537C6A982"
+				item: "youkaishomecoming:ristretto"
+				type: "item"
+			}]
+			x: -7.5d
+			y: -7.0d
+		}
+		{
+			id: "730ECBB95970B7A3"
+			rewards: [{
+				id: "08E9C1E71EC78952"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "479869BCF1E8962C"
+				item: "youkaishomecoming:latte"
+				type: "item"
+			}]
+			x: -6.5d
+			y: -7.0d
+		}
+		{
+			id: "1DDC5F1C5CA5B804"
+			rewards: [{
+				id: "79776059CF397363"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "31A426C4C631942D"
+				item: "youkaishomecoming:coffee_mochi"
+				type: "item"
+			}]
+			x: -15.5d
+			y: -5.0d
+		}
+		{
+			id: "05934BDB8187BFB7"
+			rewards: [{
+				id: "2B58BDD26EBB4715"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "42DD45C1103DCC96"
+				item: "youkaishomecoming:sekibankiyaki"
+				type: "item"
+			}]
+			x: -16.0d
+			y: -4.0d
+		}
+		{
+			id: "6AF9397062F15AF2"
+			rewards: [{
+				id: "214CACB206EC6AFE"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "139F846171EBC9B7"
+				item: "youkaishomecoming:steamed_egg_in_bamboo"
+				type: "item"
+			}]
+			x: -15.5d
+			y: -3.0d
+		}
+		{
+			id: "70AA6E2985B352DC"
+			rewards: [{
+				id: "6C4A50747C793802"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "21CABA0FEEF94F6C"
+				item: "youkaishomecoming:kinako_dango"
+				type: "item"
+			}]
+			x: -15.0d
+			y: -2.0d
+		}
+		{
+			id: "2D2F3868BB3753D3"
+			rewards: [{
+				id: "63628FE13F1ADD2F"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0E6C3EF3E81F3611"
+				item: "youkaishomecoming:mitarashi_dango"
+				type: "item"
+			}]
+			x: -14.0d
+			y: -2.0d
+		}
+		{
+			id: "03F74228F613FF95"
+			rewards: [{
+				id: "0AB1E0ACE3829511"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0D72A8549DC5C05B"
+				item: "youkaishomecoming:assorted_dango"
+				type: "item"
+			}]
+			x: -13.0d
+			y: -2.0d
+		}
+		{
+			id: "41D75D6D44B8EEF1"
+			rewards: [{
+				id: "4A914E142E2DB33E"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "4E94F6755769FCB3"
+				item: "youkaishomecoming:shaved_ice_over_rice"
+				type: "item"
+			}]
+			x: -12.0d
+			y: -2.0d
+		}
+		{
+			id: "63F9D257AB69505A"
+			rewards: [{
+				id: "0C3987A01C096594"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "2D4D35270FD791EE"
+				item: "youkaishomecoming:green_tea"
+				type: "item"
+			}]
+			x: -11.0d
+			y: -2.0d
+		}
+		{
+			id: "5735C82227EA775B"
+			rewards: [{
+				id: "30B0D26F233C7903"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "7D8E2977DBE8CC83"
+				item: "youkaishomecoming:white_tea"
+				type: "item"
+			}]
+			x: -10.0d
+			y: -2.0d
+		}
+		{
+			id: "3EF1F97FDD4FC920"
+			rewards: [{
+				id: "2CFF13EAE9AED0E3"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "4FBA028CC864C75B"
+				item: "youkaishomecoming:black_tea"
+				type: "item"
+			}]
+			x: -9.0d
+			y: -2.0d
+		}
+		{
+			id: "36A485E1A1F8E95B"
+			rewards: [{
+				id: "548973EF743300A4"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "41DD5D3290278D6E"
+				item: "youkaishomecoming:oolong_tea"
+				type: "item"
+			}]
+			x: -8.0d
+			y: -2.0d
+		}
+		{
+			id: "7777CEBC5B032476"
+			rewards: [{
+				id: "07FD03FEAAA5FFAB"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "51AD17BE18D5BA51"
+				item: "youkaishomecoming:cornflower_tea"
+				type: "item"
+			}]
+			x: -7.0d
+			y: -2.0d
+		}
+		{
+			id: "723F858ABC26ABB6"
+			rewards: [{
+				id: "00CE6E4F75921DF2"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0464FE8B8015D6F3"
+				item: "youkaishomecoming:tea_mocha"
+				type: "item"
+			}]
+			x: -6.0d
+			y: -2.0d
+		}
+		{
+			id: "4AFB863EDB2E2FB6"
+			rewards: [{
+				id: "576AEF945A2FC88E"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "30DF155D7836A82B"
+				item: "youkaishomecoming:yashouma_dango"
+				type: "item"
+			}]
+			x: -5.5d
+			y: -5.0d
+		}
+		{
+			id: "3F3F86BE4B5BB46F"
+			rewards: [{
+				id: "242A1A394898F673"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "4F2926B787005279"
+				item: "youkaishomecoming:pork_rice_ball"
+				type: "item"
+			}]
+			x: -5.0d
+			y: -4.0d
+		}
+		{
+			id: "4795062F491DD519"
+			rewards: [{
+				id: "62936A10A95EE0B2"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "2AF6930168D2D328"
+				item: "youkaishomecoming:candy_apple"
+				type: "item"
+			}]
+			x: -5.5d
+			y: -3.0d
+		}
+		{
+			id: "7BAF6FC0F634DB83"
+			rewards: [{
+				id: "2846FA87EEEEAE5C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "55F8F3B31E050A80"
+				item: "youkaishomecoming:longevity_noodles"
+				type: "item"
+			}]
+			x: -6.5d
+			y: -1.0d
+		}
+		{
+			id: "380D8089F761ABC6"
+			rewards: [{
+				id: "1774110C07C16C07"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0522530DAEDDE493"
+				item: "youkaishomecoming:higan_soup"
+				type: "item"
+			}]
+			x: -7.5d
+			y: -1.0d
+		}
+		{
+			id: "7424F89144D2BF11"
+			rewards: [{
+				id: "74D933BCCABAD8EB"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "5F634E8D19987878"
+				item: "youkaishomecoming:grilled_eel_over_rice"
+				type: "item"
+			}]
+			x: -8.5d
+			y: -1.0d
+		}
+		{
+			id: "12A91E9A2899A2F4"
+			rewards: [{
+				id: "4EF3017FD8C4B24B"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "7EF874CA74E98CE2"
+				item: "youkaishomecoming:blazing_red_curry"
+				type: "item"
+			}]
+			x: -9.5d
+			y: -1.0d
+		}
+		{
+			id: "5C9E7B120C72CFCA"
+			rewards: [{
+				id: "55CD925F41889446"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "3B4913636D5B37BB"
+				item: "youkaishomecoming:avgolemono"
+				type: "item"
+			}]
+			x: -10.5d
+			y: -1.0d
+		}
+		{
+			id: "5B22713B29F60508"
+			rewards: [{
+				id: "4D1C723B8D939332"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "7F3B1E99115F7E15"
+				item: "youkaishomecoming:apaki"
+				type: "item"
+			}]
+			x: -11.5d
+			y: -1.0d
+		}
+		{
+			id: "390B4A562F9B091E"
+			rewards: [{
+				id: "2533C7C9010D2F18"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "10F9ED10921C0A7B"
+				item: "youkaishomecoming:green_water"
+				type: "item"
+			}]
+			x: -12.5d
+			y: -1.0d
+		}
+		{
+			id: "4D8FAA44B1C70049"
+			rewards: [{
+				id: "6DFDE1739DFDCE2A"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "18047D2B692A8B74"
+				item: "youkaishomecoming:genmai_tea"
+				type: "item"
+			}]
+			x: -13.5d
+			y: -1.0d
+		}
+		{
+			id: "086F724C98D4A987"
+			rewards: [{
+				id: "2B4092210D1F13B9"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "492AC449DD856371"
+				item: "youkaishomecoming:sakura_honey_tea"
+				type: "item"
+			}]
+			x: -14.5d
+			y: -1.0d
+		}
+		{
+			id: "488444F2A49EC842"
+			rewards: [{
+				id: "6F1B15B6DD4CE74F"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "786FD8DD25303866"
+				item: "youkaishomecoming:miso_soup"
+				type: "item"
+			}]
+			x: -5.5d
+			y: -1.0d
+		}
+		{
+			id: "5CC5CA158D8BF847"
+			rewards: [{
+				id: "27769F7F7B23DBD1"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "493F3F910923A943"
+				item: "youkaishomecoming:saidi_tea"
+				type: "item"
+			}]
+			x: -5.0d
+			y: -2.0d
+		}
+		{
+			id: "174CB4CCB97A327D"
+			rewards: [{
+				id: "2C2970A941E24F3C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "6ED455362D8D6ED4"
+				item: "youkaishomecoming:milk_popsicle"
+				type: "item"
+			}]
+			x: -4.5d
+			y: -3.0d
+		}
+		{
+			id: "578176856D3CC2F8"
+			rewards: [{
+				id: "28C13EB51C123501"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "392A49122A524928"
+				item: "youkaishomecoming:tobiko_gunkan"
+				type: "item"
+			}]
+			x: -4.0d
+			y: -4.0d
+		}
+		{
+			id: "414F857065A4AB98"
+			rewards: [{
+				id: "1985E6147428DF5C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "05C3B3D0E39A229B"
+				item: "youkaishomecoming:onigili"
+				type: "item"
+			}]
+			x: -4.5d
+			y: -5.0d
+		}
+		{
+			id: "1AA99C5A15C2C19E"
+			rewards: [{
+				id: "1E6D89ADC5AF1A4A"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "514824816D527355"
+				item: "youkaishomecoming:mochi"
+				type: "item"
+			}]
+			x: -5.0d
+			y: -6.0d
+		}
+		{
+			id: "7320DA5CEE2D1FB0"
+			rewards: [{
+				id: "59B370D0CE875B7A"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "22324AD5DC1E93E5"
+				item: "youkaishomecoming:affogato"
+				type: "item"
+			}]
+			x: -5.5d
+			y: -7.0d
+		}
+		{
+			id: "53F20F095C7C7F98"
+			rewards: [{
+				id: "4E1542564706A863"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0A315FB838C5F92C"
+				item: "youkaishomecoming:sparrow_sake"
+				type: "item"
+			}]
+			x: -15.5d
+			y: -7.0d
+		}
+		{
+			id: "338E06B222DCAB2C"
+			rewards: [{
+				id: "35AF0C5987987139"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "22664B0AC18D4694"
+				item: "youkaishomecoming:con_panna"
+				type: "item"
+			}]
+			x: -16.0d
+			y: -6.0d
+		}
+		{
+			id: "21E83E185760ACEA"
+			rewards: [{
+				id: "7E224F1D6A432037"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0FDC41BFF16E41E4"
+				item: "youkaishomecoming:tsukimi_dango"
+				type: "item"
+			}]
+			x: -16.5d
+			y: -5.0d
+		}
+		{
+			id: "7963F016A9EFD39E"
+			rewards: [{
+				id: "43306ACBBD109B80"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0BEF4E4E3DB9F00D"
+				item: "youkaishomecoming:senbei"
+				type: "item"
+			}]
+			x: -17.0d
+			y: -4.0d
+		}
+		{
+			id: "7B03396B85291C27"
+			rewards: [{
+				id: "666AB886678E469B"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "1907A8F0BBFB31CC"
+				item: "youkaishomecoming:tutu_congee"
+				type: "item"
+			}]
+			x: -16.5d
+			y: -3.0d
+		}
+		{
+			id: "2349BC4976CC5EFE"
+			rewards: [{
+				id: "7191DBEBA9AA908D"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "61EDBF121408B8B3"
+				item: "youkaishomecoming:big_popsicle"
+				type: "item"
+			}]
+			x: -16.0d
+			y: -2.0d
+		}
+		{
+			id: "7016262BFC6AFF07"
+			rewards: [{
+				id: "139EEF99DEE0BB41"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0BBC6E1C3BB5E7C3"
+				item: "youkaishomecoming:saidi_tea"
+				type: "item"
+			}]
+			x: -15.5d
+			y: -1.0d
+		}
+		{
+			id: "75A1034FCC1ED798"
+			rewards: [{
+				id: "0C406E7174A0F54C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "1C807752586C055B"
+				item: "youkaishomecoming:seafood_miso_soup"
+				type: "item"
+			}]
+			x: -15.0d
+			y: 0.0d
+		}
+		{
+			id: "6425797E3B447E9F"
+			rewards: [{
+				id: "1012772345096135"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "1B3EB61CF8196863"
+				item: "youkaishomecoming:poor_god_soup"
+				type: "item"
+			}]
+			x: -14.0d
+			y: 0.0d
+		}
+		{
+			id: "1BD9E1C0626B0D1C"
+			rewards: [{
+				id: "0C43600902A5E40B"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "24993BAD2200DD09"
+				item: "youkaishomecoming:power_soup"
+				type: "item"
+			}]
+			x: -13.0d
+			y: 0.0d
+		}
+		{
+			id: "57BCC37F82F87996"
+			rewards: [{
+				id: "3F9346608DCAF245"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "09B0C820E5325131"
+				item: "youkaishomecoming:shirayuki"
+				type: "item"
+			}]
+			x: -12.0d
+			y: 0.0d
+		}
+		{
+			id: "76F16A4EBEF281AD"
+			rewards: [{
+				id: "45F6F6D8B1F20B6F"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "590BA0C9B9D28EA9"
+				item: "youkaishomecoming:sweet_ormosia_mochi_mixed_boiled"
+				type: "item"
+			}]
+			x: -11.0d
+			y: 0.0d
+		}
+		{
+			id: "7EA5E94FEDBA063F"
+			rewards: [{
+				id: "4ADD9E8A06483565"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "63824D62A98C8DA3"
+				item: "youkaishomecoming:tuscan_salmon"
+				type: "item"
+			}]
+			x: -10.0d
+			y: 0.0d
+		}
+		{
+			id: "71BE2956C0F20693"
+			rewards: [{
+				id: "3E3DF18434CEF696"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "34BD6D16CE04C6D5"
+				item: "youkaishomecoming:lions_head"
+				type: "item"
+			}]
+			x: -9.0d
+			y: 0.0d
+		}
+		{
+			id: "0575AEB418F898E8"
+			rewards: [{
+				id: "2239ADD8A5BF0991"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "68673569F5625AF8"
+				item: "youkaishomecoming:mapo_tofu"
+				type: "item"
+			}]
+			x: -8.0d
+			y: 0.0d
+		}
+		{
+			id: "24030DAAD7CE6377"
+			rewards: [{
+				id: "59C1F499B0AB7C46"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "1096D00F8F5B74F7"
+				item: "youkaishomecoming:udumbara_cake"
+				type: "item"
+			}]
+			x: -7.0d
+			y: 0.0d
+		}
+		{
+			id: "28FFB6CC5B50A47D"
+			rewards: [{
+				id: "1027237FC863C5E7"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0319CCFF18514791"
+				item: "youkaishomecoming:bowl_of_heart_throbbing_surprise"
+				type: "item"
+			}]
+			x: -6.0d
+			y: 0.0d
+		}
+		{
+			id: "4193B1ED75662D57"
+			rewards: [{
+				id: "246D7627A45534C2"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0960212D1F8262C5"
+				item: "youkaishomecoming:mead"
+				type: "item"
+			}]
+			x: -6.0d
+			y: -8.0d
+		}
+		{
+			id: "19DA31AAAF25FE21"
+			rewards: [{
+				id: "2A760D10B38ED223"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0FC87AA0C76E1224"
+				item: "youkaishomecoming:mio"
+				type: "item"
+			}]
+			x: -7.0d
+			y: -8.0d
+		}
+		{
+			dependencies: ["6D03623ED8355117"]
+			id: "5E6D3AE3634EF819"
+			rewards: [{
+				id: "3698A6B13790169E"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "45305130A5938944"
+				item: "youkaishomecoming:seven_colored_yokan"
+				type: "item"
+			}]
+			x: -8.0d
+			y: -8.0d
+		}
+		{
+			id: "14D50FB8F5A94028"
+			rewards: [{
+				id: "0FE345718288C5CB"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "2D06D9128A0B3D95"
+				item: "youkaishomecoming:tofu_burger"
+				type: "item"
+			}]
+			x: -9.0d
+			y: -8.0d
+		}
+		{
+			id: "6D96D7FC33A05A64"
+			rewards: [{
+				id: "7D7B354AF325A7E2"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "601BC4F66D40965D"
+				item: "youkaishomecoming:sauce_grilled_fish"
+				type: "item"
+			}]
+			x: -11.0d
+			y: -8.0d
+		}
+		{
+			id: "3C1B58B96CE80984"
+			rewards: [{
+				id: "1C06C5B9A575398A"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "3BD1BFBCB7096026"
+				item: "youkaishomecoming:pastitsio"
+				type: "item"
+			}]
+			x: -12.0d
+			y: -8.0d
+		}
+		{
+			id: "70681E6B0F72BAF0"
+			rewards: [{
+				id: "228379B18A845F2C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "689CB87D84962DD6"
+				item: "youkaishomecoming:stinky_tofu"
+				type: "item"
+			}]
+			x: -10.0d
+			y: -8.0d
+		}
+		{
+			id: "4EEE47FAD8728E8B"
+			rewards: [{
+				id: "747D1FA6393F0C6C"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "092E0E658C07FAF3"
+				item: "youkaishomecoming:imitation_bear_paw"
+				type: "item"
+			}]
+			x: -13.0d
+			y: -8.0d
+		}
+		{
+			id: "6FA1954B2B02C293"
+			rewards: [{
+				id: "1BAF021F803C91F8"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "32E6FA25C54DEB0A"
+				item: "youkaishomecoming:dried_fish"
+				type: "item"
+			}]
+			x: -14.0d
+			y: -8.0d
+		}
+		{
+			id: "527EAEF74E2D73F8"
+			rewards: [{
+				id: "582606DA7C26AB49"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "72C6DF271DFCE26E"
+				item: "youkaishomecoming:bamboo_mizuyokan"
+				type: "item"
+			}]
+			x: -15.0d
+			y: -8.0d
+		}
+		{
+			id: "296CBC5076242FAF"
+			rewards: [{
+				id: "2F679A2D98421CCB"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "28687C160CD75B56"
+				item: "youkaishomecoming:matcha_mochi"
+				type: "item"
+			}]
+			x: -14.5d
+			y: -5.0d
+		}
+		{
+			id: "0CB94FCB92F943E4"
+			rewards: [{
+				id: "0689B2342C051BE7"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0DC0702C6031293C"
+				item: "youkaishomecoming:yakumo_inari"
+				type: "item"
+			}]
+			x: -15.0d
+			y: -4.0d
+		}
+		{
+			id: "6265509BB19FB7A2"
+			rewards: [{
+				id: "705F63A6975474C1"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "226964E76D06D421"
+				item: "youkaishomecoming:doughnut"
+				type: "item"
+			}]
+			x: -14.5d
+			y: -3.0d
+		}
+		{
+			id: "39314E1BAD1773DC"
+			rewards: [{
+				id: "295F8B798C8EF2FD"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "398318DF19405F4D"
+				item: "youkaishomecoming:sakura_mochi"
+				type: "item"
+			}]
+			x: -6.5d
+			y: -5.0d
+		}
+		{
+			id: "3EE928557C83E7AC"
+			rewards: [{
+				id: "024395801D56997E"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "5A192C7FB3CED93F"
+				item: "youkaishomecoming:oyaki"
+				type: "item"
+			}]
+			x: -6.0d
+			y: -4.0d
+		}
+		{
+			id: "40CF9A3657B2F006"
+			rewards: [{
+				id: "7C55866EFD3CF6FD"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "482D0333676A3D74"
+				item: "youkaishomecoming:fairy_candy"
+				type: "item"
+			}]
+			x: -6.5d
+			y: -3.0d
+		}
+		{
+			id: "28FB60B98C85C327"
+			rewards: [{
+				id: "2487899793572C2A"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "09EBFA620DD857BA"
+				item: "youkaishomecoming:koishi_mousse"
+				type: "item"
+			}]
+			x: -14.0d
+			y: -4.0d
+		}
+		{
+			id: "6E7ABBD9DEBABFED"
+			rewards: [{
+				id: "0EF668C30F4A9C5B"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "6DFC43A6E7F5349D"
+				item: "youkaishomecoming:bun"
+				type: "item"
+			}]
+			x: -7.0d
+			y: -4.0d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: [
+				"在雪原和雪滩的冰屋生成，在使用物理，魔法，爆炸等伤害击杀琪露诺后，有一定概率随机召唤月下三妖精（桑尼米尔克，斯塔萨菲雅，露娜切露德）中的任意一个；使用爆炸，弹幕，窒息伤害击杀则不会召唤。当玩家身上具有半妖怪化/妖怪化/妖精化效果时，可以使用冻青蛙进行交易，获得琪露诺的发带。"
+				"不许日傻子！"
+			]
+			id: "4BA55B9246B59BB0"
+			rewards: [
+				{
+					count: 4
+					id: "179480FCB39EED18"
+					item: "youkaishomecoming:frozen_frog_cold"
+					type: "item"
+				}
+				{
+					count: 4
+					id: "562E908ED3BF3F88"
+					item: "youkaishomecoming:frozen_frog_warm"
+					type: "item"
+				}
+				{
+					count: 4
+					id: "38A3E63F70FC36A4"
+					item: "youkaishomecoming:frozen_frog_temperate"
+					type: "item"
+				}
+			]
+			subtitle: "冰之妖精——琪露诺"
+			tasks: [{
+				id: "52DE25C7D6447CF1"
+				item: "youkaishomecoming:fairy_ice_crystal"
+				type: "item"
+			}]
+			title: "寻找并击败琪露诺"
+			x: -0.5d
+			y: 2.0d
+		}
+		{
+			dependencies: ["4BA55B9246B59BB0"]
+			description: [
+				"琪露诺的体温很低，一直在释放冷气的她周围总是很寒冷。她接触的东西能瞬间变成冰，比普通的妖精更危险，但对火把的火之类热而不可触摸的东西很弱。"
+				"铃仙认为琪露诺制冷是通过抽走周围的热量，所以体内会很热。"
+				"琪露诺声称自己冻青蛙是结冰的修行"
+				"作为妖精是不会死的。"
+				"但四季映姬·夜摩仙那度称妖精干了太多超出自己领域的事情、惹的麻烦有点太多的话，也有可能受到依靠自然之力所无法治愈的伤害进而死亡。"
+			]
+			id: "63FE9D7AE0448D48"
+			rewards: [{
+				count: 16
+				id: "529460AD18FCFDF7"
+				item: "youkaishomecoming:light_blue_star_danmaku"
+				type: "item"
+			}]
+			subtitle: "不许日傻子！"
+			tasks: [{
+				id: "0A56EE1287CC9077"
+				item: {
+					Count: 1
+					ForgeCaps: {
+						"lhmiracleroad:punishment_cap": {
+							attribute: {
+								heavy: {
+									Amount: 5.0d
+									Name: ""
+									Operation: 0
+									UUID: [I;
+										-283301197
+										1987399461
+										-1404689060
+										975168038
+									]
+								}
+							}
+							heavy: 5.0d
+							recordPunishmentAttributeModifier: { }
+						}
+					}
+					id: "youkaishomecoming:cirno_hairband"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: -0.5d
+			y: 3.0d
+		}
+		{
+			id: "79A351751921110A"
+			rewards: [{
+				id: "6F973E3FA21642AC"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "1209259BAF0B9CF1"
+				item: "youkaishomecoming:higi_doughnut"
+				type: "item"
+			}]
+			x: -13.5d
+			y: -3.0d
+		}
+		{
+			id: "25292725C4431CA8"
+			rewards: [{
+				id: "335DF474049D74FE"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "1833118F9BA9B394"
+				item: "youkaishomecoming:higi_chocolate"
+				type: "item"
+			}]
+			x: -7.5d
+			y: -3.0d
+		}
+		{
+			dependencies: [
+				"7C7AD7A8256D88FF"
+				"4259495BABBC4C4A"
+				"06B0603442A01001"
+				"32EB47B8B6E5B980"
+				"1F916CB0B69E0D97"
+				"1E3888E9C2757FDD"
+				"43FBB319A5688593"
+				"54A251E5FF2B2056"
+			]
+			description: ["您真的做到了，退治了所有的妖精们，请您收下这些奖励"]
+			id: "09724D91DB753142"
+			rewards: [
+				{
+					command: "/lh_miracle_road points add @p 45"
+					elevate_perms: true
+					icon: "tetra:pristine_diamond"
+					id: "2870820EA3AFB89B"
+					title: "技能点数45"
+					type: "command"
+				}
+				{
+					count: 5
+					id: "31710888A2C81F7D"
+					item: "bountyhunter:silver_coins"
+					type: "item"
+				}
+				{
+					count: 200
+					id: "752CDA4D9790D47D"
+					item: "whimsy:goldcoin"
+					type: "item"
+				}
+				{
+					id: "6DECFCE1668DDBA3"
+					item: "youkaishomecoming:flesh_feast"
+					type: "item"
+				}
+				{
+					count: 32
+					id: "2FC7234502B3B275"
+					item: "youkaishomecoming:udumbara_flower"
+					type: "item"
+				}
+			]
+			shape: "heart"
+			subtitle: "你应该去应聘一个巫女的职业"
+			tasks: [{
+				id: "7B6CCCE6A33DD160"
+				type: "checkmark"
+			}]
+			title: "完全退治"
+			x: -0.5d
+			y: 5.5d
+		}
+		{
+			id: "5BE7E2B745B11DF6"
+			rewards: [{
+				id: "552DDA0E11684294"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "4D2AD45C11BC2A04"
+				item: "youkaishomecoming:hakutsuru"
+				type: "item"
+			}]
+			x: -8.5d
+			y: -3.0d
+		}
+		{
+			id: "696FA630EC8BF24D"
+			rewards: [{
+				id: "1300819DFEC3E23B"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "40652233E41A3A35"
+				item: "youkaishomecoming:cold_tofu"
+				type: "item"
+			}]
+			x: -10.5d
+			y: -5.0d
+		}
+		{
+			id: "0826B04AF9726EFC"
+			rewards: [{
+				id: "73BFA4D6060C0B0B"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "24D5CF31FB1129F2"
+				item: "youkaishomecoming:kappa_village"
+				type: "item"
+			}]
+			x: -8.0d
+			y: -4.0d
+		}
+		{
+			id: "151B052403044171"
+			rewards: [{
+				id: "679038146240D0BB"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "5398DE3731FE0070"
+				item: "youkaishomecoming:kiku"
+				type: "item"
+			}]
+			x: -13.0d
+			y: -4.0d
+		}
+		{
+			id: "2615D6D9CD2E2161"
+			rewards: [{
+				id: "5E937053AF92153B"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "4264F8096338BCE3"
+				item: "youkaishomecoming:scholar_ginkgo"
+				type: "item"
+			}]
+			x: -7.5d
+			y: -5.0d
+		}
+		{
+			id: "04855B834DAA6137"
+			rewards: [{
+				id: "30E7EB80CEA0B239"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "6FE9F263AB96546F"
+				item: "youkaishomecoming:tomato_sauce_cod"
+				type: "item"
+			}]
+			x: -13.5d
+			y: -5.0d
+		}
+		{
+			id: "2D2C238312D6896C"
+			rewards: [{
+				id: "05971D84FC977E7E"
+				item: "youkaishomecoming:white_bubble_danmaku"
+				type: "item"
+			}]
+			tasks: [{
+				id: "5D6682D40A765F32"
+				item: "youkaishomecoming:suigei"
+				type: "item"
+			}]
+			x: -12.5d
+			y: -3.0d
+		}
+		{
+			description: ["在沼泽地会刷新野生幻昙华"]
+			id: "6035CB4A961473A6"
+			subtitle: "寻找种子"
+			tasks: [{
+				id: "64AB20846261C374"
+				item: "youkaishomecoming:udumbara_seeds"
+				type: "item"
+			}]
+			x: -6.0d
+			y: -10.5d
+		}
+		{
+			dependencies: ["6035CB4A961473A6"]
+			description: [
+				"左键破坏或右键收获开花的幻昙华作物后获得。"
+				""
+				"幻昙华只在满月的夜晚下开花（非满月的夜晚下，最高生长到成熟前一级阶段），天亮后会逐渐枯萎（缩回地里去，逐渐变为最低一级生长阶段）。"
+				""
+				"使用非透明方块遮挡幻昙花上方即可暂停幻昙花的枯萎进度。"
+				""
+				"使用幻月灯即可加速幻昙花的生长进程。"
+				""
+				"开花10秒后就会凋谢，请尽快采摘！"
+			]
+			id: "6D03623ED8355117"
+			subtitle: "艰难的等待"
+			tasks: [{
+				advancement: "youkaishomecoming:main/udumbara_flower"
+				criterion: ""
+				id: "3DBE61AA389EDEE2"
+				type: "advancement"
+			}]
+			x: -8.0d
+			y: -10.5d
+		}
+		{
+			dependencies: ["6D03623ED8355117"]
+			description: ["幻月灯会让幻昙华生长加快，同时会让幻昙华每个晚上都能长大"]
+			id: "4BCF8346D78CB8C5"
+			subtitle: "自动化"
+			tasks: [{
+				id: "315BE4118592DF20"
+				item: "youkaishomecoming:moon_lantern"
+				type: "item"
+			}]
+			x: -10.0d
+			y: -10.5d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: [
+				"灵梦是位于幻想乡内的神社——博丽神社的现任巫女。"
+				"她平日居住在博丽神社中，在有工作或异变发生时也会出现在幻想乡内的各个地方乃至幻想乡外的世界中。"
+				""
+				"作为博丽巫女，她以解决异变为主要工作内容，以降伏妖怪等敌人为主。此外，她拥有丰富的与妖怪相关的知识，作为这方面的专家，她也会帮助解决一些与妖怪相关的问题，而非像普通的巫女一样单纯地侍奉神明或经营神社，甚至很少发挥巫女该有的作用。"
+				""
+				"巫女是灵梦天生的工作，灵梦就算解决了异变也没有报酬。"
+				"没有异变的时候，灵梦则一般会边注视着幻想乡的天空边喝着茶水，这就是她每日的习惯。"
+				"由于博丽神社所在的位置距离幻想乡内人类的聚集地人类村落比较远，在新雪上走需要一个小时左右，加上路途中有着险恶的妖怪兽道和上坡路，因此参拜客不多。"
+				"灵梦经常会想出各种手段以吸引参拜客，但是常常以失败告终。"
+				"尽管解决异变本身会为灵梦带来收入，但是由于缺乏赛钱，以及灵梦本身的贪财，加上灵梦偶尔为了招揽参拜客而不顾客人的安危，为了钱财不择手段的无节操形象。然而，她的贪财并非沾染俗气，而是单纯、忠于欲望的表现。"
+			]
+			id: "7FFF9660D0A4718C"
+			rewards: [{
+				count: 16
+				id: "21BB234BBBF4DFD6"
+				item: "youkaishomecoming:red_laser"
+				type: "item"
+			}]
+			subtitle: "乐园的巫女"
+			tasks: [{
+				id: "28EBBEE039D359A2"
+				title: "灵梦"
+				type: "checkmark"
+			}]
+			title: "召唤灵梦"
+			x: -2.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: [
+				"魔理沙经营着位于魔法森林内的“雾雨魔法店”，她的家雾雨邸就是店铺。"
+				"她同时也居住在雾雨邸，在有工作或异变发生时则会出现在幻想乡内的各个地方乃至幻想乡外的世界中。"
+				"由于魔法店的位置，找到这家店十分困难。"
+				""
+				"她平日里埋头于魔法研究，也经常出入博丽神社。尽管经常出门，却自认为是个家里蹲。"
+				"她比较怕冷。"
+				"她有收集癖，且在年年加重。"
+				"她经常小偷小摸。"
+				""
+				"她会使用魔法扫帚、迷你八卦炉、自制魔导书等等道具。"
+				""
+				"魔法扫帚是她自作主张地认为对于魔法使来说是必须的乘坐物。"
+				"迷你八卦炉是她最大的武器，同时也是她进行魔法实验和料理的必需品。"
+			]
+			id: "68CCD6B0452EA1FC"
+			rewards: [{
+				count: 16
+				id: "4EA19C3A0199A9A7"
+				item: "youkaishomecoming:gray_laser"
+				type: "item"
+			}]
+			subtitle: "普通的魔法使"
+			tasks: [{
+				id: "668A1A86221822DD"
+				title: "魔理沙"
+				type: "checkmark"
+			}]
+			title: "召唤魔理沙"
+			x: 1.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: [
+				"蕾米莉亚居住在红魔馆中。"
+				"作为吸血鬼，她一般在夜晚活动，散步、赏花或者开宴会。"
+				"而在白天，她一般会睡觉，但偶尔会打着阳伞出门。"
+				"她讨厌雨天和晴天，这样的天气会阻碍她的出行。"
+				"她害怕日光，无法渡过流淌着的水。"
+				"她喜欢喝红茶、吃纳豆，讨厌大蒜，沙丁鱼头之类，不过不怕十字架。接触炒豆会有被火烧的感觉。"
+				"她似乎不吃幻想乡的人类。"
+				"她喜欢谈论残忍血腥的东西。"
+				"她以观看别人对自家门卫红美铃发起的挑战赛为乐。"
+			]
+			id: "79D10ED6343B3F14"
+			rewards: [{
+				count: 16
+				id: "0ECDE3D1B5EA685F"
+				item: "youkaishomecoming:yellow_laser"
+				type: "item"
+			}]
+			subtitle: "红魔馆的主人"
+			tasks: [{
+				id: "28601D062325D75D"
+				item: "youkaishomecoming:scarlet_devil_cake"
+				type: "item"
+			}]
+			title: "召唤蕾米莉亚"
+			x: 1.0d
+			y: 3.0d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: [
+				"早苗是妖怪之山上守矢神社的风祝，负责去山麓的人类村落传教收集信仰。"
+				"在八坂神奈子命令下，开始去降伏妖怪，从一开始的没有经验、不习惯，渐渐变得习惯起来。"
+				"为了融入幻想乡的生活，早苗很快变得不被常识所束缚。"
+				"作为理科生，早苗憧憬着巨大机器人，梦想着坐上巨大人形机器人。"
+			]
+			id: "15A7885CF5BE2A59"
+			rewards: [{
+				count: 16
+				id: "6C42424850CC256C"
+				item: "youkaishomecoming:light_blue_laser"
+				type: "item"
+			}]
+			subtitle: "山上的新人神明"
+			tasks: [{
+				id: "019719D9BA72F328"
+				title: "东风谷早苗"
+				type: "checkmark"
+			}]
+			title: "召唤东方谷早苗"
+			x: -2.0d
+			y: 3.0d
+		}
+		{
+			dependencies: [
+				"36FC6BEE2D78B57D"
+				"4259495BABBC4C4A"
+				"1F916CB0B69E0D97"
+			]
+			description: [
+				"紫大部分时间都在幻想乡艮之境的住所中睡觉。"
+				""
+				"她一天要睡十二小时，只在傍晚到深夜这段时间活动，冬季还要冬眠。"
+				"在她睡觉期间，由她的式神八云蓝作为她的耳目，替她处理事务。"
+				"不过即使在冬眠期间，在遇到突发情况的时候她也会前去处理。"
+				"她极为神出鬼没，且容易被人疏远。"
+				"作为幻想乡的贤者，她管理着妖怪与生物进出幻想乡，并通过座敷童子监视着人类村落。"
+			]
+			id: "7587B828F2651E6F"
+			rewards: [
+				{
+					count: 16
+					id: "13BB3CC9EB7F8E4E"
+					item: "youkaishomecoming:purple_laser"
+					type: "item"
+				}
+				{
+					count: 16
+					id: "43129673856400D1"
+					item: "youkaishomecoming:magenta_laser"
+					type: "item"
+				}
+				{
+					count: 16
+					id: "6CE900C775D52706"
+					item: "youkaishomecoming:pink_laser"
+					type: "item"
+				}
+			]
+			subtitle: "境界的妖怪"
+			tasks: [{
+				id: "35953B404473B491"
+				title: "召唤八云紫"
+				type: "checkmark"
+			}]
+			x: -0.5d
+			y: 4.0d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: [
+				"她只会于深夜出没，在黑暗的夜道和无人的森林用歌声迷惑人类使人迷路[史纪]，进而袭击被迷惑的人。"
+				"在白天她则往往隐藏起来。"
+				"她可能是文盲。"
+				""
+				"不过，在讲述雀酒的制作传说时，她曾经拿着一本书对着看才将传说的后半部分讲完。"
+				"她在兽道摆摊开烤八目鳗店，将八目鳗卖给被自己变成雀盲眼的人。最开始她用挂着红灯笼的移动货摊，会混入鳗鱼、泥鳅和解除施加的夜盲症来骗人。"
+				"博丽神社开始举行各类祭典后，她也常常会在活动时去神社开烧烤摊。"
+				"她一天到晚用鸟头唱歌，歌声即使在白天也没有停息。"
+				"她的歌声意外地浮华，拥有一种很不像妖怪之曲的优秀拍调，因此受到年轻人欢迎。"
+				"在“鸟兽伎乐”成立后，她会和幽谷响子一起在深夜定期举办游击演唱会，穿着奇特的服装边甩着头发边唱歌，发出只能让人理解为是噪音的充满杂音的爆音，唱传递性很强的歌词与使用绝大音量的音乐，因此被很多人抗议。"
+			]
+			id: "7B57AC1DD434DEF9"
+			rewards: [{
+				count: 16
+				id: "660B10E660937D71"
+				item: "youkaishomecoming:white_laser"
+				type: "item"
+			}]
+			subtitle: "夜雀妖怪"
+			tasks: [{
+				id: "499C9C93A55C24FD"
+				item: "youkaishomecoming:raw_lamprey"
+				type: "item"
+			}]
+			title: "召唤米斯蒂亚·罗蕾拉"
+			x: -3.0d
+			y: 2.0d
+		}
+		{
+			dependencies: ["36FC6BEE2D78B57D"]
+			description: [
+				"皮丝最初居住在地狱。"
+				"在绀珠传期间她被带到月面的静海，在静海与其他地狱的妖精玩耍。"
+				"在绀珠传之后她被派往幻想乡居住，不久选择了博丽神社的地板下作为居所。"
+				"她在与光之三妖精熟识后经常与她们一起行动，进行恶作剧等活动。"
+			]
+			id: "73D6A550D082763A"
+			rewards: [{
+				count: 16
+				id: "4E4F1FE43E43134D"
+				item: "youkaishomecoming:lime_laser"
+				type: "item"
+			}]
+			subtitle: "地狱的妖精"
+			tasks: [{
+				id: "7E87E340EC3D9287"
+				title: "召唤克莱恩皮斯"
+				type: "checkmark"
+			}]
+			x: 2.0d
+			y: 2.0d
+		}
+		{
+			dependencies: ["41D6A99207E82F9A"]
+			description: [
+				"露米娅一般行动时用黑暗包裹着自己，因此她看不见外界，外界也看不见她，常常因为这样而自己撞到树上。"
+				"她讨厌阳光，因为对阳光不适；但月光就没有问题，因而在新月的夜晚常常能遇见没有展开黑暗的露米娅。"
+			]
+			id: "27EE5FAFCA3F028D"
+			subtitle: "宵暗的妖怪"
+			tasks: [{
+				id: "585AABF0BFFB457B"
+				title: "露米娅"
+				type: "checkmark"
+			}]
+			x: -2.0d
+			y: -2.5d
+		}
+	]
+	title: "妖怪们的归家"
+}

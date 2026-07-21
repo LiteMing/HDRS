@@ -1,0 +1,531 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "5B80527F8C35B981"
+	group: ""
+	hide_quest_until_deps_visible: true
+	icon: {
+		Count: 1
+		id: "youkaishomecoming:donation_box"
+		tag: {
+			BlockEntityTag: {
+				ForgeCaps: { }
+				auto-serial: {
+					donations: { }
+					lastPlayer: {
+						_null: 1b
+					}
+				}
+				id: "youkaishomecoming:donation_box"
+			}
+			display: {
+				Lore: ["\"(+NBT)\""]
+			}
+		}
+	}
+	id: "5B80527F8C35B981"
+	order_index: 0
+	quest_links: [ ]
+	quests: [
+		{
+			dependencies: ["50CC60C32D89BE1D"]
+			icon: "touhou_little_maid:shrine"
+			id: "24E0CC7DB27B2E5F"
+			rewards: [
+				{
+					auto: "invisible"
+					command: "/immersivemessages send @s 5 奇怪的感觉，之前的生物都无法对话了？"
+					elevate_perms: true
+					id: "37DCF747B2297BED"
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamestage add @p b"
+					elevate_perms: true
+					id: "207DEAE17FF18D46"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/effect give @p minecraft:darkness 5"
+					elevate_perms: true
+					id: "40415D3CFBEAB712"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/effect give @p youkaishomecoming:youkaified 1"
+					elevate_perms: true
+					id: "0C206FA9327AABDD"
+					silent: true
+					type: "command"
+				}
+			]
+			tasks: [{
+				id: "7802834D9D6ACCAE"
+				structure: "youkaishomecoming:hakurei_shrine"
+				title: "到达神社"
+				type: "structure"
+			}]
+			x: 1.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["50CC60C32D89BE1D"]
+			description: [
+				"AI对话为可选内容，若未开启ai对话，请无视这部分设定"
+				"&2（目前整合包进度和个人技术力所限，修改了原本的模组内置提示词，玩家需要开启并进行两到三次对话才可正常继续对话）"
+			]
+			id: "58729EFF8D834815"
+			subtitle: "点开生物头上的互动聊天框，似乎这样我就可以与他们沟通了"
+			tasks: [
+				{
+					id: "5E4F251A10643CC7"
+					observe_type: 5
+					optional_task: true
+					timer: 0L
+					to_observe: "任何生物"
+					type: "observation"
+				}
+				{
+					id: "399E4082BA1BA893"
+					title: "确认能够与生物对话后，点此确认完成"
+					type: "checkmark"
+				}
+			]
+			title: "生物们能与我沟通了？发生了什么？"
+			x: -3.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["58729EFF8D834815"]
+			hide_dependency_lines: true
+			hide_dependent_lines: true
+			id: "3DBA40CCD3606A33"
+			subtitle: "出现在“附近”“樱花山丘”的“神社”吗？似乎需要我前去调查一番。"
+			tasks: [{
+				id: "0A18C7F0F7740534"
+				title: "知道“神社”概念后确认此任务完成"
+				type: "checkmark"
+			}]
+			title: "问一问这些生物发生什么事情了"
+			x: -2.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["3DBA40CCD3606A33"]
+			id: "098BADA952B4A154"
+			subtitle: "对话中让生物领路似乎可以让它们带我走向未知的地方\\n（然而就结果来看，去向目的地是随机的）"
+			tasks: [{
+				id: "61E62DE47E5C50D7"
+				title: "让它们领路看看？"
+				type: "checkmark"
+			}]
+			x: -1.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["3DBA40CCD3606A33"]
+			description: ["&8（如果距离过远请在左侧的调试栏目里找到并使用传送任务）"]
+			hide_until_deps_visible: true
+			id: "75BCF7E21FC3B44E"
+			rewards: [{
+				command: "/execute run locate structure youkaishomecoming:hakurei_shrine"
+				elevate_perms: true
+				id: "114277632A6CB5A3"
+				type: "command"
+			}]
+			subtitle: "指令的力量还有残余，不如试一试定位到神社在哪"
+			tasks: [{
+				id: "591E60CA3116D51A"
+				points: false
+				type: "xp"
+				value: 1L
+			}]
+			title: "也许可以感应到神社的位置？"
+			x: -0.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["222A467478BE7807"]
+			hide_until_deps_visible: true
+			id: "2D716F2E558ECCD5"
+			subtitle: "放入赛钱箱8个金锭或者绿宝石应该就没问题了，希望之前的行为没有触怒神明"
+			tasks: [{
+				count: 8L
+				id: "3BE9747C92FA0DDB"
+				item: { Count: 8, id: "minecraft:gold_ingot" }
+				type: "item"
+			}]
+			title: "于心有愧，还是给神社的赛钱箱放一些钱吧"
+			x: 3.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["24E0CC7DB27B2E5F"]
+			hide_until_deps_visible: false
+			id: "222A467478BE7807"
+			invisible: true
+			subtitle: "怎么能管不住自己的手呢？"
+			tasks: [
+				{
+					id: "6DC3448C1D6C6262"
+					item: "farmersdelight:kelp_roll_slice"
+					optional_task: true
+					type: "item"
+				}
+				{
+					id: "7D2849A292E5228B"
+					item: "youkaishomecoming:soybean_bag"
+					optional_task: true
+					type: "item"
+				}
+				{
+					id: "5346E13CA88AFEAE"
+					item: "farmersdelight:rice_bag"
+					optional_task: true
+					type: "item"
+				}
+			]
+			title: "顺走了？"
+			x: 2.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["24E0CC7DB27B2E5F"]
+			description: ["&4进入到对话互动环境，creaturechat模组提供的效果，结合魔改，需要玩家手动确认进度来更新提示词，\\n当你确认在这段对话里获得了应当获得的信息时，确认完成对话任务以开启下一段对话。（目前进度所限，修改了原本的模组内置提示词，玩家需要开启并进行两到三次对话才可正常继续对话）"]
+			id: "58DB55ED8893544B"
+			rewards: [
+				{
+					auto: "invisible"
+					command: "/tellraw @p {\"text\":\"内心的声音: 之前的生物都没有了互动对话框，似乎现在只能和这个“博丽灵梦”对话了，或许我该问问她是谁、从哪儿来的\",\"color\":\"gray\",\"italic\":true}"
+					elevate_perms: true
+					id: "7871EDF8E3C82299"
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamestage add @p c"
+					elevate_perms: true
+					id: "57DD278D44C879B3"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "gamestage add @p c1"
+					elevate_perms: true
+					id: "0FC03232F98AA2CF"
+					silent: true
+					type: "command"
+				}
+			]
+			subtitle: "这是座名为youkaishomecoming:hakurei_shrine的“神社”结构，这种地方应当有人掌管的样子。如果没找到人的话试试投入金锭或者绿宝石给赛钱箱吧，尽管不知道这座神社供奉了什么神明。"
+			tasks: [{
+				id: "2AFF22D9FE6A8E24"
+				observe_type: 5
+				timer: 0L
+				to_observe: "youkaishomecoming:shrine_maiden"
+				type: "observation"
+			}]
+			title: "你是谁"
+			x: 4.5d
+			y: -0.5d
+		}
+		{
+			hide_dependent_lines: true
+			icon: "kubejs:touhou_return_to_overworld"
+			id: "50CC60C32D89BE1D"
+			subtitle: "欢迎来到归家之梦的世界（DEMO）(暂时禁用了ai对话相关设定) 目前的任务线暂时只针对单人游玩，多人游玩请务必让主机之外的玩家加入主机的FTB Team而不是自行点击开启任务线"
+			tasks: [{
+				id: "5653C2BBC7156608"
+				title: "开始游戏？"
+				type: "checkmark"
+			}]
+			x: 0.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["7AE94B0532279847"]
+			id: "7B4D7393A1593F94"
+			rewards: [
+				{
+					command: "/tellraw @p {\"text\":\"作者的话：整合包DEMO展示到此结束，敬请期待正式版本，可以先关注我的B站账号https://space.bilibili.com/676508427,或者加入妖怪们的归家模组群610330244，我会实时分享开发动态\",\"color\":\"green\",\"italic\":true}"
+					id: "4E57EE63319EBF03"
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamestage add @p c2"
+					elevate_perms: true
+					id: "0785AE4907FFC0EC"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamephase add @p openworld"
+					elevate_perms: true
+					id: "1B2AB8DFD0A8B792"
+					silent: true
+					type: "command"
+				}
+			]
+			subtitle: "确认后开放下界和末地，开放全部可兑换项目"
+			tasks: [{
+				id: "12BD318AA9106874"
+				title: "通过交谈了解到灵梦的身份与来历后确认完成此项"
+				type: "checkmark"
+			}]
+			title: "获取并投喂灵梦15种妖怪们的归家模组的食物以开始下一部分主线剧情"
+			x: 7.5d
+			y: -0.5d
+		}
+		{
+			id: "43E343F8035F503D"
+			invisible: true
+			tasks: [{
+				id: "54404A268E39D3E1"
+				observe_type: 0
+				timer: 0L
+				title: "由于不明的空间操纵能力，我似乎无法进入地狱与末地维度"
+				to_observe: "minecraft:nether_portal"
+				type: "observation"
+			}]
+			x: -3.5d
+			y: -2.0d
+		}
+		{
+			dependencies: [
+				"3B3C15D9C8A9C4B9"
+				"083D5AA4EF044022"
+				"2C6C8F4132C36E73"
+				"7F96DB20DF298105"
+				"21221A4B498BDFF8"
+				"0435030F59961CC8"
+				"2CC3FF32D63A48CE"
+				"1C06445ACDE4D799"
+				"346EA57038204A03"
+				"03040DDA5282E9A8"
+				"1FD655897ACF7E40"
+				"136257391B880703"
+				"31A16E0C1013FB3C"
+				"6434F1102E9075B2"
+				"7930E187C8AE9EF3"
+				"23D59F68FBB5F4CA"
+				"0D710BE8C7227C5B"
+				"209C9413AC2BC24C"
+				"4A0FC8C4F81BE050"
+				"4BEEC30F583BC4BC"
+				"3EF4FD3DB7EF3883"
+				"41D1D17DA7CC576E"
+				"7E0D785986BA80A4"
+				"11FC9736EE051DFB"
+				"3E380F1D7A13DB96"
+				"0C44FC0410D84387"
+				"5BA519C1A7BF3396"
+				"6C2F347F6641C43C"
+				"2947D7B02E7DBA98"
+				"6C307B0411EA41EF"
+				"6A0FE0CD3979476F"
+				"389A7FBE168A02D1"
+				"56878569E8F91CC2"
+				"2917CB6DAA2BE86A"
+				"7988AAB5722FE5A9"
+				"13ED1F89CB78F045"
+				"36570518A742E83E"
+				"3E6947BE0C378DE8"
+				"7088506526BD6763"
+				"506F863AB826AFC3"
+				"62A2B7023E61E6BD"
+				"2D651A39B5E780DC"
+				"5478A6B66D357E87"
+				"20BF2DCB9D291DB5"
+				"51366AA09C5CF838"
+				"637F156035DC28E7"
+				"3B088266007A9797"
+				"346B49297B819473"
+				"57DDD081E027B793"
+				"19457FDDE0E61F17"
+				"304AA71B61CD00B7"
+				"7CEA267EF14C28E5"
+				"67724DCA5F677F4C"
+				"2A263A58144A6DEF"
+				"763FBD4B26C94C49"
+				"6E2BB7F5A432D7BB"
+				"36E7FBB920E40145"
+				"6B867E123F1EB7DF"
+				"3CD0A09BBD2C99E0"
+				"24EBFD8CEE7BF25A"
+				"616F5D6B9174A1F1"
+				"39B6C3C31EB14B63"
+				"6F9E0B6C69AD452B"
+				"2D1A6F50F98E0FF0"
+				"4A8FE7BF03155173"
+				"4F7FF2268F0893FD"
+				"5573A0F074C5D7FF"
+				"576898D8EBF55FBC"
+				"0B90B203D0393730"
+				"28B477435FC04863"
+				"4E7FBC63D722B14C"
+				"3953FE9C70EC9626"
+				"43571EDBE2B0ED0D"
+				"780B63EE1733941F"
+				"607743954B0C0507"
+				"53E29508723B1C2C"
+				"7C1E18EA5B4FA289"
+				"338788E5E89DF9D2"
+				"34D3088022763CB6"
+				"12A9BD397502E789"
+				"594C6B48931D6264"
+				"6C93AB11B8D29762"
+				"176AFB47B78583F9"
+				"1F2FAB6B29A1A46B"
+				"11D7E3BE0EB02C18"
+				"6B4B2E40F5317838"
+				"78BC9C2E4E379230"
+				"5D953FD7852436E4"
+			]
+			hide_dependency_lines: true
+			hide_details_until_startable: true
+			id: "0E033997175352B7"
+			min_required_dependencies: 5
+			rewards: [{
+				auto: "enabled"
+				id: "169D59BF20C0EC38"
+				tags: [
+					"dialogue"
+					"9999"
+				]
+				title: "对话其二"
+				type: "custom"
+			}]
+			subtitle: "请注意，在投喂之前可以拿着食物询问灵梦的评价，也可以在灵梦暂时吃不下的情况右键向灵梦展示食物。（目前直接拿单份食物投喂会丢失灵梦的评价环节，后续可能会通过脚本修复）"
+			tasks: [
+				{
+					id: "1325B16CA09C3636"
+					title: "获得5种以上食物解锁，记得投喂给灵梦"
+					type: "checkmark"
+				}
+				{
+					count: 16L
+					id: "47AE622D7258F75D"
+					item: "arcadiandream:star_item"
+					type: "item"
+				}
+			]
+			title: "主线其一：获得5种以上食物解锁，记得投喂给灵梦，在此提交星点"
+			x: 6.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["58DB55ED8893544B"]
+			id: "43CCC467863A7171"
+			rewards: [{
+				auto: "no_toast"
+				id: "23AAE8E78C7252AF"
+				tags: [
+					"dialogue"
+					"1001"
+				]
+				title: "对话其一"
+				type: "custom"
+			}]
+			tasks: [{
+				id: "5BC6DFCD0439C2FC"
+				observe_type: 5
+				timer: 0L
+				to_observe: "youkaishomecoming:shrine_maiden"
+				type: "observation"
+			}]
+			title: "剧情对话1"
+			x: 5.5d
+			y: -0.5d
+		}
+		{
+			dependencies: ["50CC60C32D89BE1D"]
+			description: ["如果懂得使用FTB quest编辑模式，可以自行调整任务"]
+			disable_toast: true
+			id: "5E8E74294A835C7E"
+			rewards: [
+				{
+					auto: "invisible"
+					command: "/gamerule commandBlockOutput false"
+					elevate_perms: true
+					id: "1022B53B7EFE106C"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/creaturechat whitelist all"
+					elevate_perms: true
+					id: "1939AE38024CFD80"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamestage add @p a1"
+					elevate_perms: true
+					id: "41F0140A5DFB51F6"
+					silent: true
+					title: "初始story"
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamestage add @p a"
+					elevate_perms: true
+					id: "3411BA4842F7FB01"
+					silent: true
+					title: "初始creaturechat黑白名单"
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/immersivemessages send @s 5 奇怪，周围生物头上的气泡是什么，互动一下看看?(若未开启AI对话请忽视)"
+					elevate_perms: true
+					id: "54030E9C45CCD336"
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamerule keepInventory true"
+					elevate_perms: true
+					id: "5856EC9576E09DB5"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/gamerule mobGriefing false"
+					elevate_perms: true
+					id: "4AD28B73D4BF03AB"
+					silent: true
+					type: "command"
+				}
+				{
+					auto: "invisible"
+					command: "/immersivemessages popup @s 5 '序章' 奇怪的世界"
+					id: "6A2E5F156A68021E"
+					type: "command"
+				}
+			]
+			subtitle: "目前整合包处于完成度较低的阶段，bug和问题可能略多,当你遇到了什么问题的时候再来看看调试页面吧"
+			tasks: [{
+				advancement: "youkaishomecoming:main/welcome_to_youkais_homecoming"
+				criterion: ""
+				id: "7269FCD7C86918D0"
+				type: "advancement"
+			}]
+			title: "预设"
+			x: 0.5d
+			y: -1.5d
+		}
+	]
+	title: "初识"
+}

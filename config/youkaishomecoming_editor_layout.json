@@ -1,0 +1,71 @@
+{
+  "type": "split",
+  "horizontal": false,
+  "ratio": 0.7349173,
+  "first": {
+    "type": "split",
+    "horizontal": true,
+    "ratio": 0.6,
+    "first": {
+      "type": "group",
+      "panels": [
+        "viewport",
+        "help"
+      ],
+      "active": 0
+    },
+    "second": {
+      "type": "split",
+      "horizontal": false,
+      "ratio": 0.4,
+      "first": {
+        "type": "group",
+        "panels": [
+          "actions"
+        ],
+        "active": 0
+      },
+      "second": {
+        "type": "group",
+        "panels": [
+          "properties"
+        ],
+        "active": 0
+      }
+    }
+  },
+  "second": {
+    "type": "split",
+    "horizontal": true,
+    "ratio": 0.72,
+    "first": {
+      "type": "split",
+      "horizontal": true,
+      "ratio": 0.7,
+      "first": {
+        "type": "group",
+        "panels": [
+          "controls",
+          "magic_circle"
+        ],
+        "active": 0
+      },
+      "second": {
+        "type": "group",
+        "panels": [
+          "perf"
+        ],
+        "active": 0
+      }
+    },
+    "second": {
+      "type": "group",
+      "panels": [
+        "status",
+        "variables",
+        "raw_json"
+      ],
+      "active": 2
+    }
+  }
+}

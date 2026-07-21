@@ -1,0 +1,107 @@
+{
+  "floor": {},
+  "background": {
+    "structure_offset": "0,0,0"
+  },
+  "boundaries": [
+    {
+      "radius": 10.0,
+      "minY": 1.0,
+      "maxY": 6.0,
+      "cx": -2.176542434390285,
+      "cy": 1.0,
+      "cz": 13.810821289662272,
+      "type": "cylindrical"
+    },
+    {
+      "cz": -6.799073035712354,
+      "radius": 5.0,
+      "cx": 13.256733292670106,
+      "cy": 1.0,
+      "type": "spherical"
+    },
+    {
+      "children": [
+        {
+          "cz": -9.336527055944316,
+          "radius": 1.0,
+          "cx": -7.729852529097116,
+          "cy": 4.126779780572505,
+          "type": "spherical"
+        },
+        {
+          "cz": -9.336527055944316,
+          "radius": 1.0,
+          "cx": -6.729852529097116,
+          "cy": 4.126779780572505,
+          "type": "spherical"
+        }
+      ],
+      "mode": "SMOOTH_UNION",
+      "type": "composite"
+    },
+    {
+      "children": [
+        {
+          "cz": -14.786708320607431,
+          "radius": 1.0,
+          "cx": -6.037414774866193,
+          "cy": 3.0009610238134456,
+          "type": "spherical"
+        },
+        {
+          "cz": -14.786708320607431,
+          "radius": 1.0,
+          "cx": -5.037414774866193,
+          "cy": 3.0009610238134456,
+          "type": "spherical"
+        }
+      ],
+      "mode": "SMOOTH_UNION",
+      "type": "composite"
+    },
+    {
+      "children": [
+        {
+          "cz": -17.93087194673717,
+          "radius": 1.0,
+          "cx": -9.369087038707221,
+          "cy": 2.2570076118514066,
+          "type": "spherical"
+        },
+        {
+          "cz": -17.93087194673717,
+          "radius": 1.0,
+          "cx": 0.6309129612927791,
+          "cy": 2.2570076118514066,
+          "type": "spherical"
+        }
+      ],
+      "mode": "SMOOTH_UNION",
+      "type": "composite"
+    },
+    {
+      "children": [
+        {
+          "cz": -20.570129888830706,
+          "radius": 2.0,
+          "cx": -6.976847522120806,
+          "cy": 3.7556023944993058,
+          "type": "spherical"
+        },
+        {
+          "cz": -20.570129888830706,
+          "radius": 2.0,
+          "cx": -1.9768475221208064,
+          "cy": 3.7556023944993058,
+          "type": "spherical"
+        }
+      ],
+      "mode": "SMOOTH_UNION",
+      "type": "composite"
+    }
+  ],
+  "id": "1",
+  "name": "1",
+  "author": "Little_Ming"
+}

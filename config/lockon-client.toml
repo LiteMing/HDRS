@@ -1,0 +1,82 @@
+
+[rendering]
+	#Render the lock on icon around the targeted enemy
+	render_icon = true
+	#Color of lock on, #AARRGGBB format
+	color = "#FFFFFF00"
+	#Width of triangle
+	#Range: 0.0 ~ 10.0
+	width = 1.0
+	#Height of triangle
+	#Range: 0.0 ~ 10.0
+	height = 0.25
+
+[lock_on]
+	#Lock on range
+	#Range: 1 ~ 100
+	range = 64
+	#Minimum distance to maintain lock (blocks)
+	#Range: 0.5 ~ 10.0
+	min_distance = 2.0
+	#Enable automatic unlock when too close to target
+	enable_distance_check = true
+	#Allow locking on to all living entities (not just enemies)
+	lock_on_all_entities = true
+	#Enable mouse movement conversion during lock-on
+	enable_mouse_movement = true
+	#Require line of sight to lock onto targets
+	require_line_of_sight = true
+	#Maximum angle (in degrees) from center of view to lock onto targets
+	#Range: 10.0 ~ 180.0
+	max_angle = 45.0
+
+[smooth_camera]
+	#Enable smooth camera movement when locked on
+	enable_smooth_look_at = true
+	#Camera smoothness factor (lower = smoother but slower response)
+	#Range: 0.01 ~ 1.0
+	view_smoothness = 0.5
+	#Maximum camera turn speed per tick (degrees)
+	#Range: 1.0 ~ 360.0
+	max_turn_speed = 15.0
+
+[ground_movement]
+	#Speed multiplier for ground movement (relative to flying speed)
+	#Range: 0.1 ~ 10.0
+	ground_speed_multiplier = 2.0
+	#Mouse sensitivity for ground movement
+	#Range: 0.01 ~ 1.0
+	ground_sensitivity = 0.15
+	#Movement scale factor for ground movement
+	#Range: 0.01 ~ 10.0
+	ground_movement_scale = 1.0
+
+[flying_movement]
+	#Speed multiplier for flying movement (relative to flying speed)
+	#Range: 0.1 ~ 100.0
+	flying_speed_multiplier = 5.0
+	#Mouse sensitivity for flying movement
+	#Range: 0.01 ~ 1.0
+	flying_sensitivity = 0.2
+	#Movement scale factor for flying movement, normalized so 1.0 matches the legacy flying speed
+	#Range: 0.01 ~ 10.0
+	flying_movement_scale = 1.0
+	#Damping factor for flying movement (reduces inertia, lower = less inertia)
+	#Range: 0.01 ~ 1.0
+	flying_damping = 0.1
+	#Default flying control mode: true = Up/Down + Left/Right, false = Forward/Back + Left/Right
+	default_flying_vertical_mode = true
+	#When flying in Up/Down + Left/Right mode, move along a sphere around the locked target instead of the world Y axis
+	spherical_flying_vertical_movement = false
+	#Maintain the recorded straight-line distance to the locked target while mouse movement is used without WASD input
+	maintain_lock_on_distance = true
+	#Flying mouse movement mode: NATIVE = no inertia, SMOOTH_LEGACY = old smooth velocity-based movement
+	#Allowed Values: NATIVE, SMOOTH_LEGACY
+	flying_mouse_control_mode = "NATIVE"
+
+[keybind_features]
+	#Enable R key to toggle flying control mode during lock-on
+	enable_flight_control_toggle = true
+	#Enable T key to quickly toggle mouse movement functionality
+	enable_mouse_movement_toggle = true
+

@@ -1,0 +1,239 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "25D679F8E26A2547"
+	group: ""
+	id: "25D679F8E26A2547"
+	order_index: 1
+	quest_links: [ ]
+	quests: [
+		{
+			dependencies: ["58DB55ED8893544B"]
+			hide_until_deps_visible: true
+			icon: "kubejs:touhou_cirno_portal"
+			id: "378BBE51468BB7B8"
+			rewards: [
+				{
+					id: "2192490319973F60"
+					item: "kubejs:touhou_cirno_portal"
+					type: "item"
+				}
+				{
+					id: "38C3541B2CB6B301"
+					item: "kubejs:touhou_return_to_overworld"
+					type: "item"
+				}
+				{
+					exclude_from_claim_all: true
+					id: "1576109D5485F39A"
+					table_id: 8317665677326307180L
+					type: "choice"
+				}
+			]
+			tasks: [{
+				consume_items: true
+				count: 64L
+				id: "726F9EFC3B6CD69E"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "关卡1"
+			x: -1.0d
+			y: -2.0d
+		}
+		{
+			dependencies: ["378BBE51468BB7B8"]
+			description: ["               完成此项任务开放更多可兑换项目"]
+			hide_details_until_startable: true
+			icon: "kubejs:touhou_sangetsusei_portal"
+			id: "08A0395AD5F8ADFE"
+			rewards: [
+				{
+					id: "2209F0D86CE5593C"
+					item: "kubejs:touhou_sangetsusei_portal"
+					type: "item"
+				}
+				{
+					id: "71767278BD0AAEC6"
+					item: "kubejs:touhou_return_to_overworld"
+					type: "item"
+				}
+				{
+					id: "5F33E21DD00DAC9A"
+					item: {
+						Count: 1
+						id: "simplemagnets:basicmagnet"
+						tag: { }
+					}
+					type: "item"
+				}
+			]
+			subtitle: "试玩包仅此两个关卡"
+			tasks: [
+				{
+					consume_items: true
+					count: 128L
+					id: "5954DC3E30114F28"
+					item: { Count: 64, id: "arcadiandream:star_item" }
+					type: "item"
+				}
+				{
+					id: "1937CE3B4844B96D"
+					item: "arcadiandream:bomb_item"
+					type: "item"
+				}
+			]
+			title: "关卡2"
+			x: 0.0d
+			y: -2.0d
+		}
+		{
+			dependencies: ["08A0395AD5F8ADFE"]
+			id: "1CC10D331D59CCC7"
+			rewards: [
+				{
+					count: 8
+					id: "33CB83E0AC15AB06"
+					item: "arcadiandream:life_fragment"
+					type: "item"
+				}
+				{
+					command: "/gamestage remove @p danmaku_baka"
+					elevate_perms: true
+					icon: "youkaishomecoming:red_circle_danmaku"
+					id: "7617BCDA32559625"
+					silent: true
+					title: "游戏阶段：弹幕初学者"
+					type: "command"
+				}
+			]
+			subtitle: "打的过⑩程度的能力"
+			tasks: [{
+				entity: "youkaishomecoming:rumia"
+				id: "0631578723A2498C"
+				type: "kill"
+				value: 1L
+			}]
+			title: "找找看？"
+			x: 0.0d
+			y: -3.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			hide_until_deps_visible: true
+			id: "2F2FE35AB72A4109"
+			rewards: [{
+				auto: "invisible"
+				count: 16
+				id: "499F95D565280D48"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			subtitle: "悬赏"
+			tasks: [{
+				entity: "youkaishomecoming:cirno"
+				icon: "youkaishomecoming:fairy_ice_crystal"
+				id: "289574CFE0E79D88"
+				type: "kill"
+				value: 1L
+			}]
+			x: -1.0d
+			y: 0.5d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			hide_until_deps_visible: true
+			id: "6EEEED10CF311BC7"
+			rewards: [{
+				auto: "invisible"
+				count: 16
+				id: "7C73C76C3C1F9117"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			subtitle: "悬赏"
+			tasks: [{
+				entity: "youkaishomecoming:sunny_milk"
+				icon: {
+					Count: 1
+					id: "arcadiandream:fairy_charm"
+					tag: { }
+				}
+				id: "332DC8413F834714"
+				type: "kill"
+				value: 1L
+			}]
+			x: 0.0d
+			y: -0.5d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			hide_until_deps_visible: true
+			id: "5612795147CF832C"
+			rewards: [{
+				auto: "invisible"
+				count: 16
+				id: "22B71EE8F6E6BE79"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			subtitle: "悬赏"
+			tasks: [{
+				entity: "youkaishomecoming:luna_child"
+				icon: {
+					Count: 1
+					id: "arcadiandream:fairy_charm"
+					tag: { }
+				}
+				id: "1F0ED448B8CFD852"
+				type: "kill"
+				value: 1L
+			}]
+			x: 0.0d
+			y: 0.5d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			hide_until_deps_visible: true
+			id: "315E4F67CADC1A51"
+			rewards: [{
+				auto: "invisible"
+				count: 16
+				id: "67670B2EF5FF51C4"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			subtitle: "悬赏"
+			tasks: [{
+				entity: "youkaishomecoming:star_sapphire"
+				icon: {
+					Count: 1
+					id: "arcadiandream:fairy_charm"
+					tag: { }
+				}
+				id: "5EFCBF05FA1472FA"
+				type: "kill"
+				value: 1L
+			}]
+			x: 0.0d
+			y: 1.5d
+		}
+		{
+			dependencies: ["08A0395AD5F8ADFE"]
+			id: "2576DC3965EDB396"
+			subtitle: "在获取妖怪化效果后才能使用(祭坛合成障碍民之恐惧饰品才能吃怪肉获得妖怪化)"
+			tasks: [{
+				id: "69603899378F6F3B"
+				item: "kubejs:dreamworld_key"
+				type: "item"
+			}]
+			x: 1.0d
+			y: -2.0d
+		}
+	]
+	title: "历练"
+}

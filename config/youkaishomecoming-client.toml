@@ -1,0 +1,46 @@
+laserRenderAdditive = true
+laserRenderInverted = true
+#Range: 0.0 ~ 1.0
+laserTransparency = 0.5
+#Range: 0.0 ~ 1.0
+farDanmakuFading = 0.5
+#Range: 0.0 ~ 1.0
+selfDanmakuFading = 0.0
+#Range: 0.0 ~ 128.0
+fadingStart = 8.0
+#Range: 0.0 ~ 128.0
+fadingEnd = 20.0
+#Range: -1 ~ 1
+powerInfoXAnchor = 1
+#Range: -1000 ~ 1000
+powerInfoXOffset = -8
+#Range: -1 ~ 1
+powerInfoYAnchor = 0
+#Range: -1000 ~ 1000
+powerInfoYOffset = 0
+#Adapt giant sphere and cylinder laser mesh detail to projectile visual size.
+adaptiveProjectileMesh = true
+#Base longitude segments for giant sphere danmaku when adaptive mesh is enabled.
+#Range: 8 ~ 32
+giantSphereBaseSegments = 16
+#Base latitude rings for giant sphere danmaku when adaptive mesh is enabled.
+#Range: 4 ~ 16
+giantSphereBaseRings = 8
+#Base side count for cylindrical laser rendering when adaptive mesh is enabled.
+#Range: 4 ~ 24
+laserCylinderBaseSegments = 12
+
+[exposure_compat]
+	#Opacity of the photo thumbnail overlay (0=invisible, 1=opaque)
+	#Range: 0.0 ~ 1.0
+	photoOverlayAlpha = 0.85
+	#Scale of the photo thumbnail overlay
+	#Range: 0.1 ~ 1.0
+	photoOverlayScale = 0.25
+	#Corner for photo overlay: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right
+	#Range: 0 ~ 3
+	photoOverlayCorner = 0
+	#Duration (ticks) to display the photo overlay
+	#Range: 20 ~ 600
+	photoOverlayDuration = 80
+

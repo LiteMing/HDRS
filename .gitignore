@@ -1,0 +1,113 @@
+# Minecraft 整合包 .gitignore
+
+# === 用户数据 ===
+# 存档文件（包含玩家世界数据）
+saves/
+# 截图
+screenshots/
+# 用户选项和设置
+options.txt
+options - 副本.txt
+# 服务器列表
+servers.dat
+servers.dat_old
+# 用户缓存
+usercache.json
+usernamecache.json
+creaturechat.json
+# 按键绑定可选忽略
+# keybindings.json
+
+# === 运行时生成的配置文件（时间戳总在变） ===
+# Indigo渲染器属性（只有时间戳变化）
+config/fabric/indigo-renderer.properties
+# Oculus/Iris光影配置（时间戳变化）
+config/oculus.properties
+# PacketFixer配置（时间戳变化）
+config/packetfixer.properties
+
+# === 日志和崩溃报告 ===
+logs/
+crash-reports/
+fabricloader.log
+*.log
+*.log.*
+
+# === 缓存和临时文件 ===
+# 各种mod的缓存
+.mixin.out/
+lightspeed-cache/
+resourcify-temp/
+# Voxy缓存
+.voxy/
+# 暴露数据
+exposures/
+
+# === 本地配置和数据 ===
+local/
+rhino.local.properties
+llmjs.secret
+chatboost.db
+
+# === 备份文件 ===
+*备用/
+*备用*
+* - 副本*
+*_BACKUP*/
+XaeroWaypoints_BACKUP*/
+kubejs - 副本/
+
+# === Mod数据（运行时生成）===
+moddata/
+
+# === 数据文件（运行时生成）===
+data/
+
+# === PCL启动器相关 ===
+PCL/
+
+# === 原生库 ===
+*-natives/
+*.dll
+*.so
+*.dylib
+
+# === 玩家配置（个人偏好）===
+# Xaero地图数据
+xaero/
+# Freelook配置
+freelook.txt
+
+# === 体积过大资源（本地保留，不入库）===
+config/yes_steve_model/
+resourcepacks/Hyper_Realistic_Sky_[v2.2].zip
+resourcepacks/曲目.zip
+
+# === 其他临时文件 ===
+*.tmp
+*.temp
+*.bak
+
+# === 保留的重要文件（显式不忽略）===
+# 整合包配置
+!config/
+!defaultconfigs/
+!serverconfig/
+# Mod列表
+!mods/
+# KubeJS脚本
+!kubejs/
+# 资源包和数据包
+!resourcepacks/
+!shaderpacks/
+# 整合包核心文件
+!*.jar
+!*.json
+# 文档
+!docs/
+!*.md
+
+# === IDE 配置 ===
+.vscode/
+.idea/
+*.iml

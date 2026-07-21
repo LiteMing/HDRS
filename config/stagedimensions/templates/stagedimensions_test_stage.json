@@ -1,0 +1,10 @@
+{
+  "floor": {},
+  "background": {
+    "structure_offset": "0,0,0"
+  },
+  "boundaries": [],
+  "id": "stagedimensions:test_stage",
+  "name": "test_stage",
+  "author": "Little_Ming"
+}

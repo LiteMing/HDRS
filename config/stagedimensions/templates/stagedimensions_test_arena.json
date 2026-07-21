@@ -1,0 +1,9 @@
+{
+  "floor": {},
+  "background": {
+    "structure_offset": "0,0,0"
+  },
+  "id": "stagedimensions:test_arena",
+  "name": "test_arena",
+  "author": "Little_Ming"
+}

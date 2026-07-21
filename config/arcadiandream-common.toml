@@ -1,0 +1,75 @@
+
+#Item settings
+[items]
+
+	[items.chiselOptions]
+		#Whether the Wall-Passing Chisel can be used
+		canUse = true
+		#Maximum teleport distance (1-64)
+		#Range: 1 ~ 64
+		maxDistance = 16
+
+	[items.nueTridentOptions]
+		#Whether the Nue Trident can receive the Impaling enchantment
+		canHaveImpaling = true
+
+	[items.hisouSwordOptions]
+		#Minimum Y level for peaches to drop (64-256, requires restart)
+		#Range: 64 ~ 256
+		minHeightForPeaches = 196
+		#Whether the Hisou Sword can disable shields
+		canDisableShields = true
+
+	[items.mochiMalletOptions]
+		#Enable low-violence mode for the Mochi Mallet
+		lowViolence = false
+
+	[items.houraiElixirOptions]
+		#Whether the Hourai Elixir is drinkable
+		canDrink = false
+		#Whether the elixir is nerfed
+		nerfElixir = false
+		#Whether players under the elixir effect can die
+		allowDying = false
+		#Fatigue threshold for the elixir (1-5)
+		#Range: 1 ~ 5
+		elixirFatigueThreshold = 1
+
+	[items.foldingChairOptions]
+		#Knockback strength of the Folding Chair (0.0-10.0)
+		#Range: 0.0 ~ 10.0
+		knockbackStrength = 1.5
+
+	[items.icicleSwordOptions]
+		#Whether the Icicle Sword melts instantly in warm biomes
+		meltsInstantly = true
+
+	[items.fairyCharmOptions]
+		#Whether the Fairy Charm prevents fairy spawning nearby
+		canPreventSpawning = true
+		#Distance for the Fairy Charm prevention effect (25-128)
+		#Range: 25.0 ~ 128.0
+		distance = 128.0
+
+#Danmaku settings
+[danmaku]
+	#Multiplier for danmaku cooldowns (1-4)
+	#Range: 1 ~ 4
+	danmakuCooldownMultiplier = 1
+	#Multiplier for danmaku damage (1-4)
+	#Range: 1.0 ~ 4.0
+	danmakuDamageMultiplier = 1.0
+	#Whether cooldown is tracked per bullet type
+	cooldownPerBulletType = true
+
+#Mob settings
+[mobs]
+
+	[mobs.fairyOptions]
+		#Whether fairies can spawn naturally
+		spawnFairies = true
+		#Whether sunflower fairies can spawn naturally
+		spawnSunflowerFairies = true
+		#Whether ice fairies can spawn naturally
+		spawnIceFairies = true
+

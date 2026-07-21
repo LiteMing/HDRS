@@ -1,0 +1,17 @@
+#Su's Instant Swap v2.0 Configuration
+#Master switch - off disables the mod completely
+modEnabled = true
+#Duration (ms) above which a press is treated as long press. Range: 50-1000
+#Range: 50 ~ 1000
+holdThresholdMs = 200
+#Play item pickup sound on swap
+soundEnabled = true
+#Auto-move cursor to UI corner when container opens
+mouseReposition = true
+#Enable in-GUI swap key (press swap key in container to swap + close)
+guiSwapEnabled = false
+#Also perform swap when hovering over an empty slot
+emptySlotSwapEnabled = false
+#Print debug info to game log
+debug = false
+

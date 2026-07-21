@@ -1,0 +1,1133 @@
+
+[tag]
+
+	[tag."minecraft:is_lightning"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:is_lightning".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:is_lightning".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:bypasses_invulnerability"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:bypasses_invulnerability".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:bypasses_invulnerability".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:bypasses_shield"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:bypasses_shield".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:bypasses_shield".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."forge:ignore_scaling"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."forge:ignore_scaling".icon]
+			item = ""
+			tex = ""
+
+		[tag."forge:ignore_scaling".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:bypasses_cooldown"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:bypasses_cooldown".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:bypasses_cooldown".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."l2damagetracker:material_mux"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."l2damagetracker:material_mux".icon]
+			item = ""
+			tex = ""
+
+		[tag."l2damagetracker:material_mux".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."forge:direct"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."forge:direct".icon]
+			item = ""
+			tex = ""
+
+		[tag."forge:direct".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:wither_immune_to"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:wither_immune_to".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:wither_immune_to".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."forge:is_magic"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."forge:is_magic".icon]
+			item = ""
+			tex = ""
+
+		[tag."forge:is_magic".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:always_hurts_ender_dragons"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:always_hurts_ender_dragons".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:always_hurts_ender_dragons".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:bypasses_enchantments"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:bypasses_enchantments".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:bypasses_enchantments".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:is_projectile"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:is_projectile".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:is_projectile".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:is_fall"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:is_fall".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:is_fall".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:witch_resistant_to"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:witch_resistant_to".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:witch_resistant_to".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:bypasses_resistance"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:bypasses_resistance".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:bypasses_resistance".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:is_fire"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:is_fire".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:is_fire".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:no_impact"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:no_impact".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:no_impact".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:always_triggers_silverfish"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:always_triggers_silverfish".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:always_triggers_silverfish".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:avoids_guardian_thorns"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:avoids_guardian_thorns".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:avoids_guardian_thorns".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:bypasses_armor"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:bypasses_armor".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:bypasses_armor".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:is_freezing"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:is_freezing".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:is_freezing".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:burns_armor_stands"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:burns_armor_stands".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:burns_armor_stands".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:ignites_armor_stands"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:ignites_armor_stands".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:ignites_armor_stands".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:no_anger"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:no_anger".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:no_anger".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:damages_helmet"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:damages_helmet".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:damages_helmet".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:is_explosion"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:is_explosion".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:is_explosion".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:is_drowning"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:is_drowning".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:is_drowning".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."youkaishomecoming:danmaku"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."youkaishomecoming:danmaku".icon]
+			item = ""
+			tex = ""
+
+		[tag."youkaishomecoming:danmaku".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:bypasses_effects"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:bypasses_effects".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:bypasses_effects".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."arcadiandream:is_danmaku"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."arcadiandream:is_danmaku".icon]
+			item = ""
+			tex = ""
+
+		[tag."arcadiandream:is_danmaku".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."twilightforest:breaks_lich_shields"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."twilightforest:breaks_lich_shields".icon]
+			item = ""
+			tex = ""
+
+		[tag."twilightforest:breaks_lich_shields".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[tag."minecraft:always_most_significant_fall"]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[tag."minecraft:always_most_significant_fall".icon]
+			item = ""
+			tex = ""
+
+		[tag."minecraft:always_most_significant_fall".format]
+			prepend = ""
+			format = ""
+			append = ""
+
+[sys]
+	randomColorForTag = false
+	randomColorForType = false
+
+[type]
+
+	[type.magic]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.magic.icon]
+			item = ""
+			tex = ""
+
+		[type.magic.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.farmersdelight]
+
+		[type.farmersdelight.stove]
+			#Color of the damage number. [NO-VALUE] to use default color.
+			color = "[NO-VALUE]"
+			priority = 0
+
+			[type.farmersdelight.stove.icon]
+				item = ""
+				tex = ""
+
+			[type.farmersdelight.stove.format]
+				prepend = ""
+				format = ""
+				append = ""
+
+	[type.mob]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.mob.icon]
+			item = ""
+			tex = ""
+
+		[type.mob.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.indirectMagic]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.indirectMagic.icon]
+			item = ""
+			tex = ""
+
+		[type.indirectMagic.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.badRespawnPoint]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.badRespawnPoint.icon]
+			item = ""
+			tex = ""
+
+		[type.badRespawnPoint.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.thorns]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.thorns.icon]
+			item = ""
+			tex = ""
+
+		[type.thorns.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.arrow]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.arrow.icon]
+			item = ""
+			tex = ""
+
+		[type.arrow.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.anvil]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.anvil.icon]
+			item = ""
+			tex = ""
+
+		[type.anvil.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.starve]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.starve.icon]
+			item = ""
+			tex = ""
+
+		[type.starve.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.fireworks]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.fireworks.icon]
+			item = ""
+			tex = ""
+
+		[type.fireworks.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.drown]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.drown.icon]
+			item = ""
+			tex = ""
+
+		[type.drown.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.genericKill]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.genericKill.icon]
+			item = ""
+			tex = ""
+
+		[type.genericKill.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.lightningBolt]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.lightningBolt.icon]
+			item = ""
+			tex = ""
+
+		[type.lightningBolt.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.lava]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.lava.icon]
+			item = ""
+			tex = ""
+
+		[type.lava.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.flyIntoWall]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.flyIntoWall.icon]
+			item = ""
+			tex = ""
+
+		[type.flyIntoWall.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.freeze]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.freeze.icon]
+			item = ""
+			tex = ""
+
+		[type.freeze.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.fall]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.fall.icon]
+			item = ""
+			tex = ""
+
+		[type.fall.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.cactus]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.cactus.icon]
+			item = ""
+			tex = ""
+
+		[type.cactus.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.touhou_little_maid]
+
+		[type.touhou_little_maid.danmaku]
+			#Color of the damage number. [NO-VALUE] to use default color.
+			color = "[NO-VALUE]"
+			priority = 0
+
+			[type.touhou_little_maid.danmaku.icon]
+				item = ""
+				tex = ""
+
+			[type.touhou_little_maid.danmaku.format]
+				prepend = ""
+				format = ""
+				append = ""
+
+	[type.fallingStalactite]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.fallingStalactite.icon]
+			item = ""
+			tex = ""
+
+		[type.fallingStalactite.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.outsideBorder]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.outsideBorder.icon]
+			item = ""
+			tex = ""
+
+		[type.outsideBorder.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.rumia_attack]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.rumia_attack.icon]
+			item = ""
+			tex = ""
+
+		[type.rumia_attack.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.fireball]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.fireball.icon]
+			item = ""
+			tex = ""
+
+		[type.fireball.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.player]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.player.icon]
+			item = ""
+			tex = ""
+
+		[type.player.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.dryout]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.dryout.icon]
+			item = ""
+			tex = ""
+
+		[type.dryout.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.cramming]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.cramming.icon]
+			item = ""
+			tex = ""
+
+		[type.cramming.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.trident]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.trident.icon]
+			item = ""
+			tex = ""
+
+		[type.trident.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.witherSkull]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.witherSkull.icon]
+			item = ""
+			tex = ""
+
+		[type.witherSkull.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.inFire]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.inFire.icon]
+			item = ""
+			tex = ""
+
+		[type.inFire.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.stalagmite]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.stalagmite.icon]
+			item = ""
+			tex = ""
+
+		[type.stalagmite.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.thrown]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.thrown.icon]
+			item = ""
+			tex = ""
+
+		[type.thrown.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.abyssal_danmaku]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.abyssal_danmaku.icon]
+			item = ""
+			tex = ""
+
+		[type.abyssal_danmaku.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.sting]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.sting.icon]
+			item = ""
+			tex = ""
+
+		[type.sting.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.sonic_boom]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.sonic_boom.icon]
+			item = ""
+			tex = ""
+
+		[type.sonic_boom.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.onFire]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.onFire.icon]
+			item = ""
+			tex = ""
+
+		[type.onFire.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.inWall]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.inWall.icon]
+			item = ""
+			tex = ""
+
+		[type.inWall.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.dragonBreath]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.dragonBreath.icon]
+			item = ""
+			tex = ""
+
+		[type.dragonBreath.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.fallingBlock]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.fallingBlock.icon]
+			item = ""
+			tex = ""
+
+		[type.fallingBlock.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.generic]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.generic.icon]
+			item = ""
+			tex = ""
+
+		[type.generic.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.danmakuSharp]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.danmakuSharp.icon]
+			item = ""
+			tex = ""
+
+		[type.danmakuSharp.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.explosion]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.explosion.icon]
+			item = ""
+			tex = ""
+
+		[type.explosion.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+		[type.explosion.player]
+			#Color of the damage number. [NO-VALUE] to use default color.
+			color = "[NO-VALUE]"
+			priority = 0
+
+			[type.explosion.player.icon]
+				item = ""
+				tex = ""
+
+			[type.explosion.player.format]
+				prepend = ""
+				format = ""
+				append = ""
+
+	[type.hotFloor]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.hotFloor.icon]
+			item = ""
+			tex = ""
+
+		[type.hotFloor.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.outOfWorld]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.outOfWorld.icon]
+			item = ""
+			tex = ""
+
+		[type.outOfWorld.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.koishi_attack]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.koishi_attack.icon]
+			item = ""
+			tex = ""
+
+		[type.koishi_attack.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.danmaku]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.danmaku.icon]
+			item = ""
+			tex = ""
+
+		[type.danmaku.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.sweetBerryBush]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.sweetBerryBush.icon]
+			item = ""
+			tex = ""
+
+		[type.sweetBerryBush.format]
+			prepend = ""
+			format = ""
+			append = ""
+
+	[type.wither]
+		#Color of the damage number. [NO-VALUE] to use default color.
+		color = "[NO-VALUE]"
+		priority = 0
+
+		[type.wither.icon]
+			item = ""
+			tex = ""
+
+		[type.wither.format]
+			prepend = ""
+			format = ""
+			append = ""
+

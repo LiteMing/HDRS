@@ -1,0 +1,117 @@
+
+#General Radar Settings
+[general]
+	#Master switch for the radar overlay
+	#The runtime display state still starts off each time the client enters a world
+	radarEnabled = true
+	#Key binding to toggle radar on/off (e.g., 'R', 'V', 'NUMPAD1')
+	radarToggleKey = "V"
+	#Radar display mode:
+	#VERTICAL - First-person viewpoint radar (entities shown relative to view direction)
+	#TOP_DOWN - Overhead map view (entities shown from above)
+	#Allowed Values: VERTICAL, TOP_DOWN
+	radarMode = "VERTICAL"
+	#Projection used when radarMode is VERTICAL:
+	#VIEWPOINT - View radar: follows both player yaw and pitch
+	#VERTICAL - Vertical radar: follows player yaw and keeps world height vertical
+	#Allowed Values: VIEWPOINT, VERTICAL
+	verticalProjection = "VIEWPOINT"
+
+#Entity Type Filters
+[entities]
+	#Show hostile mobs (zombies, skeletons, creepers, etc.) on the radar
+	showEnemies = true
+	#Show other players on the radar
+	showPlayers = true
+	#Show projectiles (arrows, fireballs, tridents, etc.) on the radar
+	showProjectiles = true
+	#Show other living entities (animals, villagers, etc.) on the radar
+	showOtherLiving = true
+	#Show ALL entities with collision boxes (includes modded entities, minecarts, boats, etc.)
+	showAllCollidable = false
+	#Ignore local-player and allied-player danmaku from supported mods (Youkai Homecoming, Arcadian Dream)
+	ignorePlayerDanmaku = true
+
+#Display Settings
+[display]
+	#Pixels per block for radar display (higher = more zoomed in)
+	#Range: 1 ~ 50
+	radarScale = 5
+	#Size of the entity dots/circles on radar (diameter in pixels)
+	#Range: 1 ~ 50
+	dotSize = 12
+	#Thickness of the circle outline in pixels (supports decimal values)
+	#Range: 0.5 ~ 10.0
+	outlineThickness = 0.8
+	#Background transparency (0.0 = fully transparent, 1.0 = fully opaque)
+	#Range: 0.0 ~ 1.0
+	radarBackgroundAlpha = 0.7
+	#Radar width as a fraction of screen width (e.g., 0.67 = 2/3 of screen)
+	#Range: 0.2 ~ 1.0
+	radarWidthScale = 0.67
+	#Radar height as a fraction of screen height (e.g., 0.67 = 2/3 of screen)
+	#Range: 0.2 ~ 1.0
+	radarHeightScale = 0.67
+	#Radar horizontal position (0.0 = left edge, 0.5 = center, 1.0 = right edge)
+	#Range: 0.0 ~ 1.0
+	radarPositionX = 0.5
+	#Radar vertical position (0.0 = top edge, 1.0 = bottom edge)
+	#Range: 0.0 ~ 1.0
+	radarPositionY = 1.0
+
+#Projectile Progress Indicator Settings
+[projectile_progress]
+	#Show progress indicator inside projectile circles
+	#When enabled, a semi-transparent filled circle grows as projectiles approach the player's view plane
+	showProjectileProgress = true
+	#Opacity of the progress circle (0.0 = fully transparent, 1.0 = fully opaque)
+	#Range: 0.0 ~ 1.0
+	progressCircleAlpha = 0.4
+	#Minimum radius of progress circle as a percentage of the outer circle
+	#0.05 = 5% (almost invisible when far), 0.1 = 10%, etc.
+	#Range: 0.01 ~ 0.5
+	progressMinRadiusPercent = 0.01
+	#Distance in blocks where danmaku and lasers turn yellow
+	#Distance is measured from the player to the projectile hitbox or nearest laser segment
+	#Range: 0.0 ~ 64.0
+	projectileWarningDistance = 5.0
+	#Distance in blocks where danmaku and lasers turn red
+	#Must be less than or equal to projectileWarningDistance
+	#Range: 0.0 ~ 64.0
+	projectileDangerDistance = 2.0
+	#Predicted time-to-impact in ticks where moving danmaku turns yellow
+	#Uses current projectile velocity relative to current player velocity
+	#Set to 0 to rely only on distance warnings
+	#Range: 0 ~ 200
+	projectileWarningTimeTicks = 30
+	#Predicted time-to-impact in ticks where moving danmaku turns red
+	#Must be less than or equal to projectileWarningTimeTicks
+	#Range: 0 ~ 200
+	projectileDangerTimeTicks = 10
+	#Target radar world-range scale when red danmaku or active red lasers exist
+	#1.0 = no zoom, 0.5 = show half the normal world range with 2x visual zoom
+	#Range: 0.2 ~ 1.0
+	projectileDangerZoomTargetScale = 0.5
+	#Yellow danmaku zoom strength as a multiplier of red danmaku zoom strength
+	#0.5 means yellow zooms halfway toward the red zoom target
+	#Range: 0.0 ~ 1.0
+	projectileWarningZoomMultiplier = 1.0
+	#How fast danger zoom changes per second
+	#Higher values zoom in/out faster
+	#Range: 0.1 ~ 20.0
+	projectileDangerZoomSpeed = 1.0
+
+#Detection Range Settings
+[detection]
+	#Distance in blocks to scan for entities (affects performance)
+	#Range: 16 ~ 256
+	entityScanDistance = 32
+	#Maximum distance in blocks to display entities on radar (must be <= scan distance)
+	#Range: 10 ~ 200
+	maxDisplayDistance = 32
+
+#Lock-On Integration (compatibility layer for external lock-on mods)
+[lock_on_integration]
+	#Highlight the entity locked by an external lock-on mod on the radar
+	highlightLockedEntity = true
+

@@ -1,0 +1,526 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "12EC1482E7A878E3"
+	group: ""
+	hide_quest_until_deps_visible: true
+	id: "12EC1482E7A878E3"
+	order_index: 3
+	quest_links: [ ]
+	quests: [
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			icon: "create:experience_nugget"
+			id: "540D4078DF3AB171"
+			rewards: [{
+				id: "54EE01D9F5FB528F"
+				type: "xp"
+				xp: 64
+			}]
+			tasks: [{
+				consume_items: true
+				count: 64L
+				id: "381117A1266D0D6A"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "星点兑换为经验"
+			x: 0.0d
+			y: 0.0d
+		}
+		{
+			dependencies: ["5473CEDB81D0DA34"]
+			id: "5CA6A22577B3DAA6"
+			tasks: [{
+				consume_items: true
+				count: 999L
+				id: "56806F8EA48811C2"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "进入结局？"
+			x: 4.0d
+			y: 0.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			id: "1F103707AA6F4729"
+			rewards: [{
+				count: 16
+				id: "08C92CD9B109F477"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			tasks: [{
+				consume_items: true
+				count: 16L
+				id: "07DDAF8ED905712F"
+				item: "arcadiandream:point_item"
+				type: "item"
+			}]
+			title: "蓝点回收"
+			x: -2.0d
+			y: 0.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			id: "7E1531FE7991DA90"
+			rewards: [{
+				count: 16
+				id: "3DC49B10869ED0CB"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			tasks: [{
+				consume_items: true
+				count: 16L
+				id: "6926CEF8D72029BC"
+				item: "arcadiandream:power_item"
+				type: "item"
+			}]
+			title: "P点回收"
+			x: -1.0d
+			y: 0.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			icon: "arcadiandream:extend_item"
+			id: "5473CEDB81D0DA34"
+			rewards: [{
+				id: "2CA107173C97AC1B"
+				item: "arcadiandream:life_fragment"
+				type: "item"
+			}]
+			tasks: [{
+				consume_items: true
+				count: 32L
+				id: "01B1F053CF6C9A2E"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "残机兑换"
+			x: 1.0d
+			y: 0.0d
+		}
+		{
+			dependencies: ["08A0395AD5F8ADFE"]
+			description: [
+				"提示：高速的飞行对弹幕的命中率有不小的影响，拿来躲避时符是不错的选择。"
+				"注意：滑翔状态下玩家的碰撞箱/判定点变小"
+				"（按i键切换原版飞行和滚筒飞行）"
+				"&a好消息：敌人很难打到你"
+				"&4坏消息：你很难打到敌人"
+			]
+			icon: {
+				Count: 1
+				id: "minecraft:elytra"
+				tag: {
+					Damage: 0
+				}
+			}
+			id: "3F3CA5C5C021C9FC"
+			rewards: [
+				{
+					id: "5BCD7065F5EC3CC5"
+					item: {
+						Count: 1
+						id: "minecraft:elytra"
+						tag: {
+							Damage: 0
+						}
+					}
+					type: "item"
+				}
+				{
+					count: 16
+					id: "1F3B9207A7114740"
+					item: {
+						Count: 1
+						id: "minecraft:firework_rocket"
+						tag: {
+							Fireworks: {
+								Flight: 1b
+							}
+						}
+					}
+					type: "item"
+				}
+			]
+			subtitle: "在许多世界中，鞘翅被认为是“毕业”的象征，但是为了对抗空中的威胁，这只是刚刚开始"
+			tasks: [{
+				consume_items: true
+				count: 640L
+				id: "2CF1934E1F992168"
+				item: { Count: 640, id: "arcadiandream:star_item" }
+				type: "item"
+			}]
+			title: "鞘翅"
+			x: 0.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["3F3CA5C5C021C9FC"]
+			icon: "icarus:white_feathered_wings"
+			id: "6D73AE546DA43DEF"
+			rewards: [{
+				id: "79E719A2DE4CC135"
+				item: "icarus:white_feathered_wings"
+				type: "item"
+			}]
+			subtitle: "改良后的鞘翅，保留烟花加速的同时仅凭借自身也可自由飞翔。"
+			tasks: [
+				{
+					consume_items: true
+					count: 896L
+					id: "0A4FDEF80D5A9101"
+					item: "arcadiandream:star_item"
+					type: "item"
+				}
+				{
+					id: "6C3FE0F6B2C4A341"
+					item: {
+						Count: 1
+						id: "minecraft:elytra"
+						tag: {
+							Damage: 0
+						}
+					}
+					type: "item"
+				}
+			]
+			title: "伊卡洛斯之翼"
+			x: 0.5d
+			y: 2.0d
+		}
+		{
+			dependencies: ["3F3CA5C5C021C9FC"]
+			icon: {
+				Count: 1
+				id: "youkaishomecoming:reimu_hairband"
+				tag: {
+					Damage: 0
+				}
+			}
+			id: "2C4B6BEF22A05C7C"
+			rewards: [{
+				id: "46346034661E4416"
+				item: {
+					Count: 1
+					id: "youkaishomecoming:reimu_hairband"
+					tag: {
+						Damage: 0
+						Unbreakable: 1
+					}
+				}
+				type: "item"
+			}]
+			subtitle: "来自灵梦的礼物，有着和创造飞行类似的“在空中飞翔程度的能力”，经由玩家之手可以转化为不毁的存在"
+			tasks: [
+				{
+					consume_items: true
+					id: "12577C1265210843"
+					item: {
+						Count: 1
+						id: "youkaishomecoming:reimu_hairband"
+						tag: {
+							Damage: 0
+						}
+					}
+					match_nbt: true
+					type: "item"
+				}
+				{
+					id: "6A8E58D5AF0B2C70"
+					item: "arcadiandream:star_item"
+					type: "item"
+				}
+				{
+					id: "58EFC8C2CA90A0F3"
+					item: "youkaishomecoming:red_butterfly_danmaku"
+					type: "item"
+				}
+				{
+					id: "6848682326FDE1A6"
+					item: "youkaishomecoming:white_butterfly_danmaku"
+					type: "item"
+				}
+			]
+			title: "不毁的红白二色蝶"
+			x: -0.5d
+			y: 2.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["3F3CA5C5C021C9FC"]
+			icon: {
+				Count: 1
+				id: "minecraft:firework_rocket"
+				tag: {
+					Fireworks: {
+						Flight: 1b
+					}
+				}
+			}
+			id: "64A241F56BF66A30"
+			rewards: [{
+				count: 16
+				id: "570F117547FB9391"
+				item: {
+					Count: 1
+					id: "minecraft:firework_rocket"
+					tag: {
+						Fireworks: {
+							Flight: 1b
+						}
+					}
+				}
+				type: "item"
+			}]
+			tasks: [{
+				count: 64L
+				id: "1DF1C032AD7335CA"
+				item: { Count: 64, id: "arcadiandream:star_item" }
+				type: "item"
+			}]
+			title: "补充烟花火箭"
+			x: 1.0d
+			y: 1.0d
+		}
+		{
+			dependencies: [
+				"6D73AE546DA43DEF"
+				"2C4B6BEF22A05C7C"
+			]
+			icon: "arcadiandream:hourai_elixir"
+			id: "41A7EA7497957C5C"
+			rewards: [{
+				id: "4AA4518D887347C4"
+				item: "arcadiandream:hourai_elixir"
+				type: "item"
+			}]
+			subtitle: "敬请期待~"
+			tasks: [{
+				id: "58C53A49D3C27A8D"
+				item: "arcadiandream:hourai_elixir"
+				type: "item"
+			}]
+			x: 0.0d
+			y: 3.0d
+		}
+		{
+			dependencies: ["08A0395AD5F8ADFE"]
+			description: [
+				"&l              &6有些特殊的敌人会掉落他们专属的符卡"
+				"&4注意，DEMO的符卡系统不够完善，在缺少耗材弹幕的情况下使用会扣除经验且不会释放符卡，正式版应该会修复相关问题&r"
+			]
+			icon: "youkaishomecoming:custom_spell_ring"
+			id: "70B7FABAB2EF4160"
+			rewards: [{
+				id: "48CD9BCB74DC32C0"
+				item: "youkaishomecoming:custom_spell_ring"
+				type: "item"
+			}]
+			subtitle: "符卡是个说来话长的东西，但在这个世界中，只需知道消耗经验和耗材弹幕即可释放"
+			tasks: [{
+				count: 16L
+				id: "2FDFB0A7A114F4EE"
+				item: { Count: 16, id: "youkaishomecoming:red_circle_danmaku" }
+				type: "item"
+			}]
+			title: "属于你的符卡！"
+			x: -2.0d
+			y: 1.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			icon: { Count: 32, id: "arcadiandream:point_item" }
+			id: "00FF47CBE1C21125"
+			rewards: [{
+				count: 32
+				id: "081C824B24DF3FDC"
+				item: "arcadiandream:point_item"
+				type: "item"
+			}]
+			tasks: [{
+				consume_items: true
+				count: 64L
+				id: "7E1460173E55F1B5"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "获取蓝点"
+			x: -2.0d
+			y: -1.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			icon: { Count: 32, id: "arcadiandream:power_item" }
+			id: "0FE59060CBF27854"
+			rewards: [{
+				count: 32
+				id: "3E99CDDC8D13C955"
+				item: "arcadiandream:power_item"
+				type: "item"
+			}]
+			tasks: [{
+				consume_items: true
+				count: 64L
+				id: "12ECD073E8935F1B"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "获取P点"
+			x: -1.0d
+			y: -1.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			icon: { Count: 16, id: "arcadiandream:star_item" }
+			id: "16C347C634573BC8"
+			rewards: [{
+				count: 16
+				id: "036E260E401DD2BF"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			tasks: [{
+				id: "66AC9225680B67F6"
+				points: false
+				type: "xp"
+				value: 10L
+			}]
+			title: "经验兑换为星点"
+			x: 0.0d
+			y: -1.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["08A0395AD5F8ADFE"]
+			description: [""]
+			icon: "minecraft:rabbit_foot"
+			id: "562554AF3F1162B4"
+			rewards: [{
+				id: "15F7F78D52B9D56A"
+				item: {
+					Count: 1
+					id: "minecraft:rabbit_foot"
+					tag: {
+						RepairCost: 0
+						display: {
+							Name: "{\"text\":\"幸运兔脚\"}"
+						}
+					}
+				}
+				type: "item"
+			}]
+			subtitle: "消耗品，可获得一定时间的幸运与跳跃提升"
+			tasks: [{
+				consume_items: true
+				count: 16L
+				id: "020838A42A5165AF"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "想不想玩跳绳？"
+			x: -1.0d
+			y: 1.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["378BBE51468BB7B8"]
+			hide_until_deps_visible: true
+			icon: "kubejs:touhou_cirno_portal"
+			id: "360ECAE4A4D6E596"
+			rewards: [
+				{
+					id: "1FFE1E6D5C774B0F"
+					item: "kubejs:touhou_cirno_portal"
+					type: "item"
+				}
+				{
+					id: "59345ABB4D110497"
+					item: "kubejs:touhou_return_to_overworld"
+					type: "item"
+				}
+			]
+			tasks: [{
+				consume_items: true
+				count: 64L
+				id: "2588552D79E9E529"
+				item: "arcadiandream:star_item"
+				type: "item"
+			}]
+			title: "重复挑战-关卡1"
+			x: -2.0d
+			y: -2.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["378BBE51468BB7B8"]
+			hide_details_until_startable: true
+			icon: "kubejs:touhou_sangetsusei_portal"
+			id: "277A4F5DD8390A24"
+			rewards: [
+				{
+					id: "4E9F9C7E5255DDE9"
+					item: "kubejs:touhou_sangetsusei_portal"
+					type: "item"
+				}
+				{
+					id: "297E79C0DBAFFD7C"
+					item: "kubejs:touhou_return_to_overworld"
+					type: "item"
+				}
+			]
+			subtitle: "试玩DEMO仅此两个关卡"
+			tasks: [
+				{
+					consume_items: true
+					count: 128L
+					id: "20E7F0D27C43CFCC"
+					item: { Count: 64, id: "arcadiandream:star_item" }
+					type: "item"
+				}
+				{
+					id: "7FF098961A44ADA4"
+					item: "arcadiandream:bomb_item"
+					type: "item"
+				}
+			]
+			title: "重复挑战-关卡2"
+			x: -1.0d
+			y: -2.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["5A55AD4EA55471B8"]
+			description: ["&a苦无穿透均衡\\n札弹二连发\\n星弹单发高伤\\n点弹迅速\\n中玉迅速三连\\n大玉5弹量爆发伤害"]
+			id: "160EEA19DA7D4526"
+			rewards: [{
+				exclude_from_claim_all: true
+				id: "536C4BD28530A6F1"
+				table_id: 8317665677326307180L
+				type: "choice"
+			}]
+			subtitle: "它们比之前强上不少"
+			tasks: [{
+				consume_items: true
+				count: 32L
+				id: "2FFFCB187D8E6095"
+				item: { Count: 32, id: "arcadiandream:star_item" }
+				type: "item"
+			}]
+			title: "重复兑换-T2弹幕"
+			x: -3.0d
+			y: 0.0d
+		}
+	]
+	title: "兑换"
+}

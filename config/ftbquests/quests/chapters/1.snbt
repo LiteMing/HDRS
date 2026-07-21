@@ -1,0 +1,212 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	disable_toast: true
+	filename: "1"
+	group: ""
+	icon: "minecraft:barrier"
+	id: "57978301F2ACB0B6"
+	order_index: 4
+	quest_links: [ ]
+	quests: [
+		{
+			can_repeat: true
+			description: ["如果不知道这个指令是做什么的，请不要点击"]
+			id: "0AC7B048F3080088"
+			rewards: [
+				{
+					auto: "enabled"
+					command: "/execute in minecraft:overworld run tp @s 0 99 0"
+					elevate_perms: true
+					id: "5EF3BDEB0F01C308"
+					type: "command"
+				}
+				{
+					auto: "enabled"
+					command: "setblock 0 98 0 bedrock"
+					elevate_perms: true
+					id: "2207863F80579D4F"
+					silent: true
+					type: "command"
+				}
+			]
+			subtitle: "尽管我有穿梭维度的能力，但是也可能因此陷入到危险的境地，若到了迫不得已的阶段，可以催动指令之力帮我脱离窘境"
+			tasks: [{
+				id: "4A3D265F19F16B8D"
+				title: "如果不知道这个指令是做什么的，请不要点击"
+				type: "checkmark"
+			}]
+			title: "脱离卡死"
+			x: -1.5d
+			y: 0.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["378BBE51468BB7B8"]
+			id: "2BC9C8403FE669BD"
+			rewards: [{
+				id: "4B8B0638753AC9E2"
+				item: "kubejs:touhou_return_to_overworld"
+				type: "item"
+			}]
+			tasks: [{
+				id: "0FA05541184D0794"
+				title: "脱离卡死2"
+				type: "checkmark"
+			}]
+			x: -1.5d
+			y: 1.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["3DBA40CCD3606A33"]
+			description: ["&4请注意，确认第一个指令后会立刻传送到5000格坐标内的樱花林地形，注意家和出生点的设置\\n请等待第一个指令完成后再运行下一个指令\\n如果没有成功传送或者神社距离依旧太远请打开调试任务线重试"]
+			hide_until_deps_visible: true
+			id: "1C50D23277E0C50E"
+			rewards: [
+				{
+					command: "rtp @p overworld 5000"
+					id: "010F0344BDF0C919"
+					type: "command"
+				}
+				{
+					command: "/execute run locate structure youkaishomecoming:hakurei_shrine"
+					elevate_perms: true
+					id: "6F17D4C2E79699E4"
+					type: "command"
+				}
+			]
+			subtitle: "在其他的一些世界中，我似乎能够使用指南针制成的其他物品追踪甚至传送到特定地点。\\n或许有了指南针，我就可以激活残余的指令之力帮助我找到神社？"
+			tasks: [
+				{
+					id: "66B973F5D62F60B0"
+					item: "minecraft:compass"
+					type: "item"
+				}
+				{
+					id: "5529D9DE17E9E06A"
+					title: "确认重新传送？"
+					type: "checkmark"
+				}
+			]
+			title: "重新传送到神社附近"
+			x: 0.5d
+			y: 0.0d
+		}
+		{
+			can_repeat: true
+			dependencies: ["58DB55ED8893544B"]
+			id: "6160C11EC7DA5F00"
+			rewards: [{
+				auto: "invisible"
+				command: "/tp @e[type= youkaishomecoming:shrine_maiden,limit=1,sort=nearest ] @p"
+				elevate_perms: true
+				id: "208F0C1D40DE0C63"
+				silent: true
+				type: "command"
+			}]
+			subtitle: "以防她乱跑可以把她围起来，或者赛钱箱放入金锭绿宝石重新召唤（灵梦距离赛钱箱近会传送回来，否则会杀死前一个灵梦实体）"
+			tasks: [{
+				consume_items: true
+				count: 4L
+				id: "7C113AE4E13AB247"
+				item: { Count: 4, id: "minecraft:gold_ingot" }
+				type: "item"
+			}]
+			title: "将世界上的灵梦传送回来"
+			x: -1.5d
+			y: 2.0d
+		}
+		{
+			can_repeat: true
+			hide_until_deps_visible: true
+			id: "723E101F42F47677"
+			invisible: true
+			rewards: [{
+				id: "0CD62B9DBB9465CD"
+				tags: [
+					"dialogue"
+					"1001"
+				]
+				type: "custom"
+			}]
+			tasks: [{
+				id: "312CCC357043F1ED"
+				type: "checkmark"
+			}]
+			title: "已弃用：调试kjs对话系统"
+			x: 1.5d
+			y: 2.5d
+		}
+		{
+			id: "7BC721422BD6851E"
+			tasks: [{
+				id: "224A2D3F7F5BE517"
+				item: "minecraft:barrier"
+				type: "item"
+			}]
+			title: "已知：reload后假人和creaturechat指令失效"
+			x: 0.5d
+			y: 2.5d
+		}
+		{
+			can_repeat: true
+			dependencies: ["1919BCA1051DCA78"]
+			hide_dependency_lines: true
+			id: "544F9C76056E574E"
+			rewards: [
+				{
+					auto: "no_toast"
+					command: "/tag @s remove instage"
+					id: "05DD225A3EBE4464"
+					type: "command"
+				}
+				{
+					auto: "no_toast"
+					command: "/tag @s remove instage1"
+					id: "6D61100CB8F294F2"
+					type: "command"
+				}
+			]
+			subtitle: "如果不小心离开关卡，且关卡边界依然异常存在于比如主世界，请启用此项目"
+			tasks: [{
+				id: "415E9E002F80428E"
+				title: "去除异常边界"
+				type: "checkmark"
+			}]
+			x: -2.5d
+			y: 0.0d
+		}
+		{
+			can_repeat: true
+			hide_until_deps_visible: true
+			id: "7FAF71BD5C4484D5"
+			invisible: true
+			rewards: [
+				{
+					command: "/execute as @s run arcadiandream elixir @s set 3"
+					id: "7D24F1BB26371C01"
+					type: "command"
+				}
+				{
+					command: "/execute as @s run effect give @s minecraft:saturation infinite"
+					id: "1D9BE0512F14B5CD"
+					type: "command"
+				}
+				{
+					command: "/execute as @s run effect give @s youkaishomecoming:fairy infinite"
+					id: "47B99D2D974AF803"
+					type: "command"
+				}
+			]
+			tasks: [{
+				id: "4618087603FD282A"
+				type: "checkmark"
+			}]
+			title: "预设：不死+妖精化+饱和"
+			x: 2.5d
+			y: 2.5d
+		}
+	]
+	title: "调试"
+}

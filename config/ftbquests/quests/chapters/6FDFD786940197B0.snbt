@@ -1,0 +1,135 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "6FDFD786940197B0"
+	group: ""
+	icon: "arcadiandream:extend_item"
+	id: "6FDFD786940197B0"
+	order_index: 2
+	quest_links: [ ]
+	quests: [
+		{
+			dependencies: ["12772AFA8B577F0E"]
+			id: "5A55AD4EA55471B8"
+			rewards: [{
+				exclude_from_claim_all: true
+				id: "5B7F935793ED253D"
+				table_id: 6486366850334215080L
+				type: "choice"
+			}]
+			subtitle: "在一个充满飞来飞去的生物的世界没有可以扔来扔去的东西可不行，总之，拿好你的新手奖励"
+			tasks: [{
+				advancement: "arcadiandream:root"
+				criterion: ""
+				id: "69A295D97145BE5B"
+				type: "advancement"
+			}]
+			title: "打开背包左上角任务栏，领取你的新手奖励"
+			x: -2.0d
+			y: -1.5d
+		}
+		{
+			icon: "solonion:food_book"
+			id: "514B3017C3D1B2DD"
+			rewards: [{
+				id: "20F3805980F9CE9B"
+				item: "solonion:food_book"
+				type: "item"
+			}]
+			subtitle: "在归家之梦的世界中，玩家饮食多样性越高，自身受到增益越多，与有些吃越多种类食物血量越多的世界类似\\n以防万一，还是检查这本说明书看看吧。"
+			tasks: [{
+				id: "4A7943807EAEC7F8"
+				type: "checkmark"
+			}]
+			x: -3.0d
+			y: -1.5d
+		}
+		{
+			dependencies: ["5A55AD4EA55471B8"]
+			description: ["&a苦无穿透均衡\\n札弹二连发\\n星弹单发高伤\\n点弹迅速\\n中玉迅速三连\\n大玉5弹量爆发伤害"]
+			id: "483032D35C9A61F5"
+			rewards: [{
+				exclude_from_claim_all: true
+				id: "46029AC96F98539C"
+				table_id: 8317665677326307180L
+				type: "choice"
+			}]
+			subtitle: "收集了如此多的星点，你对弹幕的理解进一步加深了"
+			tasks: [{
+				count: 32L
+				id: "0D2F53C3DCCF294A"
+				item: { Count: 32, id: "arcadiandream:star_item" }
+				type: "item"
+			}]
+			title: "奖励：新的弹幕"
+			x: -2.0d
+			y: -0.5d
+		}
+		{
+			dependencies: ["483032D35C9A61F5"]
+			description: ["残机相当于原版的不死图腾，bomb可以清除玩家周围弹幕。"]
+			id: "2C06B9DC45889B10"
+			rewards: [{
+				id: "1A12C55262AF82BE"
+				item: "arcadiandream:extend_item"
+				type: "item"
+			}]
+			subtitle: "（由于bomb消除妖归弹幕是脚本实现的功能，暂时是左键进行boss战消弹，右键使用原本的幻想之梦的消弹）"
+			tasks: [{
+				id: "4C905E65D999F374"
+				item: "arcadiandream:bomb_item"
+				type: "item"
+			}]
+			x: -2.0d
+			y: 0.5d
+		}
+		{
+			dependencies: ["50CC60C32D89BE1D"]
+			id: "12772AFA8B577F0E"
+			subtitle: "在平原森林这些群系里似乎出现了许多熟悉而陌生的身影，也许从它们的掉落物中可以发掘一些信息。"
+			tasks: [
+				{
+					id: "3F7DB937FFB22E60"
+					item: "arcadiandream:star_item"
+					optional_task: true
+					type: "item"
+				}
+				{
+					id: "67ED6AAB7E62290D"
+					item: "arcadiandream:power_item"
+					optional_task: true
+					type: "item"
+				}
+				{
+					id: "4E05C4A0E4B3AF78"
+					item: "arcadiandream:point_item"
+					optional_task: true
+					type: "item"
+				}
+			]
+			title: "这是什么东西？"
+			x: -2.0d
+			y: -2.5d
+		}
+		{
+			id: "7A20D1E24BE38894"
+			rewards: [{
+				id: "628E44DF4B4E9E6E"
+				item: "youkaishomecoming:shaved_ice_over_rice"
+				type: "item"
+			}]
+			subtitle: "死亡后饮食多样性计数会被重置，之前获取的增益也会消失，不过物品不会丢失是一件好事。"
+			tasks: [{
+				icon: "minecraft:skeleton_skull"
+				id: "575943138E4AC7A2"
+				stat: "minecraft:deaths"
+				type: "stat"
+				value: 1
+			}]
+			title: "满身疮痍！"
+			x: -4.0d
+			y: -1.5d
+		}
+	]
+	title: "强度引导"
+}

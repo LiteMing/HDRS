@@ -1,0 +1,30 @@
+{
+  "key.kubejs.spellcard": {
+    "keyCode": 280,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": true,
+    "ctrl": false
+  },
+  "Activate Freelook": {
+    "keyCode": 86,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": true,
+    "ctrl": false
+  },
+  "key.do_a_barrel_roll.toggle_enabled": {
+    "keyCode": 96,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": true,
+    "ctrl": false
+  },
+  "key.lockon.toggle_direct_mouse_flight": {
+    "keyCode": 82,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": true,
+    "ctrl": false
+  }
+}

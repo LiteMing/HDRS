@@ -1,0 +1,14 @@
+{
+	id: "5A043448BD0A4BA8"
+	loot_size: 1
+	order_index: 0
+	rewards: [
+		{ item: "arcadiandream:circle_shot" }
+		{ item: "arcadiandream:bubble_shot" }
+		{ item: "arcadiandream:amulet_shot" }
+		{ item: "arcadiandream:star_shot" }
+		{ item: "arcadiandream:kunai_shot" }
+		{ item: "arcadiandream:pellet_shot" }
+	]
+	title: "基础弹幕"
+}

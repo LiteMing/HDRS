@@ -1,0 +1,67 @@
+[
+  {
+    "user": {
+      "type": "player",
+      "name": "Little_Ming",
+      "uniqueId": "2b7ba93b-92ac-4583-aa7f-5f91825a8ec7"
+    },
+    "time": 1782919085676,
+    "type": "Profiler",
+    "data": {
+      "type": "file",
+      "value": "D:\\.Minecraft\\mchxx\\.minecraft\\versions\\归家之梦ReSt\\config\\spark\\profile-2026-07-01_23.18.05.sparkprofile"
+    }
+  },
+  {
+    "user": {
+      "type": "player",
+      "name": "Little_Ming",
+      "uniqueId": "2b7ba93b-92ac-4583-aa7f-5f91825a8ec7"
+    },
+    "time": 1782395430463,
+    "type": "Profiler",
+    "data": {
+      "type": "file",
+      "value": "D:\\.Minecraft\\mchxx\\.minecraft\\versions\\归家之梦ReSt\\config\\spark\\profile-2026-06-25_21.50.30.sparkprofile"
+    }
+  },
+  {
+    "user": {
+      "type": "player",
+      "name": "Little_Ming",
+      "uniqueId": "2b7ba93b-92ac-4583-aa7f-5f91825a8ec7"
+    },
+    "time": 1782341466987,
+    "type": "Profiler",
+    "data": {
+      "type": "file",
+      "value": "D:\\.Minecraft\\mchxx\\.minecraft\\versions\\归家之梦ReSt\\config\\spark\\profile-2026-06-25_06.51.06.sparkprofile"
+    }
+  },
+  {
+    "user": {
+      "type": "player",
+      "name": "Little_Ming",
+      "uniqueId": "2b7ba93b-92ac-4583-aa7f-5f91825a8ec7"
+    },
+    "time": 1782316984816,
+    "type": "Profiler",
+    "data": {
+      "type": "file",
+      "value": "D:\\.Minecraft\\mchxx\\.minecraft\\versions\\归家之梦ReSt\\config\\spark\\profile-2026-06-25_00.03.04.sparkprofile"
+    }
+  },
+  {
+    "user": {
+      "type": "player",
+      "name": "Little_Ming",
+      "uniqueId": "2b7ba93b-92ac-4583-aa7f-5f91825a8ec7"
+    },
+    "time": 1782316964605,
+    "type": "Profiler",
+    "data": {
+      "type": "file",
+      "value": "D:\\.Minecraft\\mchxx\\.minecraft\\versions\\归家之梦ReSt\\config\\spark\\profile-2026-06-25_00.02.44.sparkprofile"
+    }
+  }
+]

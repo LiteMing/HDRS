@@ -1,0 +1,22 @@
+[
+  {
+    "name": "connection",
+    "prompt": "Say \u0027ok\u0027 to confirm connection."
+  },
+  {
+    "name": "simple",
+    "prompt": "Hello, this is a test."
+  },
+  {
+    "name": "json",
+    "prompt": "Return a JSON object with keys: name, age. Values can be anything."
+  },
+  {
+    "name": "long",
+    "prompt": "Write a short paragraph about Minecraft."
+  },
+  {
+    "name": "test",
+    "prompt": "1111"
+  }
+]
