@@ -547,7 +547,17 @@ function processResourceMagnetEntity(server, resourcePlayers, stgEntity) {
     return true;
 }
 
+// 快速判定：仅可能是 STG 资源的实体才值得进完整检查链（弹幕等无关实体直接跳过，
+// 避免每次生成都跑 NBT/isAlive/getItem 全链路）
+function isPotentialResourceEntity(entity) {
+    if (entity.type === 'minecraft:item') return true;
+    if (entity.type === 'minecraft:experience_orb') return true;
+    if (entity.type === TLM_POWER_POINT_ENTITY) return true;
+    return false;
+}
+
 EntityEvents.spawned(event => {
+    if (!isPotentialResourceEntity(event.entity)) return;
     autoMarkStageResource(event.entity);
     trackResourceEntity(event.entity);
 });
@@ -571,26 +581,32 @@ ItemEvents.canPickUp(event => {
 ServerEvents.tick(event => {
     if (!StgResourcesYHStgApi) return;
 
+    var stgServerTick = event.server.getTickCount();
+    // TLM Power 同步节流：getCapability 是重量级调用，且 Power 增长为低频事件，
+    // 每 10 tick 聚合同步一次（总增量与每 tick 同步一致，只是粒度变粗）。
+    var stgTlmSync = stgServerTick % 10 === 0;
+
     var stgResourcePlayers = [];
     for (var stgPlayerIndex = 0; stgPlayerIndex < event.server.players.length; stgPlayerIndex++) {
         var stgTickPlayer = event.server.players[stgPlayerIndex];
-        if (stgTickPlayer.persistentData.getInt(TLM_POWER_DEBUG_COOLDOWN_KEY) > 0) {
-            stgTickPlayer.persistentData.putInt(
-                TLM_POWER_DEBUG_COOLDOWN_KEY,
-                stgTickPlayer.persistentData.getInt(TLM_POWER_DEBUG_COOLDOWN_KEY) - 1
-            );
-        }
 
         if (isResourcePlayer(stgTickPlayer)) {
             stgResourcePlayers.push(stgTickPlayer);
-            syncTlmPowerGrowth(stgTickPlayer);
-        } else {
+            if (stgTlmSync) syncTlmPowerGrowth(stgTickPlayer);
+        } else if (stgTlmSync) {
             var stgTickTlmPower = getTlmPower(stgTickPlayer);
             if (stgTickTlmPower != null) setTlmPowerBaseline(stgTickPlayer, stgTickTlmPower);
         }
+
+        // 调试 cooldown 递减也并入节流（纯调试用，不需要每 tick 刷 NBT）
+        if (stgTlmSync) {
+            var stgDebugCooldown = stgTickPlayer.persistentData.getInt(TLM_POWER_DEBUG_COOLDOWN_KEY);
+            if (stgDebugCooldown > 0) {
+                stgTickPlayer.persistentData.putInt(TLM_POWER_DEBUG_COOLDOWN_KEY, stgDebugCooldown - 1);
+            }
+        }
     }
 
-    var stgServerTick = event.server.getTickCount();
     if (stgResourcePlayers.length === 0) {
         if (stgServerTick % STG_RESOURCE_SCAN_INTERVAL === 0) {
             trackedStgResourceEntities = [];

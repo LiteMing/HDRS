@@ -32,6 +32,14 @@ StartupEvents.registry('item', event => {
         .glow(true)
         .unstackable();
 
+    event.create('stage_reset')
+        .displayName('关卡重置')
+        .maxStackSize(1)
+        .rarity('epic')
+        .texture('kubejs:item/stage_reset')
+        .glow(true)
+        .unstackable();
+
 
 });
 StartupEvents.registry('item', event => {    // 思维导图中的饰品

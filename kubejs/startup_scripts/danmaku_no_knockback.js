@@ -18,11 +18,18 @@ function isDanmakuDamageSource(source) {
     }
 }
 
+function entityGameTime(entity) {
+    try { return entity.level().getGameTime(); } catch (e) {}
+    try { return entity.level.getGameTime(); } catch (e) {}
+    try { return entity.getLevel().getGameTime(); } catch (e) {}
+    return 0;
+}
+
 function markDanmakuNoKnockback(entity) {
     if (!entity) return;
 
     try {
-        entity.getPersistentData().putInt(DANMAKU_NO_KNOCKBACK_KEY, 2);
+        entity.getPersistentData().putLong(DANMAKU_NO_KNOCKBACK_KEY, entityGameTime(entity) + 2);
     } catch (error) {
         // Some nonstandard entities may not expose persistent data cleanly to KubeJS.
     }
@@ -32,25 +39,9 @@ function hasDanmakuNoKnockbackMark(entity) {
     if (!entity) return false;
 
     try {
-        return entity.getPersistentData().getInt(DANMAKU_NO_KNOCKBACK_KEY) > 0;
+        return entity.getPersistentData().getLong(DANMAKU_NO_KNOCKBACK_KEY) > entityGameTime(entity);
     } catch (error) {
         return false;
-    }
-}
-
-function tickDanmakuNoKnockbackMark(entity) {
-    if (!entity) return;
-
-    try {
-        const data = entity.getPersistentData();
-        const ticks = data.getInt(DANMAKU_NO_KNOCKBACK_KEY);
-        if (ticks > 1) {
-            data.putInt(DANMAKU_NO_KNOCKBACK_KEY, ticks - 1);
-        } else if (ticks > 0) {
-            data.remove(DANMAKU_NO_KNOCKBACK_KEY);
-        }
-    } catch (error) {
-        // Keep this defensive: knockback suppression should never break entity ticks.
     }
 }
 
@@ -69,9 +60,6 @@ ForgeEvents.onEvent('net.minecraftforge.event.entity.living.LivingAttackEvent', 
 ForgeEvents.onEvent('net.minecraftforge.event.entity.living.LivingKnockBackEvent', event => {
     if (hasDanmakuNoKnockbackMark(event.getEntity())) {
         event.setCanceled(true);
+        try { event.getEntity().getPersistentData().remove(DANMAKU_NO_KNOCKBACK_KEY); } catch (e) {}
     }
-});
-
-ForgeEvents.onEvent('net.minecraftforge.event.entity.living.LivingEvent$LivingTickEvent', event => {
-    tickDanmakuNoKnockbackMark(event.getEntity());
 });
