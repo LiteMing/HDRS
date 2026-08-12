@@ -9,15 +9,15 @@ PlayerEvents.tick(event => {
     if (player.abilities.flying) {
         if (!player.persistentData.getBoolean("antidrift")) {
             player.persistentData.putBoolean("antidrift", true);
-            // 设置防漂移时间为2 tick
-            Utils.server.runCommandSilent("/execute as @p run anticreativedrift config set driftDiminishTicks 2");
+            // 设置防漂移时间为2 tick（用玩家名而非 @p）
+            Utils.server.runCommandSilent(`execute as ${player.username} run anticreativedrift config set driftDiminishTicks 2`);
         }
     } else {
         // 不飞行时恢复默认设置
         if (player.persistentData.getBoolean("antidrift")) {
             player.persistentData.putBoolean("antidrift", false);
             // 恢复防漂移时间为9999 tick
-            Utils.server.runCommandSilent("/execute as @p run anticreativedrift config set driftDiminishTicks 9999");
+            Utils.server.runCommandSilent(`execute as ${player.username} run anticreativedrift config set driftDiminishTicks 9999`);
         }
     }
 });

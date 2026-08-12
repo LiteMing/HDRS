@@ -6,10 +6,10 @@ ItemEvents.rightClicked(event => {
     const player = event.player;
     const item = event.item;
     
-    // 兔子脚 - 跳跃提升效果
+    // 兔子脚 - 跳跃提升效果（用玩家名而不是 @p：服务器权限命令无执行者位置）
     if (item.id === 'minecraft:rabbit_foot') {
-        Utils.server.runCommandSilent('effect give @p jump_boost 60 5'); // 60秒，等级6
-        Utils.server.runCommandSilent('effect give @p luck 120 0'); // 120秒幸运
+        Utils.server.runCommandSilent(`effect give ${player.username} jump_boost 60 5`); // 60秒，等级6
+        Utils.server.runCommandSilent(`effect give ${player.username} luck 120 0`); // 120秒幸运
         item.count--;
     }
     

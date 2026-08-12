@@ -38,12 +38,13 @@ function giveStgManual(player) {
 }
 
 ServerEvents.commandRegistry(event => {
-  const { commands: Commands } = event;
+  // 注意：commandRegistry 是脚本级事件，回调可能多次执行且共享作用域，必须用 var
+  var Commands = event.getCommands();
   event.register(
     Commands.literal('stgmanual')
       .requires(src => src.hasPermission(0))
       .executes(ctx => {
-        const player = ctx.source.playerOrException;
+        var player = ctx.source.playerOrException;
         return giveStgManual(player) ? 1 : 0;
       })
   );

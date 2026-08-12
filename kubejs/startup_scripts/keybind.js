@@ -4,11 +4,6 @@ const $KeyMappingRegistry = Java.loadClass(
   "dev.architectury.registry.client.keymappings.KeyMappingRegistry"
 );
  
-global.bombSpellcardKey = new $KeyMapping(
-  "key.kubejs.bomb_spellcard",
-  $GLFWkey.GLFW_KEY_J,
-  "key.keybinding.spellcard"
-);
 global.boosterKey = new $KeyMapping(
   "key.kubejs.booster",
   $GLFWkey.GLFW_KEY_K,
@@ -16,6 +11,5 @@ global.boosterKey = new $KeyMapping(
 );
 
 ClientEvents.init(() => {
-  $KeyMappingRegistry.register(global.bombSpellcardKey);
   $KeyMappingRegistry.register(global.boosterKey);
 });
