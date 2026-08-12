@@ -42,55 +42,7 @@ StartupEvents.registry('item', event => {
 
 
 });
-StartupEvents.registry('item', event => {    // 思维导图中的饰品
-    event.create('obstacle_fear')
-        .displayName('障碍民之恐惧WIP')
-        .maxStackSize(1)
-        .rarity('uncommon')
-        .texture('kubejs:item/obstacle_fear')
-        .glow(true)
-        .unstackable();
-
-    event.create('graze_singularity')
-        .displayName('擦弹奇点WIP')
-        .maxStackSize(1)
-        .rarity('uncommon')
-        .texture('kubejs:item/graze_singularity')
-        .glow(true)
-        .unstackable();
-
-    event.create('graze_singularity_ii')
-        .displayName('擦弹奇点贰型WIP')
-        .maxStackSize(1)
-        .rarity('uncommon')
-        .texture('kubejs:item/graze_singularity_ii')
-        .glow(true)
-        .unstackable();
-
-    event.create('taoties_gourmet')
-        .displayName('饕餮味蕾WIP')
-        .maxStackSize(1)
-        .rarity('uncommon')
-        .texture('kubejs:item/taoties_gourmet')
-        .glow(true)
-        .unstackable();
-
-    event.create('self_core')
-        .displayName('自机核心WIP')
-        .maxStackSize(1)
-        .rarity('uncommon')
-        .texture('kubejs:item/self_core')
-        .glow(true)
-        .unstackable();
-
-    event.create('block_world_memory')
-        .displayName('方块世界的记忆WIP')
-        .maxStackSize(1)
-        .rarity('uncommon')
-        .texture('kubejs:item/block_world_memory')
-        .glow(true)
-        .unstackable();
-
+StartupEvents.registry('item', event => {    // 弹幕战斗常用物品
     event.create('danmaku_radar')
         .displayName('弹幕雷达')
         .maxStackSize(1)
@@ -128,12 +80,6 @@ StartupEvents.registry('item', event => {    // 思维导图中的饰品
         .unstackable();
 })
 StartupEvents.registry('item', event => {
-        event.create('abilitcard_sakuya')
-        .displayName('能力卡牌-十六夜咲夜')
-        .maxStackSize(8)
-        .texture('kubejs:item/obstacle_fear')
-        .glow(true);
-
     event.create('start_game')
         .displayName('游戏开始')
         .maxStackSize(1)

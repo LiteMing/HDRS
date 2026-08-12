@@ -19,36 +19,35 @@
 
  if (ADModEntities) {
    var ADMobSpawnSettings = Java.loadClass('net.minecraft.world.level.biome.MobSpawnSettings');
-   var ADSpawnGroup = Java.loadClass('net.minecraft.world.entity.SpawnGroup');
+   var ADMobCategory = Java.loadClass('net.minecraft.world.entity.MobCategory');
 
-   ForgeEvents.onEvent('net.minecraftforge.event.world.BiomeLoadingEvent', event => {
+   // 注意：Forge 1.20.1 (47.x) 已移除 BiomeLoadingEvent，
+   // 用 LevelEvent$PotentialSpawns（运行时刷怪候选）注入妖精生成
+   ForgeEvents.onEvent('net.minecraftforge.event.level.LevelEvent$PotentialSpawns', event => {
+     // 只处理怪物组刷怪候选
      let category = null;
-     try { category = event.getCategory(); } catch (e) {}
-     if (category == null) return;
+     try { category = event.getMobCategory(); } catch (e) {}
+     if (category == null || category !== ADMobCategory.MONSTER) return;
 
-     let categoryName = `${category}`;
-     for (let i = 0; i < AD_EXCLUDED_CATEGORIES.length; i++) {
-       if (categoryName === AD_EXCLUDED_CATEGORIES[i]) return;
-     }
-
-     let spawns = null;
+     // 排除海洋/下界/末地
      try {
-       spawns = event.getSpawns().getSpawner(ADSpawnGroup.MONSTER);
-     } catch (e) {
-       return;
-     }
-     if (spawns == null) return;
+       const pos = event.getPos();
+       const biome = event.getLevel().getBiome(pos).value();
+       const catName = `${biome.getBiomeCategory()}`;
+       if (catName === 'OCEAN' || catName === 'NETHER' || catName === 'THE_END') return;
+     } catch (e) {}
 
      try {
-       spawns.add(new ADMobSpawnSettings.SpawnerData(ADModEntities.FAIRY, AD_FAIRY_WEIGHT, 1, 3));
-       spawns.add(new ADMobSpawnSettings.SpawnerData(ADModEntities.SUNFLOWER_FAIRY, AD_SUNFLOWER_FAIRY_WEIGHT, 1, 1));
-       spawns.add(new ADMobSpawnSettings.SpawnerData(ADModEntities.ICE_FAIRY, AD_ICE_FAIRY_WEIGHT, 1, 2));
+       const list = event.getList();
+       list.add(new ADMobSpawnSettings.SpawnerData(ADModEntities.FAIRY, AD_FAIRY_WEIGHT, 1, 3));
+       list.add(new ADMobSpawnSettings.SpawnerData(ADModEntities.SUNFLOWER_FAIRY, AD_SUNFLOWER_FAIRY_WEIGHT, 1, 1));
+       list.add(new ADMobSpawnSettings.SpawnerData(ADModEntities.ICE_FAIRY, AD_ICE_FAIRY_WEIGHT, 1, 2));
      } catch (e) {
        console.log(`[AD-Spawn] add spawn error: ${e}`);
      }
    });
 
-   console.log('[AD-Spawn] fairy spawn injector loaded');
+   console.log('[AD-Spawn] fairy spawn injector loaded (PotentialSpawns)');
  } else {
    console.log('[AD-Spawn] skipped: AD ModEntities not found');
  }

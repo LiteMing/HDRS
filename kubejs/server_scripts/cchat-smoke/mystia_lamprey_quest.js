@@ -72,7 +72,7 @@
     }
 
     function ledger(npcId, playerId) {
-        var entry = questLedger.get(ledgerKey(npcId, playerId));
+        let entry = questLedger.get(ledgerKey(npcId, playerId));
         if (entry === null || entry === undefined) {
             // Restore from the persisted Bond: a completed quest stays completed
             // across reloads/restarts.
@@ -107,14 +107,14 @@
 
     // ---- EVENT-1: first promotion -> reward + bond (automatic two-phase) ----
     function completeQuestFor(player, npcId, playerId) {
-        var entry = ledger(npcId, playerId);
+        let entry = ledger(npcId, playerId);
         if (entry.status === 'COMPLETED') return;
         entry.status = 'REWARD_PENDING';
         questLedger.put(ledgerKey(npcId, playerId), entry);
         // Reward once (if not yet given) into the player inventory.
         if (!entry.rewardGiven && player !== null) {
             try {
-                var stack = Item.of(REWARD_ITEM, 1);
+                let stack = Item.of(REWARD_ITEM, 1);
                 if (!player.getInventory().add(stack)) {
                     player.dropItem(stack, false);
                 }
@@ -154,7 +154,7 @@
             if (!(event.getPrevious() < 2 && event.getCurrent() >= 2)) return;
             if (event.getAuthority() !== 'POLICY_ENFORCED') return;
             if (event.getSource() !== 'PROMOTION') return;
-            var entry = ledger(event.getEntityId(), event.getPlayerId());
+            let entry = ledger(event.getEntityId(), event.getPlayerId());
             if (entry.status === 'COMPLETED') return;
             console.info('[cchat-mystia] quest completed by ' + event.getPlayerId()
                     + ' (friendship ' + event.getPrevious() + ' -> ' + event.getCurrent() + ')');
@@ -203,7 +203,7 @@
                         try {
                             var selector = ctx.getArgument('npc', EntitySelectorClass);
                             var npc = selector.findSingleEntity(ctx.getSource());
-                            var player = ctx.source.getPlayer();
+                            let player = ctx.source.getPlayer();
                             if (player === null) return 0;
                             var npcId = String(npc.uuid);
                             var playerId = String(player.uuid);
@@ -218,7 +218,7 @@
                                     '[cchat-mystia] target is not Mystia'));
                                 return 1;
                             }
-                            var entry = ledger(npcId, playerId);
+                            let entry = ledger(npcId, playerId);
                             if (entry.status === 'COMPLETED') {
                                 player.sendSystemMessage(Component.literal(
                                     '[cchat-mystia] quest already completed for this player'));
@@ -239,7 +239,7 @@
                             // fires EVENT-1, whose handler completes reward + bond
                             // automatically. The result is checked so the message
                             // never claims success when the gate rejected it.
-                            var current = CreatureChatEvents.getFriendshipLevel(npcId, playerName);
+                            let current = CreatureChatEvents.getFriendshipLevel(npcId, playerName);
                             console.info('[cchat-mystia] current friendship=' + current
                                     + ' playerName=[' + playerName + ']');
                             if (current < 2) {
@@ -263,5 +263,8 @@
         );
     });
 })();
+
+
+
 
 

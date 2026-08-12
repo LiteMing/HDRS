@@ -26,7 +26,7 @@
                 .requires(function (src) { return src.hasPermission(2); })
                 .then(commands.argument('npc', args.ENTITY.create(event))
                     .executes(function (ctx) {
-                        var player = null;
+                        let player = null;
                         try {
                             var selector = ctx.getArgument('npc', EntitySelectorClass);
                             var npc = selector.findSingleEntity(ctx.getSource());
@@ -69,3 +69,4 @@
         );
     });
 })();
+

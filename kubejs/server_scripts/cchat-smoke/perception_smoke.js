@@ -32,7 +32,7 @@
                         try {
                             var selector = ctx.getArgument('npc', EntitySelectorClass);
                             var npc = selector.findSingleEntity(ctx.getSource());
-                            var player = ctx.source.getPlayer();
+                            let player = ctx.source.getPlayer();
                             if (player === null) return 0;
                             var npcId = String(npc.uuid);
                             var playerId = String(player.uuid);
@@ -91,3 +91,4 @@
         );
     });
 })();
+

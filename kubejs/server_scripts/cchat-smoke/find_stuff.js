@@ -36,8 +36,8 @@
     }
 
     function scanNearby(npc, targets) {
-        var world = npc.level;
-        var found = [];
+        let world = npc.level;
+        let found = [];
         var box = new AABB(npc.blockPosition()).inflate(16.0);
         var entities = world.getEntities(null, box, function (e) {
             return e.isAlive() && e.getUUID().toString() !== npc.getUUID().toString();
@@ -45,8 +45,8 @@
         var it = entities.iterator();
         while (it.hasNext()) {
             var e = it.next();
-            var name = e.getName().getString();
-            var type = e.getType().toString();
+            let name = e.getName().getString();
+            let type = e.getType().toString();
             for (var i = 0; i < targets.length; i++) {
                 var t = targets[i];
                 if (t && (name.indexOf(t) >= 0 || type.indexOf(t) >= 0)) {
@@ -78,7 +78,7 @@
             var worlds = server.getAllLevels();
             var worldIt = worlds.iterator();
             while (worldIt.hasNext()) {
-                var level = worldIt.next();
+                let level = worldIt.next();
                 var candidate = level.getEntity(UUID.fromString(npcId));
                 if (candidate !== null) {
                     npc = candidate;
@@ -88,7 +88,7 @@
             if (npc === null) {
                 return '唔，我找不到自己在哪里了……';
             }
-            var found = scanNearby(npc, matchingTargets(target));
+            let found = scanNearby(npc, matchingTargets(target));
             if (found.length === 0) {
                 // Honest miss + hand the understanding back to the dialogue.
                 return '你说的「' + target + '」我在附近没找到。如果你指的是某种特定的家伙，直接告诉我它长什么样，我帮你仔细看看。';
@@ -113,3 +113,4 @@
     );
     console.info('[cchat-find-stuff] registerCustomInteraction: ' + interactionReg.isSuccess());
 })();
+

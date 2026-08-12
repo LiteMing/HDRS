@@ -13,43 +13,6 @@ ServerEvents.recipes(event => {
         }
     });
 
-    // 障碍民之恐惧配方
-    event.custom({
-        "type": "arcadiandream:ritual_crafting",
-        "ingredients": [
-            { "tag": "minecraft:banners" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "arcadiandream:dragon_gem" }
-        ],
-        "result": {
-            "item": "kubejs:obstacle_fear"
-        }
-    });
-
-    // 饕餮美食家配方（地狱维度）
-    event.custom({
-        "type": "arcadiandream:ritual_crafting",
-        "dimension": "the_nether",
-        "ingredients": [
-            { "item": "arcadiandream:heavenly_peach" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "youkaishomecoming:scarlet_devil_cake" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "minecraft:enchanted_golden_apple" },
-            { "item": "arcadiandream:dragon_gem" },
-            { "item": "minecraft:golden_carrot" },
-            { "item": "arcadiandream:dragon_gem" }
-        ],
-        "result": {
-            "item": "kubejs:taoties_gourmet"
-        }
-    });
-
     // 妖怪肉配方（地狱维度）
     event.custom({
         "type": "arcadiandream:ritual_crafting",

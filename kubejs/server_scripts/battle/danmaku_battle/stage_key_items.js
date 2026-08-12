@@ -1,16 +1,16 @@
-const StageKeyItemsStageDimension = 'homecomingdream:stage';
-const StageKeyItemsDreamDimension = 'homecomingdream:dream';
-const StageKeyItemsOverworldDimension = 'minecraft:overworld';
-const StageKeyItemsReturnDimensionKey = 'stg_return_dimension';
-const StageKeyItemsReturnXKey = 'stg_return_x';
-const StageKeyItemsReturnYKey = 'stg_return_y';
-const StageKeyItemsReturnZKey = 'stg_return_z';
-const StageKeyItemsReturnYawKey = 'stg_return_yaw';
-const StageKeyItemsReturnPitchKey = 'stg_return_pitch';
-const StageKeyItemsReturnGameModeKey = 'stg_return_gamemode';
-const StageKeyItemsCurrentStageKey = 'stg_current_stage_item';
+var StageKeyItemsStageDimension = 'homecomingdream:stage';
+var StageKeyItemsDreamDimension = 'homecomingdream:dream';
+var StageKeyItemsOverworldDimension = 'minecraft:overworld';
+var StageKeyItemsReturnDimensionKey = 'stg_return_dimension';
+var StageKeyItemsReturnXKey = 'stg_return_x';
+var StageKeyItemsReturnYKey = 'stg_return_y';
+var StageKeyItemsReturnZKey = 'stg_return_z';
+var StageKeyItemsReturnYawKey = 'stg_return_yaw';
+var StageKeyItemsReturnPitchKey = 'stg_return_pitch';
+var StageKeyItemsReturnGameModeKey = 'stg_return_gamemode';
+var StageKeyItemsCurrentStageKey = 'stg_current_stage_item';
 
-const StageKeyItemsEntries = {
+var StageKeyItemsEntries = {
     'kubejs:touhou_cirno_portal': {
         label: '琪露诺关卡',
         dimension: StageKeyItemsStageDimension,
@@ -108,15 +108,15 @@ function stageKeyItemsIsStructurePlaced(entry) {
     if (!entry.markerTag || !entry.markerPos) return false;
 
     try {
-        const level = Utils.server.getLevel(entry.dimension);
+        var level = Utils.server.getLevel(entry.dimension);
         if (!level) return false;
 
-        const mp = entry.markerPos;
-        const aabb = AABB.of(
+        var mp = entry.markerPos;
+        var aabb = AABB.of(
             mp.x - 96, mp.y - 96, mp.z - 96,
             mp.x + 96, mp.y + 416, mp.z + 96
         );
-        const found = level.getEntitiesWithin(aabb).filter(e => {
+        var found = level.getEntitiesWithin(aabb).filter(e => {
             try {
                 return e.type === 'minecraft:marker' && e.tags.contains(entry.markerTag);
             } catch (ignored) {
@@ -192,7 +192,18 @@ function stageKeyItemsReturn(player, item) {
     if (!data.contains(StageKeyItemsReturnDimensionKey)) {
         var legacyPos = data.getString('overworldPos');
         if (!legacyPos) {
-            player.tell('找不到返回坐标！');
+            // 无返回坐标（如被 tp 进关卡的玩家）→ 传回主世界出生点
+            stageKeyItemsClearStagePlayer(player);
+            try {
+                var overworld = Utils.server.getLevel(StageKeyItemsOverworldDimension);
+                var spawnPos = overworld.getSharedSpawnPos();
+                Utils.server.runCommandSilent(
+                    `execute in minecraft:overworld run tp ${player.username} ${spawnPos.x} ${spawnPos.y} ${spawnPos.z}`
+                );
+            } catch (e) {
+                Utils.server.runCommandSilent(`execute in minecraft:overworld run tp ${player.username} 0 80 0`);
+            }
+            player.tell('§7没有找到返回坐标，已传送回主世界出生点。');
             return;
         }
 
@@ -251,7 +262,7 @@ ItemEvents.rightClicked(event => {
 // 清除关卡结构的 marker 标记，下次进入时重新生成关卡结构（需 OP 权限）
 // =============================================================================
 
-const StageKeyItemsResetEntries = {
+var StageKeyItemsResetEntries = {
     cirno: { tag: 'stg_cirno_stage', dimension: StageKeyItemsStageDimension },
     sangetsusei: { tag: 'stg_sangetsusei_stage', dimension: StageKeyItemsStageDimension }
 };
@@ -264,26 +275,117 @@ function stageKeyItemsResetTag(entry) {
 }
 
 function stageKeyItemsResetAll() {
-    for (const key in StageKeyItemsResetEntries) {
+    for (var key in StageKeyItemsResetEntries) {
         stageKeyItemsResetTag(StageKeyItemsResetEntries[key]);
     }
     Utils.server.tell('已重置全部关卡标记（下次进入将重新生成关卡）');
 }
 
+// 命令重置：除清标记外，把关卡维度(stage)内所有玩家传回主世界，并清除关卡内生物
+function stageKeyItemsResetAndReturnPlayers() {
+    stageKeyItemsResetAll();
+    stageKeyItemsClearStageMobs();
+
+    for (var p of Utils.server.players) {
+        if (stageKeyItemsDimensionOf(p.level) !== StageKeyItemsStageDimension) continue;
+        stageKeyItemsRefundStageItem(p);
+        stageKeyItemsReturn(p, null);
+    }
+}
+
+// 清除关卡维度内非玩家活体生物（保留 marker 标记与物品实体）
+function stageKeyItemsClearStageMobs() {
+    try {
+        var level = Utils.server.getLevel(StageKeyItemsStageDimension);
+        if (!level) return;
+
+        var aabb = AABB.of(-600, -64, -600, 900, 1024, 1300);
+        var entities = level.getEntitiesWithin(aabb).filter(e => {
+            try {
+                if (e.type === 'minecraft:player') return false;
+                if (!e.isLiving) return false;
+                return true;
+            } catch (ignored) {
+                return false;
+            }
+        });
+        for (var e of entities) {
+            try { e.discard(); } catch (ignored) {}
+        }
+    } catch (e) {
+        console.log(`[StageKey] clear stage mobs error: ${e}`);
+    }
+}
+
+// 关卡内 beaten 效果检测：生物 discard，玩家视作退出关卡（每 20 tick）
+var StageKeyItemsBeatenEffect = 'youkaishomecoming:beaten';
+var StageKeyItemsStageAABB = AABB.of(-600, -64, -600, 900, 1024, 1300);
+
+ServerEvents.tick(event => {
+    if (event.server.getTickCount() % 20 !== 0) return;
+    if (!event.server.players || event.server.players.length === 0) return;
+
+    try {
+        var level = event.server.getLevel(StageKeyItemsStageDimension);
+        if (!level) return;
+
+        // 生物：清除带 beaten 效果的非玩家实体
+        var entities = level.getEntitiesWithin(StageKeyItemsStageAABB).filter(e => {
+            try {
+                if (e.type === 'minecraft:player') return false;
+                if (!e.isLiving) return false;
+                return !!e.getEffect(StageKeyItemsBeatenEffect);
+            } catch (ignored) {
+                return false;
+            }
+        });
+        for (var e of entities) {
+            try { e.discard(); } catch (ignored) {}
+        }
+
+        // 玩家：带 beaten 效果视作退出关卡
+        for (var p of event.server.players) {
+            try {
+                if (stageKeyItemsDimensionOf(p.level) !== StageKeyItemsStageDimension) continue;
+                if (!p.getEffect(StageKeyItemsBeatenEffect)) continue;
+                p.tell('§c败北效果生效，已退出关卡。');
+                stageKeyItemsReturn(p, null);
+            } catch (ignored) {}
+        }
+    } catch (e) {
+        console.log(`[StageKey] beaten scan error: ${e}`);
+    }
+});
+
+// 补发关卡物品（必须在 stageKeyItemsReturn 之前调用，return 会清除记录）
+function stageKeyItemsRefundStageItem(player) {
+    var stageItemId = player.persistentData.getString(StageKeyItemsCurrentStageKey);
+    if (!stageItemId) return;
+
+    // 优先用 KubeJS API 直接发放（玩家可能在维度传输中，命令目标解析会失败）
+    try {
+        player.give(Item.of(stageItemId, 1));
+    } catch (e) {
+        Utils.server.runCommandSilent(`give ${player.username} ${stageItemId} 1`);
+    }
+    player.tell('§e已重新发放关卡物品 1 个。');
+}
+
 // 重置关卡并把使用者和周围玩家（同维度 64 格内）传送回主世界
 function stageKeyItemsHasReturnState(player) {
-    const data = player.persistentData;
+    var data = player.persistentData;
     return data.contains(StageKeyItemsReturnDimensionKey) || data.contains('overworldPos');
 }
 
 function stageKeyItemsResetWithReturn(player, item) {
     stageKeyItemsResetAll();
+    stageKeyItemsClearStageMobs();
 
-    const resetRadius = 64;
-    const playerDim = stageKeyItemsDimensionOf(player.level);
+    var resetRadius = 64;
+    var playerDim = stageKeyItemsDimensionOf(player.level);
     var targets = [];
 
-    for (const p of Utils.server.players) {
+    for (var p of Utils.server.players) {
         if (stageKeyItemsDimensionOf(p.level) === StageKeyItemsOverworldDimension) continue;
         if (p === player) {
             targets.push(p);
@@ -291,45 +393,42 @@ function stageKeyItemsResetWithReturn(player, item) {
         }
         if (stageKeyItemsDimensionOf(p.level) !== playerDim) continue;
         if (!stageKeyItemsHasReturnState(p)) continue;
-        const dx = p.x - player.x;
-        const dy = p.y - player.y;
-        const dz = p.z - player.z;
+        var dx = p.x - player.x;
+        var dy = p.y - player.y;
+        var dz = p.z - player.z;
         if (dx * dx + dy * dy + dz * dz > resetRadius * resetRadius) continue;
         targets.push(p);
     }
 
-    for (const p of targets) {
-        const stageItemId = p.persistentData.getString(StageKeyItemsCurrentStageKey);
+    for (var p of targets) {
+        stageKeyItemsRefundStageItem(p);
         stageKeyItemsReturn(p, p === player ? item : null);
-        // 传回后按玩家进入关卡时记录的物品重新发放 1 个
-        if (stageItemId) {
-            Utils.server.runCommandSilent(`give ${p.username} ${stageItemId} 1`);
-            p.tell('§e已重新发放关卡物品 1 个。');
-        }
     }
 }
 
 ServerEvents.commandRegistry(event => {
-    const $Commands = Java.loadClass('net.minecraft.commands.Commands');
-    const $HasPermission = Java.loadClass('net.minecraft.commands.CommandSourceStack');
+    // 注意：commandRegistry 是脚本级事件，注册阶段可能多次执行回调，
+    // 且 KubeJS 复用同一作用域 → 必须用 var（可重复声明），var 会 redeclaration 报错
+    var $Commands = Java.loadClass('net.minecraft.commands.Commands');
 
-    event.register(dispatcher => {
-        const root = $Commands.literal('stage_reset')
-            .requires(source => source.hasPermission(2));
+    var root = $Commands.literal('stage_reset')
+        .requires(source => source.hasPermission(2));
 
-        root.then($Commands.literal('all').executes(ctx => {
-            stageKeyItemsResetAll();
+    root.then($Commands.literal('all').executes(ctx => {
+        stageKeyItemsResetAndReturnPlayers();
+        return 1;
+    }));
+
+    for (var key in StageKeyItemsResetEntries) {
+        var resetEntry = StageKeyItemsResetEntries[key];
+        root.then($Commands.literal(key).executes(ctx => {
+            stageKeyItemsResetTag(resetEntry);
             return 1;
         }));
+    }
 
-        for (const key in StageKeyItemsResetEntries) {
-            const entry = StageKeyItemsResetEntries[key];
-            root.then($Commands.literal(key).executes(ctx => {
-                stageKeyItemsResetTag(entry);
-                return 1;
-            }));
-        }
-
-        dispatcher.register(root);
-    });
+    event.register(root);
 });
+
+
+

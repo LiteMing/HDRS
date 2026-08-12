@@ -1,0 +1,48 @@
+ // =============================================================================
+ // 关卡状态兜底（server_scripts，/reload 生效）
+ // 覆盖：登录时已在关卡维度（中途退出重进）、tp/命令等非常规进入路径
+ //  - 登录：补飞行 + yhstg combat
+ //  - 定期（每 5 秒）校验关卡维度内玩家的飞行状态，缺失则补
+ // =============================================================================
+
+ const StageStateGuardDims = ['homecomingdream:stg_stage', 'homecomingdream:stage'];
+ const StageStateGuardInterval = 100;
+
+ function stageStateGuardIsStage(value) {
+   const s = `${value}`;
+   return StageStateGuardDims.indexOf(s) >= 0;
+ }
+
+ function stageStateGuardApply(player, enabled) {
+   try {
+     player.abilities.mayfly = enabled;
+     player.abilities.flying = enabled;
+     player.onUpdateAbilities();
+   } catch (e) {
+     console.log(`[StageGuard] set flight error: ${e}`);
+   }
+   Utils.server.runCommandSilent(`yhstg combat ${player.username} ${enabled}`);
+ }
+
+ // 登录补状态（覆盖中途退出重进）
+ PlayerEvents.loggedIn(event => {
+   const player = event.player;
+   if (!player) return;
+   if (stageStateGuardIsStage(player.level.dimension)) {
+     stageStateGuardApply(player, true);
+     player.tell('§e已恢复关卡状态：飞行与弹幕战斗已启用。');
+   }
+ });
+
+ // 定期兜底（覆盖 tp/重生/命令等任何路径）
+ ServerEvents.tick(event => {
+   if (event.server.getTickCount() % StageStateGuardInterval !== 0) return;
+   for (const p of event.server.players) {
+     if (!stageStateGuardIsStage(p.level.dimension)) continue;
+     let flying = false;
+     try { flying = !!p.abilities.mayfly; } catch (e) {}
+     if (!flying) stageStateGuardApply(p, true);
+   }
+ });
+
+ console.log('[StageGuard] stage state guard loaded');
