@@ -1,0 +1,1533 @@
+// SPDX-FileCopyrightText: 2026 LiteMing
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// PLAY FIXTURE - NOT a product feature. Place in kubejs/server_scripts/.
+//
+// ftb_quest_bridge: FTB Quests downstream adapter (official example of how
+// to attach a quest system to CreatureChat quests).
+//
+// CONTRACT (what this adapter exposes to the business layer):
+//   global.ftbQuestAdapter.createQuest(questId, def, npcId) -> boolean
+//       Create the FTB quest object graph (Quest + Task + CustomReward) for a
+//       quest def. Idempotent: re-creating an already-created quest is a no-op.
+//       def fields used:
+//         title        quest title (also the lookup key)
+//         killType     entity id -> KillTask (FTB counts kills natively)
+//         item+required -> CustomTask (CChat-side progress pushed by tick poll)
+//         taskTitle    CustomTask display name
+//         rewardTitle  CustomReward display name
+//   global.ftbQuestAdapter.resetQuest(questId)
+//       Reset the team progress of a quest (loop quests) — optional.
+//
+// CONTRACT (what the adapter calls back into):
+//   global.cchatQuest.onFtbCompleted(questId, npcId, player)
+//       Called when a team completes an FTB quest; the business layer applies
+//       CChat-side effects (reward, bond, persona) there.
+//
+// Everything else (chapter lookup, free-position layout, client sync,
+// persistence, progress mirroring, completion detection) is this adapter's
+// job. A different downstream (e.g. A_quest) implements the same two
+// contracts and the business layer stays unchanged.
+//
+// Commands (operator, debug only — the real entry is /cchat_quest accept):
+//   /cchat_ftb list                    list registered quest defs
+//   /cchat_ftb create <quest> [npc]    (re)create the FTB objects for a quest
+(function () {
+    var HashMapClass = Java.loadClass('java.util.HashMap');
+    var CompoundTagClass = Java.loadClass('net.minecraft.nbt.CompoundTag');
+    var ServerQuestFileClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.ServerQuestFile');
+    var QuestClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.Quest');
+    var KillTaskClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.task.KillTask');
+    var CustomTaskClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.task.CustomTask');
+    var CustomRewardClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.reward.CustomReward');
+    var QuestObjectBaseClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.QuestObjectBase');
+    var ResourceLocationClass = Java.loadClass('net.minecraft.resources.ResourceLocation');
+    var EntitySelectorClass = Java.loadClass('net.minecraft.commands.arguments.selector.EntitySelector');
+    var StringClass = Java.loadClass('java.lang.String');
+    var UUIDClass = Java.loadClass('java.util.UUID');
+    var GiftPoolManagerClass = Java.loadClass('com.owlmaddie.items.GiftPoolManager');
+
+    // Clear any leftover (broken) listeners on the FTB events: earlier reloads
+    // registered raw JS functions via Event.register, which Rhino cannot adapt
+    // to EventActor — stale entries throw ClassCastException when the event
+    // fires. This adapter uses tick polling instead, so clearing is safe.
+    try {
+        var CustomTaskEventClass = Java.loadClass('dev.ftb.mods.ftbquests.events.CustomTaskEvent');
+        var CustomRewardEventClass = Java.loadClass('dev.ftb.mods.ftbquests.events.CustomRewardEvent');
+        CustomTaskEventClass.EVENT.clearListeners();
+        CustomRewardEventClass.EVENT.clearListeners();
+        console.info('[ftb-adapter] FTB event listeners cleared');
+    } catch (err) {
+        console.info('[ftb-adapter] clear FTB listeners failed: ' + err);
+    }
+
+    var TEMPLATE_CHAPTER = 'creaturechat-template'; // creator-only chapter (hidden)
+    var PLAYER_CHAPTER = 'creaturechat';            // player-visible mirror chapter
+    var MIRROR_ID_OFFSET = 100000000;               // mirror quest ids live here
+    var ArrayListClass = Java.loadClass('java.util.ArrayList');
+    var questDefs = new HashMapClass();   // questId -> def (registered via /cchat_ftb or by the business layer)
+    var created = new HashMapClass();     // questId -> {def, npcId, quest, task, reward}
+
+    // Mirror quests use their OWN id space (template id + offset), so editing
+    // a template quest in the FTB editor NEVER touches the player mirror quest
+    // (different objects, no id collision). Progress is still preserved across
+    // re-mirrors: identical content is skipped; real changes overwrite.
+    function mirrorQuestId(questId) {
+        return qid(questId) + MIRROR_ID_OFFSET;
+    }
+
+    // ------------------------------------------------------------- chapter
+
+    function chapterOf(file, title) {
+        var groups = file.chapterGroups;
+        for (var gi = 0; gi < groups.size(); gi++) {
+            var group = groups.get(gi);
+            var chapters = group.getChapters();
+            for (var ci = 0; ci < chapters.size(); ci++) {
+                var ch = chapters.get(ci);
+                if (ch.getRawTitle() === title) return ch;
+            }
+        }
+        return null;
+    }
+
+    // Get (or lazily create) the creator-only template chapter. It is marked
+    // always_invisible so players never see it in the quest book; the FTB
+    // editor (creator mode) still shows it for editing.
+    function templateChapter(file) {
+        // deterministic chapter id: lookups never hit a stale duplicate
+        var tplId = qid('chapter:' + TEMPLATE_CHAPTER);
+        var ch = file.getChapter(tplId);
+        if (ch !== null) return ch;
+        ch = chapterOf(file, TEMPLATE_CHAPTER); // fallback: by title
+        if (ch !== null) return ch;
+        try {
+            var group = file.chapterGroups.get(0);
+            var ChapterClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.Chapter');
+            ch = new ChapterClass(tplId, file, group, 'creaturechat_template');
+            // readData FIRST (it overwrites rawTitle from NBT), then set the
+            // title — otherwise readData clears the title we just set.
+            try {
+                var chNbt = new CompoundTagClass();
+                chNbt.putBoolean('always_invisible', true);
+                chNbt.putString('title', TEMPLATE_CHAPTER);
+                chNbt.put('subtitle', chapterSubtitleTag());
+                ch.readData(chNbt);
+            } catch (errN) {
+                console.info('[ftb-adapter] chapter hide failed: ' + errN);
+            }
+            if (ch.getRawTitle() !== TEMPLATE_CHAPTER) {
+                ch.setRawTitle(TEMPLATE_CHAPTER);
+            }
+            // onCreated() derives the filename from the title and registers
+            // the chapter — without it the chapter is never persisted to a
+            // chapters/*.snbt file and disappears on restart.
+            ch.onCreated();
+            file.refreshIDMap();
+            file.markDirty();
+            file.saveNow();
+            console.info('[ftb-adapter] created hidden template chapter: ' + TEMPLATE_CHAPTER
+                    + ' title=[' + ch.getRawTitle() + ']');
+        } catch (err) {
+            console.info('[ftb-adapter] template chapter failed: ' + err);
+        }
+        return ch;
+    }
+
+    // Bilingual warning subtitle for the template chapter (shown in the quest
+    // book). StringTag.valueOf -> ListTag of strings, injected via readData.
+    function chapterSubtitleTag() {
+        var StringTagClass = Java.loadClass('net.minecraft.nbt.StringTag');
+        var ListTagClass = Java.loadClass('net.minecraft.nbt.ListTag');
+        var list = new ListTagClass();
+        list.add(StringTagClass.valueOf(
+            '如果你不知道这里是什么，请不要动它。'));
+        list.add(StringTagClass.valueOf(
+            'If you do not know what this is, please do not touch it.'));
+        return list;
+    }
+
+    // Free grid position in a chapter (quests must not overlap).
+    function freeQuestPosition(ch) {
+        var used = {};
+        var qs = ch.getQuests();
+        for (var i = 0; i < qs.size(); i++) {
+            var q = qs.get(i);
+            used[String(q.getX()) + ',' + String(q.getY())] = true;
+        }
+        var x = 0;
+        var y = 0;
+        while (used[x + ',' + y] !== undefined) {
+            x += 2;
+            if (x > 20) { x = 0; y += 2; }
+        }
+        return { x: x, y: y };
+    }
+
+    // ------------------------------------------------------------- creation
+
+    // Deterministic quest id: the SAME questId always maps to the SAME long id
+    // across reloads and publishes. TeamData progress is keyed by this id, so
+    // re-publishing (content overwrite) preserves player progress.
+    // Conservative hash: sum of (charCode * small weight), modulo 2^31-1.
+    // Only + and * on small numbers — no bitwise ops, no Math.imul, no NaN
+    // risk in Rhino; deterministic across engines.
+    function questIdToLong(questId) {
+        // questId is a HashMap key (Java object); toString() yields the JS
+        // string reliably. Hash with Java String.hashCode() on a fresh Java
+        // string — the only path that avoids Rhino string quirks entirely.
+        var s = questId.toString();
+        var JavaStringClass = Java.loadClass('java.lang.String');
+        var js = new JavaStringClass(s);
+        var h = js.hashCode();
+        if (isNaN(h) || h === null || h === undefined) {
+            console.info('[ftb-adapter] qid bad hash for [' + s + '] h=' + h);
+            h = 0;
+        }
+        return Math.abs(h) + 1; // positive, never 0
+    }
+
+    function qid(questId) {
+        var v = questIdToLong(questId);
+        if (isNaN(v)) {
+            console.info('[ftb-adapter] qid NaN for: ' + String(questId));
+            return 1;
+        }
+        return v;
+    }
+
+    // Build the script-managed rewards for a quest def. Two tracks:
+    //   - ItemReward  (def.rewardItem set): FTB grants the item on completion
+    //     (autoclaim=enabled, no red dot). Optional; creator-driven.
+    //   - CustomReward (ALWAYS): the CChat bridge chain. Its title describes
+    //     the script-side effect (friendship / bond / pool consume); the real
+    //     effect is applied by the business layer (onFtbCompleted) when the
+    //     reward is claimed. Creators may copy this pattern anywhere.
+    // Returns { rewards: ArrayList, typeTags: ArrayList }.
+    function buildReward(quest, def, rewardId) {
+        var rewards = new ArrayListClass();
+        var typeTags = new ArrayListClass();
+        if (def.rewardItem !== undefined && def.rewardItem !== null) {
+            var ItemRewardClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.reward.ItemReward');
+            var count = def.rewardCount === undefined ? 1 : def.rewardCount;
+            var itemReward = new ItemRewardClass(rewardId, quest);
+            // ItemReward has no stack setter; configure the item via readData
+            // (the same path the quest-file loader uses). NBTUtils.read looks
+            // up the "item" key, whose value is the item CompoundTag
+            // {id: "ns:path", Count: n} — avoids Rhino ItemStack construction
+            // and constructor-overload ambiguity entirely.
+            try {
+                // ONE readData call with all keys — a second call would
+                // re-read missing keys as defaults and CLEAR the item
+                // (NBTUtils.read returns EMPTY when "item" is absent).
+                var itemNbt = new CompoundTagClass();
+                itemNbt.putString('item', def.rewardItem);
+                if (count > 1) {
+                    itemNbt.putInt('count', count);
+                }
+                itemNbt.putString('auto', 'enabled');
+                itemReward.readData(itemNbt);
+                console.info('[ftb-adapter] item reward readData ok, item='
+                        + itemReward.getItem() + ' count=' + itemReward.getCount());
+            } catch (errI) {
+                console.info('[ftb-adapter] item reward nbt failed: ' + errI);
+            }
+            rewards.add(itemReward);
+            typeTags.add('item');
+        }
+        // CChat bridge chain reward: always present; title describes the
+        // script-side effect, effect applied by onFtbCompleted.
+        var customReward = new CustomRewardClass(rewardId + 20, quest);
+        try {
+            customReward.setRawTitle(def.rewardTitle === undefined
+                ? '自定义奖励：CChat 侧效果' : def.rewardTitle);
+        } catch (errT) {
+            console.info('[ftb-adapter] custom reward title failed: ' + errT);
+        }
+        rewards.add(customReward);
+        typeTags.add('custom');
+        return { rewards: rewards, typeTags: typeTags };
+    }
+
+    // KillTask.entity/value are private fields; they are configured through
+    // readData(CompoundTag), which is the same path the quest-file loader uses.
+    function setKillFields(task, def) {
+        var nbt = new CompoundTagClass();
+        nbt.putString('entity', def.killType);
+        nbt.putLong('value', def.required);
+        task.readData(nbt);
+    }
+
+
+    // Full-file sync to clients: replaces the client quest file wholesale
+    // (ClientQuestFile.syncFromServer). This is what login uses — after any
+    // publish/mirror it guarantees the client sees every chapter/task/reward
+    // change immediately, no restart, no stale maxProgress.
+    function syncFileToClients(file) {
+        try {
+            var SyncQuestsMessageClass = Java.loadClass(
+                'dev.ftb.mods.ftbquests.net.SyncQuestsMessage');
+            new SyncQuestsMessageClass(file).sendToAll(file.server);
+            console.info('[ftb-adapter] full quest file synced to clients');
+            // syncFromServer replaces the client TeamData with a locked
+            // "Loading..." stub, which resets the editor canEdit flag — the
+            // client then hides always_invisible chapters (template). Re-push
+            // the editing-mode flag so the editor chapters stay visible.
+            restoreEditingModeToClients(file);
+            return true;
+        } catch (err) {
+            console.info('[ftb-adapter] full sync failed: ' + err);
+            return false;
+        }
+    }
+
+    // Re-send the editor (canEdit) flag to online CREATORS. setCanEdit only
+    // syncs on value CHANGE, but syncFromServer reset the client state — so we
+    // push the message directly. Only canEdit=true players are affected: they
+    // are the ones who must see the always_invisible template chapter; regular
+    // players never see it (their mirror chapter is synced separately) and
+    // will refresh when they toggle edit mode themselves.
+    function restoreEditingModeToClients(file) {
+        try {
+            var SyncEditingModeMessageClass = Java.loadClass(
+                'dev.ftb.mods.ftbquests.net.SyncEditingModeMessage');
+            var teams = file.getAllTeamData();
+            var tit = teams.iterator();
+            var sent = 0;
+            while (tit.hasNext()) {
+                var team = tit.next();
+                var members = team.getOnlineMembers();
+                if (members === null || members.size() === 0) continue;
+                // only creators get the flag; skip teams without editors
+                var anyEditor = false;
+                var mit = members.iterator();
+                while (mit.hasNext()) {
+                    var p = mit.next();
+                    if (p !== null && team.getCanEdit(p)) { anyEditor = true; break; }
+                }
+                if (!anyEditor) continue;
+                new SyncEditingModeMessageClass(team.getTeamId(), true).sendTo(members);
+                sent += members.size();
+            }
+            console.info('[ftb-adapter] editing-mode restored for creators, sent=' + sent);
+        } catch (err) {
+            console.info('[ftb-adapter] editing-mode restore failed: ' + err);
+        }
+    }
+
+    // Reward type tag ("item" | "custom") from a reward object.
+    function rewardTypeTagOf(reward) {
+        try {
+            return String(reward.getType().getTypeForNBT());
+        } catch (err) {
+            return 'custom';
+        }
+    }
+
+    // Sync an FTB object (chapter/quest/task/reward) to all clients via
+    // CreateObjectResponseMessage, so runtime changes appear without restart.
+    function syncToClients(file, obj, typeTag) {
+        try {
+            var CreateObjectResponseMessageClass = Java.loadClass(
+                'dev.ftb.mods.ftbquests.net.CreateObjectResponseMessage');
+            var msg;
+            if (typeTag === undefined || typeTag === null) {
+                msg = new CreateObjectResponseMessageClass(obj, null);
+            } else {
+                var extra = new CompoundTagClass();
+                extra.putString('type', typeTag);
+                msg = new CreateObjectResponseMessageClass(obj, extra);
+            }
+            msg.sendToAll(file.server);
+            return true;
+        } catch (err) {
+            console.info('[ftb-adapter] client sync failed: ' + err);
+            return false;
+        }
+    }
+
+    // Sentinel quest: a never-completable quest inside the template chapter.
+    // Every template quest depends on it, so canStartTasks() is always false
+    // for template tasks — they never count kills/progress or complete. The
+    // player mirror clears dependencies, so mirrored quests work normally.
+    // The gate task is an ItemTask "submit 1 bedrock" — no player will ever
+    // hand one over, so the sentinel stays incomplete forever. (An empty quest
+    // is judged 100% by FTB; a CustomTask can look complete under some client
+    // display paths, so a submission task is the unambiguous choice.)
+    // The id includes a VERSION bump so a re-created sentinel never reuses an
+    // id that TeamData still has completed/claimed records for.
+    var SENTINEL_QUEST_ID = qid('sentinel:template-disabled') + 900000000;
+    var SENTINEL_TASK_ID = SENTINEL_QUEST_ID + 1;
+    var sentinelCache = null;
+
+    function addSentinelTask(quest) {
+        var ItemTaskClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.task.ItemTask');
+        var task = new ItemTaskClass(SENTINEL_TASK_ID, quest);
+        var bedrock = Item.of('minecraft:bedrock');
+        task.setStackAndCount(bedrock, 1);
+        task.onCreated();
+        console.info('[ftb-adapter] sentinel task added (submit bedrock)');
+    }
+
+    function setSentinelWarnings(quest) {
+        try {
+            quest.setRawSubtitle(
+                '如果你不知道这里是什么，请不要动它。'
+                + ' / If you do not know what this is, please do not touch it.');
+        } catch (errW) {
+            console.info('[ftb-adapter] sentinel subtitle failed: ' + errW);
+        }
+    }
+
+    function ensureSentinel(file, ch) {
+        if (sentinelCache !== null && file.getQuest(SENTINEL_QUEST_ID) !== null) {
+            return sentinelCache;
+        }
+        // Migration: a legacy sentinel (older id, e.g. empty-quest or
+        // CustomTask gate) may still exist and hold stale TeamData states.
+        // Remove it and repoint template quests' dependencies to the new id.
+        var legacy = null;
+        var objs = file.getAllObjects();
+        var oit = objs.iterator();
+        while (oit.hasNext()) {
+            var o = oit.next();
+            if (o instanceof QuestClass
+                    && o.getRawTitle() === '(template disabled sentinel)'
+                    && QuestObjectBaseClass.getID(o) !== SENTINEL_QUEST_ID) {
+                legacy = o;
+                break;
+            }
+        }
+        if (legacy !== null) {
+            try {
+                var legacyId = QuestObjectBaseClass.getID(legacy);
+                // repoint every template quest's dependency from legacy -> new
+                var tq = ch.getQuests();
+                for (var qi = 0; qi < tq.size(); qi++) {
+                    var q = tq.get(qi);
+                    if (QuestObjectBaseClass.getID(q) === legacyId) continue;
+                    // check if it depends on the legacy sentinel (stream)
+                    var hasLegacyDep = false;
+                    try {
+                        var sd = q.streamDependencies();
+                        var sdi = sd.iterator();
+                        while (sdi.hasNext()) {
+                            if (QuestObjectBaseClass.getID(sdi.next()) === legacyId) {
+                                hasLegacyDep = true;
+                                break;
+                            }
+                        }
+                    } catch (errS) { /* stream may be tricky in rhino */ }
+                    if (hasLegacyDep) {
+                        q.removeDependency(legacy);
+                    }
+                }
+                file.deleteObject(legacyId);
+                file.refreshIDMap();
+                file.markDirty();
+                file.saveNow();
+                console.info('[ftb-adapter] migrated legacy sentinel away (old id=' + legacyId + ')');
+            } catch (errM) {
+                console.info('[ftb-adapter] sentinel migration failed: ' + errM);
+            }
+        }
+        var existing = file.getQuest(SENTINEL_QUEST_ID);
+        if (existing !== null) {
+            setSentinelWarnings(existing);
+            // backfill: ensure the gate task is the bedrock submission (replace
+            // any earlier CustomTask/empty gate which could display complete)
+            var tList = existing.getTasksAsList();
+            var isBedrockGate = tList.size() === 1
+                    && String(tList.get(0).getType().getTypeForNBT()) === 'item';
+            if (!isBedrockGate) {
+                try {
+                    var oldTasks = new ArrayListClass();
+                    for (var si = 0; si < tList.size(); si++) oldTasks.add(tList.get(si));
+                    for (var sj = 0; sj < oldTasks.size(); sj++) existing.removeTask(oldTasks.get(sj));
+                    addSentinelTask(existing);
+            file.refreshIDMap();
+            file.markDirty();
+            file.saveNow();
+                    console.info('[ftb-adapter] sentinel gate task replaced with bedrock');
+                } catch (errB) {
+                    console.info('[ftb-adapter] sentinel backfill failed: ' + errB);
+                }
+            }
+            sentinelCache = existing;
+            return existing;
+        }
+        try {
+            var q = new QuestClass(SENTINEL_QUEST_ID, ch);
+            q.setX(-2);
+            q.setY(0);
+            q.setRawTitle('(template disabled sentinel)');
+            setSentinelWarnings(q);
+            q.onCreated();
+            addSentinelTask(q);
+            file.refreshIDMap();
+            file.markDirty();
+            file.saveNow();
+            sentinelCache = q;
+            console.info('[ftb-adapter] created template sentinel quest (submit bedrock)');
+            return q;
+        } catch (err) {
+            console.info('[ftb-adapter] sentinel failed: ' + err);
+            return null;
+        }
+    }
+
+    // Official FTB creation chain (mirrors FTBQuestsCommands):
+    //   Quest -> onCreated (auto chapter.addQuest) -> position/title
+    //   Task  -> onCreated (auto quest.addTask)    -> fields
+    //   Reward-> onCreated (auto quest.addReward)  -> title
+    //   CreateObjectResponseMessage to all clients (GUI visibility)
+    //   refreshIDMap + saveNow (immediate persistence)
+    //
+    // Idempotence: quests get DETERMINISTIC ids (questIdToLong), so re-publish
+    // overwrites the same quest in place (progress kept, editor additions
+    // preserved); a quest that does not exist yet is created fresh.
+    //
+    // PUBLISH SEMANTICS (creator area -> player mirror):
+    //   - FTB editor content is PRESERVED: extra tasks/rewards added in the
+    //     editor, and the quest text (title/subtitle) once created.
+    //   - Script-managed CONDITIONS are overwritten: the script task (id
+    //     qId+1) gets its kill fields / maxProgress, the script reward
+    //     (id qId+2) gets its item. Only those two objects are touched, so
+    //     editor additions next to them are never clobbered.
+    function createFtbObjects(questId, def, npcId, creatorUuid) {
+        var file = ServerQuestFileClass.INSTANCE;
+        if (file === null) return false;
+        var qId = qid(questId);
+        console.info('[ftb-adapter] createFtbObjects questId=[' + questId + '] qId=' + qId);
+        // The template chapter must exist BEFORE any lookup: file.getQuest() is
+        // the GLOBAL map and the same deterministic quest id also lives in the
+        // player mirror chapter — looking up globally would update the wrong
+        // (player) quest. Ensure the template chapter and only consider quests
+        // inside it.
+        var ch = templateChapter(file);
+        if (ch === null) {
+            console.info('[ftb-adapter] template chapter unavailable');
+            return false;
+        }
+        syncToClients(file, ch);
+        var existing = null;
+        var chQuests = ch.getQuests();
+        for (var cqi = 0; cqi < chQuests.size(); cqi++) {
+            if (QuestObjectBaseClass.getID(chQuests.get(cqi)) === qId) {
+                existing = chQuests.get(cqi);
+                break;
+            }
+        }
+        if (existing !== null) {
+            console.info('[ftb-adapter] quest exists, updating conditions: ' + questId
+                    + ' (q=' + QuestObjectBaseClass.getID(existing) + ')');
+            // Template tasks must stay disabled: depend on the sentinel quest.
+            // (Do NOT clearDependencies here — that is only done when mirroring
+            // to the player chapter; editor-added deps on template are kept.)
+            // No idempotence check: addDependency of a duplicate is harmless
+            // (deps list may grow slowly; mirror clears them on the player side).
+            try {
+                var sentinel = ensureSentinel(file, ch);
+                if (sentinel !== null) {
+                    existing.addDependency(sentinel);
+                }
+            } catch (errDep) {
+                console.info('[ftb-adapter] sentinel dep failed: ' + errDep);
+            }
+            // Script-managed task (deterministic id qId+1): update conditions.
+            // Scope to THIS quest's tasks (not the global map — the player
+            // mirror has the same ids).
+            var task = null;
+            var tList = existing.getTasksAsList();
+            for (var tli = 0; tli < tList.size(); tli++) {
+                if (QuestObjectBaseClass.getID(tList.get(tli)) === qId + 1) {
+                    task = tList.get(tli);
+                    break;
+                }
+            }
+            if (task === null && tList.size() > 0) {
+                // legacy quest created before deterministic ids: fall back to
+                // the first task (may touch an editor task; acceptable once)
+                task = tList.get(0);
+            }
+            if (task !== null) {
+                try {
+                    if (def.killType !== undefined) {
+                        setKillFields(task, def); // entity + required
+                    } else if (def.required !== undefined) {
+                        task.setMaxProgress(def.required);
+                    }
+                } catch (errT) {
+                    console.info('[ftb-adapter] task update failed: ' + errT);
+                }
+            }
+            // Script-managed rewards: rebuild them from the def (ItemReward if
+            // configured + the CChat CustomReward bridge chain). Old script
+            // rewards (ids qId+2 and qId+22) are dropped first; editor-added
+            // rewards are preserved.
+            var oldScriptRewards = new ArrayListClass();
+            var rList = existing.getRewards();
+            var rit = rList.iterator();
+            while (rit.hasNext()) {
+                var rr = rit.next();
+                var rid = QuestObjectBaseClass.getID(rr);
+                if (rid === qId + 2 || rid === qId + 22) oldScriptRewards.add(rr);
+            }
+            for (var ori2 = 0; ori2 < oldScriptRewards.size(); ori2++) {
+                existing.removeReward(oldScriptRewards.get(ori2));
+            }
+            var builtUpd = buildReward(existing, def, qId + 2);
+            var updRewards = builtUpd.rewards;
+            for (var rui = 0; rui < updRewards.size(); rui++) {
+                updRewards.get(rui).onCreated();
+            }
+            file.refreshIDMap();
+            file.markDirty();
+            file.saveNow();
+            // sync updated conditions to clients: EDIT message (updates in
+            // place via writeNetData) — a CREATE message would re-add the
+            // object on the client and duplicate it.
+            if (task !== null) {
+                try {
+                    var EditObjectResponseMessageClass = Java.loadClass(
+                        'dev.ftb.mods.ftbquests.net.EditObjectResponseMessage');
+                    new EditObjectResponseMessageClass(task).sendToAll(file.server);
+                } catch (errS) {
+                    console.info('[ftb-adapter] task edit sync failed: ' + errS);
+                }
+            }
+            created.put(String(questId), {
+                def: def,
+                npcId: npcId,
+                quest: existing,
+                task: task,
+                reward: updRewards.size() > 0 ? updRewards.get(0) : null,
+                rewards: updRewards
+            });
+            syncFileToClients(file);
+            return true;
+        }
+        try {
+            // Sync the (hidden) template chapter to clients too: the quest book
+            // needs the chapter object to display the quests created below.
+            syncToClients(file, ch);
+            // Deterministic ids: quest id = f(questId); task/reward derive from
+            // it so a re-publish overwrites the same objects (progress kept).
+            var qId = qid(questId);
+            var taskId = qId + 1;
+            var rewardId = qId + 2;
+            var q = new QuestClass(qId, ch);
+            var pos = freeQuestPosition(ch);
+            q.setX(pos.x);
+            q.setY(pos.y);
+            q.setRawTitle(def.title === undefined ? questId : def.title);
+            // Quest description: FTB shows the subtitle in the quest book.
+            if (def.description !== undefined && def.description !== null) {
+                try {
+                    q.setRawSubtitle(def.description);
+                } catch (errD) {
+                    console.info('[ftb-adapter] subtitle failed: ' + errD);
+                }
+            }
+            q.onCreated();
+
+            // Template tasks stay disabled: depend on the sentinel quest so
+            // canStartTasks() is false and they never count/complete.
+            try {
+                var sentinel2 = ensureSentinel(file, ch);
+                if (sentinel2 !== null) {
+                    q.addDependency(sentinel2);
+                }
+            } catch (errDep2) {
+                console.info('[ftb-adapter] sentinel dep (create) failed: ' + errDep2);
+            }
+
+            var task;
+            if (def.killType !== undefined) {
+                task = new KillTaskClass(taskId, q);
+                setKillFields(task, def); // FTB counts kills natively
+            } else {
+                task = new CustomTaskClass(taskId, q);
+                if (def.required !== undefined) task.setMaxProgress(def.required);
+                try {
+                    task.setRawTitle(def.taskTitle === undefined
+                        ? '进度：' + (def.title === undefined ? questId : def.title)
+                        : def.taskTitle);
+                } catch (errT) {
+                    console.info('[ftb-adapter] task title failed: ' + errT);
+                }
+            }
+            task.onCreated();
+
+            // Reward type is creator-driven:
+            //   def.rewardItem set        -> FTB ItemReward (native icon+count,
+            //                                autoclaim=enabled: auto-granted on
+            //                                completion, no red-dot to claim)
+            //   no rewardItem             -> CustomReward (script-side effect,
+            //                                e.g. bond/friendship; granted by
+            //                                the business layer callback)
+            // CChat-side effects never block the reward type choice.
+            var built = buildReward(q, def, rewardId);
+            var rewards = built.rewards;
+            var rewardTypeTags = built.typeTags;
+            for (var rwi = 0; rwi < rewards.size(); rwi++) {
+                rewards.get(rwi).onCreated();
+            }
+
+            // Client sync: each object needs its type tag so the client builds
+            // the right TaskType/RewardType (missing type -> blank item task).
+            // The QUEST message carries the creator UUID: FTB's client handler
+            // auto-opens (jumps to) the new quest in the quest book for that
+            // player — without it the quest appears somewhere random.
+            try {
+                var CreateObjectResponseMessageClass = Java.loadClass(
+                    'dev.ftb.mods.ftbquests.net.CreateObjectResponseMessage');
+                var qMsg;
+                if (creatorUuid !== undefined && creatorUuid !== null) {
+                    qMsg = new CreateObjectResponseMessageClass(q, null, UUIDClass.fromString(creatorUuid));
+                } else {
+                    qMsg = new CreateObjectResponseMessageClass(q, null);
+                }
+                qMsg.sendToAll(file.server);
+                var taskExtra = new CompoundTagClass();
+                taskExtra.putString('type', def.killType !== undefined ? 'kill' : 'custom');
+                new CreateObjectResponseMessageClass(task, taskExtra).sendToAll(file.server);
+                for (var rwj = 0; rwj < rewards.size(); rwj++) {
+                    var rExtra = new CompoundTagClass();
+                    rExtra.putString('type', rewardTypeTags.get(rwj));
+                    new CreateObjectResponseMessageClass(rewards.get(rwj), rExtra).sendToAll(file.server);
+                }
+            } catch (err2) {
+                console.info('[ftb-adapter] client sync skipped: ' + err2);
+            }
+
+            file.refreshIDMap();
+            file.markDirty();
+            file.saveNow();
+            // maxProgress is NOT written to the file and TaskSync may have
+            // missed it (setMaxProgress ran before onCreated registered the
+            // task); push an explicit EditObjectResponseMessage so the client
+            // learns maxProgress via writeNetData (otherwise the progress bar
+            // stays at 1/1).
+            try {
+                if (def.killType === undefined && def.required !== undefined) {
+                    var EditObjectResponseMessageClass = Java.loadClass(
+                        'dev.ftb.mods.ftbquests.net.EditObjectResponseMessage');
+                    new EditObjectResponseMessageClass(task).sendToAll(file.server);
+                    console.info('[ftb-adapter] synced maxProgress=' + def.required
+                            + ' quest=' + questId);
+                }
+            } catch (errE) {
+                console.info('[ftb-adapter] edit sync skipped: ' + errE);
+            }
+            created.put(questId, {
+                def: def,
+                npcId: npcId,
+                quest: q,
+                task: task,
+                reward: rewards.size() > 0 ? rewards.get(0) : null,
+                rewards: rewards
+            });
+            console.info('[ftb-adapter] created quest=' + questId
+                    + ' (q=' + QuestObjectBaseClass.getID(q)
+                    + ' task=' + QuestObjectBaseClass.getID(task)
+                    + ' rewards=' + rewards.size() + ')');
+            syncFileToClients(file);
+            return true;
+        } catch (err) {
+            console.info('[ftb-adapter] create failed quest=' + questId + ': ' + err);
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------- progress
+
+    // Total tracked-item stock inside the CChat gift pool of an NPC (the
+    // progress source for CustomTask quests).
+    function poolStock(npcId, itemId) {
+        try {
+            var pool = GiftPoolManagerClass.getInstance().getPoolSnapshot(npcId);
+            var total = 0;
+            var it = pool.iterator();
+            while (it.hasNext()) {
+                var rec = it.next();
+                if (rec.itemId === itemId) total += rec.count;
+            }
+            return total;
+        } catch (err) {
+            console.info('[ftb-adapter] pool read failed: ' + err);
+            return 0;
+        }
+    }
+
+    // Push CChat-side progress into the FTB CustomTask progress bar. FTB
+    // clamps to maxProgress, marks the task complete and syncs to clients.
+    function pushCustomProgress(rec) {
+        var def = rec.def;
+        if (def.killType !== undefined) return; // KillTask counts itself
+        var task = rec.task;
+        var stock = poolStock(rec.npcId, def.item);
+        var file = ServerQuestFileClass.INSTANCE;
+        var teams = file.getAllTeamData();
+        var ti = teams.iterator();
+        while (ti.hasNext()) {
+            var team = ti.next();
+            if (team.getProgress(task) === stock) continue;
+            team.setProgress(task, stock);
+            console.info('[ftb-adapter] progress quest=' + questIdOf(rec)
+                    + ' -> ' + stock + '/' + def.required);
+        }
+    }
+
+    // Detect completion and call back into the business layer (once per team).
+    // FTB teams can contain several players; the business layer decides what
+    // to do per player.
+    function detectCompletions(rec) {
+        var file = ServerQuestFileClass.INSTANCE;
+        var teams = file.getAllTeamData();
+        var ti = teams.iterator();
+        while (ti.hasNext()) {
+            var team = ti.next();
+            if (rec.task !== null) {
+                console.info('[ftb-adapter] detect quest=' + questIdOf(rec)
+                        + ' progress=' + team.getProgress(rec.task)
+                        + ' max=' + rec.task.getMaxProgress()
+                        + ' questCompleted=' + team.isCompleted(rec.quest));
+            }
+            if (!team.isCompleted(rec.quest)) continue;
+            var players = team.getOnlineMembers();
+            var pi = players.iterator();
+            while (pi.hasNext()) {
+                var p = pi.next();
+                if (p === null) continue;
+                if (rec.rewarded === undefined) {
+                    rec.rewarded = {};
+                }
+                var puid = String(p.uuid);
+                if (rec.rewarded[puid] !== undefined) continue;
+                rec.rewarded[puid] = true;
+                console.info('[ftb-adapter] completed quest=' + questIdOf(rec)
+                        + ' player=' + p.getName().getString());
+                if (global.cchatQuest !== null && global.cchatQuest !== undefined
+                        && global.cchatQuest.onFtbCompleted !== undefined) {
+                    global.cchatQuest.onFtbCompleted(questIdOf(rec), rec.npcId, p);
+                }
+            }
+        }
+    }
+
+    function questIdOf(rec) {
+        var it = created.keySet().iterator();
+        while (it.hasNext()) {
+            var k = it.next();
+            if (created.get(k) === rec) return String(k);
+        }
+        return '?';
+    }
+
+    // ------------------------------------------------------------- mirror
+
+    // Content-equality of two quests (title/subtitle + every task/reward's
+    // writeData). Used by the incremental mirror: identical content is skipped
+    // so player progress is never touched; only real changes overwrite.
+    function questContentEquals(a, b) {
+        try {
+            if (a.getRawTitle() !== b.getRawTitle()) return false;
+            if (a.getRawSubtitle() !== b.getRawSubtitle()) return false;
+            var at = a.getTasksAsList();
+            var bt = b.getTasksAsList();
+            if (at.size() !== bt.size()) return false;
+            for (var i = 0; i < at.size(); i++) {
+                if (String(at.get(i).getType().getTypeForNBT())
+                        !== String(bt.get(i).getType().getTypeForNBT())) return false;
+                var na = new CompoundTagClass();
+                var nb = new CompoundTagClass();
+                at.get(i).writeData(na);
+                bt.get(i).writeData(nb);
+                if (String(na) !== String(nb)) return false;
+            }
+            var ar = a.getRewards();
+            var br = b.getRewards();
+            var ait = ar.iterator();
+            var bit = br.iterator();
+            while (ait.hasNext() && bit.hasNext()) {
+                var ra = ait.next();
+                var rb = bit.next();
+                if (String(ra.getType().getTypeForNBT())
+                        !== String(rb.getType().getTypeForNBT())) return false;
+                var nra = new CompoundTagClass();
+                var nrb = new CompoundTagClass();
+                ra.writeData(nra);
+                rb.writeData(nrb);
+                if (String(nra) !== String(nrb)) return false;
+            }
+            if (ait.hasNext() || bit.hasNext()) return false; // count mismatch
+            return true;
+        } catch (err) {
+            console.info('[ftb-adapter] content compare failed: ' + err);
+            return false; // on error, treat as different (overwrite)
+        }
+    }
+
+    // Mirror the creator template chapter onto the player-visible chapter.
+    // Every quest in the template is deep-copied (QuestObjectBase.copy:
+    // writeData + readData — tasks, rewards, text all included) into the
+    // player chapter under the SAME deterministic id, so player progress
+    // (keyed by quest id) survives re-mirroring.
+    function mirrorTemplateToPlayers(creatorUuid) {
+        var file = ServerQuestFileClass.INSTANCE;
+        if (file === null) return 0;
+        var tplId = qid('chapter:' + TEMPLATE_CHAPTER);
+        var tpl = file.getChapter(tplId);
+        if (tpl === null) tpl = chapterOf(file, TEMPLATE_CHAPTER);
+        console.info('[ftb-adapter] mirror: template chapter=' + (tpl === null ? 'NOT FOUND' : tpl)
+                + ' quests=' + (tpl === null ? '-' : tpl.getQuests().size()));
+        if (tpl === null) return 0;
+        var playerId = qid('chapter:' + PLAYER_CHAPTER);
+        var playerCh = file.getChapter(playerId);
+        if (playerCh === null) playerCh = chapterOf(file, PLAYER_CHAPTER);
+        console.info('[ftb-adapter] mirror: player chapter=' + (playerCh === null ? 'NOT FOUND' : playerCh));
+        if (playerCh === null) {
+            // create the player chapter lazily (visible by default)
+            try {
+                var group = file.chapterGroups.get(0);
+                var ChapterClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.Chapter');
+                playerCh = new ChapterClass(playerId, file, group, 'creaturechat');
+                playerCh.setRawTitle(PLAYER_CHAPTER);
+                playerCh.onCreated(); // derives filename + registers chapter
+                file.refreshIDMap();
+                file.markDirty();
+                file.saveNow();
+                console.info('[ftb-adapter] created player chapter: ' + PLAYER_CHAPTER);
+                // Sync the NEW chapter to clients so the quest book learns
+                // about it without a restart. Only sent on creation — re-sending
+                // on every mirror makes clients duplicate the chapter.
+                try {
+                    var ChapterCreateMsgClass = Java.loadClass(
+                        'dev.ftb.mods.ftbquests.net.CreateObjectResponseMessage');
+                    new ChapterCreateMsgClass(playerCh, null).sendToAll(file.server);
+                    console.info('[ftb-adapter] synced new player chapter to clients: ' + PLAYER_CHAPTER);
+                } catch (errC) {
+                    console.info('[ftb-adapter] chapter client sync skipped: ' + errC);
+                }
+            } catch (err) {
+                console.info('[ftb-adapter] player chapter failed: ' + err);
+                return 0;
+            }
+        }
+        var QuestObjectBaseCopy = Java.loadClass('dev.ftb.mods.ftbquests.quest.QuestObjectBase');
+        var TaskTypeClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.task.TaskType');
+        var RewardTypeClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.reward.RewardType');
+        var mirrored = 0;
+        var tplQuests = tpl.getQuests();
+        for (var i = 0; i < tplQuests.size(); i++) {
+            var tq = tplQuests.get(i);
+            var qId = QuestObjectBaseClass.getID(tq);
+            // Skip the disabled sentinel quest — it gates template tasks and
+            // must never be mirrored to the player chapter.
+            if (qId === SENTINEL_QUEST_ID) continue;
+            // One-time cleanup: legacy mirrors used the TEMPLATE id (same id);
+            // those stale quests are no longer managed — drop them from the
+            // player chapter so only the new offset-id quests remain.
+            var pQuestsCleanup = playerCh.getQuests();
+            for (var pc = 0; pc < pQuestsCleanup.size(); pc++) {
+                var pq = pQuestsCleanup.get(pc);
+                if (QuestObjectBaseClass.getID(pq) === qId) {
+                    playerCh.removeQuest(pq);
+                    file.refreshIDMap();
+                    file.markDirty();
+                    console.info('[ftb-adapter] removed legacy same-id mirror quest=' + qId);
+                    break;
+                }
+            }
+            // Mirror quests live in their OWN id space (template id + offset):
+            // editing the template never touches the player quest, and vice
+            // versa. The existence check is scoped to the PLAYER chapter.
+            var mQId = qId + MIRROR_ID_OFFSET;
+            var inPlayer = false;
+            var pQuests = playerCh.getQuests();
+            for (var pi = 0; pi < pQuests.size(); pi++) {
+                if (QuestObjectBaseClass.getID(pQuests.get(pi)) === mQId) { inPlayer = true; break; }
+            }
+            try {
+                if (inPlayer) {
+                    // Overwrite content in place: copy template fields onto the
+                    // existing quest (same deterministic id -> progress kept),
+                    // then rebuild its tasks/rewards from the template.
+                    var existing = null;
+                    var pQuests2 = playerCh.getQuests();
+                    for (var pi2 = 0; pi2 < pQuests2.size(); pi2++) {
+                        if (QuestObjectBaseClass.getID(pQuests2.get(pi2)) === mQId) {
+                            existing = pQuests2.get(pi2);
+                            break;
+                        }
+                    }
+                    if (existing === null) { mirrored++; continue; }
+                    // Incremental mirror: if the player quest already matches
+                    // the template content, skip — progress stays untouched.
+                    // Only real content changes trigger the overwrite below.
+                    if (questContentEquals(tq, existing)) {
+                        // Content unchanged: keep progress untouched. But the
+                        // player mirror must NEVER carry the template's sentinel
+                        // dependency nor render "locked" — force-clear deps and
+                        // set FLEXIBLE progression every time.
+                        try {
+                            existing.clearDependencies();
+                            var modeNbt = new CompoundTagClass();
+                            existing.writeData(modeNbt);
+                            modeNbt.putString('progression_mode', 'flexible');
+                            existing.readData(modeNbt);
+                        } catch (errDep) {
+                            console.info('[ftb-adapter] skip-branch dep/mode failed: ' + errDep);
+                        }
+                        mirrored++;
+                        continue;
+                    }
+                    console.info('[ftb-adapter] mirror content changed, overwriting quest=' + qId);
+                    var copy = QuestObjectBaseCopy.copy(tq, function () {
+                        return existing;
+                    });
+                    if (copy === null) { mirrored++; continue; }
+                    // player quests must NOT depend on the template sentinel
+                    try {
+                        existing.clearDependencies();
+                    } catch (errClr2) {
+                        console.info('[ftb-adapter] dep clear (upd) failed: ' + errClr2);
+                    }
+                    // rebuild tasks: drop old ones, deep-copy template's
+                    var oldTasks = new ArrayListClass();
+                    var et = existing.getTasksAsList();
+                    for (var eti = 0; eti < et.size(); eti++) oldTasks.add(et.get(eti));
+                    for (var oti = 0; oti < oldTasks.size(); oti++) existing.removeTask(oldTasks.get(oti));
+                    var tTasks2 = tq.getTasksAsList();
+                    for (var ti2 = 0; ti2 < tTasks2.size(); ti2++) {
+                        var tTask2 = tTasks2.get(ti2);
+                        var newTask2 = QuestObjectBaseCopy.copy(tTask2, function () {
+                            return TaskTypeClass.createTask(
+                                mQId + 1 + ti2, existing,
+                                tTask2.getType().getTypeForNBT());
+                        });
+                        if (newTask2 !== null) newTask2.onCreated();
+                    }
+                    // rebuild rewards likewise
+                    var oldRewards = new ArrayListClass();
+                    var er = existing.getRewards();
+                    var erit = er.iterator();
+                    while (erit.hasNext()) oldRewards.add(erit.next());
+                    for (var ori = 0; ori < oldRewards.size(); ori++) existing.removeReward(oldRewards.get(ori));
+                    var tRewards2 = tq.getRewards();
+                    var rit2 = tRewards2.iterator();
+                    var ri2 = 0;
+                    while (rit2.hasNext()) {
+                        var tReward2 = rit2.next();
+                        var newReward2 = QuestObjectBaseCopy.copy(tReward2, function () {
+                            return RewardTypeClass.createReward(
+                                mQId + 10 + ri2, existing,
+                                tReward2.getType().getTypeForNBT());
+                        });
+                        ri2++;
+                        if (newReward2 !== null) newReward2.onCreated();
+                    }
+                    file.refreshIDMap();
+                    file.markDirty();
+                    console.info('[ftb-adapter] mirrored updated quest=' + qId);
+                    mirrored++;
+                    continue;
+                }
+                // Deep copy (official CopyQuestMessage flow): Quest first, then
+                // every Task and Reward, each copied via writeData/readData and
+                // re-created with the right type factory.
+                var copy = QuestObjectBaseCopy.copy(tq, function () {
+                    return new QuestClass(mQId, playerCh);
+                });
+                if (copy === null) continue;
+                copy.setX(tq.getX());
+                copy.setY(tq.getY());
+                // player quests must NOT depend on the template sentinel —
+                // clear the disabled gate so they can actually progress.
+                try {
+                    copy.clearDependencies();
+                } catch (errClr) {
+                    console.info('[ftb-adapter] dep clear failed: ' + errClr);
+                }
+                copy.onCreated();
+                var tTasks = tq.getTasksAsList();
+                for (var ti = 0; ti < tTasks.size(); ti++) {
+                    var tTask = tTasks.get(ti);
+                    var newTask = QuestObjectBaseCopy.copy(tTask, function () {
+                        return TaskTypeClass.createTask(
+                            mQId + 1 + ti, copy,
+                            tTask.getType().getTypeForNBT());
+                    });
+                    if (newTask !== null) newTask.onCreated();
+                }
+                var tRewards = tq.getRewards();
+                var rit = tRewards.iterator();
+                var ri = 0;
+                while (rit.hasNext()) {
+                    var tReward = rit.next();
+                    var newReward = QuestObjectBaseCopy.copy(tReward, function () {
+                        return RewardTypeClass.createReward(
+                            mQId + 10 + ri, copy,
+                            tReward.getType().getTypeForNBT());
+                    });
+                    ri++;
+                    if (newReward !== null) newReward.onCreated();
+                }
+                // client sync. The QUEST message carries the creator UUID so
+                // the client quest book auto-opens (jumps to) the new quest for
+                // the accepting player.
+                try {
+                    var CreateObjectResponseMessageClass = Java.loadClass(
+                        'dev.ftb.mods.ftbquests.net.CreateObjectResponseMessage');
+                    if (creatorUuid !== undefined && creatorUuid !== null) {
+                        new CreateObjectResponseMessageClass(copy, null, UUIDClass.fromString(creatorUuid)).sendToAll(file.server);
+                    } else {
+                        new CreateObjectResponseMessageClass(copy, null).sendToAll(file.server);
+                    }
+                    var ctasks = copy.getTasksAsList();
+                    for (var ci = 0; ci < ctasks.size(); ci++) {
+                        var extra = new CompoundTagClass();
+                        extra.putString('type', ctasks.get(ci).getType().getTypeForNBT());
+                        new CreateObjectResponseMessageClass(ctasks.get(ci), extra).sendToAll(file.server);
+                    }
+                    var crewards = copy.getRewards();
+                    var crit = crewards.iterator();
+                    while (crit.hasNext()) {
+                        var cr = crit.next();
+                        var extra2 = new CompoundTagClass();
+                        extra2.putString('type', cr.getType().getTypeForNBT());
+                        new CreateObjectResponseMessageClass(cr, extra2).sendToAll(file.server);
+                    }
+                } catch (errS) {
+                    console.info('[ftb-adapter] mirror client sync skipped: ' + errS);
+                }
+                file.refreshIDMap();
+                file.markDirty();
+                console.info('[ftb-adapter] mirrored new quest=' + qId);
+                mirrored++;
+            } catch (err) {
+                console.info('[ftb-adapter] mirror quest failed: ' + qId + ' err=' + err);
+            }
+        }
+        file.markDirty();
+        file.saveNow();
+        // OWNERSHIP FIX: created[] must point at the PLAYER mirror quests, not
+        // the template ones. After mirroring, re-resolve each quest by its
+        // mirror id and (for CustomTask) re-apply maxProgress, which the
+        // writeData/readData copy does NOT carry (CustomTask.maxProgress is
+        // network-only). Everything downstream (pushCustomProgress /
+        // detectCompletions / resetQuest) then operates on the player quest.
+        rebindCreatedToMirror(file);
+        syncFileToClients(file);
+        return mirrored;
+    }
+
+    // Re-point created[questId] at the player mirror quest/task for every
+    // registered def; apply maxProgress to mirrored CustomTasks.
+    function rebindCreatedToMirror(file) {
+        var it = questDefs.keySet().iterator();
+        while (it.hasNext()) {
+            var questId = it.next();
+            var def = questDefs.get(questId);
+            if (def === null || def === undefined) continue;
+            var mQId = mirrorQuestId(String(questId));
+            var mQuest = file.getQuest(mQId);
+            if (mQuest === null) {
+                console.info('[ftb-adapter] rebind: mirror quest missing ' + questId);
+                continue;
+            }
+            // player mirror quests must never carry the template sentinel dep
+            try {
+                mQuest.clearDependencies();
+            } catch (errDep) {
+                console.info('[ftb-adapter] rebind dep clear failed: ' + errDep);
+            }
+            // FLEXIBLE progression skips the dependency check entirely in
+            // canStartTasks — the player mirror must never render "locked".
+            // readData wipes fields whose keys are absent, so carry the quest's
+            // own writeData first, then patch the mode.
+            try {
+                var modeNbt = new CompoundTagClass();
+                mQuest.writeData(modeNbt);
+                modeNbt.putString('progression_mode', 'flexible');
+                mQuest.readData(modeNbt);
+            } catch (errF) {
+                console.info('[ftb-adapter] flexible mode failed: ' + errF);
+            }
+            var mTasks = mQuest.getTasksAsList();
+            var mTask = mTasks.size() > 0 ? mTasks.get(0) : null;
+            if (mTask !== null && def.killType === undefined && def.required !== undefined) {
+                try {
+                    mTask.setMaxProgress(def.required);
+                    console.info('[ftb-adapter] rebind: player CustomTask maxProgress='
+                            + def.required + ' quest=' + questId);
+                } catch (errR) {
+                    console.info('[ftb-adapter] rebind maxProgress failed: ' + errR);
+                }
+            }
+            var mRewards = mQuest.getRewards();
+            var mReward = mRewards.iterator().hasNext() ? mRewards.iterator().next() : null;
+            // npcId is NOT part of the def (it is passed at accept time); keep
+            // it from the previous created record if present, else from def.
+            var prevRec = created.get(String(questId));
+            var npcId = def.npcId;
+            if ((npcId === undefined || npcId === null) && prevRec !== null
+                    && prevRec !== undefined && prevRec.npcId !== undefined) {
+                npcId = prevRec.npcId;
+            }
+            created.put(String(questId), {
+                def: def,
+                npcId: npcId,
+                quest: mQuest,
+                task: mTask,
+                reward: mReward,
+                rewards: undefined,
+                rewarded: undefined
+            });
+            console.info('[ftb-adapter] rebind: created[' + questId + '] -> player quest '
+                    + mQId + ' task=' + (mTask === null ? 'null' : QuestObjectBaseClass.getID(mTask)));
+        }
+    }
+
+    // ------------------------------------------------------------- tick poll
+
+    // Delayed quest-book opens (accept side-effect). Opened ~2s after accept
+    // so the client TeamData has synced (avoids the "Quests locked!" toast).
+    var pendingOpenQuest = new ArrayListClass();
+    var OPEN_DELAY_MS = 2000;
+
+
+    // CustomTask.maxProgress is NOT written to the quest file (FTB design: the
+    // CustomTaskEvent listener reconfigures it on every load). Rhino cannot
+    // register that listener, and ServerEvents.loaded races with FTB's own
+    // load (and does not fire on script reload), so we do the restore lazily
+    // from the tick poller: once, after the FTB file is loaded, re-apply
+    // maxProgress for every known quest def and re-bind the quest records.
+    var restored = false;
+
+    function restoreFromFile(file) {
+        var restoredCount = 0;
+        var it = questDefs.keySet().iterator();
+        while (it.hasNext()) {
+            var questId = it.next();
+            var def = questDefs.get(questId);
+            if (def === null || def === undefined) continue;
+            // IMPORTANT: progress pushing and completion detection operate on
+            // the PLAYER mirror quests (id = qid + MIRROR_ID_OFFSET), not the
+            // template ones. Restore the mirror quest so the poller has
+            // something to work with right after a reload.
+            var mQId = mirrorQuestId(String(questId));
+            var existing = file.getQuest(mQId);
+            if (existing === null) {
+                console.info('[ftb-adapter] restore: mirror quest NOT in file quest='
+                        + questId + ' mQId=' + mQId);
+                continue;
+            }
+            console.info('[ftb-adapter] restore: found mirror quest=' + questId
+                    + ' mQId=' + mQId);
+            // never carry the template sentinel dep on the player mirror
+            try {
+                existing.clearDependencies();
+            } catch (errDep) {
+                console.info('[ftb-adapter] restore dep clear failed: ' + errDep);
+            }
+            // FLEXIBLE progression -> never "locked" on the player mirror
+            try {
+                var modeNbt = new CompoundTagClass();
+                existing.writeData(modeNbt);
+                modeNbt.putString('progression_mode', 'flexible');
+                existing.readData(modeNbt);
+            } catch (errF) {
+                console.info('[ftb-adapter] restore flexible failed: ' + errF);
+            }
+            var tasks = existing.getTasksAsList();
+            var task = tasks.size() > 0 ? tasks.get(0) : null;
+            if (task !== null && def.killType === undefined
+                    && def.required !== undefined) {
+                try {
+                    task.setMaxProgress(def.required);
+                    console.info('[ftb-adapter] restored maxProgress quest=' + questId
+                            + ' -> ' + def.required);
+                } catch (errM) {
+                    console.info('[ftb-adapter] restore maxProgress failed: ' + errM);
+                }
+            }
+            var rewards = existing.getRewards();
+            var reward = rewards.iterator().hasNext() ? rewards.iterator().next() : null;
+            created.put(String(questId), {
+                def: def,
+                npcId: def.npcId,
+                quest: existing,
+                task: task,
+                reward: reward,
+                rewarded: undefined
+            });
+            restoredCount++;
+        }
+        return restoredCount;
+    }
+
+    ServerEvents.tick(function (event) {
+        if (event.server.getTickCount() % 20 !== 0) return;
+        try {
+            var file = ServerQuestFileClass.INSTANCE;
+            if (file === null) {
+                console.info('[ftb-adapter] poll: INSTANCE null');
+                return;
+            }
+            if (file.isLoading()) {
+                console.info('[ftb-adapter] poll: loading');
+                return;
+            }
+            if (!restored) {
+                var rc = restoreFromFile(file);
+                // only mark restored when there was something to bind; if the
+                // defs were not registered yet (reload race), retry next tick
+                if (rc > 0) {
+                    restored = true;
+                    console.info('[ftb-adapter] poll: restored, created=' + created.size());
+                }
+            }
+            var keys = created.keySet();
+            var it = keys.iterator();
+            while (it.hasNext()) {
+                var questId = it.next();
+                var rec = created.get(questId);
+                if (rec === null || rec === undefined) continue;
+                pushCustomProgress(rec);
+                detectCompletions(rec);
+            }
+            // flush delayed quest-book opens
+            if (pendingOpenQuest.size() > 0) {
+                var now = Utils.getSystemTime();
+                var flushed = [];
+                for (var qi = 0; qi < pendingOpenQuest.size(); qi++) {
+                    var open = pendingOpenQuest.get(qi);
+                    if (now - open.at >= OPEN_DELAY_MS) {
+                        try {
+                            var OpenQuestBookMessageClass = Java.loadClass(
+                                'dev.ftb.mods.ftbquests.net.OpenQuestBookMessage');
+                            var single = new ArrayListClass();
+                            single.add(open.player);
+                            new OpenQuestBookMessageClass(open.mQId).sendTo(single);
+                            console.info('[ftb-adapter] openQuest flushed ' + open.questId
+                                    + ' (mirror ' + open.mQId + ') -> '
+                                    + open.player.getName().getString());
+                        } catch (errO) {
+                            console.info('[ftb-adapter] openQuest flush failed: ' + errO);
+                        }
+                        flushed.push(open);
+                    }
+                }
+                for (var fj = 0; fj < flushed.length; fj++) {
+                    pendingOpenQuest.remove(flushed[fj]);
+                }
+            }
+        } catch (err) {
+            console.info('[ftb-adapter] poll error: ' + err);
+        }
+    });
+
+    // ------------------------------------------------------------- public API
+
+    // The contract the business layer (quest_manager) consumes.
+    global.ftbQuestAdapter = {
+        // Idempotent against the FTB file (reuses an existing quest with the
+        // same title); safe to call on every accept. The def is remembered so
+        // later deleteQuest/resetQuest can resolve the quest by title.
+        // creatorUuid (optional): player uuid that receives the auto-jump in
+        // the quest book when the quest is created.
+        createQuest: function (questId, def, npcId, creatorUuid) {
+            if (def !== null && def !== undefined) {
+                questDefs.put(String(questId), def);
+            }
+            return createFtbObjects(String(questId), def, npcId, creatorUuid);
+        },
+        resetQuest: function (questId) {
+            try {
+                var file = ServerQuestFileClass.INSTANCE;
+                if (file === null) return false;
+                // reset operates on the PLAYER mirror quest (same content,
+                // different id space) — resetting the template quest would
+                // not affect what players see.
+                var mQId = mirrorQuestId(String(questId));
+                var quest = file.getQuest(mQId);
+                if (quest === null) {
+                    console.info('[ftb-adapter] resetQuest: mirror not found ' + questId
+                            + ' mQId=' + mQId);
+                    return false;
+                }
+                var ProgressChangeClass = Java.loadClass('dev.ftb.mods.ftbquests.util.ProgressChange');
+                var teams = file.getAllTeamData();
+                var ti = teams.iterator();
+                while (ti.hasNext()) {
+                    var team = ti.next();
+                    var members = team.getOnlineMembers();
+                    var mit = members.iterator();
+                    while (mit.hasNext()) {
+                        var p = mit.next();
+                        if (p === null) continue;
+                        // official reset path: reset=true clears started/completed
+                        // and all child task progress + reward claim states.
+                        var change = new ProgressChangeClass(file, quest, p.getUUID()).setReset(true);
+                        quest.forceProgress(team, change);
+                        console.info('[ftb-adapter] reset quest=' + questId
+                                + ' for ' + p.getName().getString());
+                    }
+                }
+                file.markDirty();
+                file.saveNow();
+                syncFileToClients(file);
+                return true;
+            } catch (err) {
+                console.info('[ftb-adapter] resetQuest failed: ' + err);
+                return false;
+            }
+        },
+        // The business layer re-registers all its defs after a script reload,
+        // so restoreFromFile can rebuild the poller records (questDefs is
+        // session-only otherwise and would be empty after reload).
+        registerDefs: function (questId, def) {
+            if (def !== null && def !== undefined) {
+                questDefs.put(String(questId), def);
+                console.info('[ftb-adapter] def registered: ' + questId);
+            }
+            return true;
+        },
+        // Delete the FTB quest from the file (creator debugging). Resolves the
+        // quest from the FILE by def title (the created map is session-only).
+        deleteQuest: function (questId) {
+            try {
+                var file = ServerQuestFileClass.INSTANCE;
+                var def = questDefs.get(String(questId));
+                if (def === null || def === undefined) {
+                    // def may have been passed in by the business layer only on
+                    // create; fall back to the created map.
+                    var rec = created.get(String(questId));
+                    if (rec === null || rec === undefined) return false;
+                    def = rec.def;
+                }
+                var existing = file.getQuest(qid(String(questId)));
+                if (existing === null) {
+                    console.info('[ftb-adapter] deleteQuest: not found: ' + questId);
+                    return false;
+                }
+                file.deleteObject(QuestObjectBaseClass.getID(existing));
+                file.refreshIDMap();
+                file.markDirty();
+                file.saveNow();
+                created.remove(String(questId));
+                console.info('[ftb-adapter] deleted quest=' + questId);
+                return true;
+            } catch (err) {
+                console.info('[ftb-adapter] deleteQuest failed: ' + err);
+                return false;
+            }
+        },
+        // Open the player quest book on the mirror quest for ONE player (the
+        // accepting player). This is the interaction side-effect of accepting
+        // — mirroring (content sync) never opens the book.
+        // DELAYED: opening immediately after sync can hit the client TeamData
+        // "Loading..." locked stub (selfTeamData.isLocked() -> "Quests locked!"
+        // toast). The tick poller flushes this queue ~2s later, by which time
+        // the client TeamData has been synced from the server.
+        openQuest: function (player, questId) {
+            if (player === null || player === undefined) return false;
+            var file = ServerQuestFileClass.INSTANCE;
+            if (file === null) return false;
+            var mQId = mirrorQuestId(String(questId));
+            if (file.getQuest(mQId) === null) {
+                console.info('[ftb-adapter] openQuest: mirror missing ' + questId);
+                return false;
+            }
+            pendingOpenQuest.push({
+                player: player,
+                mQId: mQId,
+                questId: String(questId),
+                at: Utils.getSystemTime()
+            });
+            console.info('[ftb-adapter] openQuest queued ' + questId + ' (mirror ' + mQId
+                    + ') -> ' + player.getName().getString());
+            return true;
+        },
+        // Mirror the hidden creator template chapter onto the player-visible
+        // chapter (full deep copy, same deterministic ids -> progress kept).
+        // creatorUuid (optional): player that receives the auto-open (jump)
+        // in the quest book for the mirrored quest.
+        mirrorAll: function (creatorUuid) {
+            return mirrorTemplateToPlayers(creatorUuid);
+        }
+    };
+    console.info('[ftb-adapter] global.ftbQuestAdapter exported');
+
+    // ------------------------------------------------------------- debug commands
+
+    ServerEvents.commandRegistry(function (event) {
+        var commands = event.getCommands();
+        var args = event.getArguments();
+        function questArg() {
+            return commands.argument('quest', args.RESOURCE_LOCATION.create(event))
+                .suggests(function (context, builder) {
+                    var it = questDefs.keySet().iterator();
+                    while (it.hasNext()) {
+                        builder.suggest(String(it.next()));
+                    }
+                    return builder.buildFuture();
+                });
+        }
+        function sender(ctx) { return ctx.source.getPlayer(); }
+
+        event.register(
+            commands.literal('cchat_ftb')
+                .requires(function (src) { return src.hasPermission(2); })
+                .then(commands.literal('list').executes(function (ctx) {
+                    var s = sender(ctx);
+                    if (s === null) return 0;
+                    var it = questDefs.keySet().iterator();
+                    while (it.hasNext()) {
+                        var id = it.next();
+                        var def = questDefs.get(id);
+                        s.sendSystemMessage(Component.literal('[ftb-adapter] ' + id
+                            + ' kind=' + (def.killType !== undefined ? 'kill' : 'custom')
+                            + (def.killType !== undefined
+                                ? ' entity=' + def.killType + ' x' + def.required
+                                : ' item=' + def.item + ' required=' + def.required)));
+                    }
+                    return 1;
+                }))
+                .then(commands.literal('create')
+                    .then(questArg()
+                        .then(commands.argument('npc', args.ENTITY.create(event))
+                            .executes(function (ctx) {
+                                var s = sender(ctx);
+                                if (s === null) return 0;
+                                var id = String(ctx.getArgument('quest', ResourceLocationClass));
+                                var npcSel = ctx.getArgument('npc', EntitySelectorClass);
+                                var npc = npcSel.findSingleEntity(ctx.getSource());
+                                var def = questDefs.get(id);
+                                if (def !== null && def !== undefined && npc !== null) {
+                                    def.npcId = String(npc.uuid);
+                                    questDefs.put(id, def);
+                                }
+                                var ok = global.ftbQuestAdapter.createQuest(id, def, def.npcId);
+                                s.sendSystemMessage(Component.literal('[ftb-adapter] create ' + id + ' -> ' + ok));
+                                return 1;
+                            }))
+                        .executes(function (ctx) {
+                            var s = sender(ctx);
+                            if (s === null) return 0;
+                            var id = String(ctx.getArgument('quest', ResourceLocationClass));
+                            var def = questDefs.get(id);
+                            var ok = global.ftbQuestAdapter.createQuest(id, def, def.npcId);
+                            s.sendSystemMessage(Component.literal('[ftb-adapter] create ' + id + ' -> ' + ok));
+                            return 1;
+                        })))
+        );
+    });
+
+    // The business layer registers quest defs via createQuest on accept; the
+    // adapter keeps no quest definitions of its own (single source of truth).
+    // /cchat_ftb create still works for defs that were registered through it.
+    console.info('[ftb-adapter] loaded, no built-in quests');
+})();
+

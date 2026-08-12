@@ -34,11 +34,6 @@ SmartKeyPrompts.custom("do_a_barrel_roll", Utils.getKeyByDesc("key.do_a_barrel_r
     }
     else{SmartKeyPrompts.custom("do_a_barrel_roll", Utils.getKeyByDesc("key.do_a_barrel_roll.toggle_enabled"), "开启桶滚飞行");}
 }        
-const spellcardHandler = curiosHandler.getCurios().get("danmaku");
-    const spellcardStack = spellcardHandler.getStacks().getStackInSlot(0);
-    if (!spellcardStack.isEmpty()) {
- SmartKeyPrompts.custom("kubejs", Utils.getKeyByDesc("key.kubejs.spellcard"), "开启/关闭非符")
-    }
      const boosterHandler = curiosHandler.getCurios().get("booster");
   
         const boosterStack = boosterHandler.getStacks().getStackInSlot(0);
@@ -47,8 +42,3 @@ const spellcardHandler = curiosHandler.getCurios().get("danmaku");
         }
 }
 });
-KeyBindEvents.firstKeyPress("key.kubejs.spellcard",event=>{
-event.cancel()
-        event.player.tell(1)
-    
-})

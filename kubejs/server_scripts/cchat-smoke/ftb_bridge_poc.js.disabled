@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: 2026 LiteMing
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// PLAY FIXTURE - NOT a product feature. Place in kubejs/server_scripts/.
+//
+// ftb_bridge_poc: proves the FTB Quests <-> KubeJS bridge routes:
+//   1. CustomTaskEvent (Architectury Event) reachable via Java.loadClass and
+//      a JS function adapted to EventActor via Event.register().
+//   2. CustomTask.setCheck(Check) accepts a JS function; Check.check(Data,
+//      ServerPlayer) runs every checkTimer ticks.
+//   3. CustomRewardEvent reachable (script-side reward hook).
+//   4. Dynamic quest/task creation probes: ServerQuestFile.INSTANCE, Chapter,
+//      Quest(long, Chapter), KillTask(long, Quest) constructors from Rhino.
+(function () {
+    var CustomTaskEventClass = Java.loadClass('dev.ftb.mods.ftbquests.events.CustomTaskEvent');
+    var CustomRewardEventClass = Java.loadClass('dev.ftb.mods.ftbquests.events.CustomRewardEvent');
+    var ServerQuestFileClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.ServerQuestFile');
+    var ChapterClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.Chapter');
+    var QuestClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.Quest');
+    var KillTaskClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.task.KillTask');
+    var CustomTaskClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.task.CustomTask');
+    var CustomRewardClass = Java.loadClass('dev.ftb.mods.ftbquests.quest.reward.CustomReward');
+
+    var attached = 0;
+
+    // ---- 1+2: CustomTaskEvent + Check injection ----
+    try {
+        var EVENT = CustomTaskEventClass.EVENT;
+        console.info('[ftb-poc] CustomTaskEvent.EVENT=' + EVENT);
+        EVENT.register(function (ev) {
+            try {
+                var task = ev.getTask();
+                console.info('[ftb-poc] CustomTask event task=' + task + ' id=' + task.id);
+                task.setCheck(function (taskData, player) {
+                    try {
+                        var prog = taskData.getProgress();
+                        console.info('[ftb-poc] check task=' + task.id + ' progress=' + prog
+                                + ' player=' + (player === null ? 'null' : player.getName().getString()));
+                    } catch (err2) {
+                        console.info('[ftb-poc] check body error: ' + err2);
+                    }
+                });
+                attached++;
+                console.info('[ftb-poc] attached Check #' + attached);
+            } catch (err) {
+                console.info('[ftb-poc] listener error: ' + err);
+            }
+        });
+        console.info('[ftb-poc] customTask listener registered OK');
+    } catch (err) {
+        console.info('[ftb-poc] CustomTaskEvent access failed: ' + err);
+    }
+
+    // ---- 3: CustomRewardEvent ----
+    try {
+        var REVENT = CustomRewardEventClass.EVENT;
+        console.info('[ftb-poc] CustomRewardEvent.EVENT=' + REVENT);
+        REVENT.register(function (ev) {
+            try {
+                console.info('[ftb-poc] CustomReward fired reward=' + ev.getReward()
+                        + ' player=' + ev.getPlayer().getName().getString() + ' notify=' + ev.getNotify());
+            } catch (err) {
+                console.info('[ftb-poc] reward listener error: ' + err);
+            }
+        });
+        console.info('[ftb-poc] customReward listener registered OK');
+    } catch (err) {
+        console.info('[ftb-poc] CustomRewardEvent access failed: ' + err);
+    }
+
+    // ---- 4: dynamic creation probes (read-only: only constructors + getters) ----
+    try {
+        var file = ServerQuestFileClass.INSTANCE;
+        console.info('[ftb-poc] ServerQuestFile.INSTANCE=' + file + ' isLoading=' + file.isLoading());
+        var groups = file.chapterGroups;
+        console.info('[ftb-poc] chapterGroups size=' + (groups === null ? 'null' : groups.size()));
+        if (groups !== null && groups.size() > 0) {
+            var g0 = groups.get(0);
+            console.info('[ftb-poc] group[0]=' + g0 + ' chapters=' + g0.chapters.size());
+            var c0 = g0.chapters.get(0);
+            console.info('[ftb-poc] chapter[0]=' + c0 + ' quests=' + (c0.quests === null ? 'null' : c0.quests.size()));
+        }
+    } catch (err) {
+        console.info('[ftb-poc] file/chapter probe failed: ' + err);
+    }
+
+    try {
+        // Probe that dynamic creation is possible from Rhino: constructors
+        // exist and new-able. Use a throwaway Quest + KillTask WITHOUT adding
+        // them to any chapter/file (constructors only register on addTo()).
+        var file = ServerQuestFileClass.INSTANCE;
+        var ch = new ChapterClass(100000000000000000, file, file.chapterGroups.get(0), 'poc_probe');
+        console.info('[ftb-poc] new Chapter OK: ' + ch);
+        var q = new QuestClass(100000000000000001, ch);
+        console.info('[ftb-poc] new Quest OK: ' + q + ' chapter=' + q.getQuestChapter());
+        var kt = new KillTaskClass(100000000000000002, q);
+        console.info('[ftb-poc] new KillTask OK: ' + kt);
+        var ct = new CustomTaskClass(100000000000000003, q);
+        console.info('[ftb-poc] new CustomTask OK: ' + ct + ' maxProgress=' + ct.getMaxProgress());
+        var cr = new CustomRewardClass(100000000000000004, q);
+        console.info('[ftb-poc] new CustomReward OK: ' + cr);
+    } catch (err) {
+        console.info('[ftb-poc] dynamic creation probe failed: ' + err);
+    }
+})();

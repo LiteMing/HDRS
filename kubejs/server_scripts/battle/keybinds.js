@@ -1,12 +1,10 @@
-// 按键绑定处理 - 合并了 Rollfly-booster-keybind.js 和 Spellcard-keybind.js
-// 处理各种自定义按键功能
+// Booster 按键与持续推进处理。
 
 // 加载 Curios API
 const CuriosApi = Java.loadClass('top.theillusivec4.curios.api.CuriosApi');
 const ClientboundSetEntityMotionPacket = Java.loadClass('net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket');
 
 const BOOSTER_SLOT = "booster";
-const DYNAMIC_SPELL_ITEM = "youkaishomecoming:dynamic_spell";
 const BOOSTER_DATA = {
     "kubejs:booster_standard": { constantVelocity: 0.1, interpolatingVelocity: 1.5, frictionFactor: 0.5 },
     "kubejs:booster_fast": { constantVelocity: 0.2, interpolatingVelocity: 2.5, frictionFactor: 0.6 },
@@ -83,35 +81,6 @@ function syncPlayerVelocity(player) {
     }
 }
 
-function getDynamicSpellDurationCooldown(stack) {
-    const nbt = stack.getNbt();
-    if (!nbt) return 0;
-
-    if (typeof nbt.contains === "function" && typeof nbt.getInt === "function") {
-        return nbt.contains("duration") ? Math.max(0, nbt.getInt("duration")) : 0;
-    }
-
-    const duration = Number(nbt.duration);
-    return Number.isFinite(duration) ? Math.max(0, Math.floor(duration)) : 0;
-}
-
-function castSpellRespectingDynamicDuration(stack, player, consume) {
-    const item = stack.getItem();
-    const cooldowns = player.getCooldowns();
-    if (cooldowns.isOnCooldown(item)) return false;
-
-    if (String(stack.id) !== DYNAMIC_SPELL_ITEM) {
-        return item.castSpell(stack, player, consume, true);
-    }
-
-    const cooldown = getDynamicSpellDurationCooldown(stack);
-    const cast = item.castSpell(stack, player, consume, false);
-    if (cast && cooldown > 0) {
-        cooldowns.addCooldown(item, cooldown);
-    }
-    return cast;
-}
-
 // Booster 按键处理
 NetworkEvents.dataReceived("global.boosterKey.press", (event) => {
     const { server, player, level } = event;
@@ -156,42 +125,6 @@ NetworkEvents.dataReceived("global.boosterKey.press", (event) => {
     player.runCommandSilent(`title @s actionbar {"text":"Booster 已激活！","color":"green"}`);
 });
 
-// 符卡按键处理
-NetworkEvents.dataReceived("global.spellcardKey.press", (event) => {
-    const { player } = event;
-
-    const curiosHandler = CuriosApi.getCuriosHelper()
-        .getCuriosHandler(player)
-        .resolve().orElse(null);
-    if (!curiosHandler) {
-        console.log("无法获取 Curios 处理器！");
-        return;
-    }
-
-    const spellcardHandler = curiosHandler.getCurios().get("danmaku");
-    if (!spellcardHandler) {
-        Utils.server.runCommandSilent(`execute as ${player.uuid} run title @s actionbar {"text":"未找到 非符 栏位！","color":"red"}`);
-        return;
-    }
-
-    const spellcardStack = spellcardHandler.getStacks().getStackInSlot(0);
-    if (spellcardStack.isEmpty()) {
-        Utils.server.runCommandSilent(`execute as ${player.uuid} run title @s actionbar {"text":"非符 栏位中没有物品！","color":"red"}`);
-        return;
-    }
-
-    const isSpellActive = player.persistentData.getBoolean("spell_active");
-
-    if (!isSpellActive && player.getHealth() > player.getMaxHealth() * 0.5) {
-        player.persistentData.putBoolean("spell_active", true);
-        Utils.server.runCommandSilent("execute as @p run playsound touhou:spellcard master @a ~ ~ ~ 0.2 1.5 0.3");
-        Utils.server.runCommandSilent(`execute as ${player.uuid} run title @s actionbar {"text":"非符弹幕连发已开启！","color":"green"}`);
-    } else {
-        player.persistentData.putBoolean("spell_active", false);
-        Utils.server.runCommandSilent(`execute as ${player.uuid} run title @s actionbar {"text":"非符弹幕连发已关闭！","color":"yellow"}`);
-    }
-});
-
 // Booster 持续推进
 ServerEvents.tick(event => {
     event.server.players.forEach(player => {
@@ -210,54 +143,5 @@ ServerEvents.tick(event => {
         }
 
         applyBoosterVelocity(player, boosterData);
-    });
-});
-
-// 符卡自动发射
-ServerEvents.tick(event => {
-    const { server } = event;
-
-    server.players.forEach(player => {
-        const isSpellActive = player.persistentData.getBoolean("spell_active");
-        if (!isSpellActive) return;
-
-        const curiosHandler = CuriosApi.getCuriosHelper()
-            .getCuriosHandler(player)
-            .resolve().orElse(null);
-        if (!curiosHandler) return;
-
-        const spellcardHandler = curiosHandler.getCurios().get("danmaku");
-        if (!spellcardHandler) return;
-
-        const spellcardStack = spellcardHandler.getStacks().getStackInSlot(0);
-        if (spellcardStack.isEmpty()) return;
-
-        const item = spellcardStack.getItem();
-        const cooldowns = player.getCooldowns();
-        
-        if (!cooldowns.isOnCooldown(item)) {
-            const lastCastTime = player.persistentData.getLong("last_spellcast_time") || 0;
-            const currentTime = server.getTickCount();
-
-            // 处理时间异常
-            if (lastCastTime > currentTime) {
-                player.persistentData.putLong("last_spellcast_time", currentTime);
-                return;
-            }
-
-            const timeDiff = currentTime - lastCastTime;
-            if (timeDiff >= 10 && player.getHealth() > player.getMaxHealth() * 0.5) {
-                if (castSpellRespectingDynamicDuration(spellcardStack, player, false)) {
-                    if (player.experienceLevel > 1) {
-                        player.setXpLevel(player.experienceLevel -= 1);
-                        player.persistentData.putLong("last_spellcast_time", currentTime);
-                        Utils.server.runCommandSilent(`execute as ${player.uuid} run title @s actionbar {"text":"非符弹幕发射中...","color":"aqua"}`);
-                    } else if (player.getHealth() <= player.getMaxHealth() * 0.5) {
-                        player.persistentData.putBoolean("spell_active", false);
-                        Utils.server.runCommandSilent(`execute as ${player.uuid} run title @s actionbar {"text":"缺少经验，非符弹幕连发已关闭！","color":"yellow"}`);
-                    }
-                }
-            }
-        }
     });
 });
