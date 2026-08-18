@@ -9,7 +9,9 @@
   "entry_offset": [24, 8, 92],
   "capacity": 4,
   "instance_mode": "shared",
-  "lifecycle": "release",
+  "lifecycle": "retain",
+  "cleanup": "overlay",
+  "interaction": "adventure",
   "scene": {
     "lod_visible": false,
     "sky": "overworld"
