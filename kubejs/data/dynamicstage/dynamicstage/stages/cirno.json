@@ -6,7 +6,7 @@
     "height": 17,
     "color": "48B8FF"
   },
-  "entry_offset": [0, 8, -35],
+  "entry_offset": [0, 6, -30],
   "capacity": 4,
   "instance_mode": "shared",
   "lifecycle": "release",
@@ -18,10 +18,6 @@
     {
       "id": "touhou:level1",
       "offset": [-16, 0, -32]
-    },
-    {
-      "id": "touhou:platform",
-      "offset": [0, 6, -35]
     }
   ]
 }
