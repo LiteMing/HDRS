@@ -53,8 +53,7 @@ const STG_RESOURCE_ITEMS = {
 
 function isStageDimension(level) {
     const dimension = `${level.dimension}`;
-    return dimension === 'homecomingdream:stg_stage' ||
-        dimension === 'homecomingdream:stage';
+    return dimension === 'dynamicstage:stg_stage';
 }
 
 function isStagePlayer(player) {

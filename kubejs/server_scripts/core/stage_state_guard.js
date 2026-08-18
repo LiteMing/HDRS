@@ -5,7 +5,7 @@
  //  - 定期（每 5 秒）校验关卡维度内玩家的飞行状态，缺失则补
  // =============================================================================
 
- const StageStateGuardDims = ['homecomingdream:stg_stage', 'homecomingdream:stage'];
+ const StageStateGuardDims = ['dynamicstage:stg_stage'];
  const StageStateGuardInterval = 100;
 
  function stageStateGuardIsStage(value) {
@@ -14,6 +14,17 @@
  }
 
  function stageStateGuardApply(player, enabled) {
+   try { player.persistentData.putBoolean('stg_active', enabled); } catch (ignored) {}
+   try {
+     if (enabled) {
+       player.addTag('instage');
+       player.addTag('stg_stage');
+     } else {
+       player.removeTag('instage');
+       player.removeTag('instage1');
+       player.removeTag('stg_stage');
+     }
+   } catch (ignored) {}
    try {
      player.abilities.mayfly = enabled;
      player.abilities.flying = enabled;
@@ -31,6 +42,8 @@
    if (stageStateGuardIsStage(player.level.dimension)) {
      stageStateGuardApply(player, true);
      player.tell('§e已恢复关卡状态：飞行与弹幕战斗已启用。');
+   } else {
+     stageStateGuardApply(player, false);
    }
  });
 

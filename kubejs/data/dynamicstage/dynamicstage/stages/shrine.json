@@ -1,0 +1,10 @@
+{
+  "id": "shrine",
+  "capacity": 1,
+  "instance_mode": "parallel",
+  "lifecycle": "release",
+  "scene": {
+    "lod_visible": false,
+    "sky": "overworld"
+  }
+}

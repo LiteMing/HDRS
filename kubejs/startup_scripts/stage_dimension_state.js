@@ -5,7 +5,7 @@
  // PlayerChangedDimensionEvent（startup_scripts，改脚本需重启游戏）。
  // =============================================================================
 
- const StageDimensionStateStageDims = ['homecomingdream:stg_stage', 'homecomingdream:stage'];
+ const StageDimensionStateStageDims = ['dynamicstage:stg_stage'];
 
  function stageDimStateIsStage(value) {
    const s = `${value}`;
@@ -22,31 +22,58 @@
    }
  }
 
- // 维度切换后客户端可能丢失效果/经验/飞行状态（MC 老问题），
- // 延迟几 tick（等客户端完成新维度加载）后服务端主动重新推送
- function stageDimStateRefreshClient(player) {
+ function stageDimStateSetMarker(player, enabled) {
+   try { player.persistentData.putBoolean('stg_active', enabled); } catch (ignored) {}
    try {
-     player.server.scheduleInTicks(10, () => {
-       try {
-         // 经验条
-         player.giveExperiencePoints(0);
-         // 重新广播所有已生效效果
-         const effects = player.getActiveEffects();
-         if (effects) {
-           for (const instance of effects) {
-             try { player.addEffect(instance); } catch (ignored) {}
-           }
-         }
-         // 飞行能力
-         player.onUpdateAbilities();
-       } catch (e) {
-         console.log(`[StageDim] refresh client error: ${e}`);
-       }
-     });
-   } catch (e) {
-     console.log(`[StageDim] schedule refresh error: ${e}`);
-   }
+     if (enabled) {
+       player.addTag('instage');
+       player.addTag('stg_stage');
+     } else {
+       player.removeTag('instage');
+       player.removeTag('instage1');
+       player.removeTag('stg_stage');
+     }
+   } catch (ignored) {}
  }
+
+ // 维度切换后客户端状态同步（对齐 DimensionalSyncFixes 模组方案）：
+ //   - 事件回调内立即执行（不延迟，包会排队到客户端 respawn 完成后处理）
+ //   - 经验：giveExperiencePoints(0)（内部无条件 sendExperienceLevels）
+ //   - 效果：removeEffect + addEffect 成对重置（客户端必然重建效果）
+ function stageDimStateForceSyncPlayer(player) {
+   try { console.log(`[StageDim] force sync ${player.username}`); } catch (ignored) {}
+   try {
+     player.giveExperiencePoints(0);
+   } catch (e) {
+     console.log(`[StageDim] exp sync error: ${e}`);
+   }
+   try {
+     // 快照后成对 remove+add（避免并发修改）
+     var effectEntries = [];
+     var effectsMap = player.getActiveEffectsMap();
+     if (effectsMap) {
+       var it = effectsMap.entrySet().iterator();
+       while (it.hasNext()) {
+         var entry = it.next();
+         effectEntries.push([entry.getKey(), entry.getValue()]);
+       }
+     }
+     for (var i = 0; i < effectEntries.length; i++) {
+       try {
+         player.removeEffect(effectEntries[i][0]);
+         player.addEffect(effectEntries[i][1]);
+       } catch (ignored) {}
+     }
+   } catch (e) {
+     console.log(`[StageDim] effect sync error: ${e}`);
+   }
+   try {
+     player.onUpdateAbilities();
+   } catch (e) {}
+ }
+
+ // 导出给 server 脚本（客户端驱动刷新时调用）
+ global.stageDimForceSyncPlayer = stageDimStateForceSyncPlayer;
 
  ForgeEvents.onEvent('net.minecraftforge.event.entity.player.PlayerEvent$PlayerChangedDimensionEvent', event => {
    let player = null;
@@ -61,18 +88,21 @@
    const toStage = stageDimStateIsStage(to);
    const fromStage = stageDimStateIsStage(from);
 
-   // 任何维度切换都刷新客户端状态（effect/经验/飞行）
+   // 任何维度切换都立即同步客户端状态（effect/经验/飞行）——
+   // 对齐 DimensionalSyncFixes 方案：立即执行，包排队到客户端 respawn 完成后处理
    if (toStage !== fromStage) {
-     stageDimStateRefreshClient(player);
+     stageDimStateForceSyncPlayer(player);
    }
 
    if (toStage === fromStage) return;
 
    if (toStage) {
+     stageDimStateSetMarker(player, true);
      stageDimStateSetFlight(player, true);
      Utils.server.runCommandSilent(`yhstg combat ${player.username} true`);
      player.tell('§e已进入关卡：飞行已启用，弹幕战斗已开启。');
    } else {
+     stageDimStateSetMarker(player, false);
      stageDimStateSetFlight(player, false);
      Utils.server.runCommandSilent(`yhstg combat ${player.username} false`);
      player.tell('§7已离开关卡：飞行已禁用，弹幕战斗已关闭。');

@@ -1,0 +1,27 @@
+{
+  "id": "sangetsusei",
+  "boundary": {
+    "width": 134,
+    "depth": 200,
+    "height": 91,
+    "color": "FFE66D"
+  },
+  "entry_offset": [45, 11, 92],
+  "capacity": 4,
+  "instance_mode": "shared",
+  "lifecycle": "release",
+  "scene": {
+    "lod_visible": false,
+    "sky": "overworld"
+  },
+  "structures": [
+    {
+      "id": "touhou:level2",
+      "offset": [-66, 0, -100]
+    },
+    {
+      "id": "touhou:platform",
+      "offset": [45, 8, 92]
+    }
+  ]
+}

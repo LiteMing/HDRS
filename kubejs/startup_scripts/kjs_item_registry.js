@@ -33,7 +33,7 @@ StartupEvents.registry('item', event => {
         .unstackable();
 
     event.create('stage_reset')
-        .displayName('关卡重置')
+        .displayName('放弃关卡')
         .maxStackSize(1)
         .rarity('epic')
         .texture('kubejs:item/stage_reset')
