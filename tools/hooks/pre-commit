@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# 每次提交前重扫 mods/,把清单刷新进本次提交。
+# 启用方式(每份克隆各做一次):
+#   git config core.hooksPath tools/hooks
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+"$repo_root/tools/update-mods-manifest.sh"
+git add -- "$repo_root/mods-manifest.tsv"

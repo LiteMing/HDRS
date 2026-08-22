@@ -97,6 +97,8 @@ resourcepacks/曲目.zip
 !mods/
 # KubeJS脚本
 !kubejs/
+!kubejs/data/
+!kubejs/data/**
 # 资源包和数据包
 !resourcepacks/
 !shaderpacks/
@@ -111,3 +113,9 @@ resourcepacks/曲目.zip
 .vscode/
 .idea/
 *.iml
+
+# === 模组 jar 不入库 ===
+# 体积过大且是第三方分发物。只跟踪 mods-manifest.tsv,
+# 由 tools/update-mods-manifest.sh 在 pre-commit 时重新生成。
+# 启用钩子:git config core.hooksPath tools/hooks
+mods/**

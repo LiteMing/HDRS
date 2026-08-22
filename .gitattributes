@@ -1,0 +1,7 @@
+# core.autocrlf=true 会把签出的脚本转成 CRLF,而 bash 读到 shebang 行尾的
+# \r 会直接报错。这两类文件必须强制 LF。
+*.sh text eol=lf
+tools/hooks/* text eol=lf
+
+# 生成物:固定 LF,保证跨平台 diff 稳定
+mods-manifest.tsv text eol=lf
