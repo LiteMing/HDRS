@@ -119,3 +119,11 @@ resourcepacks/曲目.zip
 # 由 tools/update-mods-manifest.sh 在 pre-commit 时重新生成。
 # 启用钩子:git config core.hooksPath tools/hooks
 mods/**
+
+# === 用户数据再排除(必须放在 !*.json 之后)===
+# 上面的 !*.json 白名单会把文件开头列出的用户数据重新纳入,
+# 而 .gitignore 是后面的规则优先,所以这里再排一次。
+/creaturechat.json
+/creaturechat - 副本.json1
+/usercache.json
+/usernamecache.json
