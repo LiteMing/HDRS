@@ -23,6 +23,8 @@ const STG_RESOURCE_STAGE_KEY = 'stg_stage_id';
 const STG_RESOURCE_THRESHOLD_KEY = 'stg_resource_threshold';
 const STG_RESOURCE_SOURCE_KEY = 'stg_resource_source';
 const TLM_POWER_POINT_ENTITY = 'touhou_little_maid:power_point';
+const TLM_POWER_POINT_RAW_REMAINDER_KEY = 'stg_tlm_power_point_raw_remainder';
+const TLM_POWER_POINT_TO_YH_POWER_RATE = 0.1;
 const TLM_POWER_POINT_SYNCED_KEY = 'stg_tlm_power_synced';
 const TLM_POWER_LAST_KEY = 'stg_tlm_power_last';
 const TLM_POWER_DEBUG_COOLDOWN_KEY = 'stg_tlm_power_debug_cooldown';
@@ -261,6 +263,7 @@ function addYHPoints(player, amount, scoreValue) {
 
 function formatResourceValue(value) {
     if (Math.abs(value - Math.round(value)) < 0.0001) return `${Math.round(value)}`;
+    if (Math.abs(value) < 0.01) return value.toFixed(3);
     return value.toFixed(2);
 }
 
@@ -327,11 +330,18 @@ function getTlmPowerPointValue(entity) {
 }
 
 function addTlmPowerPointValue(player, value) {
+    const data = player.persistentData;
+    const totalRaw = Math.max(0, data.getDouble(TLM_POWER_POINT_RAW_REMAINDER_KEY)) +
+        Math.max(0, value) * TLM_POWER_POINT_TO_YH_POWER_RATE;
+    const rawGain = Math.floor(totalRaw);
+    data.putDouble(TLM_POWER_POINT_RAW_REMAINDER_KEY, totalRaw - rawGain);
+
     try {
-        StgResourcesYHStgApi.addPowerRaw(player, Math.round(value));
+        StgResourcesYHStgApi.addPowerRaw(player, rawGain);
     } catch (ignored) {
-        StgResourcesYHStgApi.addPower(player, value / 100);
+        StgResourcesYHStgApi.addPower(player, rawGain / 100);
     }
+    return rawGain;
 }
 
 function getTlmPowerCap(player) {
@@ -442,7 +452,7 @@ function collectTlmPowerPoint(player, entity) {
     } catch (ignored) {
     }
 
-    addTlmPowerPointValue(player, value);
+    const yhPowerGain = addTlmPowerPointValue(player, value) / 100;
     const tlmPower = addTlmPower(player, power);
     if (tlmPower != null) setTlmPowerBaseline(player, tlmPower);
     entity.persistentData.putBoolean(TLM_POWER_POINT_SYNCED_KEY, true);
@@ -453,7 +463,7 @@ function collectTlmPowerPoint(player, entity) {
     }
 
     entity.discard();
-    playStgResourceFeedback(player, 'power', power, power, 1, power);
+    playStgResourceFeedback(player, 'power', yhPowerGain, yhPowerGain, 1, yhPowerGain);
     return true;
 }
 
