@@ -1,0 +1,716 @@
+// SPDX-FileCopyrightText: 2026 LiteMing
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Modern CreatureChat Integration: Ecosystem Protection, Custom Interaction Button & 1-Turn Direct Seating
+
+(function () {
+    const ACTION_NAMESPACE = 'cchat';
+    const KubeJSEventHelper = (typeof Java !== 'undefined' && typeof Java.loadClass === 'function')
+        ? Java.loadClass('com.owlmaddie.events.KubeJSEventHelper')
+        : com.owlmaddie.events.KubeJSEventHelper;
+    const BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+    const UUID = Java.loadClass('java.util.UUID');
+
+    let currentServer = null;
+
+    ServerEvents.loaded(event => {
+        currentServer = event.server;
+    });
+
+    function getServer() {
+        if (currentServer) return currentServer;
+        if (typeof Utils !== 'undefined' && Utils.server) return Utils.server;
+        return null;
+    }
+
+    function getEntityByUuid(uuidStr) {
+        let server = getServer();
+        if (!server || !uuidStr) return null;
+        try {
+            let uuid = UUID.fromString(uuidStr);
+            for (let level of server.getAllLevels()) {
+                let entity = level.getEntity(uuid);
+                if (entity) return entity;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function result(success, detail, perception) {
+        return JSON.stringify({
+            success: !!success,
+            detail: (detail || '').substring(0, 256),
+            perception: (perception || '').substring(0, 512)
+        });
+    }
+
+    // 授权并注册感知夹具生产者（允许在第 1 轮 Prompt 注入环境座位选项）
+    try {
+        if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.registerPerceptionProducer) {
+            CreatureChatEvents.registerPerceptionProducer('cchat:seat_scan', 'P1_LOCAL_ENHANCED', 60000);
+        } else if (KubeJSEventHelper && KubeJSEventHelper.registerPerceptionProducer) {
+            KubeJSEventHelper.registerPerceptionProducer('cchat:seat_scan', 'P1_LOCAL_ENHANCED', 60000);
+        }
+        console.info('[CreatureChat-Seat] 注册感知生产者 cchat:seat_scan 成功');
+    } catch (e) {
+        console.warn('[CreatureChat-Seat] 注册感知生产者失败: ' + e);
+    }
+
+    /**
+     * 1. 互动面板自定义按钮注册：原地等待 (需要友谊等级 1)
+     */
+    KubeJSEventHelper.registerCustomInteraction(
+        'cchat:stand_still',
+        '原地等待',
+        function (inputJson) {
+            let data = JSON.parse(inputJson || '{}');
+            let npcId = data.npcId;
+            let entity = getEntityByUuid(npcId);
+            if (!entity) return '未找到该实体。';
+
+            if (entity.tags.contains('cchat_waiting')) {
+                entity.tags.remove('cchat_waiting');
+                return '好的，我不在这里等了，恢复自由行动。';
+            } else {
+                entity.tags.add('cchat_waiting');
+                if (entity.navigation) entity.navigation.stop();
+                return '好的，我就在原地等你，不乱跑。';
+            }
+        },
+        function (stateJson) {
+            return 'true'; // 对所有 NPC 可见
+        },
+        function (stateJson) {
+            // 友谊等级 >= 1 门禁
+            try {
+                let state = JSON.parse(stateJson || '{}');
+                return JSON.stringify((state.friendship || 0) >= 1);
+            } catch (e) {
+                return 'false';
+            }
+        },
+        '令 NPC 在原地等待（再次点击可解除）',
+        '需要友谊等级达到 1 级'
+    );
+
+    /**
+     * 1b. 互动面板自定义按钮注册：快速起立（先起身再生成对白）
+     */
+    KubeJSEventHelper.registerCustomInteraction(
+        'cchat:stand_up_btn',
+        '站起身',
+        function (inputJson) {
+            let data = JSON.parse(inputJson || '{}');
+            let npcId = data.npcId;
+            let entity = getEntityByUuid(npcId);
+            if (!entity) return '未找到该实体。';
+
+            // 1. 先快速在物理世界解除就座/乘骑
+            makeStandUp(entity);
+
+            // 2. 清除等待标签，恢复导航
+            if (entity.tags && entity.tags.contains('cchat_waiting')) {
+                entity.tags.remove('cchat_waiting');
+            }
+
+            console.info('[CreatureChat-Seat] 玩家通过互动面板触发 NPC ' + npcId + ' 快速起立');
+            // 3. 先起身，再生成气泡对话回复
+            return '（拍了拍衣服站起身）好，我已经站起来了，我们走吧。';
+        },
+        function (stateJson) {
+            return 'true'; // 始终可见
+        },
+        function (stateJson) {
+            return 'true'; // 随时可用
+        },
+        '令当前就座或等待的 NPC 快速起立并恢复行动',
+        ''
+    );
+
+    /**
+     * 2. 生态与玩家守护（受击事件驱动）：玩家、动物或村民受击时的反击决策
+     * 友谊等级 >= 2：先保护再说话（即刻拉满仇恨物理反击）；
+     * 友谊等级 <= 1：先触发说话再看是否保护（不立即物理反击，交给对话回路）。
+     */
+    function getFriendshipLevelSafe(entityId, playerId) {
+        try {
+            if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.getFriendshipLevel) {
+                return CreatureChatEvents.getFriendshipLevel(entityId, playerId);
+            }
+            if (KubeJSEventHelper && KubeJSEventHelper.getFriendshipLevel) {
+                return KubeJSEventHelper.getFriendshipLevel(entityId, playerId);
+            }
+        } catch (e) {}
+        return 0;
+    }
+
+    function isCreatureChatNpc(mob) {
+        if (!mob || !mob.isLiving()) return false;
+        let uuidStr = String(mob.uuid);
+        try {
+            let StudioService = Java.loadClass('com.owlmaddie.studio.CreatureChatStudioService');
+            if (StudioService && StudioService.isPersonaEnabled(uuidStr)) return true;
+        } catch (e) {}
+        try {
+            let ChatDataManager = Java.loadClass('com.owlmaddie.chat.ChatDataManager');
+            if (ChatDataManager && ChatDataManager.getServerInstance() && ChatDataManager.getServerInstance().entityChatDataMap.containsKey(uuidStr)) {
+                return true;
+            }
+        } catch (e) {}
+        if (mob.tags && (mob.tags.contains('creaturechat:npc') || mob.tags.contains('cchat_npc'))) return true;
+        return false;
+    }
+
+    EntityEvents.hurt(event => {
+        try {
+            let victim = event.entity;
+            let source = event.source;
+            let attacker = null;
+
+            if (source) {
+                try {
+                    if (typeof source.getEntity === 'function') attacker = source.getEntity();
+                    else if (source.entity) attacker = source.entity;
+                } catch (e) {}
+                if (!attacker) {
+                    try {
+                        if (typeof source.getDirectEntity === 'function') attacker = source.getDirectEntity();
+                        else if (source.directEntity) attacker = source.directEntity;
+                    } catch (e) {}
+                }
+                if (!attacker && source.actual) attacker = source.actual;
+            }
+
+            if (!victim || !attacker) return;
+
+            let isPlayer = false;
+            try {
+                if (typeof victim.isPlayer === 'function') isPlayer = victim.isPlayer();
+                else if (victim.player) isPlayer = true;
+                else if (victim.type === 'minecraft:player') isPlayer = true;
+            } catch (e) {}
+
+            if (!isPlayer) return;
+
+            let server = getServer();
+            if (!server) return;
+
+            let ActiveIndex = Java.loadClass('com.owlmaddie.tracker.ActiveChatEntityIndex');
+            let BehaviorService = Java.loadClass('com.owlmaddie.service.CreatureChatBehaviorService');
+            let ChatDataManager = Java.loadClass('com.owlmaddie.chat.ChatDataManager');
+            let LlmBillingPlan = Java.loadClass('com.owlmaddie.llm.LlmBillingPlan');
+
+            for (let level of server.getAllLevels()) {
+                let npcs = ActiveIndex.getUrgeTrackedEntities(level);
+                if (!npcs) continue;
+                let isEmpty = false;
+                try {
+                    if (typeof npcs.isEmpty === 'function') isEmpty = npcs.isEmpty();
+                    else if (typeof npcs.size === 'function') isEmpty = npcs.size() === 0;
+                    else if (Array.isArray(npcs)) isEmpty = npcs.length === 0;
+                } catch (e) {}
+                if (isEmpty) continue;
+
+                for (let mob of npcs) {
+                    if (!mob || mob.isRemoved() || mob === attacker || mob === victim) continue;
+                    let distSq = mob.distanceToSqr(victim);
+                    if (distSq > 256.0) continue; // 16格范围内
+
+                    let npcId = String(mob.uuid);
+                    let playerId = String(victim.uuid);
+                    let friendship = getFriendshipLevelSafe(npcId, playerId);
+
+                    if (friendship >= 2) {
+                        // 友谊 >= 2：先保护再说话！
+                        // 1. 若在就座/骑乘，先解除就座站起
+                        if (isEntityRiding(mob)) {
+                            makeStandUp(mob);
+                        }
+                        if (mob.tags.contains('cchat_waiting')) {
+                            mob.tags.remove('cchat_waiting');
+                        }
+
+                        // 2. 物理锁定攻击者
+                        mob.setTarget(attacker);
+                        try {
+                            if (typeof mob.setLastHurtByMob === 'function') mob.setLastHurtByMob(attacker);
+                            if (mob.lookControl) mob.lookControl.setLookAt(attacker, 30.0, 30.0);
+                        } catch (e) {}
+
+                        // 3. 激活 CreatureChat 官方 PROTECT 行为守护模式
+                        try {
+                            let chatData = ChatDataManager.getServerInstance().getOrCreateChatData(npcId);
+                            BehaviorService.executeBehavior('zh_cn', chatData, victim, mob, 'PROTECT', '', 'KJS', LlmBillingPlan.scriptSystem(1));
+                        } catch (err) {
+                            console.warn('[CreatureChat-Protect] 激活 PROTECT 异常: ' + err);
+                        }
+
+                        console.info('[CreatureChat-Protect] NPC ' + mob.type + ' 与玩家友谊等级为 ' + friendship + ' (>=2)，先反击保护！已锁定目标: ' + attacker.type);
+                    } else {
+                        // 友谊 <= 1：交由环境对话回路，先说话再看是否保护
+                        console.info('[CreatureChat-Protect] NPC ' + mob.type + ' 与玩家友谊等级为 ' + friendship + ' (<=1)，不立即反击，交由对话观察回路');
+                    }
+                }
+            }
+        } catch (err) {
+            console.error('[CreatureChat-Protect] Hurt 事件全局捕获异常: ' + err);
+        }
+    });
+
+    /**
+     * 3. 纯脚本层环境方块语义搜索与单选池生成
+     * 不调用任何未开放模组方法，纯粹通过原版 level.getBlock 提取周围方块 ID 语义
+     */
+    let seatOptionsByNpc = {}; // npcId -> { "A": {x, y, z, summary, blockId}, ... }
+
+    function getDirectionZh(dx, dz) {
+        let absX = Math.abs(dx || 0);
+        let absZ = Math.abs(dz || 0);
+        if (absX < 0.4 && absZ < 0.4) return '\u8EAB\u65C1'; // 身旁
+
+        let angle = Math.atan2(dz || 0, dx || 0) * 180 / Math.PI;
+        if (isNaN(angle)) {
+            return (dx || 0) >= 0 ? '\u4E1C\u8FB9' : '\u897F\u8FB9';
+        }
+
+        if (angle >= -22.5 && angle < 22.5) return '\u4E1C\u8FB9'; // 东边
+        if (angle >= 22.5 && angle < 67.5) return '\u4E1C\u5357'; // 东南
+        if (angle >= 67.5 && angle < 112.5) return '\u5357\u8FB9'; // 南边
+        if (angle >= 112.5 && angle < 157.5) return '\u897F\u5357'; // 西南
+        if (angle >= 157.5 || angle < -157.5) return '\u897F\u8FB9'; // 西边
+        if (angle >= -157.5 && angle < -112.5) return '\u897F\u5317'; // 西北
+        if (angle >= -112.5 && angle < -67.5) return '\u5317\u8FB9'; // 北边
+        if (angle >= -67.5 && angle < -22.5) return '\u4E1C\u5317'; // 东北
+        return (dx || 0) >= 0 ? '\u4E1C\u8FB9' : '\u897F\u8FB9';
+    }
+
+    function simplifySeatName(name, id) {
+        if (name && typeof name === 'string' && name.trim().length > 0 && !name.includes(':') && !name.includes('\uFFFD')) {
+            return name.trim();
+        }
+        let cleanId = (id || '').replace(/^[^:]+:/, '');
+        if (cleanId.includes('oak_dining_chair')) return '\u6A61\u6728\u9910\u6905'; // 橡木餐椅
+        if (cleanId.includes('dining_chair')) return '\u9910\u6905'; // 餐椅
+        if (cleanId.includes('chair')) return '\u6905\u5B50'; // 椅子
+        if (cleanId.includes('bench')) return '\u957F\u51F3'; // 长凳
+        if (cleanId.includes('stool')) return '\u677F\u51F3'; // 板凳
+        if (cleanId.includes('sofa')) return '\u6C99\u53D1'; // 沙发
+        if (cleanId.includes('stairs')) return '\u53F0\u9636'; // 台阶
+        return cleanId || '\u5EA7\u4F4D'; // 座位
+    }
+
+    function searchSeatCandidates(entity, radius) {
+        if (!entity) return [];
+        let level = entity.level;
+        let origin = entity.blockPosition();
+        let r = Math.ceil(radius || 8);
+        let results = [];
+
+        for (let dx = -r; dx <= r; dx++) {
+            for (let dy = -2; dy <= 2; dy++) {
+                for (let dz = -r; dz <= r; dz++) {
+                    let pos = origin.offset(dx, dy, dz);
+                    let block = level.getBlock(pos);
+                    if (block.id === 'minecraft:air') continue;
+
+                    let id = block.id.toLowerCase();
+                    // 脚本层进行 ID 语义判定！识别各类椅子/长凳/坐凳/沙发/原版楼梯
+                    let isSeat = id.includes('chair') || id.includes('seat') || id.includes('bench') || id.includes('stool') || id.includes('sofa')
+                        || block.hasTag('minecraft:stairs');
+
+                    if (isSeat) {
+                        let targetX = pos.x + 0.5;
+                        let targetZ = pos.z + 0.5;
+                        let realDx = targetX - entity.x;
+                        let realDy = pos.y - entity.y;
+                        let realDz = targetZ - entity.z;
+                        let realDistSq = realDx * realDx + realDy * realDy + realDz * realDz;
+
+                        if (realDistSq <= r * r) {
+                            let dist = Math.round(Math.sqrt(realDistSq) * 10) / 10;
+                            let name = '';
+                            try {
+                                if (typeof block.name === 'string') {
+                                    name = block.name;
+                                } else if (block.name && typeof block.name.getString === 'function') {
+                                    name = block.name.getString();
+                                } else if (typeof block.getName === 'function') {
+                                    let n = block.getName();
+                                    name = typeof n.getString === 'function' ? n.getString() : String(n);
+                                }
+                            } catch (e) {}
+                            let displayName = simplifySeatName(name, id);
+                            let dir = getDirectionZh(realDx, realDz);
+                            console.info('[CreatureChat-Seat] 座位候选: ' + displayName + ' (' + id + ') 偏移: dx=' + realDx.toFixed(2) + ' dz=' + realDz.toFixed(2) + ' -> 方向: ' + dir + ' 距离: ' + dist + '格');
+                            results.push({
+                                x: pos.x,
+                                y: pos.y,
+                                z: pos.z,
+                                blockId: id,
+                                name: displayName,
+                                dir: dir,
+                                dx: realDx,
+                                dy: realDy,
+                                dz: realDz,
+                                distance: dist,
+                                summary: `${displayName} (${dir} ${dist}\u683C)`
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        results.sort((a, b) => a.distance - b.distance);
+        return results;
+    }
+
+    function buildSeatOptions(npcId, radius) {
+        let entity = getEntityByUuid(npcId);
+        if (!entity) return [];
+        let candidates = searchSeatCandidates(entity, radius || 8.0);
+        if (candidates.length === 0) {
+            seatOptionsByNpc[npcId] = {};
+            return [];
+        }
+        let letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+        let options = {};
+        let descList = [];
+        let count = Math.min(letters.length, candidates.length);
+        for (let i = 0; i < count; i++) {
+            let ch = candidates[i];
+            let letter = letters[i];
+            options[letter] = ch;
+            descList.push(`[${letter}] ${ch.summary}`);
+        }
+        seatOptionsByNpc[npcId] = options;
+        return descList;
+    }
+
+    // 客观环境感知：玩家发起对话时，客观扫描身旁 10 格内的座位选项，0 关键词匹配
+    KubeJSEventHelper.onPlayerSendMessage(event => {
+        try {
+            let npcId = event.entityId;
+            let descList = buildSeatOptions(npcId, 10.0);
+            console.info('[CreatureChat-Seat] 玩家发起对话，NPC ' + npcId + ' 周围座位候选: ' + (descList.length > 0 ? descList.join(', ') : '无'));
+            
+            let summaryText = '';
+            if (descList.length > 0) {
+                // 控制在最多 2 个最相近选项，保证绝不超 180 字符被底层 ContextBuilder 截断
+                summaryText = '\u53EF\u7528\u5EA7\u4F4D: ' + descList.slice(0, 2).join('; ') + '\u3002\u82E5\u5165\u5EA7\u8BF7\u5728 cchat:sit_down \u53C2\u6570\u586B\u9009\u9879\u5B57\u6BCD(\u5982"A")\uFF0C\u5C31\u5730\u5750\u4E0B\u586B"NONE"\u3002';
+            } else {
+                summaryText = '\u5468\u56F410\u683C\u5185\u672A\u89C1\u6905\u5B50\u3002\u82E5\u9700\u5C31\u5730\u5750\u4E0B\u4F11\u606F\uFF0C\u5165\u5EA7\u53C2\u6570\u586B"NONE"\u3002';
+            }
+
+            let fixtureObj = {
+                fixtureId: 'seat_options_' + npcId,
+                producer: 'cchat:seat_scan',
+                subject: { type: 'world', id: 'minecraft:chairs' },
+                observerNpcId: npcId,
+                playerId: '', // 空字符串表示世界共享可见
+                observedAt: Date.now(),
+                expiresAt: 0,
+                dimension: 'minecraft:overworld',
+                authority: 'P1_LOCAL_ENHANCED',
+                confidence: 1.0,
+                summary: summaryText
+            };
+
+            let emitRes = null;
+            if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.emitPerceptionFixture) {
+                emitRes = CreatureChatEvents.emitPerceptionFixture(npcId, JSON.stringify(fixtureObj));
+            } else if (KubeJSEventHelper && KubeJSEventHelper.emitPerceptionFixture) {
+                emitRes = KubeJSEventHelper.emitPerceptionFixture(npcId, JSON.stringify(fixtureObj));
+            }
+            if (emitRes) {
+                console.info('[CreatureChat-Seat] 注入感知夹具结果: success=' + emitRes.isSuccess() + ' detail=' + emitRes.getMessage());
+            }
+        } catch (err) {
+            console.warn('[CreatureChat-Seat] onPlayerSendMessage 处理异常: ' + err);
+        }
+    });
+
+    /**
+     * 4. 寻路到位与物理就座状态机
+     */
+    let pendingSeatByNpc = {}; // npcId -> targetSeat ({ x, y, z, summary, blockId })
+
+    function isEntityRiding(entity) {
+        if (!entity) return false;
+        try {
+            if (typeof entity.isPassenger === 'function') return entity.isPassenger();
+            if (typeof entity.isPassenger === 'boolean') return entity.isPassenger;
+            if (typeof entity.getVehicle === 'function') return entity.getVehicle() !== null;
+            if (entity.vehicle) return true;
+        } catch (e) {}
+        return false;
+    }
+
+    function sitOnGround(entity) {
+        if (!entity || isEntityRiding(entity)) return;
+        try {
+            let seat = entity.block.createEntity('minecraft:armor_stand');
+            if (seat) {
+                seat.setPos(entity.x, entity.y - 0.2, entity.z);
+                seat.setInvisible(true);
+                seat.setNoGravity(true);
+                seat.setInvulnerable(true);
+                seat.tags.add('cchat_seat');
+                seat.spawn();
+                entity.startRiding(seat, true);
+                entity.tags.add('cchat_waiting');
+            }
+        } catch (e) {
+            console.warn('[CreatureChat-Seat] sitOnGround 异常: ' + e);
+        }
+    }
+
+    function actuallySitOn(entity, tx, ty, tz) {
+        if (!entity) return;
+        if (isEntityRiding(entity)) return;
+        try {
+            if (entity.navigation) entity.navigation.stop();
+            entity.tags.add('cchat_waiting');
+
+            let level = entity.level;
+            let targetPos = new BlockPos(tx, ty, tz);
+            let blockState = level.getBlockState(targetPos);
+
+            // 尝试优先触发家具模组原生 sitDown 静态方法
+            let sat = false;
+            try {
+                let blockClass = blockState.getBlock().getClass();
+                for (let m of blockClass.getMethods()) {
+                    if (m.getName() === 'sitDown' && m.getParameterCount() === 3) {
+                        m.invoke(null, level, targetPos, entity);
+                        sat = true;
+                        console.info('[CreatureChat-Seat] 成功调用家具 sitDown 原生入座');
+                        break;
+                    }
+                }
+            } catch (e) {}
+
+            // 通用隐形座鞍兜底
+            if (!sat && !isEntityRiding(entity)) {
+                let seat = entity.block.createEntity('minecraft:armor_stand');
+                if (seat) {
+                    seat.setPos(tx + 0.5, ty + 0.15, tz + 0.5);
+                    seat.setInvisible(true);
+                    seat.setNoGravity(true);
+                    seat.setInvulnerable(true);
+                    seat.tags.add('cchat_seat');
+                    seat.spawn();
+                    entity.startRiding(seat, true);
+                    console.info('[CreatureChat-Seat] 生成隐形座鞍入座成功');
+                }
+            }
+        } catch (e) {
+            console.warn('[CreatureChat-Seat] actuallySitOn 异常: ' + e);
+        }
+    }
+
+    // 监听高优先级寻路到达事件：到达后停止并就座
+    try {
+        KubeJSEventHelper.onArrival(event => {
+            try {
+                let npcId = event.entityId();
+                let targetSeat = pendingSeatByNpc[npcId];
+                if (!targetSeat) return;
+                delete pendingSeatByNpc[npcId];
+
+                let entity = getEntityByUuid(npcId);
+                if (!entity) return;
+
+                console.info('[CreatureChat-Seat] NPC ' + npcId + ' 已寻路到位，入座: ' + targetSeat.summary);
+                actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z);
+            } catch (err) {
+                console.warn('[CreatureChat-Seat] onArrival 处理异常: ' + err);
+            }
+        });
+
+        KubeJSEventHelper.onNavigationFailed(event => {
+            try {
+                let npcId = event.entityId();
+                if (pendingSeatByNpc[npcId]) {
+                    console.warn('[CreatureChat-Seat] NPC ' + npcId + ' 寻路未到达，就地坐下兜底');
+                    delete pendingSeatByNpc[npcId];
+                    let entity = getEntityByUuid(npcId);
+                    if (entity) sitOnGround(entity);
+                }
+            } catch (err) {}
+        });
+    } catch (e) {
+        console.warn('[CreatureChat-Seat] 注册 Navigation 事件监听异常: ' + e);
+    }
+
+    function dispatchWalkAndSit(npcId, entity, targetSeat) {
+        if (!entity || !targetSeat) return;
+        let distSq = Math.pow(entity.x - (targetSeat.x + 0.5), 2) + Math.pow(entity.z - (targetSeat.z + 0.5), 2);
+        // 如果就在椅子身边 1.2 格内，直接坐下
+        if (distSq <= 1.44) {
+            console.info('[CreatureChat-Seat] NPC 距目标椅子极近，直接坐下');
+            actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z);
+            return;
+        }
+
+        // 否则进入高优先级寻路状态机：寻路 -> 到位 -> 坐下
+        pendingSeatByNpc[npcId] = targetSeat;
+        console.info('[CreatureChat-Seat] 发起 gotoPosition 寻路到椅子: ' + targetSeat.summary);
+        let navRes = KubeJSEventHelper.gotoPosition(
+            npcId,
+            targetSeat.x + 0.5,
+            targetSeat.y,
+            targetSeat.z + 0.5,
+            1.0,  // speed
+            1.2,  // arrivalRadius
+            200   // timeoutTicks (10s)
+        );
+        if (navRes && !navRes.isSuccess()) {
+            console.warn('[CreatureChat-Seat] gotoPosition 失败: ' + navRes.getMessage() + '，直接尝试移动');
+            if (entity.navigation) {
+                entity.navigation.moveTo(targetSeat.x + 0.5, targetSeat.y, targetSeat.z + 0.5, 1.0);
+            }
+        }
+    }
+
+    function makeStandUp(entity) {
+        if (!entity) return;
+        try {
+            let vehicle = null;
+            if (typeof entity.getVehicle === 'function') {
+                vehicle = entity.getVehicle();
+            } else if (entity.vehicle) {
+                vehicle = entity.vehicle;
+            }
+
+            if (isEntityRiding(entity) || vehicle) {
+                entity.stopRiding();
+                if (vehicle) {
+                    try {
+                        if (vehicle.tags && vehicle.tags.contains('cchat_seat')) {
+                            vehicle.discard();
+                        } else if (String(vehicle.type).includes('seat') || String(vehicle.type).includes('chair') || String(vehicle.type).includes('armor_stand')) {
+                            vehicle.discard();
+                        }
+                    } catch (ev) {}
+                }
+            }
+
+            if (entity.tags && entity.tags.contains('cchat_waiting')) {
+                entity.tags.remove('cchat_waiting');
+            }
+
+            // 微调位置脱离碰撞箱，恢复自由行动
+            try {
+                if (typeof entity.setPos === 'function') {
+                    entity.setPos(entity.x, entity.y + 0.1, entity.z);
+                }
+                if (entity.navigation) {
+                    entity.navigation.stop();
+                }
+            } catch (ep) {}
+
+            console.info('[CreatureChat-Seat] NPC ' + entity.uuid + ' 已成功执行 makeStandUp 起身脱困');
+        } catch (e) {
+            console.warn('[CreatureChat-Seat] makeStandUp 异常: ' + e);
+        }
+    }
+
+    /**
+     * 5. 对话动作注册（不注册 Resolver，消除诱导小模型多步调查的机制）
+     */
+    const register = typeof CreatureChatEvents !== 'undefined'
+        ? CreatureChatEvents.registerExtensionAction
+        : KubeJSEventHelper.registerExtensionAction;
+
+    register(
+        ACTION_NAMESPACE,
+        'sit_down',
+        'STRING',
+        'Walk to and sit down on a nearby chair or bench. When asked to sit down or take a seat, choose this action (argument "A", "B", or "NONE") instead of yhysm:sit. Always speak natural dialogue first.',
+        context => {
+            try {
+                let entityId = context.entityId();
+                let rawArg = '';
+                try {
+                    if (typeof context.stringArgument === 'function') {
+                        rawArg = String(context.stringArgument() || '');
+                    } else if (context.stringArgument) {
+                        rawArg = String(context.stringArgument);
+                    } else if (context.argument) {
+                        rawArg = typeof context.argument === 'function' ? String(context.argument() || '') : String(context.argument);
+                    }
+                } catch (e) {
+                    rawArg = '';
+                }
+                rawArg = rawArg.trim().toUpperCase();
+
+                let entity = getEntityByUuid(entityId);
+                if (!entity) return result(false, 'entity not found');
+
+                // 现场实时扫描周围 10 格内的可用椅子候选
+                let candidates = searchSeatCandidates(entity, 10.0);
+                let targetSeat = null;
+
+                if (candidates.length > 0) {
+                    let options = seatOptionsByNpc[entityId] || {};
+                    let match = rawArg.match(/[A-F]/);
+                    let choice = match ? match[0] : null;
+
+                    if (choice && options[choice]) {
+                        targetSeat = options[choice];
+                    } else {
+                        // 智能匹配：如果周围有东边的椅子（dx > 0），优先选中东边的椅子；否则选择最近的一把椅子
+                        let eastSeat = candidates.find(c => c.dx > 0 && Math.abs(c.dx) >= Math.abs(c.dz));
+                        if (!eastSeat) eastSeat = candidates.find(c => c.dx > 0);
+                        targetSeat = eastSeat || candidates[0];
+                    }
+                }
+
+                if (targetSeat) {
+                    console.info('[CreatureChat-Seat] 现场扫描成功命中目标椅子: ' + targetSeat.summary + '，发起寻路入座状态机！');
+                    dispatchWalkAndSit(entityId, entity, targetSeat);
+                    return result(true, 'moving to seat', '走向并坐到 ' + targetSeat.summary);
+                } else {
+                    console.info('[CreatureChat-Seat] 周围未扫描到可用椅子方块，就地坐下休息');
+                    sitOnGround(entity);
+                    return result(true, 'sat down in place', '在身旁就地坐下休息');
+                }
+            } catch (err) {
+                console.error('[CreatureChat-Seat] sit_down 回调异常: ' + err);
+                return result(false, 'script_error: ' + err);
+            }
+        }
+    );
+
+    register(
+        ACTION_NAMESPACE,
+        'stand_up',
+        'NONE',
+        'Stand up from sitting or resting position.',
+        context => {
+            let entityId = context.entityId();
+            let entity = getEntityByUuid(entityId);
+            if (entity) {
+                makeStandUp(entity);
+                return result(true, 'stood up', '站起身准备自由行动');
+            }
+            return result(false, 'entity not found');
+        }
+    );
+
+    register(
+        ACTION_NAMESPACE,
+        'stand_still',
+        'NONE',
+        'Stay in place and stop wandering around when told to wait or stay.',
+        context => {
+            let entityId = context.entityId();
+            let entity = getEntityByUuid(entityId);
+            if (entity) {
+                entity.tags.add('cchat_waiting');
+                if (entity.navigation) entity.navigation.stop();
+                return result(true, 'standing still', '在原地等待中');
+            }
+            return result(false, 'entity not found');
+        }
+    );
+})();

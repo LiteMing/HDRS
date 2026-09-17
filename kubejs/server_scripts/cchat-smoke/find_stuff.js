@@ -15,6 +15,9 @@
 // the script asks the player to name a concrete target and hands real
 // understanding back to the dialogue (LLM + resolverCalls path).
 (function () {
+    var AABB = Java.loadClass('net.minecraft.world.phys.AABB');
+    var UUID = Java.loadClass('java.util.UUID');
+
     // Script-owned, explicit alias table (zh only; a LOCAL deterministic
     // aid, never a general semantic layer).
     var ALIASES = {
@@ -97,15 +100,23 @@
         },
         function (json) {
             // Availability: only yokai NPCs (and any player).
-            var state = JSON.parse(json);
-            return state.entityTypeId === 'youkaishomecoming:youkai'
-                || state.entityTypeId === 'youkaishomecoming:mystia';
+            try {
+                var state = JSON.parse(json);
+                return (state.entityTypeId === 'youkaishomecoming:youkai'
+                    || state.entityTypeId === 'youkaishomecoming:mystia') ? 'true' : 'false';
+            } catch (e) {
+                return 'false';
+            }
         },
         function (json) {
             // Usability hard gate: friendship >= 1 required; the button
             // stays VISIBLE but grey/unclickable below the gate.
-            var state = JSON.parse(json);
-            return state.friendship >= 1;
+            try {
+                var state = JSON.parse(json);
+                return ((state.friendship || 0) >= 1) ? 'true' : 'false';
+            } catch (e) {
+                return 'false';
+            }
         },
         '让 NPC 在附近寻找你说的目标（例如：狗）。',
         '需要与这位 NPC 的友谊值 ≥1 才能请它帮忙找东西。',
@@ -113,4 +124,3 @@
     );
     console.info('[cchat-find-stuff] registerCustomInteraction: ' + interactionReg.isSuccess());
 })();
-

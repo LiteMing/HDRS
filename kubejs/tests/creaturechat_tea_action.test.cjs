@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+// Offline validation test for creaturechat_tea_action.js
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+
+let scriptPath = path.join(__dirname, '../server_scripts/creaturechat_tea_action.js');
+if (!fs.existsSync(scriptPath)) {
+    scriptPath = path.resolve('d:/IdeaProjects/creature-chat/examples/kubejs/rc-recipes/npc_protection_and_handheld.js');
+}
+const scriptSource = fs.readFileSync(scriptPath, 'utf8');
+
+function createHarness() {
+    const hooks = {
+        serverLoaded: [],
+        entityHurt: [],
+        onPlayerSendMessage: []
+    };
+    const extensionActions = new Map();
+    const customInteractions = new Map();
+    const navListeners = { arrival: [], failed: [] };
+    const messages = [];
+
+    // Mock entity
+    const mobId = '91a29365-d651-496c-8d38-6223d51b7c55';
+    const playerId = '2b7ba93b-92ac-4583-aa7f-5f91825a8ec7';
+
+    let currentVehicle = null;
+    const mob = {
+        uuid: mobId,
+        type: 'touhou_little_maid:maid',
+        x: 100, y: 64, z: 100,
+        isLiving: () => true,
+        isRemoved: () => false,
+        tags: {
+            contains: (tag) => tag === 'cchat_waiting' || tag === 'creaturechat:npc',
+            add: (tag) => {},
+            remove: (tag) => {}
+        },
+        blockPosition: () => ({
+            offset: (dx, dy, dz) => ({ x: 100 + dx, y: 64 + dy, z: 100 + dz })
+        }),
+        distanceToSqr: (other) => 4.0,
+        setTarget: (target) => { mob.target = target; },
+        setLastHurtByMob: (attacker) => {},
+        lookControl: { setLookAt: () => {} },
+        navigation: { stop: () => {}, moveTo: () => true },
+        isPassenger: () => currentVehicle !== null,
+        getVehicle: () => currentVehicle,
+        stopRiding: () => { currentVehicle = null; },
+        startRiding: (v) => { currentVehicle = v; },
+        block: {
+            createEntity: (type) => ({
+                setPos: () => {},
+                setInvisible: () => {},
+                setNoGravity: () => {},
+                setInvulnerable: () => {},
+                tags: { add: () => {}, contains: () => true },
+                spawn: () => {},
+                discard: () => {}
+            })
+        }
+    };
+
+    const player = {
+        uuid: playerId,
+        type: 'minecraft:player',
+        isPlayer: () => true,
+        player: true,
+        x: 102, y: 64, z: 100
+    };
+
+    const attacker = {
+        uuid: 'attacker-111',
+        type: 'minecraft:zoglin',
+        isLiving: () => true,
+        x: 103, y: 64, z: 100
+    };
+
+    // Level & Blocks mock
+    const blocks = new Map();
+    // Place an oak chair on the East (+2 x)
+    blocks.set('102,64,100', {
+        id: 'refurbished_furniture:oak_chair',
+        name: '橡木椅子',
+        hasTag: () => false
+    });
+
+    const level = {
+        getBlock: (pos) => {
+            const key = `${pos.x},${pos.y},${pos.z}`;
+            return blocks.get(key) || { id: 'minecraft:air', hasTag: () => false };
+        },
+        getBlockState: () => ({
+            getBlock: () => ({ getClass: () => ({ getMethods: () => [] }) })
+        }),
+        getEntity: (uuid) => (String(uuid) === mobId ? mob : (String(uuid) === playerId ? player : null))
+    };
+    mob.level = level;
+    player.level = level;
+
+    const server = {
+        getAllLevels: () => [level],
+        getLevel: () => level
+    };
+
+    const mockClasses = {
+        'net.minecraft.core.BlockPos': class { constructor(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+        'java.util.UUID': { fromString: (s) => s },
+        'com.owlmaddie.tracker.ActiveChatEntityIndex': {
+            getUrgeTrackedEntities: () => [mob],
+            getLoadedMob: (srv, id) => (id === mobId ? mob : null)
+        },
+        'com.owlmaddie.service.CreatureChatBehaviorService': {
+            executeBehavior: (lang, chatData, p, m, name, arg, src, plan) => {
+                mob.lastBehavior = name;
+                return { isHandled: () => true, isSuccess: () => true };
+            }
+        },
+        'com.owlmaddie.chat.ChatDataManager': {
+            getServerInstance: () => ({
+                entityChatDataMap: { containsKey: (id) => id === mobId },
+                getOrCreateChatData: (id) => ({ entityId: id })
+            })
+        },
+        'com.owlmaddie.llm.LlmBillingPlan': { scriptSystem: (n) => ({}) },
+        'com.owlmaddie.studio.CreatureChatStudioService': { isPersonaEnabled: (id) => id === mobId },
+        'com.owlmaddie.events.KubeJSEventHelper': {
+            registerCustomInteraction: (id, name, onAction, onVisible, onEnabled, desc, req) => {
+                customInteractions.set(id, { name, onAction, onVisible, onEnabled });
+            },
+            registerExtensionAction: (ns, id, kind, hint, handler) => {
+                extensionActions.set(ns + ':' + id, { kind, hint, handler });
+            },
+            registerPerceptionProducer: () => true,
+            emitPerceptionFixture: (npcId, jsonStr) => {
+                const parsed = JSON.parse(jsonStr);
+                mob.lastFixture = parsed;
+                return { isSuccess: () => true, getMessage: () => 'ok' };
+            },
+            getFriendshipLevel: (eId, pId) => 2,
+            gotoPosition: (id, x, y, z, speed, radius, timeout) => {
+                mob.navTarget = { x, y, z };
+                return { isSuccess: () => true, getMessage: () => 'accepted' };
+            },
+            onArrival: (cb) => navListeners.arrival.push(cb),
+            onNavigationFailed: (cb) => navListeners.failed.push(cb),
+            onPlayerSendMessage: (cb) => hooks.onPlayerSendMessage.push(cb)
+        }
+    };
+
+    const sandbox = {
+        console: {
+            info: (...args) => messages.push('[INFO] ' + args.join(' ')),
+            warn: (...args) => messages.push('[WARN] ' + args.join(' ')),
+            error: (...args) => messages.push('[ERROR] ' + args.join(' '))
+        },
+        Java: {
+            loadClass: (name) => {
+                if (mockClasses[name]) return mockClasses[name];
+                return class {};
+            }
+        },
+        ServerEvents: {
+            loaded: (cb) => hooks.serverLoaded.push(cb)
+        },
+        EntityEvents: {
+            hurt: (cb) => hooks.entityHurt.push(cb)
+        },
+        ItemEvents: {
+            entityInteracted: () => {}
+        },
+        KubeJSEventHelper: mockClasses['com.owlmaddie.events.KubeJSEventHelper']
+    };
+
+    vm.createContext(sandbox);
+    const compiled = new vm.Script(scriptSource);
+    compiled.runInContext(sandbox);
+
+    // Trigger serverLoaded to initialize currentServer
+    for (const cb of hooks.serverLoaded) {
+        cb({ server });
+    }
+
+    // Trigger server loaded
+    for (const cb of hooks.serverLoaded) {
+        cb({ server });
+    }
+
+    return { sandbox, hooks, extensionActions, navListeners, mob, player, attacker, messages, blocks };
+}
+
+function checkRhinoRedeclarations(code) {
+    const lines = code.split('\n');
+    let scopeStack = [new Set()];
+    let errors = [];
+
+    for (let lineNo = 0; lineNo < lines.length; lineNo++) {
+        let line = lines[lineNo];
+        let clean = line.replace(/\/\/.*$/, '');
+
+        // 简易跟踪作用域层级
+        for (let char of clean) {
+            if (char === '{') {
+                scopeStack.push(new Set());
+            } else if (char === '}') {
+                if (scopeStack.length > 1) {
+                    scopeStack.pop();
+                }
+            }
+        }
+
+        // 捕获同一个作用域内的重复函数声明
+        let funcMatches = clean.matchAll(/(?:async\s+)?function\s+([a-zA-Z0-9_$]+)\s*\(/g);
+        for (let m of funcMatches) {
+            let fnName = m[1];
+            let currentScope = scopeStack[scopeStack.length - 1];
+            if (currentScope.has(fnName)) {
+                errors.push(`TypeError: redeclaration of function ${fnName} (line ${lineNo + 1})`);
+            } else {
+                currentScope.add(fnName);
+            }
+        }
+    }
+    return errors;
+}
+
+test('Script has no duplicate function redeclarations (Rhino compatibility)', () => {
+    const redeclErrors = checkRhinoRedeclarations(scriptSource);
+    assert.deepEqual(redeclErrors, [], 'Should not have duplicate function declarations in same scope:\n' + redeclErrors.join('\n'));
+});
+
+test('Script loads cleanly without syntax errors and registers sit_down', () => {
+    const h = createHarness();
+    assert.ok(h.extensionActions.has('cchat:sit_down'), 'cchat:sit_down should be registered');
+    assert.ok(h.extensionActions.has('cchat:stand_up'), 'cchat:stand_up should be registered');
+});
+
+test('sit_down action searches nearby chairs on-the-fly without throwing TypeError', () => {
+    const h = createHarness();
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+
+    const context = {
+        entityId: () => h.mob.uuid,
+        stringArgument: () => 'A'
+    };
+
+    const resJson = sitAction.handler(context);
+    const parsed = JSON.parse(resJson);
+
+    assert.equal(parsed.success, true, 'sit_down should succeed');
+    assert.ok(h.mob.navTarget, 'Mob should have navigation target towards chair');
+    assert.equal(h.mob.navTarget.x, 102.5, 'Should target east chair x');
+});
+
+test('Hurt event retaliates immediately for friendship >= 2 without throwing', () => {
+    const h = createHarness();
+    assert.ok(h.hooks.entityHurt.length > 0, 'Should have registered hurt handler');
+
+    const hurtEvent = {
+        entity: h.player,
+        source: {
+            getEntity: () => h.attacker,
+            actual: h.attacker
+        }
+    };
+
+    for (const cb of h.hooks.entityHurt) {
+        cb(hurtEvent);
+    }
+
+    assert.equal(h.mob.target, h.attacker, 'Mob target should be attacker');
+    assert.equal(h.mob.lastBehavior, 'PROTECT', 'Official PROTECT behavior should be activated');
+});
+
+test('Seat perception fixture includes orientation and stays under 180 chars without truncation', () => {
+    const h = createHarness();
+    assert.ok(h.hooks.onPlayerSendMessage.length > 0, 'onPlayerSendMessage listeners should be present');
+
+    // Trigger onPlayerSendMessage
+    for (const cb of h.hooks.onPlayerSendMessage) {
+        cb({ entityId: h.mob.uuid, playerId: h.player.uuid });
+    }
+
+    assert.ok(h.mob.lastFixture, 'A perception fixture should have been emitted');
+    const summary = h.mob.lastFixture.summary;
+    assert.ok(summary, 'Fixture summary should not be empty');
+    assert.ok(summary.length < 180, `Fixture summary length (${summary.length}) must be < 180 chars to avoid ContextBuilder truncation`);
+    assert.ok(summary.includes('东边') || summary.includes('南边') || summary.includes('西边') || summary.includes('北边'),
+        `Fixture summary should describe direction: ${summary}`);
+});
+

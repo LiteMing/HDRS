@@ -1,7 +1,7 @@
 (function () {
 // SPDX-FileCopyrightText: 2026 LiteMing
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// SMOKE FIXTURE - NOT a product feature. Place in kubejs/server_scripts/.
+// SMOKE FIXTURE - NOT a product feature. Rename to .js only for explicit smoke tests.
 //
 // This fixture proves the extension action registration path works end to end.
 // It has no play semantics: it does not call FOLLOW/PROTECT, writes no config,

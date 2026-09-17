@@ -1,0 +1,14 @@
+{
+  "dynamicWidth": true,
+  "minWidth": 128,
+  "maxWidth": 224,
+  "dynamicHeight": true,
+  "minLines": 3,
+  "maxLines": 24,
+  "retainedBubbles": 2,
+  "holdSeconds": 6.0,
+  "fadeSeconds": 3.0,
+  "backgroundAlpha": 1.0,
+  "chatbarMode": "BOTH",
+  "showActions": true
+}
