@@ -158,3 +158,17 @@ config/jei/world/
 /*.jar
 !tools/**
 config/spark/
+# === 模组运行时缓存与大型资源排除 ===
+mobbattlemusic/
+dynamicstage/.cache/
+e33chat/history/
+immersive_furniture/cache/
+immersive_furniture/hash/
+shaderpacks/*.zip
+# === 根目录模组自建内容与第三方分发目录 ===
+/dynamicstage/
+/immersive_furniture/
+/mgmc_blueprints/
+/shaderpacks/
+/tlm_custom_pack/
+/youkaishomecoming_spells/
