@@ -28,6 +28,7 @@ function createHarness() {
     const playerId = '2b7ba93b-92ac-4583-aa7f-5f91825a8ec7';
 
     let currentVehicle = null;
+    const mobTags = new Set(['cchat_waiting', 'creaturechat:npc']);
     const mob = {
         uuid: mobId,
         type: 'touhou_little_maid:maid',
@@ -35,9 +36,9 @@ function createHarness() {
         isLiving: () => true,
         isRemoved: () => false,
         tags: {
-            contains: (tag) => tag === 'cchat_waiting' || tag === 'creaturechat:npc',
-            add: (tag) => {},
-            remove: (tag) => {}
+            contains: (tag) => mobTags.has(tag),
+            add: (tag) => { mobTags.add(tag); },
+            remove: (tag) => { mobTags.delete(tag); }
         },
         blockPosition: () => ({
             offset: (dx, dy, dz) => ({ x: 100 + dx, y: 64 + dy, z: 100 + dz })
@@ -292,3 +293,14 @@ test('Seat perception fixture includes orientation and stays under 180 chars wit
         `Fixture summary should describe direction: ${summary}`);
 });
 
+test('sit_down transitions cchat_waiting and cchat_seating_nav tags correctly without conflict', () => {
+    const h = createHarness();
+    assert.ok(h.mob.tags.contains('cchat_waiting'), 'Initial state has cchat_waiting');
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+    sitAction.handler({
+        entityId: () => h.mob.uuid,
+        stringArgument: () => 'A'
+    });
+    assert.ok(!h.mob.tags.contains('cchat_waiting'), 'cchat_waiting should be cleared when walking towards chair');
+    assert.ok(h.mob.tags.contains('cchat_seating_nav'), 'cchat_seating_nav should be set during navigation');
+});

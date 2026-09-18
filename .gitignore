@@ -80,7 +80,7 @@ freelook.txt
 
 # === 体积过大资源（本地保留，不入库）===
 config/yes_steve_model/
-resourcepacks/Hyper_Realistic_Sky_[v2.2].zip
+resourcepacks/Hyper_Realistic_Sky_*.zip
 resourcepacks/曲目.zip
 
 # === 其他临时文件 ===
@@ -127,3 +127,34 @@ mods/**
 /creaturechat - 副本.json1
 /usercache.json
 /usernamecache.json
+/creaturechat-client.json
+/creaturechat/
+
+# === 运行时调试、日志与敏感文件 ===
+*.secret
+*.sparkprofile
+*-debug.txt
+*.lnk
+/*.code-workspace
+/*.zip
+/dragon1.json
+/patchouli_data.json
+
+# === 备份与历史目录 ===
+*-backup/
+*-backups/
+.*-backup/
+.*-backups/
+*.bak*
+*quests-old/
+.replay_cache/
+replay_recordings/
+spell_snapshots/
+
+# === JEI 运行时世界历史 ===
+config/jei/world/
+
+# === 根目录构建物/遗留产物 ===
+/*.jar
+!tools/**
+config/spark/

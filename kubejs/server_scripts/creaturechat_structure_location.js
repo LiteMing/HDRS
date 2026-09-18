@@ -718,6 +718,16 @@
             return;
         }
 
+        // 状态互斥防冲突: 若 NPC 处于就座/骑乘、等待或就座寻路中，尊重玩家意图，不强行发起夜间归家寻路
+        var isRiding = (typeof entity.isPassenger === 'function' && entity.isPassenger()) || (entity.vehicle !== null && entity.vehicle !== undefined);
+        var hasTags = entity.tags !== null && entity.tags !== undefined;
+        var isWaiting = hasTags && entity.tags.contains('cchat_waiting');
+        var isSeatingNav = hasTags && entity.tags.contains('cchat_seating_nav');
+        if (isRiding || isWaiting || isSeatingNav) {
+            releaseNavigation(id, nightState[id]);
+            return;
+        }
+
         var home = readHome(entity);
         if (home === null) return;
         if (home.dimension !== dimensionId(level)) return;

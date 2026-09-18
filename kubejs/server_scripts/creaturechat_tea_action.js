@@ -108,8 +108,9 @@
             makeStandUp(entity);
 
             // 2. 清除等待标签，恢复导航
-            if (entity.tags && entity.tags.contains('cchat_waiting')) {
-                entity.tags.remove('cchat_waiting');
+            if (entity.tags) {
+                if (entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
+                if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
             }
 
             console.info('[CreatureChat-Seat] 玩家通过互动面板触发 NPC ' + npcId + ' 快速起立');
@@ -395,9 +396,9 @@
             let summaryText = '';
             if (descList.length > 0) {
                 // 控制在最多 2 个最相近选项，保证绝不超 180 字符被底层 ContextBuilder 截断
-                summaryText = '\u53EF\u7528\u5EA7\u4F4D: ' + descList.slice(0, 2).join('; ') + '\u3002\u82E5\u5165\u5EA7\u8BF7\u5728 cchat:sit_down \u53C2\u6570\u586B\u9009\u9879\u5B57\u6BCD(\u5982"A")\uFF0C\u5C31\u5730\u5750\u4E0B\u586B"NONE"\u3002';
+                summaryText = '\u53EF\u7528\u5EA7\u4F4D: ' + descList.slice(0, 2).join('; ') + '\u3002\u82E5\u5165\u5EA7\u8BF7\u8C03\u7528 cchat:sit_down \u5E76\u6307\u5B9A\u9009\u9879\u5B57\u6BCD(\u5982"A")\uFF0C\u5C31\u5730\u5750\u4E0B\u6307\u5B9A"NONE"\u3002';
             } else {
-                summaryText = '\u5468\u56F410\u683C\u5185\u672A\u89C1\u6905\u5B50\u3002\u82E5\u9700\u5C31\u5730\u5750\u4E0B\u4F11\u606F\uFF0C\u5165\u5EA7\u53C2\u6570\u586B"NONE"\u3002';
+                summaryText = '\u5468\u56F410\u683C\u5185\u672A\u89C1\u5408\u9002\u5EA7\u6905\u3002\u82E5\u9700\u5C31\u5730\u5750\u4E0B\u4F11\u606F\uFF0C\u8C03\u7528 cchat:sit_down \u5E76\u6307\u5B9A"NONE"\u3002';
             }
 
             let fixtureObj = {
@@ -456,6 +457,7 @@
                 seat.tags.add('cchat_seat');
                 seat.spawn();
                 entity.startRiding(seat, true);
+                if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
                 entity.tags.add('cchat_waiting');
             }
         } catch (e) {
@@ -468,6 +470,7 @@
         if (isEntityRiding(entity)) return;
         try {
             if (entity.navigation) entity.navigation.stop();
+            if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
             entity.tags.add('cchat_waiting');
 
             let level = entity.level;
@@ -533,7 +536,10 @@
                     console.warn('[CreatureChat-Seat] NPC ' + npcId + ' 寻路未到达，就地坐下兜底');
                     delete pendingSeatByNpc[npcId];
                     let entity = getEntityByUuid(npcId);
-                    if (entity) sitOnGround(entity);
+                    if (entity) {
+                        if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
+                        sitOnGround(entity);
+                    }
                 }
             } catch (err) {}
         });
@@ -543,6 +549,10 @@
 
     function dispatchWalkAndSit(npcId, entity, targetSeat) {
         if (!entity || !targetSeat) return;
+        if (entity.tags) {
+            if (entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
+            entity.tags.add('cchat_seating_nav');
+        }
         let distSq = Math.pow(entity.x - (targetSeat.x + 0.5), 2) + Math.pow(entity.z - (targetSeat.z + 0.5), 2);
         // 如果就在椅子身边 1.2 格内，直接坐下
         if (distSq <= 1.44) {
