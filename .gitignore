@@ -172,3 +172,6 @@ shaderpacks/*.zip
 /shaderpacks/
 /tlm_custom_pack/
 /youkaishomecoming_spells/
+
+# 头像候选方案临时预览目录
+avatar_previews/
