@@ -1,0 +1,25 @@
+{
+  "waves": [
+    {
+      "timeout": 0,
+      "post": [
+        {
+          "type": "loquat:spawn",
+          "count": 1,
+          "zone":"test",          
+          "mob": {"type":"youkaishomecoming:small_fairy",
+          "attrs": {
+              "hp": 80
+            },
+          "nbt": { "modelId": "fairy:16",
+              "Motion":"-0.1,10,-0.1",
+              "auto-serial":{"spellcard":{"modelId":"fairy:16","card":{"_class":"dev.xkmc.youkaishomecoming.compat.touhoulittlemaid.spell.MediumFairySpell"}}},
+                            "ForgeCaps":{"tickrateapi:entity_tickrate":{"Tickrate":40.0,"ExcludeSubEntities":0,"HasTimer":1}},
+                            "pehkui:scale_data_types":{"pehkui:base":{"initial":1.5,"scale":1.5,"target":1.5}},
+                            "Health":80
+            }
+        }}
+      ]
+    }
+  ]
+}

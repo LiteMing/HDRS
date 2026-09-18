@@ -1,0 +1,77 @@
+{
+  "id": "tutorial",
+  "title": "tutorialWIP",
+  "description": "tutorial for those know less about modpack",
+  "start": "start",
+  "entries": [
+    {
+      "id": "start",
+      "speaker": {
+        "translate": "dialog.tutorial.speaker.tlipoca",
+        "color": "red"
+      },
+      "text": {
+        "translate": "dialog.tutorial.entry.start.text"
+      },
+      "portraits": [
+        {"path": "tlipoca.png", "position": "RIGHT", "brightness": 1.0, "animationType": "FADE_IN"}
+      ]
+    },
+    {
+      "id": "1",
+      "speaker": {"translate": "dialog.tutorial.speaker.leaf", "color": "aqua"},
+      "text": {"translate": "dialog.tutorial.entry.1.text"},
+      "portraits": [
+        {"path": "leaf.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "tlipoca.png", "position": "RIGHT", "brightness": 0.5}
+      ],
+        "options": [
+        {
+          "text": {"translate": "dialog.tutorial.option.mc_player"},
+          "target": "mc_player"
+        },
+        {
+          "text": {"translate": "dialog.tutorial.option.new_player"},
+          "target": "new_player"
+        },
+        {
+          "text": {"translate": "dialog.tutorial.option.experienced"},
+          "target": "experienced"
+        }
+      ]
+    },
+        {
+      "id": "mc_player",
+      "speaker": {"translate": "dialog.tutorial.speaker.tlipoca", "color": "red"},
+      "text": {"translate": "dialog.tutorial.entry.mc_player.text"},
+      "portraits": [
+        {"path": "tlipoca_1.png"}
+      ],"command": "tp @s 162 -60 88",
+
+      "next":"end"
+    },{
+      "id": "new_player",
+      "speaker": {"translate": "dialog.tutorial.speaker.tlipoca", "color": "red"},
+      "text": {"translate": "dialog.tutorial.entry.new_player.text"},
+      "portraits": [
+        {"path": "tlipoca_1.png"}
+      ],"command": "tp @s 167 -60 73 180 0","next":"end"
+    },{
+      "id": "experienced",
+      "speaker": {"translate": "dialog.tutorial.speaker.tlipoca", "color": "red"},
+      "text": {"translate": "dialog.tutorial.entry.experienced.text"},
+      "portraits": [
+        {"path": "tlipoca_1.png"}
+      ],"command": "tp @s 161 -60 95 0 0",
+      "next":"end"
+    },
+  {
+    "id": "end",
+    "speaker": {"translate": "dialog.tutorial.speaker.tlipoca", "color": "red"},
+    "text": {"translate": "dialog.tutorial.entry.end.text"},
+    "portraits": [
+      {"path": "tlipoca.png"}
+    ],"is_end":true
+  }
+  ]
+}

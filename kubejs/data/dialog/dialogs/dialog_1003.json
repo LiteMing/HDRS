@@ -1,0 +1,141 @@
+{
+  "id": "dialog_1003",
+  "title": "如实告知",
+  "description": "向灵梦解释情况",
+  "start": "start",
+  "entries": [
+    {
+      "id": "start",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.player"},
+      "text": {"translate": "dialog.dialog_1003.entry.start.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_interest.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "1",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.1.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_scared1.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "2",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.2.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_scared1.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "3",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.player"},
+      "text": {"translate": "dialog.dialog_1003.entry.3.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_scared1.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "4",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.4.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_unhappy.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "5",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1003.entry.5.text"},
+      "portraits": []
+    },
+    {
+      "id": "6",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1003.entry.6.text"},
+      "portraits": []
+    },
+    {
+      "id": "7",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.7.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_scared1.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "8",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.8.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_scared1.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "9",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.player"},
+      "text": {"translate": "dialog.dialog_1003.entry.9.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_scared1.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "10",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.player"},
+      "text": {"translate": "dialog.dialog_1003.entry.10.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_scared1.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "11",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.11.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_scared.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "12",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.12.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_sad1.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "13",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.13.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_normal.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "14",
+      "speaker": {"translate": "dialog.dialog_1003.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1003.entry.14.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_interest.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "end",
+      "target": "dialog_1005"
+    }
+  ]
+}

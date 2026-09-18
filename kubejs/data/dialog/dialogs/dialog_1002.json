@@ -1,0 +1,38 @@
+{
+  "id": "dialog_1002",
+  "title": "选择回应",
+  "description": "选择如何回应灵梦",
+  "start": "start",
+  "entries": [
+    {
+      "id": "start",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1002.entry.start.text"},
+      "portraits": []
+    },
+    {
+      "id": "1",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1002.entry.1.text"},
+      "portraits": [],
+      "options": [
+        {
+          "text": {"translate": "dialog.dialog_1002.option.honest"},
+          "target": "honest"
+        },
+        {
+          "text": {"translate": "dialog.dialog_1002.option.tease"},
+          "target": "tease"
+        }
+      ]
+    },
+    {
+      "id": "honest",
+      "target": "dialog_1003"
+    },
+    {
+      "id": "tease",
+      "target": "dialog_1004"
+    }
+  ]
+}

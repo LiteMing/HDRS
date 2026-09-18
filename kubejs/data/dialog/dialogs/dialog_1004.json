@@ -1,0 +1,39 @@
+{
+  "id": "dialog_1004",
+  "title": "逗一逗她",
+  "description": "模仿村民逗灵梦",
+  "start": "start",
+  "entries": [
+    {
+      "id": "start",
+      "speaker": {"translate": "dialog.dialog_1004.speaker.player"},
+      "text": {"translate": "dialog.dialog_1004.entry.start.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_interest.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "1",
+      "speaker": {"translate": "dialog.dialog_1004.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1004.entry.1.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimub_angry.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "2",
+      "speaker": {"translate": "dialog.dialog_1004.speaker.player"},
+      "text": {"translate": "dialog.dialog_1004.entry.2.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimub_angry.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "end",
+      "target": "dialog_1003"
+    }
+  ]
+}

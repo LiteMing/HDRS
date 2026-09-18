@@ -1,0 +1,30 @@
+{
+  "id": "dream_0001",
+  "title": "哆来咪战前对话",
+  "description": "在loquat生成前触发",
+  "start": "0",
+  "entries": [
+    {
+      "id": "0",
+      "speaker": {"translate": "dialog.drean_0001.speaker.player"},
+      "text": {"translate": "dialog.drean_0001.entry.0.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_interest.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "1",
+      "speaker": {"translate": "dialog.drean_0001.speaker.reimu"},
+      "text": {"translate": "dialog.drean_0001.entry.1.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimub_angry1.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "end",
+      "target": "dialog_1006"
+    }
+  ]
+}

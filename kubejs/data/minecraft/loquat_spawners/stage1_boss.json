@@ -1,0 +1,23 @@
+{
+  "waves": [
+    {
+      "wait": 0,
+      "post": [
+        {
+          "type": "loquat:spawn",
+          "count": 1,
+          "zone":"doremy",
+          "mob": {
+            "type": "youkaishomecoming:youkai",
+            "randomize": false,
+            "attrs": {
+              "hp": 200
+            },
+            "nbt": {
+              "modelId": "touhou_little_maid:doremy_sweet"
+            }}
+        }
+      ]
+    }
+  ]
+}

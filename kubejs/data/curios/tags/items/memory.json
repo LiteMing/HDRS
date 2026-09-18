@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "kubejs:obstacle_fear",
+    "kubejs:taoties_gourmet",
+    "kubejs:block_world_memory",
+    "kubejs:self_core",
+    "kubejs:danmaku_radar"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "kubejs:graze_singularity",
+    "kubejs:graze_singularity_ii"
+
+  ]
+}

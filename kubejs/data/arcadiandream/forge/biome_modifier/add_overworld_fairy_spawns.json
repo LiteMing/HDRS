@@ -1,0 +1,41 @@
+{
+  "type": "forge:add_spawns",
+  "biomes": {
+    "type": "forge:and",
+    "values": [
+      "#minecraft:is_overworld",
+      {
+        "type": "forge:not",
+        "value": "#minecraft:is_ocean"
+      },
+      {
+        "type": "forge:not",
+        "value": "#c:climate_temperate"
+      },
+      {
+        "type": "forge:not",
+        "value": "#minecraft:spawns_snow_foxes"
+      }
+    ]
+  },
+  "spawners": [
+    {
+      "type": "arcadiandream:fairy",
+      "weight": 80,
+      "minCount": 1,
+      "maxCount": 3
+    },
+    {
+      "type": "arcadiandream:sunflower_fairy",
+      "weight": 20,
+      "minCount": 1,
+      "maxCount": 1
+    },
+    {
+      "type": "arcadiandream:ice_fairy",
+      "weight": 20,
+      "minCount": 1,
+      "maxCount": 2
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "dialog_1006",
+  "title": "答应帮助",
+  "description": "答应帮助灵梦",
+  "start": "start",
+  "entries": [
+    {
+      "id": "start",
+      "speaker": {"translate": "dialog.dialog_1006.speaker.player"},
+      "text": {"translate": "dialog.dialog_1006.entry.start.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_interest.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "1",
+      "speaker": {"translate": "dialog.dialog_1006.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1006.entry.1.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_unhappy.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "2",
+      "speaker": {"translate": "dialog.dialog_1006.speaker.player"},
+      "text": {"translate": "dialog.dialog_1006.entry.2.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_unhappy.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "3",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1006.entry.3.text"},
+      "portraits": []
+    },
+    {
+      "id": "4",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1006.entry.4.text"},
+      "portraits": []
+    },
+    {
+      "id": "5",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1006.entry.5.text"},
+      "portraits": []
+    }
+  ]
+}

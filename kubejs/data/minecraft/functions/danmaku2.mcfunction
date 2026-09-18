@@ -1,0 +1,1 @@
+setblock ~-10 ~100 ~-10 repeating_command_block{auto:1b, Command:"/execute positioned ~ ~ ~ if entity @a[dx=16,dy=-200,dz=16] run place template test:c2 ~ ~-2 ~"} keep

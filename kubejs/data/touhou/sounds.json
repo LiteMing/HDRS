@@ -1,0 +1,58 @@
+{
+    "manbaout": {
+        "sounds": [
+            {
+                "name": "touhou:manbaout",
+                "stream": true
+            }
+        ]
+    },
+    "spellcard": {
+        "sounds": [
+            {
+                "name": "touhou:spellcard",
+                "stream": true
+            }
+        ]
+    },
+    "necro-fantasia": {
+        "sounds": [
+            {
+                "name": "touhou:records/necro-fantasia",
+                "stream": true
+            }
+        ]
+    },
+    "se_graze": {
+        "sounds": [
+            {
+                "name": "touhou:se_graze",
+                "stream": true
+            }
+        ]
+    },
+    "se_enep01": {
+        "sounds": [
+            {
+                "name": "touhou:se_enep01",
+                "stream": true
+            }
+        ]
+    },
+    "se_timeout": {
+        "sounds": [
+            {
+                "name": "touhou:se_timeout",
+                "stream": true
+            }
+        ]
+    },
+    "se_timeout2": {
+        "sounds": [
+            {
+                "name": "touhou:se_timeout2",
+                "stream": true
+            }
+        ]
+    }
+}

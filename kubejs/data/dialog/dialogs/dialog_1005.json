@@ -1,0 +1,38 @@
+{
+  "id": "dialog_1005",
+  "title": "选择是否帮助",
+  "description": "选择是否帮助灵梦",
+  "start": "start",
+  "entries": [
+    {
+      "id": "start",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1005.entry.start.text"},
+      "portraits": []
+    },
+    {
+      "id": "1",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1005.entry.1.text"},
+      "portraits": [],
+      "options": [
+        {
+          "text": {"translate": "dialog.dialog_1005.option.help"},
+          "target": "help"
+        },
+        {
+          "text": {"translate": "dialog.dialog_1005.option.refuse"},
+          "target": "refuse"
+        }
+      ]
+    },
+    {
+      "id": "help",
+      "target": "dialog_1006"
+    },
+    {
+      "id": "refuse",
+      "target": "dialog_1007"
+    }
+  ]
+}

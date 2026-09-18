@@ -1,0 +1,10 @@
+{
+  "inherits_from": "minecraft:free",
+  "rotation": [90,0],
+  "offset": [-9,0,0],
+  "zoomOut": 2,
+  "detached": true,
+  "mirrored": false,
+  "bobView": false,
+  "free": false
+}

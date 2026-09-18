@@ -1,0 +1,58 @@
+{
+  "id": "dialog_1001",
+  "title": "初次见面",
+  "description": "与博丽灵梦的初次相遇",
+  "start": "start",
+  "entries": [
+    {
+      "id": "start",
+      "speaker": {"text": ""},
+      "text": {"translate": "dialog.dialog_1001.entry.start.text"},
+      "portraits": []
+    },
+    {
+      "id": "1",
+      "speaker": {"translate": "dialog.dialog_1001.speaker.unknown"},
+      "text": {"translate": "dialog.dialog_1001.entry.1.text"},
+      "portraits": [
+        {"path": "reimu_happy3.png", "position": "RIGHT", "brightness": 1.0, "animationType": "FADE_IN"}
+      ]
+    },
+    {
+      "id": "2",
+      "speaker": {"translate": "dialog.dialog_1001.speaker.player"},
+      "text": {"translate": "dialog.dialog_1001.entry.2.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 1.0},
+        {"path": "reimu_happy3.png", "position": "RIGHT", "brightness": 0.5}
+      ]
+    },
+    {
+      "id": "3",
+      "speaker": {"translate": "dialog.dialog_1001.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1001.entry.3.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_normal1.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "4",
+      "speaker": {"translate": "dialog.dialog_1001.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1001.entry.4.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_scared.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    },
+    {
+      "id": "5",
+      "speaker": {"translate": "dialog.dialog_1001.speaker.reimu"},
+      "text": {"translate": "dialog.dialog_1001.entry.5.text"},
+      "portraits": [
+        {"path": "player.png", "position": "LEFT", "brightness": 0.5},
+        {"path": "reimu_interest.png", "position": "RIGHT", "brightness": 1.0}
+      ]
+    }
+  ]
+}
