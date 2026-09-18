@@ -142,7 +142,7 @@ ServerEvents.tick(event => {
         try {
             if (stageKeyItemsDimensionOf(player.level) !== StageKeyItemsStageDimension) continue;
             if (!player.getEffect(StageKeyItemsBeatenEffect)) continue;
-            player.tell('§c败北效果生效，已退出关卡。');
+            player.tell('§c败北！！！已退出关卡。');
             stageKeyItemsRunAs(player, 'dstage exit');
             player.persistentData.remove(StageKeyItemsCurrentStageKey);
         } catch (ignored) {}

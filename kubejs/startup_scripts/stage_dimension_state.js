@@ -6,6 +6,9 @@
  // =============================================================================
 
  const StageDimensionStateStageDims = ['dynamicstage:stg_stage'];
+ const StageDimensionStateFlightSavedKey = 'stg_stage_flight_saved';
+ const StageDimensionStatePreviousMayflyKey = 'stg_stage_previous_mayfly';
+ const StageDimensionStatePreviousFlyingKey = 'stg_stage_previous_flying';
 
  function stageDimStateIsStage(value) {
    const s = `${value}`;
@@ -19,6 +22,34 @@
      player.onUpdateAbilities();
    } catch (e) {
      console.log(`[StageDim] set flight error: ${e}`);
+   }
+ }
+
+ function stageDimStateSaveFlight(player) {
+   try {
+     var data = player.persistentData;
+     if (data.getBoolean(StageDimensionStateFlightSavedKey)) return;
+     data.putBoolean(StageDimensionStatePreviousMayflyKey, !!player.abilities.mayfly);
+     data.putBoolean(StageDimensionStatePreviousFlyingKey, !!player.abilities.flying);
+     data.putBoolean(StageDimensionStateFlightSavedKey, true);
+   } catch (e) {
+     console.log(`[StageDim] save flight state error: ${e}`);
+   }
+ }
+
+ function stageDimStateRestoreFlight(player) {
+   try {
+     var data = player.persistentData;
+     if (!data.getBoolean(StageDimensionStateFlightSavedKey)) return;
+
+     player.abilities.mayfly = data.getBoolean(StageDimensionStatePreviousMayflyKey);
+     player.abilities.flying = data.getBoolean(StageDimensionStatePreviousFlyingKey);
+     player.onUpdateAbilities();
+     data.remove(StageDimensionStateFlightSavedKey);
+     data.remove(StageDimensionStatePreviousMayflyKey);
+     data.remove(StageDimensionStatePreviousFlyingKey);
+   } catch (e) {
+     console.log(`[StageDim] restore flight state error: ${e}`);
    }
  }
 
@@ -97,15 +128,16 @@
    if (toStage === fromStage) return;
 
    if (toStage) {
+     stageDimStateSaveFlight(player);
      stageDimStateSetMarker(player, true);
      stageDimStateSetFlight(player, true);
      Utils.server.runCommandSilent(`yhstg combat ${player.username} true`);
      player.tell('§e已进入关卡：飞行已启用，弹幕战斗已开启。');
    } else {
      stageDimStateSetMarker(player, false);
-     stageDimStateSetFlight(player, false);
+     stageDimStateRestoreFlight(player);
      Utils.server.runCommandSilent(`yhstg combat ${player.username} false`);
-     player.tell('§7已离开关卡：飞行已禁用，弹幕战斗已关闭。');
+     player.tell('§7已离开关卡：已恢复进入关卡前的飞行状态，弹幕战斗已关闭。');
    }
  });
 

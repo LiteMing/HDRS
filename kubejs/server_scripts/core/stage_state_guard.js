@@ -25,12 +25,14 @@
        player.removeTag('stg_stage');
      }
    } catch (ignored) {}
-   try {
-     player.abilities.mayfly = enabled;
-     player.abilities.flying = enabled;
-     player.onUpdateAbilities();
-   } catch (e) {
-     console.log(`[StageGuard] set flight error: ${e}`);
+   if (enabled) {
+     try {
+       player.abilities.mayfly = true;
+       player.abilities.flying = true;
+       player.onUpdateAbilities();
+     } catch (e) {
+       console.log(`[StageGuard] set flight error: ${e}`);
+     }
    }
    Utils.server.runCommandSilent(`yhstg combat ${player.username} ${enabled}`);
  }
@@ -45,6 +47,12 @@
    } else {
      stageStateGuardApply(player, false);
    }
+  });
+
+ PlayerEvents.respawned(event => {
+   const player = event.player;
+   if (!player || !stageStateGuardIsStage(player.level.dimension)) return;
+   stageStateGuardApply(player, true);
  });
 
  // 定期兜底（覆盖 tp/重生/命令等任何路径）

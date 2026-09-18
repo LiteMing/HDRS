@@ -28,14 +28,9 @@ const TLM_POWER_POINT_TO_YH_POWER_RATE = 0.1;
 const TLM_POWER_POINT_SYNCED_KEY = 'stg_tlm_power_synced';
 const TLM_POWER_LAST_KEY = 'stg_tlm_power_last';
 const TLM_POWER_DEBUG_COOLDOWN_KEY = 'stg_tlm_power_debug_cooldown';
-const YH_EFFECT_RESOURCE_RANGE = 10;
 const RESOURCE_PICKUP_DISTANCE_SQR = 6.25;
 const STG_RESOURCE_SCAN_INTERVAL = 20;
 const STG_RESOURCE_MAGNET_INTERVAL = 2;
-const YH_RESOURCE_EFFECTS = [
-    'youkaishomecoming:youkaified',
-    'youkaishomecoming:fairy'
-];
 
 let trackedStgResourceEntities = [];
 let trackedStgResourceKeys = {};
@@ -58,19 +53,18 @@ function isStageDimension(level) {
     return dimension === 'dynamicstage:stg_stage';
 }
 
-function isStagePlayer(player) {
-    return player.persistentData.getBoolean('stg_active') ||
-        player.tags.contains('stg_stage') ||
-        player.tags.contains('instage') ||
-        isStageDimension(player.level);
-}
+function isYhStgCombatPlayer(player) {
+    if (!StgResourcesYHStgApi || !player) return false;
 
-function hasYHCharacterEffect(player) {
-    return YH_RESOURCE_EFFECTS.some(effect => !!player.getEffect(effect));
+    try {
+        return !!StgResourcesYHStgApi.isInDanmakuSession(player);
+    } catch (error) {
+        return false;
+    }
 }
 
 function isResourcePlayer(player) {
-    return isStagePlayer(player) || hasYHCharacterEffect(player);
+    return isYhStgCombatPlayer(player);
 }
 
 function stackCount(stack) {
@@ -509,10 +503,6 @@ function playStgResourceFeedback(player, type, value, directGain, threshold, sco
 
 function magnetRangeFor(player, entity) {
     if (entity.persistentData.getBoolean('stg_fullscreen_pickup')) return 64;
-    if (hasYHCharacterEffect(player) &&
-        (entity.type === 'minecraft:experience_orb' || entity.type === TLM_POWER_POINT_ENTITY)) {
-        return YH_EFFECT_RESOURCE_RANGE;
-    }
     if (!StgResourcesYHStgApi) return 0;
     return StgResourcesYHStgApi.getPower(player) >= 3 ? 10 : 4;
 }
