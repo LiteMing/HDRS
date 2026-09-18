@@ -1,0 +1,250 @@
+{
+    "editor": {
+        "dock_guide_opacity": 0.5,
+        "realtime_keyframes": false,
+        "camera_preview_player_sync": false,
+        "minutes_backup": true,
+        "speed": 1.0,
+        "center_lines": false,
+        "clip_preview": true,
+        "duration": 30,
+        "flight_free_look": false,
+        "dock_guide_color": 5754111,
+        "safe_margins_color": -859045888,
+        "rule_of_thirds": false,
+        "loop": false,
+        "safe_margins": false,
+        "default_interpolation": 0,
+        "jump": 5,
+        "mute_render_audio_clips": false,
+        "angle_speed": 1.0,
+        "onion_skin": {
+            "all": false,
+            "pre_frames": 1,
+            "pre_color": -1140903117,
+            "post_frames": 1,
+            "enabled": false,
+            "post_color": -1154220237,
+            "group": "pose"
+        },
+        "snap_to_markers": false,
+        "default_path_interpolation": 34,
+        "horizontal_flight": false,
+        "auto_keyframes": true,
+        "layout": {
+            "editor_size_v": 0.5,
+            "layout_locked": false,
+            "horizontal_layout_inverted": false,
+            "main_size_h": 0.66,
+            "vertical_layout_inverted": false,
+            "main_size_v": 0.66,
+            "state_editor_size_h": 0.7,
+            "film_layout": {
+                "type": "splitter",
+                "dir": "h",
+                "first": {
+                    "type": "splitter",
+                    "dir": "v",
+                    "first": {
+                        "type": "splitter",
+                        "dir": "v",
+                        "first": {
+                            "id": "replaysPanel",
+                            "type": "panel"
+                        },
+                        "ratio": 0.38,
+                        "second": {
+                            "id": "editArea",
+                            "type": "panel"
+                        }
+                    },
+                    "ratio": 0.33,
+                    "second": {
+                        "type": "splitter",
+                        "dir": "v",
+                        "first": {
+                            "id": "replayTimeline",
+                            "type": "panel"
+                        },
+                        "ratio": 0.5,
+                        "second": {
+                            "id": "preview",
+                            "type": "panel"
+                        }
+                    }
+                },
+                "ratio": 0.5,
+                "second": {
+                    "type": "splitter",
+                    "dir": "v",
+                    "first": {
+                        "id": "cameraEditArea",
+                        "type": "panel"
+                    },
+                    "ratio": 0.33,
+                    "second": {
+                        "type": "splitter",
+                        "dir": "v",
+                        "first": {
+                            "id": "cameraTimeline",
+                            "type": "panel"
+                        },
+                        "ratio": 0.5,
+                        "second": {
+                            "id": "actionTimeline",
+                            "type": "panel"
+                        }
+                    }
+                }
+            },
+            "middle_layout_inverted": false,
+            "layout": 0,
+            "horizontal": true,
+            "editor_size_h": 0.5,
+            "state_editor_size_v": 0.25
+        },
+        "crosshair": false,
+        "periodic_save": 60,
+        "using_in_memory_clipboard": false,
+        "rewind": true,
+        "import_mode": 0,
+        "time_mode": 0,
+        "clip_type_labels": false,
+        "guides_color": -859045888,
+        "horizontal_clip_editor": true
+    },
+    "axes": {
+        "axes_thickness": 1.0,
+        "gizmo_y_axis_horizontal": true,
+        "disable_pivot_transform": false,
+        "gizmos": true,
+        "axes_scale": 1.0
+    },
+    "chroma_sky": {
+        "color": -1157627904,
+        "clouds": true,
+        "billboard": 0.0,
+        "terrain": true,
+        "enabled": false
+    },
+    "recording": {
+        "camera_preview_future_count": 3,
+        "swipe_damage": false,
+        "overlays": true,
+        "countdown": 1.5,
+        "pose_transform_overlays": 0,
+        "camera_preview": true
+    },
+    "multiskin": {
+        "multithreaded": true
+    },
+    "video": {
+        "settings": {
+            "heldFrames": 1,
+            "frameRate": 60,
+            "arguments_audio": "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -i %AUDIO_TRACK% -vf %FILTERS% -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p -c:a aac -b:a 128k -shortest %NAME%.mp4",
+            "motionBlur": 0,
+            "audio_environment": false,
+            "width": 1280,
+            "arguments": "-f rawvideo -pix_fmt bgr24 -s %WIDTH%x%HEIGHT% -r %FPS% -i - -vf %FILTERS% -c:v libx264 -preset ultrafast -tune zerolatency -qp 18 -pix_fmt yuv420p %NAME%.mp4",
+            "audio": false,
+            "exportPath": "",
+            "height": 720
+        },
+        "log": true,
+        "encoder_path": "ffmpeg"
+    },
+    "cdn": {
+        "url": "",
+        "token": ""
+    },
+    "replays": {
+        "replay_editor_title_limit": 12,
+        "presets_grid_trackers": true,
+        "replay_step_sound": false,
+        "replay_sprint_particles": false,
+        "anchored_replays_panel_height": 170,
+        "compacted_options": 0,
+        "replay_hud": false,
+        "replay_hud_display_name": true,
+        "replay_fp_bobbing_frequency": 0.25,
+        "replay_hud_position": 0,
+        "presets_grid_panel": false,
+        "pose_bones_filter_marked": false,
+        "replay_fp_bobbing_intensity": 0.25,
+        "anchored_replays_panel": true,
+        "replay_marked_bones_only": false,
+        "presets_grid_cell_size": 1
+    },
+    "model_blocks": {
+        "categories_panel_enabled": false,
+        "trigger_panel_layout": "10,10,220,400,0,1,0,0,1,1.0,0;470,410,240,400,0,1,0,1,1,1.0,1;470,10,240,200,0,1,0,0,1,1.0,1",
+        "distance": 64.0,
+        "model_pbr_panel_controls": false,
+        "render_all": true,
+        "last_view_mosaic": true,
+        "click": true,
+        "panel_layout": "10,10,220,400,0,1,0,0,1,1.0,0;470,410,240,400,0,1,0,1,1,1.0,1;470,10,240,160,0,1,0,0,1,1.0,1"
+    },
+    "fluid_simulation": {
+        "realistic_model_interaction": false
+    },
+    "appearance": {
+        "freeze_models": false,
+        "hsv_color_picker": true,
+        "favorite_form_categories_data": "",
+        "ui_scale": 2.0,
+        "language": "",
+        "click_sound": false,
+        "simplify_animations": false,
+        "primary_color": 35071,
+        "trackpad_scrolling": true,
+        "fov": 40.0,
+        "favorite_model_forms": [],
+        "favorite_colors": [],
+        "welcome_panel_accepted_beta1": true,
+        "trackpad_increments": true,
+        "hide_setting_descriptions": false,
+        "pick_limb_texture": true,
+        "texture_picker_item_size": 16,
+        "disabled_sheets": ["item_feet", "vX", "vY", "vZ", "item_chest", "grounded", "item_legs", "trigger_l", "item_off_hand", "item_head", "stick_rx", "stick_ry", "extra2_y", "extra1_y", "extra2_x", "extra1_x", "trigger_r"],
+        "tooltip_style": 1,
+        "force_qwerty": false,
+        "uniform_scale": false,
+        "auto_morph": false
+    },
+    "scrollbars": {
+        "sensitivity_horizontal": 1.0,
+        "smoothness": true,
+        "shadow": -2013265920,
+        "width": 4,
+        "sensitivity": 1.0
+    },
+    "shader_curves": {
+        "enabled": true
+    },
+    "tutorials": {
+        "cursor": false,
+        "mouse_buttons": false,
+        "keystrokes_offset": 10,
+        "keystrokes": false,
+        "keystrokes_position": 1
+    },
+    "background": {
+        "color": -1157627904
+    },
+    "entity_selectors": {
+        "whitelist": "CustomName,Name"
+    },
+    "audio": {
+        "waveform_density": 20,
+        "waveform_width": 0.8,
+        "waveform_height": 24,
+        "waveform_time": false,
+        "waveform_visible": true,
+        "waveform_filename": false
+    },
+    "dc": {
+        "enabled": true
+    }
+}

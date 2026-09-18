@@ -23,11 +23,15 @@ whiteListMode = true
 #Specifies the time (in seconds) that a music track must not be playing for it to stop completely. Higher time will make it so music tracks won't restart as much if they fade back in for whatever reason.
 #Default: 15
 #Range: 1 ~ 300
-musicTrackEmptyTime = 1
+musicTrackEmptyTime = 15
 #Specifies the time (in seconds) after there is no longer a nearby threat for the aggressive/player music tracks to stop playing. Effectively acts as the player 'calming down' after being attacked.
 #Default: 5
 #Range: 1 ~ 300
 calmDownTime = 5
+#Specifies how long idle playlists remain suppressed after a higher-priority non-idle track stops.
+#Default: 15
+#Range: 0 ~ 300
+idleResumeDelay = 15
 
 #Non-aggressive music track
 [non_aggro]
@@ -86,4 +90,20 @@ calmDownTime = 5
 	ignoreServerPlaylistRequests = false
 	#Show an actionbar message when Mob Battle Music switches tracks
 	showTrackActionbar = false
+	#Dry/wet mix ramp when filters activate, in ms (0 = instant)
+	#Range: 0 ~ 2000
+	audioFilterFadeInMillis = 0
+	#Dry/wet mix ramp when filters deactivate, in ms (0 = instant)
+	#Range: 0 ~ 2000
+	audioFilterFadeOutMillis = 0
+	#Mob Battle Music main playback gain (0..1), persisted across restarts
+	#Range: 0.0 ~ 1.0
+	mbmUserGain = 1.0
+	#Preview player gain (0..1), persisted across restarts
+	#Range: 0.0 ~ 1.0
+	previewGain = 0.48343372344970703
+	#If true, the preview volume follows the main MBM gain
+	previewFollowsMain = true
+	#Play server CUE (synchronized) music. Disabling only silences the CUE audio on this client; the server's authoritative marker/Boss timeline is unaffected
+	acceptServerCues = true
 

@@ -1,0 +1,8 @@
+{
+  "boundary_visible_distance": 999.0,
+  "boundary_opacity": 0.5,
+  "boundary_fallback_color": "default",
+  "allow_server_lod_downloads": true,
+  "max_server_lod_download_mib": 256,
+  "experimental_voxy_lod_collision": false
+}

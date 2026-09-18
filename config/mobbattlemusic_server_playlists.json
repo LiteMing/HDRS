@@ -1,5 +1,21 @@
 {
   "scenes": {},
-  "entity_types": {},
-  "entity_uuids": {}
+  "entity_types": {
+    "ambient|minecraft:giant": [
+      "https://music.163.com/song?id\u003d1915651757"
+    ]
+  },
+  "entity_uuids": {},
+  "idle_rules": {},
+  "selection_modes": {},
+  "idle_conditions": {},
+  "entry_conditions": {
+    "entity_type:ambient:minecraft:giant": [
+      []
+    ]
+  },
+  "idle_intervals": {},
+  "priorities": {
+    "entity_uuid:aggressive:fd0aa969-4d02-4136-8a56-827124b69c63": -20
+  }
 }

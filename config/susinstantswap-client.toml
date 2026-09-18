@@ -1,17 +1,25 @@
-#Su's Instant Swap v2.0 Configuration
-#Master switch - off disables the mod completely
+#Su's Instant Swap Configuration
+#
+#Changes take effect immediately.
+#Master switch — disable to turn off all mod functionality
 modEnabled = true
-#Duration (ms) above which a press is treated as long press. Range: 50-1000
+#Long Press Threshold (ms). Range: 50~1000
 #Range: 50 ~ 1000
 holdThresholdMs = 200
-#Play item pickup sound on swap
+#Swap Sound
 soundEnabled = true
-#Auto-move cursor to UI corner when container opens
+#Open container or inventory, the mouse will automatically move to the bottom-right corner
 mouseReposition = true
-#Enable in-GUI swap key (press swap key in container to swap + close)
+#In container screens, press the GUI swap key to directly swap items and close the screen
 guiSwapEnabled = false
-#Also perform swap when hovering over an empty slot
+#Also swap empty slots
 emptySlotSwapEnabled = false
-#Print debug info to game log
+#Debug Logging
 debug = false
+#Before swapping, stash the held item into an empty hotbar slot first if available
+hotbarPriorityEnabled = false
+#In survival inventory, show arrow icons on the left to swap entire rows with the hotbar
+rowSwapEnabled = true
+#Show action bar toast messages (warnings only)
+toastEnabled = true
 

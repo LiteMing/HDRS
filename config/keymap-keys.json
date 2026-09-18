@@ -13,6 +13,20 @@
     "shift": true,
     "ctrl": false
   },
+  "key.lockon.toggle_direct_mouse_flight": {
+    "keyCode": 82,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": true,
+    "ctrl": false
+  },
+  "key.lockon.toggle_mouse_movement": {
+    "keyCode": 84,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": false,
+    "ctrl": true
+  },
   "key.do_a_barrel_roll.toggle_enabled": {
     "keyCode": 96,
     "keyType": "KEYBOARD",
@@ -20,11 +34,11 @@
     "shift": true,
     "ctrl": false
   },
-  "key.lockon.toggle_direct_mouse_flight": {
-    "keyCode": 82,
+  "gui.xaero_enlarge_map": {
+    "keyCode": 88,
     "keyType": "KEYBOARD",
-    "alt": false,
-    "shift": true,
+    "alt": true,
+    "shift": false,
     "ctrl": false
   }
 }

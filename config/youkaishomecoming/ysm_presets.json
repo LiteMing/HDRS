@@ -1,0 +1,127 @@
+{
+  "format": 1,
+  "profiles": [
+    {
+      "format": 1,
+      "model": "YH内置/remilia",
+      "presets": {
+        "happy": {
+          "description": "",
+          "clip": "extra11",
+          "ticks": 100,
+          "parameters": {}
+        },
+        "default": {
+          "description": "",
+          "clip": "",
+          "ticks": 100,
+          "parameters": {}
+        },
+        "unhappy": {
+          "description": "",
+          "clip": "extra6",
+          "ticks": 100,
+          "parameters": {
+            "v.roaming.custom_anim1_mouth_size": 0.6,
+            "v.roaming.custom_anim1_eyes_position": 0.0,
+            "v.roaming.custom_anim1_eyes_highlight": 0.0,
+            "v.roaming.custom_anim1_eyes_tears": 0.0,
+            "v.roaming.custom_anim1_eyelid_position": 0.0,
+            "v.roaming.custom_anim1_eyelid_rotation": 0.0,
+            "v.roaming.custom_anim1_brow_position": 0.0,
+            "v.roaming.custom_anim1_brow_rotation": 0.0,
+            "v.roaming.custom_anim2_mouth_type": 0.0,
+            "v.roaming.custom_anim2_eyes_size": 0.0,
+            "v.roaming.custom_anim2_eyes_open": 0.0,
+            "v.roaming.custom_anim2_emoji_type": 0.0,
+            "v.roaming.custom_anim2_mouth_size": 0.0,
+            "v.roaming.custom_anim2_eyes_position": 0.0,
+            "v.roaming.custom_anim2_eyes_highlight": 0.0,
+            "v.roaming.custom_anim2_eyes_tears": 0.0,
+            "v.roaming.custom_anim2_eyelid_position": 0.0,
+            "v.roaming.custom_anim2_eyelid_rotation": 0.0,
+            "v.roaming.custom_anim2_brow_position": 0.0,
+            "v.roaming.custom_anim2_brow_rotation": 0.0,
+            "v.roaming.root_size": 1.1,
+            "v.roaming.a": 0.0,
+            "v.roaming.b": 0.0,
+            "v.roaming.c": 0.0,
+            "v.roaming.d": 0.0,
+            "v.roaming.sword_model_switch": 0.0,
+            "v.roaming.trident_model_switch": 0.0,
+            "v.roaming.custom_anim1_mouth_type": 5.0,
+            "v.roaming.custom_anim1_eyes_size": 0.85,
+            "v.roaming.custom_anim1_eyes_open": -0.14999999,
+            "v.roaming.custom_anim1_emoji_type": 0.0
+          }
+        },
+        "serious": {
+          "description": "",
+          "clip": "extra6",
+          "ticks": 100,
+          "parameters": {
+            "v.roaming.custom_anim1_mouth_size": 0.6,
+            "v.roaming.custom_anim1_eyes_position": 0.0,
+            "v.roaming.custom_anim1_eyes_highlight": 0.0,
+            "v.roaming.custom_anim1_eyes_tears": 0.0,
+            "v.roaming.custom_anim1_eyelid_position": 0.0,
+            "v.roaming.custom_anim1_eyelid_rotation": 0.0,
+            "v.roaming.custom_anim1_brow_position": 0.0,
+            "v.roaming.custom_anim1_brow_rotation": 0.0,
+            "v.roaming.custom_anim2_mouth_type": 0.0,
+            "v.roaming.custom_anim2_eyes_size": 0.0,
+            "v.roaming.custom_anim2_eyes_open": 0.0,
+            "v.roaming.custom_anim2_emoji_type": 0.0,
+            "v.roaming.custom_anim2_mouth_size": 0.0,
+            "v.roaming.custom_anim2_eyes_position": 0.0,
+            "v.roaming.custom_anim2_eyes_highlight": 0.0,
+            "v.roaming.custom_anim2_eyes_tears": 0.0,
+            "v.roaming.custom_anim2_eyelid_position": 0.0,
+            "v.roaming.custom_anim2_eyelid_rotation": 0.0,
+            "v.roaming.custom_anim2_brow_position": 0.0,
+            "v.roaming.custom_anim2_brow_rotation": 0.0,
+            "v.roaming.root_size": 1.1,
+            "v.roaming.a": 0.0,
+            "v.roaming.b": 0.0,
+            "v.roaming.c": 0.0,
+            "v.roaming.d": 0.0,
+            "v.roaming.sword_model_switch": 0.0,
+            "v.roaming.trident_model_switch": 0.0,
+            "v.roaming.custom_anim1_mouth_type": 3.0,
+            "v.roaming.custom_anim1_eyes_size": 0.8,
+            "v.roaming.custom_anim1_eyes_open": -0.099999994,
+            "v.roaming.custom_anim1_emoji_type": 0.0
+          }
+        }
+      },
+      "triggers": {
+        "boss_victory": "happy"
+      }
+    },
+    {
+      "format": 1,
+      "model": "touhou/reimu2.0.5.ysm",
+      "presets": {
+        "drink_tea_leisure": {
+          "description": "",
+          "clip": "extra6",
+          "ticks": 1000,
+          "parameters": {}
+        },
+        "shake_the_ceremonial_wand": {
+          "description": "Shake the ceremonial wand",
+          "clip": "extra7",
+          "ticks": 1000,
+          "parameters": {}
+        },
+        "sit": {
+          "description": "",
+          "clip": "sit",
+          "ticks": 100,
+          "parameters": {}
+        }
+      },
+      "triggers": {}
+    }
+  ]
+}

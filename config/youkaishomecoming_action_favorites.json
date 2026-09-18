@@ -1,0 +1,58 @@
+[
+  {
+    "name": "弹幕发射声音",
+    "action": {
+      "sound": "arcadiandream:entity.danmaku.fire",
+      "type": "play_sound"
+    },
+    "custom_names": {
+      "": "弹幕发射声音"
+    }
+  },
+  {
+    "name": "符卡宣言序列",
+    "action": {
+      "actions": [
+        {
+          "duration": 60.0,
+          "type": "set_invulnerable"
+        },
+        {
+          "hold_ticks": 10,
+          "throw_ticks": 8,
+          "float_ticks": 22,
+          "hand": "right",
+          "offset_right": 1.0,
+          "type": "show_spell_card"
+        },
+        {
+          "hint": "yh.spellcard.show",
+          "duration": 40,
+          "type": "ysm_render"
+        },
+        {
+          "command": "cam-server start remilia_spellcard_show @s @a[distance\u003d..64]",
+          "type": "run_command"
+        },
+        {
+          "description": "天罚「Star of David」（大卫之星）",
+          "type": "show_spell_title"
+        }
+      ],
+      "type": "sequence"
+    },
+    "custom_names": {
+      "": "符卡宣言序列"
+    }
+  },
+  {
+    "name": "符卡镜头特写",
+    "action": {
+      "command": "cam-server start remilia_spellcard_show @s @a[distance\u003d..64]",
+      "type": "run_command"
+    },
+    "custom_names": {
+      "": "符卡镜头特写"
+    }
+  }
+]

@@ -1,0 +1,72 @@
+{
+  "_comment": "Global provider presets. Keys go in llmjs.secret, not here. Server config can override.",
+  "longcat": {
+    "type": "simple",
+    "format": "openai",
+    "url": "https://api.longcat.chat/openai/v1/chat/completions",
+    "model": "LongCat-2.0"
+  },
+  "dialogue_primary": {
+    "type": "simple",
+    "url": "https://newapi.sisuo.de/v1/chat/completions",
+    "model": "gemini-3.5-flash",
+    "format": "openai",
+    "enabled": false
+  },
+  "deepseek": {
+    "type": "simple",
+    "format": "openai",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "model": "deepseek-v4-flash"
+  },
+  "gemini-3.6-flash": {
+    "type": "simple",
+    "format": "openai",
+    "url": "https://newapi.sisuo.de/v1/chat/completions",
+    "model": "按次-anti-gemini-3.7-flash",
+    "enabled": true,
+    "billing": {
+      "inputMultiplier": 1.0,
+      "outputMultiplier": 1.0
+    }
+  },
+  "mimo": {
+    "type": "simple",
+    "format": "openai",
+    "url": "https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
+    "model": "mimo-v2.5"
+  },
+  "gpt-aihub": {
+    "type": "simple",
+    "format": "openai",
+    "url": "https://aihub.top/v1/chat/completions",
+    "model": "GPT-5.6-Sol",
+    "enabled": true
+  },
+  "sisuo-gemini-3.7-flash": {
+    "type": "simple",
+    "format": "openai",
+    "url": "https://newapi.sisuo.de/v1/chat/completions",
+    "model": "gemini-3.7-flash",
+    "billing": {
+      "inputMultiplier": 1.0,
+      "outputMultiplier": 1.0
+    }
+  },
+  "LMstudio": {
+    "type": "simple",
+    "format": "openai",
+    "url": "http://127.0.0.1:1234/v1/chat/completions",
+    "model": "qwen3.5-0.8b",
+    "request_mode": "rotation",
+    "billing": {
+      "inputMultiplier": 1.0,
+      "outputMultiplier": 1.0
+    },
+    "enabled": true,
+    "models": [
+      "qwen3.5-0.8b",
+      "gemma-4-e4b-it"
+    ]
+  }
+}

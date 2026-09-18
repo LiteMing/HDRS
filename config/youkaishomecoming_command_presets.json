@@ -1,0 +1,5 @@
+[
+  "cam-server start remilia_spellcard_show @s @a[distance\u003d..64]",
+  "/cam-server shoulder @a[limit\u003d1,distance\u003d..64] @s duration\u003d999t offset_y\u003d32 offset_z\u003d1 pitch_follow\u003d0 damping\u003d0 yaw_follow\u003d1",
+  "cam-server closeup @s @a[distance\u003d..64] duration\u003d30t offset_z\u003d-2 exit_style\u003dcut exit_duration\u003d0"
+]

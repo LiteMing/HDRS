@@ -18,13 +18,9 @@
 	DisableExternalFirstPersonAnim = false
 	#If rendering errors occur, try turning on this.
 	UseCompatibilityRenderer = false
-	#The amount of volume when the animation is played.
-	#Range: 0.0 ~ 100.0
-	SoundVolume = 100.0
-	#Whether to display model ID first in the model selection screen, instead of the model name filled in by the model author.
-	ShowModelIdFirst = false
 	#Test renderer.
 	UseGpuRenderer = true
+	LazyModelLoading = true
 	#Allowed Values: MODERN, CLASSIC
 	RouletteSettingsMode = "MODERN"
 	#Allowed Values: MODERN, CLASSIC
@@ -34,10 +30,19 @@
 	TextureScreenMode = "MODERN"
 	#Allowed Values: MODERN, CLASSIC
 	ModelInfoScreenMode = "MODERN"
+	#The amount of volume when the animation is played.
+	#Range: 0.0 ~ 100.0
+	SoundVolume = 100.0
+	#Whether to display model ID first in the model selection screen, instead of the model name filled in by the model author.
+	ShowModelIdFirst = false
+
+[Integration]
+	SophisticatedBackpack = true
+	Parcool = true
 
 [extra_player_render]
 	#Whether to display player
-	DisablePlayerRender = true
+	DisablePlayerRender = false
 	#Player position x in screen
 	#Range: > 0
 	PlayerPosX = 10
@@ -57,8 +62,4 @@
 	#Loading state screen position
 	#Allowed Values: TOP_LEFT, TOP_CENTER, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT
 	LoadingStatePosition = "TOP_CENTER"
-
-[Integration]
-	SophisticatedBackpack = true
-	Parcool = true
 

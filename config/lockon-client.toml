@@ -49,7 +49,7 @@
 	ground_sensitivity = 0.15
 	#Movement scale factor for ground movement
 	#Range: 0.01 ~ 10.0
-	ground_movement_scale = 1.0
+	ground_movement_scale = 3.0
 
 [flying_movement]
 	#Speed multiplier for flying movement (relative to flying speed)

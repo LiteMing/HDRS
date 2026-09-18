@@ -5,7 +5,7 @@
 	#The runtime display state still starts off each time the client enters a world
 	radarEnabled = true
 	#Key binding to toggle radar on/off (e.g., 'R', 'V', 'NUMPAD1')
-	radarToggleKey = "V"
+	radarToggleKey = "R"
 	#Radar display mode:
 	#VERTICAL - First-person viewpoint radar (entities shown relative to view direction)
 	#TOP_DOWN - Overhead map view (entities shown from above)
@@ -25,12 +25,12 @@
 	showPlayers = true
 	#Show projectiles (arrows, fireballs, tridents, etc.) on the radar
 	showProjectiles = true
+	#Ignore local-player and allied-player danmaku from supported mods (Youkai Homecoming, Arcadian Dream)
+	ignorePlayerDanmaku = true
 	#Show other living entities (animals, villagers, etc.) on the radar
 	showOtherLiving = true
 	#Show ALL entities with collision boxes (includes modded entities, minecarts, boats, etc.)
 	showAllCollidable = false
-	#Ignore local-player and allied-player danmaku from supported mods (Youkai Homecoming, Arcadian Dream)
-	ignorePlayerDanmaku = true
 
 #Display Settings
 [display]
@@ -39,13 +39,13 @@
 	radarScale = 5
 	#Size of the entity dots/circles on radar (diameter in pixels)
 	#Range: 1 ~ 50
-	dotSize = 12
+	dotSize = 15
 	#Thickness of the circle outline in pixels (supports decimal values)
 	#Range: 0.5 ~ 10.0
-	outlineThickness = 0.8
+	outlineThickness = 3.0
 	#Background transparency (0.0 = fully transparent, 1.0 = fully opaque)
 	#Range: 0.0 ~ 1.0
-	radarBackgroundAlpha = 0.7
+	radarBackgroundAlpha = 0.25
 	#Radar width as a fraction of screen width (e.g., 0.67 = 2/3 of screen)
 	#Range: 0.2 ~ 1.0
 	radarWidthScale = 0.67
@@ -95,11 +95,11 @@
 	#Yellow danmaku zoom strength as a multiplier of red danmaku zoom strength
 	#0.5 means yellow zooms halfway toward the red zoom target
 	#Range: 0.0 ~ 1.0
-	projectileWarningZoomMultiplier = 1.0
+	projectileWarningZoomMultiplier = 0.5
 	#How fast danger zoom changes per second
 	#Higher values zoom in/out faster
 	#Range: 0.1 ~ 20.0
-	projectileDangerZoomSpeed = 1.0
+	projectileDangerZoomSpeed = 3.0
 
 #Detection Range Settings
 [detection]

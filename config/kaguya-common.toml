@@ -1,0 +1,21 @@
+
+#Custom ore color.For matching with ore perspective eg:[{"name:silver_ore","color:0x112233"},{...}]
+[oreColors]
+	#Custom ore outline color list
+	"Custom Ore Color List" = []
+
+#Natural NPC spawning. Restart the world/server after changing these settings.
+[naturalSpawns]
+	#Allow Hakurei Reimu to spawn naturally.
+	hakurei_reimu = false
+	#Allow Kirisame Marisa to spawn naturally.
+	kirisame_marisa = false
+	#Allow Rumia to spawn naturally.
+	rumia = false
+	#Allow Cirno to spawn naturally.
+	cirno = false
+	#Allow Kochiya Sanae to spawn naturally.
+	kochiya_sanae = false
+	#Allow Morichika Rinnosuke to spawn naturally.
+	morichika_rinnosuke = false
+

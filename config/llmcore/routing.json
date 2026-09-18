@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 4,
+  "default": {
+    "route": "mimo/mimo-v2.5 \u003e longcat/LongCat-2.0 \u003e deepseek/deepseek-v4-flash \u003e gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash"
+  },
+  "purposes": {
+    "VISION": {
+      "route": "deepseek/deepseek-v4-flash"
+    },
+    "NPC_SOCIAL_REALTIME": {
+      "route": "deepseek/deepseek-v4-flash"
+    },
+    "NPC_SOCIAL_SCRIPT": {
+      "route": "deepseek/deepseek-v4-flash"
+    },
+    "SUPERVISOR_REVIEW": {
+      "route": "deepseek/deepseek-v4-flash"
+    },
+    "DIALOGUE_DISPATCH": {
+      "route": "gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash \u003e deepseek/deepseek-v4-flash \u003e longcat/LongCat-2.0"
+    },
+    "CHARACTER_GENERATION": {
+      "route": "deepseek/deepseek-v4-flash",
+      "maxOutputTokens": 10000
+    },
+    "CHARACTER_DEVELOP": {
+      "route": "deepseek/deepseek-v4-flash"
+    },
+    "YH_SPELL_GENERATION": {
+      "route": "deepseek/deepseek-v4-flash",
+      "maxOutputTokens": 100000
+    },
+    "MEMORY_SUMMARY": {
+      "route": "deepseek/deepseek-v4-flash"
+    },
+    "DEBUG_TEST": {
+      "route": "deepseek/deepseek-v4-flash",
+      "temperature": 0.7,
+      "maxOutputTokens": 1000,
+      "timeoutSeconds": 30,
+      "inputBudgetTokens": 3000,
+      "outputReserveTokens": 3000
+    },
+    "CHAT": {
+      "route": "LMstudio/gemma-4-e4b-it"
+    }
+  }
+}

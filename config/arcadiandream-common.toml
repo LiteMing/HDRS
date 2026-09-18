@@ -61,6 +61,13 @@
 	danmakuDamageMultiplier = 1.0
 	#Whether cooldown is tracked per bullet type
 	cooldownPerBulletType = true
+	#Overall size multiplier for charged shots (0.5-2.0). Charged shots still scale with damage; tune this to keep the final bullet from being too big or too small.
+	#Range: 0.5 ~ 2.0
+	chargedShotSizeMultiplier = 1.0
+	#Whether danmaku damage to players bypasses the vanilla damage cooldown
+	danmakuPlayerBypassCooldown = false
+	#Whether danmaku damage to non-player entities bypasses the vanilla damage cooldown
+	danmakuOtherEntityBypassCooldown = true
 
 #Mob settings
 [mobs]

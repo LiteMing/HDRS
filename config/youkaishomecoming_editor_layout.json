@@ -1,71 +1,141 @@
 {
-  "type": "split",
-  "horizontal": false,
-  "ratio": 0.7349173,
-  "first": {
-    "type": "split",
-    "horizontal": true,
-    "ratio": 0.6,
-    "first": {
-      "type": "group",
-      "panels": [
-        "viewport",
-        "help"
-      ],
-      "active": 0
-    },
-    "second": {
+  "modes": {
+    "spell": {
       "type": "split",
       "horizontal": false,
-      "ratio": 0.4,
+      "ratio": 0.73931015,
       "first": {
-        "type": "group",
-        "panels": [
-          "actions"
-        ],
-        "active": 0
+        "type": "split",
+        "horizontal": true,
+        "ratio": 0.7835445,
+        "first": {
+          "type": "group",
+          "panels": [
+            "viewport",
+            "help",
+            "raw_json",
+            "spell_title_preview"
+          ],
+          "active": 0
+        },
+        "second": {
+          "type": "split",
+          "horizontal": false,
+          "ratio": 0.4,
+          "first": {
+            "type": "group",
+            "panels": [
+              "actions"
+            ],
+            "active": 0
+          },
+          "second": {
+            "type": "group",
+            "panels": [
+              "properties"
+            ],
+            "active": 0
+          }
+        }
       },
       "second": {
-        "type": "group",
-        "panels": [
-          "properties"
-        ],
-        "active": 0
+        "type": "split",
+        "horizontal": true,
+        "ratio": 0.72,
+        "first": {
+          "type": "split",
+          "horizontal": true,
+          "ratio": 0.7,
+          "first": {
+            "type": "group",
+            "panels": [
+              "controls"
+            ],
+            "active": 0
+          },
+          "second": {
+            "type": "group",
+            "panels": [
+              "perf"
+            ],
+            "active": 0
+          }
+        },
+        "second": {
+          "type": "group",
+          "panels": [
+            "status",
+            "variables"
+          ],
+          "active": 1
+        }
       }
-    }
-  },
-  "second": {
-    "type": "split",
-    "horizontal": true,
-    "ratio": 0.72,
-    "first": {
+    },
+    "magic_circle": {
       "type": "split",
-      "horizontal": true,
-      "ratio": 0.7,
+      "horizontal": false,
+      "ratio": 0.74,
       "first": {
-        "type": "group",
-        "panels": [
-          "controls",
-          "magic_circle"
-        ],
-        "active": 0
+        "type": "split",
+        "horizontal": true,
+        "ratio": 0.62,
+        "first": {
+          "type": "group",
+          "panels": [
+            "viewport",
+            "help"
+          ],
+          "active": 0
+        },
+        "second": {
+          "type": "group",
+          "panels": [
+            "magic_circle"
+          ],
+          "active": 0
+        }
       },
       "second": {
         "type": "group",
         "panels": [
-          "perf"
+          "raw_json"
         ],
         "active": 0
       }
     },
-    "second": {
-      "type": "group",
-      "panels": [
-        "status",
-        "variables",
-        "raw_json"
-      ],
-      "active": 2
+    "ysm": {
+      "type": "split",
+      "horizontal": true,
+      "ratio": 0.44,
+      "first": {
+        "type": "group",
+        "panels": [
+          "ysm_preview",
+          "ysm_raw_json",
+          "ysm_help"
+        ],
+        "active": 0
+      },
+      "second": {
+        "type": "split",
+        "horizontal": true,
+        "ratio": 0.3,
+        "first": {
+          "type": "group",
+          "panels": [
+            "ysm_catalog"
+          ],
+          "active": 0
+        },
+        "second": {
+          "type": "group",
+          "panels": [
+            "ysm_presets",
+            "ysm_properties"
+          ],
+          "active": 0
+        }
+      }
     }
   }
 }

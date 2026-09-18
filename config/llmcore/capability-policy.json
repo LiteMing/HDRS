@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "purposes": {
+    "SUPERVISOR_REVIEW": {
+      "webSearch": true
+    },
+    "CHARACTER_GENERATION": {
+      "webSearch": true
+    },
+    "YH_SPELL_GENERATION": {
+      "webSearch": true
+    }
+  }
+}

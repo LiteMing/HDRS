@@ -1,0 +1,9 @@
+{
+  "core": {
+    "notifications": true
+  },
+  "advanced": {
+    "recordingPath": "./replay_recordings/",
+    "cachePath": "./.replay_cache/"
+  }
+}
