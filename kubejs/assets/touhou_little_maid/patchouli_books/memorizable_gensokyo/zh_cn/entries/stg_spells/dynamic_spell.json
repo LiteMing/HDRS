@@ -7,12 +7,12 @@
   "pages": [
     {
       "type": "text",
-      "text": "$(k)动态符卡$()（Dynamic Spell）是本归家之梦里，旅人最常用的符札载体。$(br2)$(li)$(k)普通右键$()：施放符卡$(li)$(k)潜行 + 右键$()：切换弹幕战$(br2)符札上还可铭刻：$(br)$(li)指定哪一张符（spell_id）$(li)可选的固定持续时间（duration）$(li)是否$(k)用过即焚$()（single_use：施放后消失）"
+      "text": "$(l)动态符卡$()（Dynamic Spell），是「归家之梦」里旅人最常用的符札载体。$(br2)$(li)$(l)普通右键$()：施放符卡$(li)$(l)潜行 + 右键$()：切换弹幕战$(br2)一张符札之上，可铭刻三事：$(br)$(li)所载何符（spell_id）$(li)可选的固定持续时间（duration）$(li)是否$(l)用过即焚$()（single_use：施放后随烟而逝）"
     },
     {
       "type": "text",
       "title": "研究员分发用",
-      "text": "若需直接生成符札物品：$(br2)$(#666666)/yhspell give <spell_id>$()$(br)$(#666666)/yhspell give <spell_id> <ticks>$()$(br)$(#666666)/yhspell give <spell_id> true$()$(br)$(#666666)/yhspell give <spell_id> <ticks> true$()$(br2)$(#666666)例：/yhspell give youkaishomecoming:example true$()$(br2)$(#666666)末尾 true 表示一次性。$()"
+      "text": "符札的批量誊写，是研究员的领域：$(br2)$(#666666)/yhspell give <spell_id>$()$(br)$(#666666)/yhspell give <spell_id> <ticks>$()$(br)$(#666666)/yhspell give <spell_id> true$()$(br)$(#666666)/yhspell give <spell_id> <ticks> true$()$(br2)$(#666666)例：/yhspell give youkaishomecoming:example true$()$(br2)$(#666666)末尾 true 表示一次性符卡。$()"
     }
   ]
 }

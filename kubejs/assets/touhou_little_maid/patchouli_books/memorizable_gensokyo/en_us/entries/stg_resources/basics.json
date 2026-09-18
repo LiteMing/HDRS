@@ -7,11 +7,11 @@
   "pages": [
     {
       "type": "text",
-      "text": "$(k)LIFE（残机）$()$(br)被弹幕命中且无法用 Bomb 化解时减少。耗尽即败北。$(br2)$(k)BOMB$()$(br)Bomb 与部分关卡符卡的燃料。可手动消弹，也可被键位符卡消耗。$(br2)$(k)POWER（火力）$()$(br)擦弹与拾取可升高；你的弹幕伤害随其等级上升。$(br2)$(k)POINTS（得点）$()$(br)来自擦弹循环与资源掉落。"
+      "text": "决斗的家底，四项而已：$(br2)$(thing)LIFE（残机）$()——中弹且无法以 Bomb 化解时减少；耗尽即败北。$(br2)$(thing)BOMB$()——可手动消弹的底牌，兼作部分关卡符卡的燃料；键位符卡亦会消耗它。$(br2)$(thing)POWER（火力）$()——擦弹与拾取可升高；你的弹幕伤害随其等级增强。$(br2)$(thing)POINTS（得点）$()——源于擦弹循环与资源掉落。"
     },
     {
       "type": "text",
-      "text": "读数与内部计量（供对照）：$(br)$(li)残机 / Bomb：界面上 1.0 ≈ 内部 5$(li)火力：界面上 1.00 ≈ 内部 100$(br2)$(#666666)（旁注·配置默认）initialResource：初始残机与 Bomb（默认 2）；initialPower：初始火力（默认 1）；另有 danmakuMaxResource / danmakuMaxPower 限制上限。$()"
+      "text": "读数与内部计量的换算（供研究比对）：$(br)$(li)残机 / Bomb：界面 1.0 ≈ 内部 5$(li)火力：界面 1.00 ≈ 内部 100$(br2)界面示于旅人，内部记于簿册。两本账对得上，方称严谨。$(br2)$(#666666)（旁注·配置默认）initialResource：初始残机与 Bomb（默认 2）；initialPower：初始火力（默认 1）；另有 danmakuMaxResource / danmakuMaxPower 限制上限。$()"
     }
   ]
 }
