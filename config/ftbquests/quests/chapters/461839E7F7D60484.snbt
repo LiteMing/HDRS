@@ -1,0 +1,68 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "461839E7F7D60484"
+	group: "3FB66A4B04967ECC"
+	id: "461839E7F7D60484"
+	order_index: 0
+	quest_links: [ ]
+	quests: [
+		{
+			icon: "minecraft:potato"
+			id: "2C24DE38EFF3A5F7"
+			rewards: [
+				{
+					id: "332A21BDF78C6D37"
+					type: "xp"
+					xp: 100
+				}
+				{
+					count: 5
+					id: "38D9C3C05A9C5A0D"
+					item: "minecraft:bread"
+					type: "item"
+				}
+			]
+			shape: "octagon"
+			size: 3.0d
+			tasks: [{
+				id: "4CE24B37BA9618DF"
+				title: "种地是填饱肚子的重点"
+				type: "checkmark"
+			}]
+			x: -3.0d
+			y: 1.5d
+		}
+		{
+			id: "6BFC7D670477A01A"
+			rewards: [
+				{
+					exclude_from_claim_all: true
+					id: "062697E8A137463E"
+					table_id: 6486366850334215080L
+					type: "loot"
+				}
+				{
+					id: "131F0AD08CC1E76B"
+					type: "xp_levels"
+					xp_levels: 5
+				}
+			]
+			subtitle: "用这把锄头挖下来的作物会被这把锄头烤熟！（所以如果用它收菜的话没有单独种子的菜就没有可以继续种地的种子了）"
+			tasks: [{
+				id: "480079EAB2B50165"
+				item: {
+					Count: 1
+					id: "arcadiandream:hihiirokane_hoe"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 0.5d
+			y: 0.0d
+		}
+	]
+	title: "趁手的工具"
+}

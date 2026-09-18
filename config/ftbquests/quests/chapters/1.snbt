@@ -59,7 +59,6 @@
 		}
 		{
 			can_repeat: true
-			dependencies: ["3DBA40CCD3606A33"]
 			description: ["&4请注意，确认第一个指令后会立刻传送到5000格坐标内的樱花林地形，注意家和出生点的设置\\n请等待第一个指令完成后再运行下一个指令\\n如果没有成功传送或者神社距离依旧太远请打开调试任务线重试"]
 			hide_until_deps_visible: true
 			id: "1C50D23277E0C50E"

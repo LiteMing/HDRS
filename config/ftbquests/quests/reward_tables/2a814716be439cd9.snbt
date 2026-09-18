@@ -1,0 +1,14 @@
+{
+	id: "2A814716BE439CD9"
+	loot_size: 1
+	order_index: 2
+	rewards: [
+		{ item: "arcadiandream:circle_bullet_core" }
+		{ item: "arcadiandream:bubble_bullet_core" }
+		{ item: "arcadiandream:amulet_bullet_core" }
+		{ item: "arcadiandream:star_bullet_core" }
+		{ item: "arcadiandream:kunai_bullet_core" }
+		{ item: "arcadiandream:pellet_bullet_core" }
+	]
+	title: "弹幕"
+}

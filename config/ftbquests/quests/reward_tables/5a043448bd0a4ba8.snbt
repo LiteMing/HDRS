@@ -3,12 +3,126 @@
 	loot_size: 1
 	order_index: 0
 	rewards: [
-		{ item: "arcadiandream:circle_shot" }
-		{ item: "arcadiandream:bubble_shot" }
-		{ item: "arcadiandream:amulet_shot" }
-		{ item: "arcadiandream:star_shot" }
-		{ item: "arcadiandream:kunai_shot" }
-		{ item: "arcadiandream:pellet_shot" }
+		{
+			item: {
+				Count: 1
+				id: "arcadiandream:circle_shot"
+				tag: {
+					Damage: 0
+					HideFlags: 64
+					cooldown: 2
+					density: 1
+					divergence: 0.0f
+					duration: 100
+					gravity: 0.0f
+					icy: 0b
+					pattern: "spread"
+					power: 2.0f
+					speed: 0.8f
+					time_orb_used: 0b
+				}
+			}
+		}
+		{
+			item: {
+				Count: 1
+				id: "arcadiandream:bubble_shot"
+				tag: {
+					Damage: 0
+					HideFlags: 64
+					cooldown: 10
+					density: 1
+					divergence: 0.0f
+					duration: 100
+					gravity: 0.0f
+					icy: 0b
+					pattern: "spread"
+					power: 4.0f
+					speed: 0.4f
+					time_orb_used: 0b
+				}
+			}
+		}
+		{
+			item: {
+				Count: 1
+				id: "arcadiandream:amulet_shot"
+				tag: {
+					Damage: 0
+					HideFlags: 64
+					cooldown: 5
+					density: 1
+					divergence: 0.0f
+					duration: 100
+					gravity: 0.0f
+					icy: 0b
+					pattern: "spread"
+					power: 1.0f
+					speed: 0.8f
+					time_orb_used: 0b
+				}
+			}
+		}
+		{
+			item: {
+				Count: 1
+				id: "arcadiandream:star_shot"
+				tag: {
+					Damage: 0
+					HideFlags: 64
+					cooldown: 5
+					density: 1
+					divergence: 0.0f
+					duration: 100
+					gravity: 0.0f
+					icy: 0b
+					pattern: "spread"
+					power: 1.0f
+					speed: 0.65f
+					time_orb_used: 0b
+				}
+			}
+		}
+		{
+			item: {
+				Count: 1
+				id: "arcadiandream:kunai_shot"
+				tag: {
+					Damage: 0
+					HideFlags: 64
+					cooldown: 5
+					density: 1
+					divergence: 0.0f
+					duration: 100
+					gravity: 0.0f
+					icy: 0b
+					pattern: "spread"
+					power: 1.0f
+					speed: 0.8f
+					time_orb_used: 0b
+				}
+			}
+		}
+		{
+			item: {
+				Count: 1
+				id: "arcadiandream:pellet_shot"
+				tag: {
+					Damage: 0
+					HideFlags: 64
+					cooldown: 2
+					density: 1
+					divergence: 0.0f
+					duration: 80
+					gravity: 0.0f
+					icy: 0b
+					pattern: "spread"
+					power: 1.0f
+					speed: 1.2f
+					time_orb_used: 0b
+				}
+			}
+		}
 	]
 	title: "基础弹幕"
 }

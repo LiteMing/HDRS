@@ -8,6 +8,7 @@
 				Count: 1
 				id: "arcadiandream:star_shot"
 				tag: {
+					Damage: 0
 					HideFlags: 64
 					cooldown: 15
 					density: 1
@@ -31,6 +32,7 @@
 				Count: 1
 				id: "arcadiandream:bubble_shot"
 				tag: {
+					Damage: 0
 					HideFlags: 64
 					cooldown: 60
 					density: 5
@@ -54,6 +56,7 @@
 				Count: 1
 				id: "arcadiandream:pellet_shot"
 				tag: {
+					Damage: 0
 					HideFlags: 64
 					cooldown: 2
 					density: 1
@@ -77,6 +80,7 @@
 				Count: 1
 				id: "arcadiandream:kunai_shot"
 				tag: {
+					Damage: 0
 					HideFlags: 64
 					cooldown: 5
 					density: 1
@@ -100,6 +104,7 @@
 				Count: 1
 				id: "arcadiandream:amulet_shot"
 				tag: {
+					Damage: 0
 					HideFlags: 64
 					cooldown: 5
 					density: 4
@@ -123,6 +128,7 @@
 				Count: 1
 				id: "arcadiandream:circle_shot"
 				tag: {
+					Damage: 0
 					HideFlags: 64
 					cooldown: 4
 					density: 3

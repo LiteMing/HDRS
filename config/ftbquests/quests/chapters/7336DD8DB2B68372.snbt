@@ -1,0 +1,20 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "7336DD8DB2B68372"
+	group: "3FB66A4B04967ECC"
+	id: "7336DD8DB2B68372"
+	order_index: 2
+	quest_links: [ ]
+	quests: [{
+		id: "766DEE1433DB1759"
+		tasks: [{
+			id: "2E8350A111C7919F"
+			title: "光吃菜会营养不良的，养点动物吧"
+			type: "checkmark"
+		}]
+		x: -4.0d
+		y: 0.0d
+	}]
+	title: "光有菜还不行，还要有肉！"
+}

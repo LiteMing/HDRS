@@ -175,30 +175,6 @@
 		}
 		{
 			dependencies: ["3C5DC15085820BAF"]
-			id: "507C482616A1DE12"
-			subtitle: "这或许是成为妖怪的关键"
-			tasks: [{
-				id: "3389D5177DACE3A9"
-				item: "kubejs:obstacle_fear"
-				type: "item"
-			}]
-			x: 4.0d
-			y: 6.5d
-		}
-		{
-			dependencies: ["3C5DC15085820BAF"]
-			id: "0F03A40FCFACE393"
-			subtitle: "如果能够一直吃下去的话..."
-			tasks: [{
-				id: "1D1728D6899A558E"
-				item: "kubejs:taoties_gourmet"
-				type: "item"
-			}]
-			x: 6.0d
-			y: 5.5d
-		}
-		{
-			dependencies: ["3C5DC15085820BAF"]
 			id: "401189592E0C8C4F"
 			subtitle: "这把剑在某个世界有不可思议的力量，不过现在，它的主要作用是在高空摘桃子"
 			tasks: [

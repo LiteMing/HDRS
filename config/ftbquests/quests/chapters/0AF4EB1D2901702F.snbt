@@ -1,0 +1,477 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "0AF4EB1D2901702F"
+	group: "3FB66A4B04967ECC"
+	id: "0AF4EB1D2901702F"
+	images: [
+		{
+			height: 8.0d
+			image: "touhou_little_maid:textures/painting/wine_fox.png"
+			rotation: 0.0d
+			width: 8.0d
+			x: -9.5d
+			y: -15.0d
+		}
+		{
+			height: 3.0d
+			image: "minecraft:item/carrot"
+			rotation: 0.0d
+			width: 3.0d
+			x: -20.5d
+			y: -7.5d
+		}
+		{
+			height: 1.0d
+			image: "youkaishomecoming:block/bags/tea_leaf_bag_top"
+			rotation: 0.0d
+			width: 1.0d
+			x: -8.0d
+			y: -4.0d
+		}
+		{
+			height: 1.0d
+			image: "youkaishomecoming:block/bags/pod_crate_side"
+			rotation: 0.0d
+			width: 1.0d
+			x: -16.5d
+			y: -1.5d
+		}
+	]
+	order_index: 1
+	quest_links: [ ]
+	quests: [
+		{
+			dependencies: [
+				"76D126D4E31CD806"
+				"28C591D8C3031655"
+				"2C175AF6905B61C7"
+				"1501D2141F2E26A4"
+				"1C16EE0E636A4970"
+				"5D07D47A13B198FE"
+			]
+			description: ["{image:touhou_little_maid:textures/chat_bubble/maid_emoji/emoji_03.png width:100 height:100 align:center}"]
+			id: "0F49DCB6FC38DF69"
+			rewards: [
+				{
+					count: 10
+					id: "1245F95262C34737"
+					item: "minecraft:enchanted_golden_apple"
+					type: "item"
+				}
+				{
+					id: "2AAA7ADD8AF90D35"
+					type: "xp_levels"
+					xp_levels: 5
+				}
+				{
+					id: "095AD650D49E1E7E"
+					type: "xp_levels"
+					xp_levels: 5
+				}
+				{
+					exclude_from_claim_all: true
+					id: "1C976C6C8FB760B4"
+					table_id: 3062807384595602649L
+					type: "loot"
+				}
+				{
+					exclude_from_claim_all: true
+					id: "602AF4636A9946F2"
+					table_id: 6486366850334215080L
+					type: "all_table"
+				}
+			]
+			shape: "gear"
+			size: 4.0d
+			subtitle: "你已近收集到妖怪们的归家里的所有作物！"
+			tasks: [{
+				id: "51806884B8E56267"
+				title: "妖归作物全收集！"
+				type: "checkmark"
+			}]
+			x: -12.0d
+			y: -6.0d
+		}
+		{
+			id: "1A98121964659177"
+			rewards: [{
+				id: "1E1D1B70EE97C71E"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "6AFA0CCDF2C6BBB6"
+				item: "youkaishomecoming:coffee_berries"
+				type: "item"
+			}]
+			x: -8.0d
+			y: -10.5d
+		}
+		{
+			dependencies: ["226BB1B1ECA6616F"]
+			id: "76D126D4E31CD806"
+			rewards: [{
+				id: "1EC62886CD4B3DA3"
+				type: "xp_levels"
+				xp_levels: 5
+			}]
+			shape: "rsquare"
+			size: 1.5d
+			tasks: [{
+				id: "52151512129DA687"
+				title: "咖啡"
+				type: "checkmark"
+			}]
+			x: -11.5d
+			y: -9.0d
+		}
+		{
+			dependencies: ["1A98121964659177"]
+			id: "1F3173D2167560C6"
+			rewards: [{
+				id: "21E976D28EDE98C7"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "4931B6A89D52318A"
+				item: "youkaishomecoming:green_coffee_bean"
+				type: "item"
+			}]
+			x: -9.0d
+			y: -10.5d
+		}
+		{
+			dependencies: ["1F3173D2167560C6"]
+			id: "5BA1E27AF4B8FD70"
+			rewards: [{
+				id: "75E2D5A0CF095762"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "5E8CD68B31FA4E07"
+				item: "youkaishomecoming:coffee_beans"
+				type: "item"
+			}]
+			x: -10.0d
+			y: -10.5d
+		}
+		{
+			dependencies: ["5BA1E27AF4B8FD70"]
+			dependency_requirement: "one_completed"
+			id: "226BB1B1ECA6616F"
+			rewards: [{
+				id: "4A0F086B9203DAE7"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "13758A09231475A9"
+				item: "youkaishomecoming:coffee_powder"
+				type: "item"
+			}]
+			x: -11.0d
+			y: -10.5d
+		}
+		{
+			id: "0564E92A0B4A4D93"
+			rewards: [{
+				id: "2BA823EF1F89F43B"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "464C85E62AF3E6F8"
+				item: "youkaishomecoming:tea_leaves"
+				type: "item"
+			}]
+			x: -16.5d
+			y: -13.5d
+		}
+		{
+			dependencies: ["0564E92A0B4A4D93"]
+			dependency_requirement: "one_started"
+			id: "099CA24F2B1B539C"
+			progression_mode: "flexible"
+			require_sequential_tasks: true
+			rewards: [{
+				id: "3F39BB7E4442C42F"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "2E5DDBA5123FC0D5"
+				item: "youkaishomecoming:white_tea_leaves"
+				type: "item"
+			}]
+			x: -16.5d
+			y: -12.5d
+		}
+		{
+			dependencies: ["0564E92A0B4A4D93"]
+			id: "12882E405575984A"
+			rewards: [{
+				id: "23BE71B59C5500A6"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "34B492DF455CB3A1"
+				item: "youkaishomecoming:green_tea_leaves"
+				type: "item"
+			}]
+			x: -16.5d
+			y: -10.0d
+		}
+		{
+			dependencies: ["12882E405575984A"]
+			id: "37BA85C3A02F275E"
+			tasks: [{
+				id: "0F8E0520107270F7"
+				item: "youkaishomecoming:matcha"
+				type: "item"
+			}]
+			x: -15.5d
+			y: -11.5d
+		}
+		{
+			dependencies: ["12882E405575984A"]
+			id: "5D36D256318566F3"
+			rewards: [{
+				id: "61BB79F1211FB2E7"
+				type: "xp_levels"
+				xp_levels: 2
+			}]
+			tasks: [{
+				id: "75C9790F3FE214B0"
+				item: "youkaishomecoming:yellow_tea_leaves"
+				type: "item"
+			}]
+			x: -17.5d
+			y: -11.5d
+		}
+		{
+			dependencies: ["099CA24F2B1B539C"]
+			id: "29173D2D360D4172"
+			rewards: [{
+				id: "7714CB0E4A1E5480"
+				type: "xp_levels"
+				xp_levels: 2
+			}]
+			tasks: [{
+				id: "68CF0EA1048CB18F"
+				item: "youkaishomecoming:oolong_tea_leaves"
+				type: "item"
+			}]
+			x: -17.5d
+			y: -12.5d
+		}
+		{
+			dependencies: ["099CA24F2B1B539C"]
+			id: "2FB1131F2ED49264"
+			rewards: [{
+				id: "020F7F14BA27C8B3"
+				type: "xp_levels"
+				xp_levels: 2
+			}]
+			tasks: [{
+				id: "15158607CEC3BD6D"
+				item: "youkaishomecoming:dark_tea_leaves"
+				type: "item"
+			}]
+			x: -15.5d
+			y: -12.5d
+		}
+		{
+			dependencies: [
+				"68CF0EA1048CB18F"
+				"75C9790F3FE214B0"
+				"0F8E0520107270F7"
+				"15158607CEC3BD6D"
+				"12882E405575984A"
+			]
+			id: "28C591D8C3031655"
+			rewards: [{
+				id: "20DE1827A7EEE7F3"
+				type: "xp_levels"
+				xp_levels: 5
+			}]
+			shape: "rsquare"
+			size: 2.0d
+			tasks: [{
+				id: "5B84B91E32A93E5B"
+				title: "茶叶"
+				type: "checkmark"
+			}]
+			x: -16.0d
+			y: -8.0d
+		}
+		{
+			dependencies: [
+				"22362BD624D175BE"
+				"562C82217D3235F0"
+			]
+			id: "2C175AF6905B61C7"
+			rewards: [{
+				id: "192FEF7DE4B28EC5"
+				type: "xp_levels"
+				xp_levels: 5
+			}]
+			tasks: [{
+				id: "4CDADD804C18F4F1"
+				title: "豆豆"
+				type: "checkmark"
+			}]
+			x: -8.5d
+			y: -5.5d
+		}
+		{
+			id: "22362BD624D175BE"
+			rewards: [{
+				id: "0F48CD13D1E416C0"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "081F24C1D2BD3DF5"
+				item: "youkaishomecoming:redbean"
+				type: "item"
+			}]
+			x: -7.0d
+			y: -6.5d
+		}
+		{
+			id: "562C82217D3235F0"
+			rewards: [{
+				id: "076C0D060FA56BDB"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "1D8EB5176FB9BCF1"
+				item: "youkaishomecoming:soybean"
+				type: "item"
+			}]
+			x: -6.0d
+			y: -6.5d
+		}
+		{
+			id: "5D974D6EAE158B26"
+			rewards: [{
+				id: "1C847E6C54409FF5"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [
+				{
+					id: "40EE401B0623F849"
+					item: "youkaishomecoming:red_grape"
+					type: "item"
+				}
+				{
+					id: "57A2506CD59D97AE"
+					item: "youkaishomecoming:black_grape"
+					type: "item"
+				}
+			]
+			title: "葡萄"
+			x: -7.5d
+			y: -1.5d
+		}
+		{
+			id: "4EBA5D599FB905E7"
+			rewards: [{
+				id: "396EB45F88747112"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "2915C9CDCEAC3D75"
+				item: "youkaishomecoming:cucumber"
+				type: "item"
+			}]
+			x: -8.5d
+			y: -1.5d
+		}
+		{
+			dependencies: [
+				"4EBA5D599FB905E7"
+				"5D974D6EAE158B26"
+			]
+			id: "1501D2141F2E26A4"
+			rewards: [{
+				id: "111E1FFDE744FC10"
+				type: "xp_levels"
+				xp_levels: 5
+			}]
+			tasks: [{
+				id: "7D721505CBE5751B"
+				title: "美味多汁"
+				type: "checkmark"
+			}]
+			x: -10.0d
+			y: -2.5d
+		}
+		{
+			id: "1C16EE0E636A4970"
+			rewards: [{
+				id: "0FB72BAF3B936729"
+				type: "xp_levels"
+				xp_levels: 10
+			}]
+			size: 3.0d
+			tasks: [
+				{
+					id: "12DA8D0C20C30CD2"
+					item: "youkaishomecoming:udumbara_flower"
+					type: "item"
+				}
+				{
+					id: "6F6A8D605F2187A7"
+					item: "youkaishomecoming:udumbara_seeds"
+					type: "item"
+				}
+			]
+			title: "昙花一现"
+			x: -16.5d
+			y: -4.5d
+		}
+		{
+			id: "44928089659D77B6"
+			tasks: [{
+				id: "4735A71C18912B12"
+				item: "youkaishomecoming:mandrake_root"
+				type: "item"
+			}]
+			x: -14.0d
+			y: -0.5d
+		}
+		{
+			id: "12C61F6C15D62099"
+			tasks: [{
+				id: "14FAF16E1CD92E32"
+				item: "youkaishomecoming:mandrake_flower"
+				type: "item"
+			}]
+			x: -13.0d
+			y: -0.5d
+		}
+		{
+			dependencies: [
+				"44928089659D77B6"
+				"12C61F6C15D62099"
+			]
+			id: "5D07D47A13B198FE"
+			tasks: [{
+				id: "6B1267F0AADD3569"
+				title: "不要用来做奇怪的事情！"
+				type: "checkmark"
+			}]
+			x: -13.5d
+			y: -3.0d
+		}
+	]
+	title: "妖怪们的归家作物收集包"
+}

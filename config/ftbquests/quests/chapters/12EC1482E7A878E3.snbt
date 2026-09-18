@@ -521,6 +521,44 @@
 			x: -3.0d
 			y: 0.0d
 		}
+		{
+			can_repeat: true
+			icon: {
+				Count: 1
+				id: "minecraft:enchanted_book"
+				tag: {
+					StoredEnchantments: [{
+						id: "arcadiandream:power_repair"
+						lvl: 1s
+					}]
+				}
+			}
+			id: "54A4DFDFEE1B421F"
+			rewards: [{
+				id: "54474F4EC3FAE958"
+				item: {
+					Count: 1
+					id: "minecraft:enchanted_book"
+					tag: {
+						StoredEnchantments: [{
+							id: "arcadiandream:power_repair"
+							lvl: 1s
+						}]
+					}
+				}
+				type: "item"
+			}]
+			subtitle: "有了它就可以通过擦弹恢复非符耐久度了"
+			tasks: [{
+				consume_items: true
+				id: "7EAAAABFDB11EA22"
+				item: "arcadiandream:extend_item"
+				type: "item"
+			}]
+			title: "非符专属附魔兑换"
+			x: 1.0d
+			y: -1.0d
+		}
 	]
 	title: "兑换"
 }

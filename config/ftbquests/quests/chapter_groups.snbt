@@ -1,3 +1,6 @@
 {
-	chapter_groups: [ ]
+	chapter_groups: [
+		{ id: "422DE4F74A070086", title: "自制弹幕篇" }
+		{ id: "3FB66A4B04967ECC", title: "农夫指南" }
+	]
 }

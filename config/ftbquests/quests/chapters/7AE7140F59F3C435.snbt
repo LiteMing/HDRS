@@ -1,0 +1,288 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "7AE7140F59F3C435"
+	group: "422DE4F74A070086"
+	icon: {
+		Count: 1
+		id: "arcadiandream:amulet_shot"
+		tag: {
+			Damage: 0
+			HideFlags: 64
+			cooldown: 5
+			density: 1
+			divergence: 0.0f
+			duration: 100
+			gravity: 0.0f
+			icy: 0b
+			pattern: "spread"
+			power: 1.0f
+			speed: 0.8f
+			time_orb_used: 0b
+		}
+	}
+	id: "7AE7140F59F3C435"
+	order_index: 0
+	quest_links: [ ]
+	quests: [
+		{
+			description: [
+				"不同的弹幕核心有不同的效果"
+				"&4长按左键可以蓄力弹幕发射出去&r"
+				"&4我掌握了弹幕的核心&r"
+			]
+			id: "4BF749C74CD21808"
+			rewards: [
+				{
+					id: "427B44EDC2377E86"
+					type: "xp"
+					xp: 100
+				}
+				{
+					exclude_from_claim_all: true
+					id: "68F5670017E419C3"
+					table_id: 3062807384595602649L
+					type: "loot"
+				}
+			]
+			tasks: [{
+				id: "537258A227C56B95"
+				item: "arcadiandream:circle_bullet_core"
+				type: "item"
+			}]
+			title: "一切的开始"
+			x: -5.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["4BF749C74CD21808"]
+			description: ["在铁砧上用信仰和弹幕核心合成"]
+			id: "45E3C33C7410B60C"
+			rewards: [{
+				id: "447921FE9E975FE7"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [
+				{
+					id: "1E46C680EA59D140"
+					item: "minecraft:anvil"
+					type: "item"
+				}
+				{
+					id: "5D73973D82376448"
+					item: "arcadiandream:faith_item"
+					type: "item"
+				}
+			]
+			title: "弹幕的合成"
+			x: -2.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["45E3C33C7410B60C"]
+			description: ["在弹幕工作台这边可以把弹幕升级成高级弹幕"]
+			id: "40A7EB32AF5ACB43"
+			rewards: [{
+				id: "4D1703B426CD1641"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "43816380908F4682"
+				item: "arcadiandream:danmaku_crafting_table"
+				type: "item"
+			}]
+			x: 1.0d
+			y: 1.0d
+		}
+		{
+			dependencies: ["40A7EB32AF5ACB43"]
+			description: [
+				"需要充能才能使用"
+				"可以改变弹幕的发射样式"
+			]
+			id: "7698DDFC4DDAC8F9"
+			rewards: [{
+				id: "13EC9A8E39B19960"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [
+				{
+					id: "744C57883C5A7A57"
+					item: "arcadiandream:spread_pattern"
+					type: "item"
+				}
+				{
+					id: "6BECB1C075DE8F7C"
+					item: "arcadiandream:ray_pattern"
+					type: "item"
+				}
+				{
+					id: "115266C9122729DD"
+					item: "arcadiandream:ring_pattern"
+					type: "item"
+				}
+				{
+					id: "7FC7FB920BA41385"
+					item: "arcadiandream:arc_pattern"
+					type: "item"
+				}
+				{
+					id: "5726BA749802DAB8"
+					item: "arcadiandream:double_pattern"
+					type: "item"
+				}
+				{
+					id: "7EF2E6892ABA5D73"
+					item: "arcadiandream:triple_pattern"
+					type: "item"
+				}
+			]
+			x: 0.0d
+			y: -1.0d
+		}
+		{
+			dependencies: ["40A7EB32AF5ACB43"]
+			description: [
+				"减0.05的间隔和加0.05秒的冷却"
+				"有上限"
+			]
+			id: "3EF5F1531CD9C8B0"
+			rewards: [{
+				id: "37A5DC438DA751B6"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "6F7057F8D19A3912"
+				item: "arcadiandream:big_power_item"
+				type: "item"
+			}]
+			x: 2.0d
+			y: -1.0d
+		}
+		{
+			dependencies: ["40A7EB32AF5ACB43"]
+			description: [
+				"随机增加基础属性"
+				"弹幕数量 弹幕冷却 弹幕间隔 弹幕伤害 弹幕耐久"
+			]
+			id: "0C7AA8592052128C"
+			rewards: [{
+				id: "6077523C45F38F29"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [
+				{
+					id: "3D487148022F62E4"
+					item: "arcadiandream:max_point_item"
+					type: "item"
+				}
+				{
+					id: "52967F5622301E9A"
+					item: "arcadiandream:bomb_item"
+					type: "item"
+				}
+				{
+					id: "6644F5920F5588A6"
+					item: "arcadiandream:extend_item"
+					type: "item"
+				}
+			]
+			x: 1.0d
+			y: -2.5d
+		}
+		{
+			dependencies: ["40A7EB32AF5ACB43"]
+			description: [
+				"原版的各种染料都可以用"
+				"只能改变弹幕颜色没有什么加成"
+			]
+			id: "1DF39D599B6AEA6B"
+			rewards: [{
+				id: "57897D62A2B3FD50"
+				item: "minecraft:end_rod"
+				type: "item"
+			}]
+			tasks: [{
+				consume_items: true
+				id: "25DEA444ACC3B373"
+				item: "minecraft:red_dye"
+				type: "item"
+			}]
+			title: "染料"
+			x: 1.0d
+			y: 3.0d
+		}
+		{
+			dependencies: ["40A7EB32AF5ACB43"]
+			description: [
+				"在弹幕工作台那边可以回复弹幕耐久"
+				"也可以在铁砧那边制作基础弹幕"
+			]
+			id: "7B38E83B3C7A1FC7"
+			rewards: [{
+				id: "0B02ECF485CB6402"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "5E7016AFAA8CF55C"
+				item: "arcadiandream:faith_item"
+				type: "item"
+			}]
+			x: -0.5d
+			y: -2.5d
+		}
+		{
+			dependencies: ["40A7EB32AF5ACB43"]
+			id: "0F2D9D56193A6E5C"
+			rewards: [{
+				id: "4988A8626BF40E8C"
+				item: {
+					Count: 1
+					id: "minecraft:enchanted_book"
+					tag: {
+						StoredEnchantments: [{
+							id: "minecraft:unbreaking"
+							lvl: 3s
+						}]
+					}
+				}
+				type: "item"
+			}]
+			tasks: [{
+				id: "00C85A43468382B9"
+				type: "checkmark"
+			}]
+			title: "制作的弹幕是可以附魔的"
+			x: 2.5d
+			y: 3.0d
+		}
+		{
+			description: [
+				"整合包里是分为2种不同的弹幕"
+				"一种是妖怪的归家弹幕"
+				"一种是幻想乡的弹幕"
+				"弹幕工作台只能修改幻想乡的弹幕"
+			]
+			id: "3CB836841128BA9E"
+			rewards: [{
+				id: "6906BE4FFE19E88A"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "3FA9B7BD8B2A761B"
+				title: "弹幕"
+				type: "checkmark"
+			}]
+			x: -7.0d
+			y: 1.0d
+		}
+	]
+	title: "自制弹幕"
+}

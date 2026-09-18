@@ -1,0 +1,414 @@
+{
+	default_hide_dependency_lines: false
+	default_quest_shape: ""
+	filename: "385F4D884307FC81"
+	group: ""
+	icon: "arcadiandream:big_power_item"
+	id: "385F4D884307FC81"
+	order_index: 9
+	quest_links: [ ]
+	quests: [
+		{
+			description: [
+				"打树叶可以获得桃子"
+				"吃桃子可以获得抗性提升效果"
+			]
+			id: "64171E7DABA8E7DF"
+			rewards: [
+				{
+					id: "01B17BCB3A669463"
+					type: "xp"
+					xp: 100
+				}
+				{
+					id: "412F1DA41EDEEB10"
+					item: "arcadiandream:heavenly_peach"
+					type: "item"
+				}
+			]
+			tasks: [{
+				id: "6E7299371E70683F"
+				item: {
+					Count: 1
+					id: "arcadiandream:hisou_sword"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: -3.0d
+			y: -5.5d
+		}
+		{
+			id: "43CB7E88A9C9DD15"
+			rewards: [{
+				id: "32A3A175D1A0FEB8"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "7C6E75BE0E9BD926"
+				item: {
+					Count: 1
+					id: "arcadiandream:icicle_sword"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: -3.0d
+			y: -8.5d
+		}
+		{
+			description: [
+				"某位偷懒死神遗留的镰刀"
+				"使用后可以把远处的生物拉过来"
+			]
+			id: "79DAEE5B4362FE5B"
+			rewards: [{
+				id: "506F9EE88ACED33D"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "24AB8D0821849207"
+				item: {
+					Count: 1
+					id: "arcadiandream:death_scythe"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 0.0d
+			y: -8.5d
+		}
+		{
+			description: [
+				"注水葫芦"
+				"使用后获得力量和反胃效果"
+			]
+			id: "2BA17A90AC217C0B"
+			rewards: [{
+				id: "1FB26F1A04F48398"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "751503152A70741B"
+				item: "arcadiandream:ibuki_gourd"
+				type: "item"
+			}]
+			x: 0.0d
+			y: -5.5d
+		}
+		{
+			description: [
+				"弹幕战必备道具"
+				"可以消除弹幕"
+				"努力取得高分吧"
+			]
+			id: "7E9C7CFAA9947967"
+			rewards: [
+				{
+					id: "27958FA25DC43E22"
+					type: "xp"
+					xp: 100
+				}
+				{
+					exclude_from_claim_all: true
+					id: "202D1FFCBDAD1C4A"
+					table_id: 7305569506233630107L
+					type: "choice"
+				}
+			]
+			tasks: [{
+				id: "6034752F412C3DD0"
+				item: "exposure:camera"
+				type: "item"
+			}]
+			x: 2.5d
+			y: -8.5d
+		}
+		{
+			dependencies: ["7E9C7CFAA9947967"]
+			description: [
+				"拍摄完的胶片记得用水瓶合成"
+				"在暗房上面放萤石可以观察拍摄的照片"
+			]
+			id: "1B54833497211768"
+			rewards: [{
+				id: "61174838011D680C"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [
+				{
+					id: "7C94733AB7EA1E0B"
+					item: "exposure:lightroom"
+					type: "item"
+				}
+				{
+					id: "3BC721688C0B7822"
+					item: "minecraft:glowstone"
+					type: "item"
+				}
+			]
+			x: 2.5d
+			y: -10.5d
+		}
+		{
+			dependencies: ["7E9C7CFAA9947967"]
+			description: [
+				"可以把本地的照片拍进游戏里"
+				"记得把照片放进特定的文件夹里"
+				"具体可以去看MC百科"
+			]
+			id: "243B01F2CE5F60BE"
+			rewards: [{
+				id: "6D95D7C5425B8A56"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "09FBAC01B021CF11"
+				item: "exposure:interplanar_projector"
+				type: "item"
+			}]
+			x: 4.0d
+			y: -10.0d
+		}
+		{
+			description: [
+				"击杀生物可以叠加攻击力还有攻速"
+				"什么杀人书"
+				"兔兔也不是好惹"
+			]
+			id: "0FD69379B778DBF8"
+			rewards: [{
+				id: "2C1998EFA526D27A"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "661F38822CF4EBEA"
+				item: {
+					Count: 1
+					id: "arcadiandream:mochi_mallet"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 2.5d
+			y: -5.5d
+		}
+		{
+			description: [
+				"使用后获得不死不灭效果"
+				"（无敌加无法攻击拿来跑路不错）"
+			]
+			id: "2FB0D264EFC19058"
+			rewards: [{
+				id: "6628CE93D59C5824"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "01A5CB3E9ABE99B5"
+				item: "arcadiandream:ghastly_lantern"
+				type: "item"
+			}]
+			x: 5.0d
+			y: -8.5d
+		}
+		{
+			description: [
+				"某邪仙用来闯空门的道具"
+				"可以穿过2格高的方块"
+				"有距离限制"
+			]
+			id: "0F37D7AE377D0AC4"
+			rewards: [{
+				id: "4F1666B1F52F0928"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "3D2AECB0FAB8B60E"
+				item: {
+					Count: 1
+					id: "arcadiandream:wall_passing_chisel"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 5.0d
+			y: -5.5d
+		}
+		{
+			description: ["使用后获得生命回复效果"]
+			id: "6FA040E60E2B3EF0"
+			rewards: [{
+				id: "699CEDEB933C5715"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "56399B217289443D"
+				item: "arcadiandream:healing_charm"
+				type: "item"
+			}]
+			x: 7.5d
+			y: -8.5d
+		}
+		{
+			description: ["可以变大变高"]
+			id: "5159990336DA97F6"
+			rewards: [{
+				id: "553A3577BC532E1F"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "4C3FB572195ED4E0"
+				item: {
+					Count: 1
+					id: "arcadiandream:miracle_mallet"
+					tag: {
+						Damage: 0
+					}
+				}
+				type: "item"
+			}]
+			x: 7.5d
+			y: -5.5d
+		}
+		{
+			description: [
+				"这饭团有力气"
+				"吃了在弹幕战满火力"
+			]
+			id: "0210DE49A9F43550"
+			rewards: [{
+				id: "0BEB6FE999158BA6"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "6B1910E5F0378B61"
+				item: "arcadiandream:dai_tengu_rice"
+				type: "item"
+			}]
+			x: 9.5d
+			y: -8.5d
+		}
+		{
+			description: [
+				"钢琴给你速度"
+				"小号给你急迫"
+				"提琴给你抗性4"
+			]
+			id: "47479B33EC743D32"
+			rewards: [{
+				id: "4F2540F5C411ED4C"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [
+				{
+					id: "095E600C6D39CC74"
+					item: "arcadiandream:poltergeist_keyboard"
+					type: "item"
+				}
+				{
+					id: "58D8AC2BAD7A44A5"
+					item: "arcadiandream:poltergeist_violin"
+					type: "item"
+				}
+				{
+					id: "50E755B74BF00024"
+					item: "arcadiandream:poltergeist_trumpet"
+					type: "item"
+				}
+			]
+			title: "骚灵因为没钱把本体抵债"
+			x: 9.5d
+			y: -5.5d
+		}
+		{
+			description: [
+				"可以召唤三小只来帮忙作战"
+				"（吉祥物）"
+			]
+			id: "7BC979357E8ABBCF"
+			rewards: [{
+				id: "7D0AFAD6EB24B87C"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [
+				{
+					id: "341A1BCB203B77F4"
+					item: "arcadiandream:moonlight_moonstone"
+					type: "item"
+				}
+				{
+					id: "2E9ED846D8F5D6DD"
+					item: "arcadiandream:sunlight_ruby"
+					type: "item"
+				}
+				{
+					id: "67E11CFC15A1418E"
+					item: "arcadiandream:starlight_sapphire"
+					type: "item"
+				}
+			]
+			title: "调皮捣蛋的三月精"
+			x: -3.0d
+			y: -3.0d
+		}
+		{
+			description: ["可以吃的蜂蜡"]
+			id: "242E1A0DB7024619"
+			rewards: [{
+				id: "0773824F801C8789"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "2BCD4FF076B7C697"
+				item: "arcadiandream:citrus_nectar"
+				type: "item"
+			}]
+			x: 0.0d
+			y: -3.0d
+		}
+		{
+			description: [
+				"生物催化级可以让小动物快速变大"
+				"&0什么黑心工厂&r"
+			]
+			id: "17BFFC83A0FBA8F0"
+			rewards: [{
+				id: "691884C4E6A15C25"
+				type: "xp"
+				xp: 100
+			}]
+			tasks: [{
+				id: "1B04A010CAAB98F2"
+				item: "arcadiandream:life_bamboo"
+				type: "item"
+			}]
+			x: 2.5d
+			y: -3.0d
+		}
+	]
+	title: "实用道具"
+}

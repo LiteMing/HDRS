@@ -225,7 +225,6 @@
 		{
 			dependencies: ["08A0395AD5F8ADFE"]
 			id: "2576DC3965EDB396"
-			subtitle: "在获取妖怪化效果后才能使用(祭坛合成障碍民之恐惧饰品才能吃怪肉获得妖怪化)"
 			tasks: [{
 				id: "69603899378F6F3B"
 				item: "kubejs:dreamworld_key"
