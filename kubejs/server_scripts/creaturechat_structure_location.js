@@ -79,6 +79,8 @@
     var HOME_SUB_LABEL = '归家点';
     var DINING_LOCATION_NAME = '博丽神社/餐桌';
     var LEGACY_DINING_LOCATION_NAME = '饭桌';
+    var BEDROOM_LOCATION_NAME = '博丽神社/卧室';
+    var DONATION_LOCATION_NAME = '博丽神社/赛钱箱';
     var SHRINE_STRUCTURE_ID = 'youkaishomecoming:hakurei_shrine';
     var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
     // Dining discovery is deliberately local.  The shrine's full structure
@@ -106,8 +108,12 @@
     var floorCache = {};
     // bounded scan key -> { x, y, z, blockId, kind }
     var diningCache = {};
+    var bedroomCache = {};
+    var donationCache = {};
     // npc UUID -> structure-instance key already written to the public place facade
     var diningRecordedByNpc = {};
+    var bedroomRecordedByNpc = {};
+    var donationRecordedByNpc = {};
     // npc UUID -> the current shrine instance whose nearby blocks were scanned
     var diningStructureScanByNpc = {};
     // npc UUID -> true after the one-time wider initial scan
@@ -422,7 +428,7 @@
         return candidates[0];
     }
 
-    function ensureReimuDiningLocation(entity, id, dimension, center, radius, scanKey) {
+    function ensureReimuKeyLocations(entity, id, dimension, center, radius, scanKey) {
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         var dining = findDiningLocation(entity.level, dimension, center, radius, scanKey);
         if (dining === null) return;
@@ -458,6 +464,167 @@
                 + ' at ' + dining.x + ',' + dining.y + ',' + dining.z);
         }
     }
+    function bedroomBlockKind(blockId) {
+        var id = String(blockId || '').toLowerCase();
+        if (id.indexOf('_bed') >= 0 || id === 'minecraft:bed') return 'bed';
+        if (id.indexOf('tatami') >= 0) return 'tatami';
+        return '';
+    }
+
+    function donationBlockKind(blockId) {
+        var id = String(blockId || '').toLowerCase();
+        if (id === 'youkaishomecoming:donation_box' || id.indexOf('donation_box') >= 0) return 'donation_box';
+        return '';
+    }
+
+    function findBedroomLocation(level, dimension, center, radius, scanKey) {
+        if (!level || !center) return null;
+        var r = Math.max(1, Math.floor(radius || DINING_SCAN_RADIUS_NEAR));
+        var vertical = Math.max(1, Math.floor(DINING_SCAN_VERTICAL));
+        var minX = Math.floor(center.x - r), maxX = Math.floor(center.x + r);
+        var minY = Math.floor(center.y - vertical), maxY = Math.floor(center.y + vertical);
+        var minZ = Math.floor(center.z - r), maxZ = Math.floor(center.z + r);
+        var key = dimension + '|' + SHRINE_STRUCTURE_ID + '|bedroom|' + String(scanKey || 'local')
+            + '|' + minX + ',' + minY + ',' + minZ + '|' + maxX + ',' + maxY + ',' + maxZ;
+        if (bedroomCache[key] !== undefined) return bedroomCache[key];
+
+        var candidates = [];
+        try {
+            for (var x = minX; x <= maxX; x++) {
+                for (var y = minY; y <= maxY; y++) {
+                    for (var z = minZ; z <= maxZ; z++) {
+                        if (typeof level.hasChunk === 'function'
+                                && !level.hasChunk(x >> 4, z >> 4)) continue;
+                        var block = level.getBlock(new BlockPos(x, y, z));
+                        var id = '';
+                        try { id = String(block.id || ''); } catch (ignoredId) {}
+                        var kind = bedroomBlockKind(id);
+                        if (kind === '') continue;
+                        candidates.push({ x: x, y: y, z: z, blockId: id, kind: kind });
+                    }
+                }
+            }
+        } catch (error) {
+            warnOnce('bedroom-scan-' + key, 'bedroom scan failed: ' + error);
+            bedroomCache[key] = null;
+            return null;
+        }
+
+        if (candidates.length === 0) {
+            bedroomCache[key] = null;
+            return null;
+        }
+        // Prefer true bed blocks first, then tatami
+        candidates.sort(function (a, b) {
+            if (a.kind === 'bed' && b.kind !== 'bed') return -1;
+            if (b.kind === 'bed' && a.kind !== 'bed') return 1;
+            var adx = a.x - center.x, adz = a.z - center.z;
+            var bdx = b.x - center.x, bdz = b.z - center.z;
+            return (adx * adx + adz * adz) - (bdx * bdx + bdz * bdz);
+        });
+        bedroomCache[key] = candidates[0];
+        log('found shrine bedroom furniture ' + candidates[0].blockId
+            + ' at ' + candidates[0].x + ',' + candidates[0].y + ',' + candidates[0].z);
+        return candidates[0];
+    }
+
+    function findDonationLocation(level, dimension, center, radius, scanKey) {
+        if (!level || !center) return null;
+        var r = Math.max(1, Math.floor(radius || DINING_SCAN_RADIUS_NEAR));
+        var vertical = Math.max(1, Math.floor(DINING_SCAN_VERTICAL));
+        var minX = Math.floor(center.x - r), maxX = Math.floor(center.x + r);
+        var minY = Math.floor(center.y - vertical), maxY = Math.floor(center.y + vertical);
+        var minZ = Math.floor(center.z - r), maxZ = Math.floor(center.z + r);
+        var key = dimension + '|' + SHRINE_STRUCTURE_ID + '|donation|' + String(scanKey || 'local')
+            + '|' + minX + ',' + minY + ',' + minZ + '|' + maxX + ',' + maxY + ',' + maxZ;
+        if (donationCache[key] !== undefined) return donationCache[key];
+
+        var candidates = [];
+        try {
+            for (var x = minX; x <= maxX; x++) {
+                for (var y = minY; y <= maxY; y++) {
+                    for (var z = minZ; z <= maxZ; z++) {
+                        if (typeof level.hasChunk === 'function'
+                                && !level.hasChunk(x >> 4, z >> 4)) continue;
+                        var block = level.getBlock(new BlockPos(x, y, z));
+                        var id = '';
+                        try { id = String(block.id || ''); } catch (ignoredId) {}
+                        var kind = donationBlockKind(id);
+                        if (kind === '') continue;
+                        candidates.push({ x: x, y: y, z: z, blockId: id, kind: kind });
+                    }
+                }
+            }
+        } catch (error) {
+            warnOnce('donation-scan-' + key, 'donation scan failed: ' + error);
+            donationCache[key] = null;
+            return null;
+        }
+
+        if (candidates.length === 0) {
+            donationCache[key] = null;
+            return null;
+        }
+        candidates.sort(function (a, b) {
+            var adx = a.x - center.x, adz = a.z - center.z;
+            var bdx = b.x - center.x, bdz = b.z - center.z;
+            return (adx * adx + adz * adz) - (bdx * bdx + bdz * bdz);
+        });
+        donationCache[key] = candidates[0];
+        log('found shrine donation box ' + candidates[0].blockId
+            + ' at ' + candidates[0].x + ',' + candidates[0].y + ',' + candidates[0].z);
+        return candidates[0];
+    }
+
+    function ensureReimuBedroomLocation(entity, id, dimension, center, radius, scanKey) {
+        if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
+        var bedroom = findBedroomLocation(entity.level, dimension, center, radius, scanKey);
+        if (bedroom === null) return;
+        var key = dimension + '|' + String(scanKey || 'local');
+        if (bedroomRecordedByNpc[id] === key) return;
+        try {
+            var existing = CreatureChatEvents.getLocation(id, BEDROOM_LOCATION_NAME);
+            if (existing !== null && existing !== undefined && existing.length >= 3) {
+                bedroomRecordedByNpc[id] = key;
+                return;
+            }
+        } catch (ignoredExisting) {}
+        if (CreatureChatEvents.rememberLocation(
+                id, BEDROOM_LOCATION_NAME, dimension, bedroom.x, bedroom.y, bedroom.z)) {
+            bedroomRecordedByNpc[id] = key;
+            log('registered ' + BEDROOM_LOCATION_NAME + ' for ' + id
+                + ' at ' + bedroom.x + ',' + bedroom.y + ',' + bedroom.z);
+        }
+    }
+
+    function ensureReimuDonationLocation(entity, id, dimension, center, radius, scanKey) {
+        if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
+        var donation = findDonationLocation(entity.level, dimension, center, radius, scanKey);
+        if (donation === null) return;
+        var key = dimension + '|' + String(scanKey || 'local');
+        if (donationRecordedByNpc[id] === key) return;
+        try {
+            var existing = CreatureChatEvents.getLocation(id, DONATION_LOCATION_NAME);
+            if (existing !== null && existing !== undefined && existing.length >= 3) {
+                donationRecordedByNpc[id] = key;
+                return;
+            }
+        } catch (ignoredExisting) {}
+        if (CreatureChatEvents.rememberLocation(
+                id, DONATION_LOCATION_NAME, dimension, donation.x, donation.y, donation.z)) {
+            donationRecordedByNpc[id] = key;
+            log('registered ' + DONATION_LOCATION_NAME + ' for ' + id
+                + ' at ' + donation.x + ',' + donation.y + ',' + donation.z);
+        }
+    }
+
+    function ensureReimuKeyLocations(entity, id, dimension, center, radius, scanKey) {
+        if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
+        ensureReimuKeyLocations(entity, id, dimension, center, radius, scanKey);
+        ensureReimuBedroomLocation(entity, id, dimension, center, radius, scanKey);
+        ensureReimuDonationLocation(entity, id, dimension, center, radius, scanKey);
+    }
+
 
     function entityId(entity) {
         try {
@@ -911,7 +1078,7 @@
         if (entityType(entity) !== REIMU_ENTITY_ID || diningInitialScanByNpc[id]) return;
         diningInitialScanByNpc[id] = true;
         var center = diningHomeCenter(entity, dimension);
-        ensureReimuDiningLocation(entity, id, dimension, center,
+        ensureReimuKeyLocations(entity, id, dimension, center,
             DINING_SCAN_RADIUS_WIDE, 'spawn|' + center.key);
         log('initial dining scan for ' + id + ' radius=' + DINING_SCAN_RADIUS_WIDE);
     }
@@ -922,7 +1089,7 @@
         if (windowKey === null || diningMealScanByNpc[id] === windowKey) return;
         diningMealScanByNpc[id] = windowKey;
         var center = diningHomeCenter(entity, dimension);
-        ensureReimuDiningLocation(entity, id, dimension, center,
+        ensureReimuKeyLocations(entity, id, dimension, center,
             DINING_SCAN_RADIUS_WIDE, 'meal|' + windowKey + '|' + center.key);
         log('meal-time dining scan for ' + id + ' window=' + windowKey
             + ' radius=' + DINING_SCAN_RADIUS_WIDE);
@@ -945,7 +1112,7 @@
                     || structureAnchorKey(previousInside.dimension, previousInside.anchor) !== structureKey;
                 if (enteringShrine && diningStructureScanByNpc[id] !== structureKey) {
                     diningStructureScanByNpc[id] = structureKey;
-                    ensureReimuDiningLocation(entity, id, dimension,
+                    ensureReimuKeyLocations(entity, id, dimension,
                         { x: entity.x, y: entity.y, z: entity.z },
                         DINING_SCAN_RADIUS_NEAR, 'inside|' + structureKey);
                     log('nearby dining scan for ' + id + ' radius=' + DINING_SCAN_RADIUS_NEAR);

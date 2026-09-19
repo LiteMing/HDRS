@@ -1,0 +1,358 @@
+// SPDX-FileCopyrightText: 2026 LiteMing
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// 专项脚本：博丽灵梦日常作息与微行为表现 (Reimu Daily Routine & Presentation)
+//
+// 核心日程时间轴 (Minecraft 0..24000 tick)：
+// 0 ~ 2000:   【早餐】（由 reimu_feed_quest.js 调度至 博丽神社/餐桌）
+// 3000 ~ 5000: 【早晨洒扫/巡查】前往 博丽神社/赛钱箱，播放【摇晃御币】Preset 进行门庭除尘与净化
+// 6000 ~ 8000: 【午餐】（由 reimu_feed_quest.js 调度至 博丽神社/餐桌）
+// 8000 ~ 12000:【下午闲暇/茶歇】自由漫步、缘侧品茶 (tea_action)
+// 12000 ~ 14000:【晚餐】（由 reimu_feed_quest.js 调度至 博丽神社/餐桌）
+// 14000 ~ 22000:【夜间卧室休养/就寝】前往 博丽神社/卧室，在床铺旁席地就座并播放【品茶休养】Preset
+// 22000 ~ 24000:【破晓苏醒】晨起伸懒腰，准备迎接新的一天
+//
+// 交互规则：
+// 1. 就寝被打扰：右键交互触发困倦哈欠与推辞对话；
+// 2. 就寝受击：惊醒起立，怒气反击；
+// 3. 寻路脱困：位移停滞检测（连续 6 秒无位移就地完成/切换）。
+
+(function () {
+    var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
+    var DEFAULT_REIMU_MODEL = 'touhou/reimu2.0.5.ysm';
+
+    var PRESET_WAVE_GOHEI = 'shake_the_ceremonial_wand';
+    var PRESET_DRINK_TEA = 'drink_tea_leisure';
+
+    var CHORE_START = 3000;
+    var CHORE_END = 5000;
+    var REST_START = 14000;
+    var REST_END = 22000;
+
+    var DONATION_LOCATION_NAME = '博丽神社/赛钱箱';
+    var BEDROOM_LOCATION_NAME = '博丽神社/卧室';
+    var HOME_LOCATION_NAME = '博丽神社/归家点';
+
+    var CHORE_BARKS = [
+        '（挥动御币驱散门前落叶与浮尘）……呼，今天早上的神社也很安定呢。虽然赛钱箱依然空空如也就是了……',
+        '趁着早上的好天气把门口打扫干净吧，说不定今天会有慷慨的参拜客上门呢。',
+        '神社周围的结界看起来一切正常，今天应该又是一个无所事事的平静日子吧。'
+    ];
+
+    var REST_BARKS = [
+        '（小口抿着温热的茶水，轻轻打了个哈欠）……好困。今天也平安结束了，喝完这口就吹灯歇息啦。',
+        '（揉了揉眼睛，坐在床边）夜深了呢，幻想乡也安静下来了……明天也要打起精神才行。',
+        '外面的妖怪们差不多也该消停了吧……哈啊，今天好累，准备睡了。'
+    ];
+
+    var SLEEPY_INTERACT_BARKS = [
+        '（揉了揉发涩的眼睛，打了个哈欠）……哈啊……大半夜的到底有什么事啊？要是塞钱箱的事……等明天天亮再说吧，困死了……',
+        '（抱着膝盖迷迷糊糊地抬起头）唔……别闹，明天还要早起打扫神社呢，快去睡觉啦……',
+        '（把脸埋进袖子里，含糊不清地嘟囔）呼……有什么异变等天亮了再来找我……现在谁也别想让我出门……'
+    ];
+
+    var WAKEUP_BARKS = [
+        '（揉了揉眼睛，伸了个大大的懒腰）呼啊……天亮了啊，新的一天又开始了。',
+        '（拍了拍红白巫女服站起身）哈啊……睡得真香。今天也去看看塞钱箱有没有进账吧。'
+    ];
+
+    var ANGRY_WAKEUP_BARKS = [
+        '（猛地惊醒，眼神核善）大半夜搞突然袭击……你是嫌最近幻想乡太和平了，想尝尝梦想封印的滋味吗？！',
+        '（一把抄起御币，怒目而视）趁人睡觉的时候动手，胆子不小嘛！今天不好好教训你一下我就不是博丽巫女！'
+    ];
+
+    var routineState = {};
+    var currentServer = null;
+    var lastInteractBarkTick = {};
+
+    ServerEvents.loaded(function (event) {
+        currentServer = event.server;
+    });
+
+    function log(msg) {
+        console.info('[cchat-reimu-routine] ' + msg);
+    }
+
+    function getServer() {
+        if (currentServer) return currentServer;
+        if (typeof Utils !== 'undefined' && Utils.server) return Utils.server;
+        return null;
+    }
+
+    function isReimu(entity) {
+        if (!entity || !entity.isLiving()) return false;
+        try {
+            return String(entity.type) === REIMU_ENTITY_ID;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function broadcastSay(entity, message) {
+        try {
+            if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.publishMessage) {
+                CreatureChatEvents.publishMessage(String(entity.uuid), message);
+                return;
+            }
+        } catch (e) {}
+        try {
+            var PublishHelper = Java.loadClass('com.owlmaddie.chat.EntityChatPublishHelper');
+            if (PublishHelper) {
+                PublishHelper.broadcastSpeech(entity, message);
+                return;
+            }
+        } catch (e) {}
+    }
+
+    function playSound(entity, soundId, pitch) {
+        try {
+            if (entity && entity.level && typeof entity.level.playSound === 'function') {
+                entity.level.playSound(null, entity.x, entity.y, entity.z, soundId, 'players', 1.0, pitch || 1.0);
+            }
+        } catch (e) {}
+    }
+
+    function applyYsmPreset(entity, presetId) {
+        try {
+            if (typeof YHModel === 'undefined' || !YHModel.supports(entity)) return;
+            var model = '';
+            if (typeof entity.currentYsmModel === 'function') {
+                model = String(entity.currentYsmModel()).trim();
+            }
+            if (!model && typeof entity.getYsmModelOverride === 'function') {
+                model = String(entity.getYsmModelOverride()).trim();
+            }
+            if (!model) model = DEFAULT_REIMU_MODEL;
+            YHModel.applyPreset(entity, model, presetId);
+        } catch (e) {
+            log('applyYsmPreset failed: ' + e);
+        }
+    }
+
+    function stopYsmPreset(entity) {
+        try {
+            if (typeof YHModel !== 'undefined' && YHModel.supports(entity)) {
+                YHModel.stop(entity);
+            }
+        } catch (e) {}
+    }
+
+    function sitDown(entity) {
+        try {
+            if (global.cchatSeatBridge && typeof global.cchatSeatBridge.sitOnGround === 'function') {
+                return global.cchatSeatBridge.sitOnGround(entity);
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function standUp(entity) {
+        try {
+            if (global.cchatSeatBridge && typeof global.cchatSeatBridge.standUp === 'function') {
+                return global.cchatSeatBridge.standUp(entity);
+            }
+        } catch (e) {}
+        try {
+            if (entity.isPassenger()) entity.stopRiding();
+        } catch (e) {}
+        return false;
+    }
+
+    function getTargetLocation(id, preferredName) {
+        try {
+            if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.getLocation) {
+                var loc = CreatureChatEvents.getLocation(id, preferredName);
+                if (loc && loc.length >= 3) return { x: loc[0], y: loc[1], z: loc[2] };
+                var home = CreatureChatEvents.getLocation(id, HOME_LOCATION_NAME);
+                if (home && home.length >= 3) return { x: home[0], y: home[1], z: home[2] };
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function randomPick(arr) {
+        return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function checkStuck(state, currentTick, entity) {
+        if (!state.stuckCheckTick) {
+            state.stuckCheckTick = currentTick;
+            state.lastCheckX = entity.x;
+            state.lastCheckZ = entity.z;
+            state.stuckCount = 0;
+            return false;
+        }
+        if (currentTick - state.stuckCheckTick >= 40) {
+            var dx = entity.x - state.lastCheckX;
+            var dz = entity.z - state.lastCheckZ;
+            var distSq = dx * dx + dz * dz;
+            state.lastCheckX = entity.x;
+            state.lastCheckZ = entity.z;
+            state.stuckCheckTick = currentTick;
+            if (distSq < 0.04) {
+                state.stuckCount = (state.stuckCount || 0) + 1;
+                if (state.stuckCount >= 3) {
+                    return true;
+                }
+            } else {
+                state.stuckCount = 0;
+            }
+        }
+        return false;
+    }
+
+    // 周期调度主循环（每 20 ticks = 1 秒）
+    ServerEvents.tick(function (event) {
+        var server = event.server;
+        if (!server || server.tickCount % 20 !== 0) return;
+        var currentTick = server.tickCount;
+
+        for (var level of server.getAllLevels()) {
+            var time = level.dayTime();
+            var localTime = time % 24000;
+            var dayKey = Math.floor(time / 24000);
+
+            for (var entity of level.getEntities()) {
+                if (!isReimu(entity)) continue;
+                var id = String(entity.uuid);
+                var state = routineState[id];
+                if (!state) {
+                    state = { phase: 'idle', lastDay: dayKey, choreDoneDay: -1, restDoneDay: -1 };
+                    routineState[id] = state;
+                }
+
+                // 跨天重置
+                if (state.lastDay !== dayKey) {
+                    state.lastDay = dayKey;
+                }
+
+                // 1. 清晨洒扫巡查 (3000 ~ 5000)
+                if (localTime >= CHORE_START && localTime < CHORE_END) {
+                    if (state.choreDoneDay !== dayKey && state.phase === 'idle') {
+                        var target = getTargetLocation(id, DONATION_LOCATION_NAME);
+                        if (target) {
+                            state.phase = 'traveling_chore';
+                            state.target = target;
+                            state.travelDeadline = currentTick + 400; // 20秒超时
+                            state.stuckCheckTick = 0;
+                            state.stuckCount = 0;
+                            if (entity.navigation) entity.navigation.moveTo(target.x, target.y, target.z, 1.0);
+                            log('Reimu ' + id + ' heading to donation box for morning chore');
+                        }
+                    }
+                }
+
+                // 2. 清晨洒扫行进与执行
+                if (state.phase === 'traveling_chore') {
+                    var dx = entity.x - state.target.x;
+                    var dz = entity.z - state.target.z;
+                    var distSq = dx * dx + dz * dz;
+                    var isStuck = checkStuck(state, currentTick, entity);
+
+                    if (distSq <= 6.25 || currentTick >= state.travelDeadline || isStuck) {
+                        if (entity.navigation) entity.navigation.stop();
+                        state.phase = 'sweeping';
+                        state.sweepEndTick = currentTick + 200; // 洒扫 10 秒
+                        applyYsmPreset(entity, PRESET_WAVE_GOHEI);
+                        broadcastSay(entity, randomPick(CHORE_BARKS));
+                        playSound(entity, 'minecraft:item.bundle.drop_contents', 1.2);
+                        log('Reimu ' + id + ' began morning sweeping chore');
+                    }
+                } else if (state.phase === 'sweeping') {
+                    // 扫地微动作微调朝向
+                    if (currentTick % 40 === 0) {
+                        entity.yaw = (entity.yaw + 25.0) % 360.0;
+                    }
+                    if (currentTick >= state.sweepEndTick) {
+                        stopYsmPreset(entity);
+                        state.choreDoneDay = dayKey;
+                        state.phase = 'idle';
+                        log('Reimu ' + id + ' finished morning sweeping chore');
+                    }
+                }
+
+                // 3. 夜间就寝养神 (14000 ~ 22000)
+                if (localTime >= REST_START && localTime < REST_END) {
+                    if (state.restDoneDay !== dayKey && state.phase === 'idle') {
+                        var bedroom = getTargetLocation(id, BEDROOM_LOCATION_NAME);
+                        if (bedroom) {
+                            state.phase = 'traveling_rest';
+                            state.target = bedroom;
+                            state.travelDeadline = currentTick + 500;
+                            state.stuckCheckTick = 0;
+                            state.stuckCount = 0;
+                            if (entity.navigation) entity.navigation.moveTo(bedroom.x, bedroom.y, bedroom.z, 1.0);
+                            log('Reimu ' + id + ' heading to bedroom for night rest');
+                        }
+                    }
+                }
+
+                // 4. 夜间就寝行进与休养
+                if (state.phase === 'traveling_rest') {
+                    var bdx = entity.x - state.target.x;
+                    var bdz = entity.z - state.target.z;
+                    var bDistSq = bdx * bdx + bdz * bdz;
+                    var bStuck = checkStuck(state, currentTick, entity);
+
+                    if (bDistSq <= 6.25 || currentTick >= state.travelDeadline || bStuck) {
+                        if (entity.navigation) entity.navigation.stop();
+                        state.phase = 'resting';
+                        sitDown(entity);
+                        if (entity.tags) entity.tags.add('cchat_reimu_resting');
+                        applyYsmPreset(entity, PRESET_DRINK_TEA);
+                        broadcastSay(entity, randomPick(REST_BARKS));
+                        playSound(entity, 'minecraft:entity.generic.drink', 0.9);
+                        log('Reimu ' + id + ' settled down for night resting');
+                    }
+                } else if (state.phase === 'resting') {
+                    // 若天亮破晓，自然醒来
+                    if (localTime >= REST_END || localTime < 1000) {
+                        standUp(entity);
+                        if (entity.tags) entity.tags.remove('cchat_reimu_resting');
+                        stopYsmPreset(entity);
+                        state.restDoneDay = dayKey;
+                        state.phase = 'idle';
+                        broadcastSay(entity, randomPick(WAKEUP_BARKS));
+                        playSound(entity, 'minecraft:entity.player.breath', 1.0);
+                        log('Reimu ' + id + ' woke up at dawn');
+                    }
+                }
+            }
+        }
+    });
+
+    // 5. 交互规则：就寝期间右键搭话，困倦推辞
+    ItemEvents.entityInteracted(function (event) {
+        var target = event.target;
+        if (!isReimu(target)) return;
+        if (target.tags && target.tags.contains('cchat_reimu_resting')) {
+            var id = String(target.uuid);
+            var now = target.level.dayTime();
+            if (!lastInteractBarkTick[id] || Math.abs(now - lastInteractBarkTick[id]) >= 100) {
+                lastInteractBarkTick[id] = now;
+                broadcastSay(target, randomPick(SLEEPY_INTERACT_BARKS));
+                playSound(target, 'minecraft:entity.player.breath', 0.8);
+            }
+        }
+    });
+
+    // 6. 受击规则：就寝期间受击惊醒起立怒斥
+    EntityEvents.hurt(function (event) {
+        var victim = event.entity;
+        if (!isReimu(victim)) return;
+        if (victim.tags && victim.tags.contains('cchat_reimu_resting')) {
+            standUp(victim);
+            victim.tags.remove('cchat_reimu_resting');
+            stopYsmPreset(victim);
+            var id = String(victim.uuid);
+            if (routineState[id]) {
+                routineState[id].phase = 'idle';
+            }
+            broadcastSay(victim, randomPick(ANGRY_WAKEUP_BARKS));
+            playSound(victim, 'minecraft:entity.lightning_bolt.thunder', 0.8);
+            log('Reimu ' + id + ' was rudely awakened by damage!');
+        }
+    });
+
+    log('loaded; Reimu daily routine registered.');
+})();
