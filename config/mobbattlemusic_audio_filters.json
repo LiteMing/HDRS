@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "preset_version": 1,
+  "preset_version": 2,
   "filters": [
     {
       "id": "mobbattlemusic:underwater_low_pass",
@@ -12,6 +12,8 @@
       "gain_db": 0.0,
       "bit_depth": 12,
       "sample_rate_hz": 22050,
+      "pitch_semitones": 0.0,
+      "transition_ms": 20,
       "conditions": [
         {
           "type": "mobbattlemusic:underwater",
@@ -30,6 +32,8 @@
       "gain_db": 0.0,
       "bit_depth": 12,
       "sample_rate_hz": 22050,
+      "pitch_semitones": 0.0,
+      "transition_ms": 20,
       "conditions": [
         {
           "type": "mobbattlemusic:dimension",
@@ -48,6 +52,8 @@
       "gain_db": 0.0,
       "bit_depth": 12,
       "sample_rate_hz": 11000,
+      "pitch_semitones": 0.0,
+      "transition_ms": 20,
       "conditions": [
         {
           "type": "mobbattlemusic:dimension",

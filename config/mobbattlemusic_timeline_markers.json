@@ -4,14 +4,6 @@
       {
         "time_ms": 0,
         "event": "mobbattlemusic:marker"
-      },
-      {
-        "time_ms": 0,
-        "event": "mobbattlemusic:marker"
-      },
-      {
-        "time_ms": 0,
-        "event": "mobbattlemusic:marker"
       }
     ]
   },
@@ -48,6 +40,60 @@
       {
         "time_ms": 98761,
         "event": "mobbattlemusic:marker"
+      }
+    ],
+    "#0": [
+      {
+        "time_ms": 1263,
+        "event": "filter:enable/underwater_low_pass"
+      }
+    ],
+    "https://music.163.com/song?id=1444170106": [
+      {
+        "time_ms": 820,
+        "event": "mobbattlemusic:marker1"
+      },
+      {
+        "time_ms": 25411,
+        "event": "mobbattlemusic:marker"
+      },
+      {
+        "time_ms": 36801,
+        "event": "mobbattlemusic:marker"
+      },
+      {
+        "time_ms": 49351,
+        "event": "mobbattlemusic:marker"
+      },
+      {
+        "time_ms": 62161,
+        "event": "mobbattlemusic:marker"
+      },
+      {
+        "time_ms": 73211,
+        "event": "mobbattlemusic:marker"
+      },
+      {
+        "time_ms": 84011,
+        "event": "mobbattlemusic:marker"
+      },
+      {
+        "time_ms": 98761,
+        "event": "mobbattlemusic:marker"
+      }
+    ],
+    "https://music.163.com/song?id=3386777132": [
+      {
+        "time_ms": 1263,
+        "event": "filter:enable/underwater_low_pass"
+      }
+    ]
+  },
+  "mobbattlemusic:server/ambient/entity_type/minecraft/giant": {
+    "https://music.163.com/song?id=1915651757": [
+      {
+        "time_ms": 4578,
+        "event": "filter:enable/underwater_low_pass"
       }
     ]
   }
