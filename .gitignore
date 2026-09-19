@@ -175,3 +175,7 @@ shaderpacks/*.zip
 
 # 头像候选方案临时预览目录
 avatar_previews/
+
+# 临时解压类目录
+/com/
+/dev/
