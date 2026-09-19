@@ -1303,6 +1303,7 @@
             let inv = null;
             if (typeof be.getInventory === 'function') inv = be.getInventory();
             if (inv) {
+                // 1. 检查 Slot 8 (OUTPUT_SLOT，已完成盛装的产物槽)
                 let outStack = inv.getStackInSlot(8);
                 if (outStack && !outStack.isEmpty()) {
                     let extracted = inv.extractItem(8, 64, false);
@@ -1310,6 +1311,30 @@
                         extracted = outStack.copy();
                         inv.setStackInSlot(8, ItemStack.EMPTY);
                     }
+                    be.setChanged();
+                    level.sendBlockUpdated(pos, level.getBlockState(pos), level.getBlockState(pos), 3);
+                    return extracted;
+                }
+
+                // 2. 检查 Slot 6 (MEAL_DISPLAY_SLOT，农夫乐事煮好的食物展示/暂存槽)
+                // 农夫乐事白米饭(cooked_rice)等配方在烹饪完毕后停留在 Slot 6 等待盛饭
+                let mealStack = inv.getStackInSlot(6);
+                if (mealStack && !mealStack.isEmpty()) {
+                    let extracted = mealStack.copy();
+                    inv.setStackInSlot(6, ItemStack.EMPTY);
+
+                    // 盛出米饭时，消耗 Slot 7 中的 1 个容器/碗 (若存在)
+                    let bowlStack = inv.getStackInSlot(7);
+                    if (bowlStack && !bowlStack.isEmpty()) {
+                        let bowlCount = bowlStack.getCount();
+                        if (bowlCount <= 1) {
+                            inv.setStackInSlot(7, ItemStack.EMPTY);
+                        } else {
+                            bowlStack.setCount(bowlCount - 1);
+                            inv.setStackInSlot(7, bowlStack);
+                        }
+                    }
+
                     be.setChanged();
                     level.sendBlockUpdated(pos, level.getBlockState(pos), level.getBlockState(pos), 3);
                     return extracted;
@@ -1643,8 +1668,9 @@
                         itemId,
                         count,
                         displayName,
+                        '',
                         '自己做的',
-                        ''
+                        Date.now()
                     );
                     pool.add(record);
                     GiftPoolManager.getInstance().save(server);
