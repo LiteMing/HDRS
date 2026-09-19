@@ -1347,16 +1347,26 @@
 
         mealSpeech(entity, '（揉了揉干瘪的肚子）神社仓库和塞钱箱又是空的……没办法，我先去厨房煮点米饭填饱肚子吧！', '准备做饭');
 
-        let targetX = pot.x;
+        try {
+            if (entity.tags) entity.tags.add('cchat_reimu_cooking');
+        } catch (e) {}
+
+        let targetX = pot.x + 0.5;
         let targetY = pot.y;
-        let targetZ = pot.z;
+        let targetZ = pot.z + 0.5;
         let nav = false;
-        if (PublishHelper && PublishHelper.gotoPosition) {
-            nav = PublishHelper.gotoPosition(id, targetX + 0.5, targetY, targetZ + 0.5, 1.0, 1.8);
+        try {
+            if (PublishHelper && PublishHelper.gotoPosition) {
+                nav = PublishHelper.gotoPosition(id, targetX, targetY, targetZ, 1.0, 1.5, 400);
+            }
+        } catch (e) {
+            console.warn('[ReimuFeed] gotoPosition error: ' + e);
         }
-        if (!nav && entity.navigation) {
-            entity.navigation.moveTo(targetX + 0.5, targetY, targetZ + 0.5, 1.0);
-        }
+        try {
+            if (!nav && entity.navigation) {
+                entity.navigation.moveTo(targetX, targetY, targetZ, 1.0);
+            }
+        } catch (e2) {}
         console.info('[ReimuFeed] 灵梦前往厨房烹饪 reimu=' + id + ' pot=' + targetX + ',' + targetY + ',' + targetZ);
     }
 
@@ -1465,9 +1475,12 @@
 
     function handleCookingCompromised(entity, state, server, currentTick) {
         let id = state.reimuUuid;
-        if (entity.tags && entity.tags.contains('cchat_waiting')) {
-            entity.tags.remove('cchat_waiting');
-        }
+        try {
+            if (entity.tags) {
+                entity.tags.remove('cchat_waiting');
+                entity.tags.remove('cchat_reimu_cooking');
+            }
+        } catch (e) {}
 
         let nearestPlayer = findNearestPlayer(entity.level, entity, 8.0);
         if (nearestPlayer) {
@@ -1529,9 +1542,14 @@
                 state.stuckCheckTick = currentTick;
             }
 
-            if (distSq <= 6.25 || currentTick >= state.travelDeadline || isStuck) {
-                if (entity.navigation) entity.navigation.stop();
-                if (entity.tags) entity.tags.add('cchat_waiting');
+            // 真正走到锅炉旁（距离 <= 2.2格），或超时但在近处（<= 2.6格）才开始做饭
+            let arrived = distSq <= 5.0 || ((currentTick >= state.travelDeadline || state.stuckCount >= 6) && distSq <= 7.0);
+
+            if (arrived) {
+                try {
+                    if (entity.navigation) entity.navigation.stop();
+                    if (entity.tags) entity.tags.add('cchat_waiting');
+                } catch (e) {}
                 state.phase = 'cooking_standstill';
                 state.cookStartTick = currentTick;
                 state.nextSimmerSoundTick = currentTick;
@@ -1548,17 +1566,33 @@
                 setupCookingPot(entity.level, pot);
                 state.potSetupDone = true;
 
-                mealSpeech(entity, '（挽起袖子系好围裙）好啦，淘米下锅，生火加水，马上就煮好啦！', '烹饪中');
+                mealSpeech(entity, '系上围裙，下锅加水，开始生火做饭！', '高兴');
                 try {
                     if (SoundEvents && SoundEvents.FLINTANDSTEEL_USE) {
                         entity.playSound(SoundEvents.FLINTANDSTEEL_USE, 0.8, 1.0);
                     }
                 } catch (e) {}
+            } else if (currentTick >= state.travelDeadline && distSq > 7.0) {
+                console.warn('[ReimuFeed] 无法到达厨房锅炉(distSq=' + distSq + ')，放弃做饭');
+                try { if (entity.tags) entity.tags.remove('cchat_reimu_cooking'); } catch (e) {}
+                delete reimuFeedTasks[id];
+                mealSpeech(entity, '厨房那边怎么过不去啊……算了，晚点再做吧。', '叹气');
+                return;
             }
         } else if (state.phase === 'cooking_standstill') {
-            if (entity.tags && !entity.tags.contains('cchat_waiting')) {
-                entity.tags.add('cchat_waiting');
-            }
+            try {
+                if (entity.tags && !entity.tags.contains('cchat_waiting')) {
+                    entity.tags.add('cchat_waiting');
+                }
+                if (entity.navigation) entity.navigation.stop();
+                let dm = entity.getDeltaMovement ? entity.getDeltaMovement() : null;
+                if (dm && (Math.abs(dm.x) > 0.01 || Math.abs(dm.z) > 0.01)) {
+                    entity.setDeltaMovement(0, dm.y, 0);
+                }
+                if (entity.lookControl) {
+                    entity.lookControl.setLookAt(pot.x + 0.5, pot.y + 0.5, pot.z + 0.5, 30.0, 30.0);
+                }
+            } catch (e) {}
 
             if (currentTick >= state.nextSimmerSoundTick) {
                 state.nextSimmerSoundTick = currentTick + 40;
@@ -1590,36 +1624,38 @@
 
     function finishCookingTask(entity, state, server, harvested, currentTick) {
         let id = state.reimuUuid;
-        if (entity.tags && entity.tags.contains('cchat_waiting')) {
-            entity.tags.remove('cchat_waiting');
-        }
-
-        let GiftPoolManager = null;
         try {
-            GiftPoolManager = Java.loadClass('com.owlmaddie.inventory.GiftPoolManager');
+            if (entity.tags) {
+                entity.tags.remove('cchat_waiting');
+                entity.tags.remove('cchat_reimu_cooking');
+            }
         } catch (e) {}
 
         let count = harvested ? harvested.getCount() : 1;
         let itemId = harvested ? stackItemId(harvested) : 'farmersdelight:cooked_rice';
         let displayName = (harvested && harvested.getHoverName) ? harvested.getHoverName().getString() : '米饭';
 
-        if (GiftPoolManager) {
+        if (GiftPoolManager && server) {
             try {
-                GiftPoolManager.getInstance().addGiftRecord(
-                    entity.uuid,
-                    itemId,
-                    count,
-                    displayName,
-                    '博丽灵梦',
-                    ''
-                );
-                console.info('[ReimuFeed] 灵梦亲手制作的【' + displayName + '】已收入背包礼物池');
+                let pool = GiftPoolManager.getInstance().getOrCreatePool(id);
+                if (pool && GiftRecordClass) {
+                    let record = new GiftRecordClass(
+                        itemId,
+                        count,
+                        displayName,
+                        '自己做的',
+                        ''
+                    );
+                    pool.add(record);
+                    GiftPoolManager.getInstance().save(server);
+                    console.info('[ReimuFeed] 已将烹饪产物“' + displayName + '”x' + count + '存入灵梦背包');
+                }
             } catch (e) {
-                console.error('[ReimuFeed] 收入背包失败: ' + e);
+                console.error('[ReimuFeed] 存入背包失败: ' + e);
             }
         }
 
-        mealSpeech(entity, '（揭开锅盖，白汽腾腾）哇~ 煮好啦！香喷喷的白米饭出锅咯！', '烹饪完成');
+        mealSpeech(entity, '好香啊，出锅啦~ 热腾腾的' + displayName + '！', '高兴');
         try {
             if (SoundEvents && SoundEvents.ITEM_PICKUP) {
                 entity.playSound(SoundEvents.ITEM_PICKUP, 0.8, 1.0);
@@ -1629,7 +1665,7 @@
         let savedWindow = state.window;
         delete reimuFeedTasks[id];
 
-        // 烹饪完成，立即无缝转入餐桌就餐
+        // 烹饪完成，物品已入包，无缝转入进餐状态机，去餐桌就餐！
         beginMeal(entity, server, savedWindow, currentTick + 10);
     }
 

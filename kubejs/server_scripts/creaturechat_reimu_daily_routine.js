@@ -535,7 +535,7 @@
 
                 // 5. 增强闲逛（填充工作与休息以外的闲暇时光）
                 // 仅在非扫地、非就寝、非进餐等待时执行
-                var isOccupied = (entity.tags && (entity.tags.contains('cchat_waiting') || entity.tags.contains('cchat_reimu_resting')));
+                var isOccupied = (entity.tags && (entity.tags.contains('cchat_waiting') || entity.tags.contains('cchat_reimu_resting') || entity.tags.contains('cchat_reimu_cooking')));
                 if (!isOccupied && (state.phase === 'idle' || state.phase === 'strolling')) {
                     var anchor = getTargetLocation(id, DONATION_LOCATION_NAME) ||
                                  getTargetLocation(id, BEDROOM_LOCATION_NAME) ||
