@@ -335,9 +335,28 @@
         log('Reimu ' + id + ' AI pathfinding configured (doors enabled, trapdoors blocked, smart stroll attached)');
     }
 
+    function getEntityYaw(entity) {
+        if (!entity) return 0;
+        try {
+            if (typeof entity.getYRot === 'function') return Number(entity.getYRot());
+            if (typeof entity.getYaw === 'function') return Number(entity.getYaw());
+            if (typeof entity.yRot !== 'undefined') return Number(entity.yRot);
+        } catch (e) {}
+        return 0;
+    }
+
+    function setEntityYaw(entity, yaw) {
+        if (!entity) return;
+        try {
+            if (typeof entity.setYRot === 'function') entity.setYRot(yaw);
+            if (typeof entity.setYHeadRot === 'function') entity.setYHeadRot(yaw);
+            entity.yRot = yaw;
+        } catch (e) {}
+    }
+
     function tryOpenFrontDoor(entity) {
         if (!entity || !entity.level) return;
-        var yawRad = -entity.yaw * (Math.PI / 180.0);
+        var yawRad = -getEntityYaw(entity) * (Math.PI / 180.0);
         var frontX = Math.floor(entity.x + Math.sin(yawRad) * 1.2);
         var frontY = Math.floor(entity.y);
         var frontZ = Math.floor(entity.z + Math.cos(yawRad) * 1.2);
@@ -472,7 +491,7 @@
                 } else if (state.phase === 'sweeping') {
                     // 扫地微动作微调朝向
                     if (currentTick % 40 === 0) {
-                        entity.yaw = (entity.yaw + 25.0) % 360.0;
+                        setEntityYaw(entity, (getEntityYaw(entity) + 25.0) % 360.0);
                     }
                     if (currentTick >= state.sweepEndTick) {
                         stopYsmPreset(entity);
@@ -570,7 +589,7 @@
                             }
                         } else if (currentTick % 60 === 0 && Math.random() < 0.3) {
                             // 站立间歇自然微调视角环视
-                            entity.yaw = (entity.yaw + (Math.random() * 60 - 30)) % 360.0;
+                            setEntityYaw(entity, (getEntityYaw(entity) + (Math.random() * 60 - 30)) % 360.0);
                         }
                     } else if (state.phase === 'strolling') {
                         tryOpenFrontDoor(entity);
@@ -627,4 +646,75 @@
     });
 
     log('loaded; Reimu daily routine registered.');
+    if (typeof global !== 'undefined') {
+        global.reimuRoutine = {
+            triggerSweep: function (entity, server) {
+                var id = entity.uuid.toString();
+                var state = ensureState(id);
+                var currentTick = server.tickCount;
+                var donation = getTargetLocation(id, DONATION_LOCATION_NAME) || getTargetLocation(id, HOME_LOCATION_NAME);
+                if (!donation) return { success: false, message: '未找到赛钱箱位置！' };
+                state.phase = 'traveling_chore';
+                state.target = donation;
+                state.travelDeadline = currentTick + 500;
+                state.stuckCheckTick = 0;
+                state.stuckCount = 0;
+                if (entity.navigation) entity.navigation.moveTo(donation.x, donation.y, donation.z, 1.0);
+                return { success: true, message: '已强制触发灵梦打扫日常！' };
+            },
+            triggerRest: function (entity, server) {
+                var id = entity.uuid.toString();
+                var state = ensureState(id);
+                var currentTick = server.tickCount;
+                var bedroom = getTargetLocation(id, BEDROOM_LOCATION_NAME);
+                if (!bedroom) return { success: false, message: '未找到寝室位置！' };
+                state.phase = 'traveling_rest';
+                state.target = bedroom;
+                state.travelDeadline = currentTick + 500;
+                state.stuckCheckTick = 0;
+                state.stuckCount = 0;
+                if (entity.navigation) entity.navigation.moveTo(bedroom.x, bedroom.y, bedroom.z, 1.0);
+                return { success: true, message: '已强制触发灵梦就寝休息！' };
+            },
+            triggerStroll: function (entity, server) {
+                var id = entity.uuid.toString();
+                var state = ensureState(id);
+                var currentTick = server.tickCount;
+                var anchor = getTargetLocation(id, DONATION_LOCATION_NAME) || getTargetLocation(id, HOME_LOCATION_NAME);
+                var floorY = anchor ? Math.round(anchor.y) : Math.round(entity.y);
+                var shrineX = anchor ? anchor.x : entity.x;
+                var shrineZ = anchor ? anchor.z : entity.z;
+                var target = findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ);
+                if (!target) return { success: false, message: '未找到合适闲逛目标点！' };
+                state.phase = 'strolling';
+                state.strollTarget = target;
+                state.strollDeadline = currentTick + 260;
+                state.stuckCheckTick = currentTick;
+                state.stuckCount = 0;
+                if (entity.navigation) entity.navigation.moveTo(target.x, target.y, target.z, 0.75);
+                return { success: true, message: '已强制触发灵梦智能闲逛到 (' + target.x + ', ' + target.y + ', ' + target.z + ')！' };
+            },
+            getStatus: function (entity) {
+                var id = entity.uuid.toString();
+                var state = reimuStates[id] || {};
+                return {
+                    phase: state.phase || 'idle',
+                    choreDoneDay: state.choreDoneDay,
+                    restDoneDay: state.restDoneDay,
+                    target: state.target,
+                    strollTarget: state.strollTarget
+                };
+            },
+            reset: function (entity) {
+                var id = entity.uuid.toString();
+                delete reimuStates[id];
+                if (entity.tags) {
+                    entity.tags.remove('cchat_reimu_resting');
+                }
+                standUp(entity);
+                stopYsmPreset(entity);
+                return { success: true, message: '已重置灵梦日常状态机！' };
+            }
+        };
+    }
 })();
