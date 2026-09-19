@@ -1636,13 +1636,13 @@
     function beginMeal(entity, server, window, currentTick) {
         let id = entityUuidString(entity);
         let selected = selectBestFoodFromPool(id, entity, server);
-        setMealMarker(entity, window.key);
         if (!selected) {
             let kitchen = readKitchenLocation(entity);
             if (kitchen) {
                 startCookingMeal(entity, server, window, kitchen, currentTick);
                 return;
             }
+            setMealMarker(entity, window.key);
             let quote = randomChoice(HUNGRY_EMPTY_QUOTES).replace('{meal}', window.window.label);
             mealSpeech(entity, quote, '肚子咕噜~');
             try {
@@ -1863,7 +1863,13 @@
                 }
 
                 let window = currentMealWindow(level);
-                if (!window || getMealMarker(entity) === window.key) continue;
+                if (!window) continue;
+                let marker = getMealMarker(entity);
+                if (marker === window.key && getFeedCD(entity) <= 0 && !reimuFeedTasks[id]) {
+                    setMealMarker(entity, '');
+                    marker = '';
+                }
+                if (marker === window.key) continue;
                 beginMeal(entity, server, window, currentTick);
             }
         }
