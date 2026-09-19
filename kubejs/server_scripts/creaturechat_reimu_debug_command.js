@@ -4,9 +4,9 @@
  * Provides in-game developer commands to inspect, force trigger, and reset Reimu state machines.
  *
  * Usage:
- *   /cchat debug reimu <action>
+ *   /cchat debug reimu <action> [uuid]
  *   /cchat debug reimu <uuid> <action>
- *   /reimudebug <action>
+ *   /reimudebug <action> [uuid]
  *   /reimudebug <uuid> <action>
  *
  * Supported Actions:
@@ -21,6 +21,17 @@
  */
 
 (function () {
+    const ACTION_SUGGESTIONS = [
+        'status',
+        'cook',
+        'meal',
+        'sweep',
+        'rest',
+        'stroll',
+        'stop',
+        'reset'
+    ];
+
     const KNOWN_ACTIONS = {
         'status': true, 'info': true,
         'cook': true, 'cooking': true,
@@ -46,6 +57,56 @@
                 source.sendSuccess(() => Component.literal(message), false);
             }
         } catch (e2) {}
+    }
+
+    function getNearbyReimuUuids(source) {
+        var list = [];
+        try {
+            var player = source.getPlayer ? source.getPlayer() : null;
+            var level = player ? player.level : (source.getLevel ? source.getLevel() : null);
+            if (!level) return list;
+            var entities = level.getEntities();
+            var size = (typeof entities.size === 'function') ? entities.size() : entities.length;
+            for (var i = 0; i < size; i++) {
+                var e = (typeof entities.get === 'function') ? entities.get(i) : entities[i];
+                if (!e) continue;
+                var typeStr = String(e.type || '');
+                if (typeStr.indexOf('shrine_maiden') !== -1 || typeStr.indexOf('reimu') !== -1) {
+                    list.push(e.uuid.toString());
+                }
+            }
+        } catch (e) {}
+        return list;
+    }
+
+    function suggestActions(ctx, builder) {
+        ACTION_SUGGESTIONS.forEach(function (a) {
+            builder.suggest(a);
+        });
+        return builder.buildFuture();
+    }
+
+    function suggestUuids(ctx, builder) {
+        try {
+            var uuids = getNearbyReimuUuids(ctx.getSource());
+            uuids.forEach(function (u) {
+                builder.suggest(u);
+            });
+        } catch (e) {}
+        return builder.buildFuture();
+    }
+
+    function suggestActionsAndUuids(ctx, builder) {
+        ACTION_SUGGESTIONS.forEach(function (a) {
+            builder.suggest(a);
+        });
+        try {
+            var uuids = getNearbyReimuUuids(ctx.getSource());
+            uuids.forEach(function (u) {
+                builder.suggest(u);
+            });
+        } catch (e) {}
+        return builder.buildFuture();
     }
 
     function findTargetReimu(source, targetUuid) {
@@ -110,6 +171,7 @@
 
         if (a1 && KNOWN_ACTIONS[a1]) {
             action = a1;
+            if (a2) targetUuid = a2;
         } else if (a1) {
             targetUuid = a1;
             if (a2 && KNOWN_ACTIONS[a2]) action = a2;
@@ -232,48 +294,72 @@
         return 1;
     }
 
+    function buildBranch(commands, args, event, rootNode) {
+        // 1. Literal branches for each action: /cmd <action> [uuid]
+        ACTION_SUGGESTIONS.forEach(function (act) {
+            rootNode.then(
+                commands.literal(act)
+                    .executes(function (ctx) {
+                        return executeDebug(ctx, act, null);
+                    })
+                    .then(
+                        commands.argument('uuid', args.STRING.create(event))
+                            .suggests(function (ctx, builder) {
+                                return suggestUuids(ctx, builder);
+                            })
+                            .executes(function (ctx) {
+                                return executeDebug(ctx, act, ctx.getArgument('uuid', java.lang.String));
+                            })
+                    )
+            );
+        });
+
+        // 2. Generic argument branches: /cmd <arg1> [arg2]
+        rootNode.then(
+            commands.argument('arg1', args.STRING.create(event))
+                .suggests(function (ctx, builder) {
+                    return suggestActionsAndUuids(ctx, builder);
+                })
+                .executes(function (ctx) {
+                    return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), null);
+                })
+                .then(
+                    commands.argument('arg2', args.STRING.create(event))
+                        .suggests(function (ctx, builder) {
+                            return suggestActions(ctx, builder);
+                        })
+                        .executes(function (ctx) {
+                            return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), ctx.getArgument('arg2', java.lang.String));
+                        })
+                )
+        );
+    }
+
     ServerEvents.commandRegistry(function (event) {
         var commands = event.getCommands();
         var args = event.getArguments();
 
-        // 1. /cchat debug reimu [arg1] [arg2]
+        // 1. /cchat debug reimu ...
+        var reimuNode = commands.literal('reimu')
+            .executes(function (ctx) {
+                return executeDebug(ctx, null, null);
+            });
+        buildBranch(commands, args, event, reimuNode);
+
         event.register(
             commands.literal('cchat')
                 .then(commands.literal('debug')
-                    .then(commands.literal('reimu')
-                        .executes(function (ctx) {
-                            return executeDebug(ctx, null, null);
-                        })
-                        .then(commands.argument('arg1', args.STRING.create(event))
-                            .executes(function (ctx) {
-                                return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), null);
-                            })
-                            .then(commands.argument('arg2', args.STRING.create(event))
-                                .executes(function (ctx) {
-                                    return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), ctx.getArgument('arg2', java.lang.String));
-                                })
-                            )
-                        )
-                    )
+                    .then(reimuNode)
                 )
         );
 
-        // 2. /reimudebug [arg1] [arg2] (快捷别名指令)
-        event.register(
-            commands.literal('reimudebug')
-                .executes(function (ctx) {
-                    return executeDebug(ctx, null, null);
-                })
-                .then(commands.argument('arg1', args.STRING.create(event))
-                    .executes(function (ctx) {
-                        return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), null);
-                    })
-                    .then(commands.argument('arg2', args.STRING.create(event))
-                        .executes(function (ctx) {
-                            return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), ctx.getArgument('arg2', java.lang.String));
-                        })
-                    )
-                )
-        );
+        // 2. /reimudebug ... (快捷别名指令)
+        var reimuDebugNode = commands.literal('reimudebug')
+            .executes(function (ctx) {
+                return executeDebug(ctx, null, null);
+            });
+        buildBranch(commands, args, event, reimuDebugNode);
+
+        event.register(reimuDebugNode);
     });
 })();
