@@ -1192,9 +1192,14 @@
     }
 
     function readKitchenLocation(entity) {
-        let api = locationApi();
-        if (!api) return null;
         let id = entityUuidString(entity);
+        if (!id) return null;
+        let api = null;
+        try {
+            if (typeof CreatureChatEvents !== 'undefined') api = CreatureChatEvents;
+        } catch (ignored) {}
+        if (!api) api = PublishHelper;
+        if (!api || !api.getLocation) return null;
         try {
             let position = api.getLocation(id, KITCHEN_LOCATION_NAME);
             if (!position || position.length < 3) return null;

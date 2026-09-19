@@ -46,8 +46,15 @@
             }
 
             // 构造原版聊天消息: <博丽灵梦> 对白内容
-            var text = getTextClass().literal('<' + npcName + '> ' + message);
-            server.getPlayerManager().broadcast(text, false);
+            var text = '<' + npcName + '> ' + message;
+            if (typeof server.tell === 'function') {
+                server.tell(text);
+            } else if (server.getPlayerList) {
+                try {
+                    var Component = Java.loadClass('net.minecraft.network.chat.Component');
+                    server.getPlayerList().broadcastSystemMessage(Component.literal(text), false);
+                } catch (e2) {}
+            }
         } catch (e) {
             console.error('[cchat-public-broadcast] Error: ' + e);
         }

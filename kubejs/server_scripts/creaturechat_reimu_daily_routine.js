@@ -259,6 +259,7 @@
             for (var entity of level.getEntities()) {
                 if (!isReimu(entity)) continue;
                 var id = String(entity.uuid);
+                configureReimuPathfindingAndGoals(entity);
                 var state = routineState[id];
                 if (!state) {
                     state = { phase: 'idle', lastDay: dayKey, choreDoneDay: -1, restDoneDay: -1 };
@@ -363,6 +364,63 @@
                         broadcastSay(entity, randomPick(WAKEUP_BARKS));
                         playSound(entity, 'minecraft:entity.player.breath', 1.0);
                         log('Reimu ' + id + ' woke up at dawn');
+                    }
+                }
+
+                // 5. 增强闲逛（填充工作与休息以外的闲暇时光）
+                // 仅在非扫地、非就寝、非进餐等待时执行
+                var isOccupied = (entity.tags && (entity.tags.contains('cchat_waiting') || entity.tags.contains('cchat_reimu_resting')));
+                if (!isOccupied && (state.phase === 'idle' || state.phase === 'strolling')) {
+                    var anchor = getTargetLocation(id, DONATION_LOCATION_NAME) ||
+                                 getTargetLocation(id, BEDROOM_LOCATION_NAME) ||
+                                 getTargetLocation(id, '博丽神社/餐桌') ||
+                                 getTargetLocation(id, '博丽神社/厨房') ||
+                                 getTargetLocation(id, HOME_LOCATION_NAME);
+                    var floorY = anchor ? Math.round(anchor.y) : Math.round(entity.y);
+                    var shrineX = anchor ? anchor.x : entity.x;
+                    var shrineZ = anchor ? anchor.z : entity.z;
+
+                    // 房顶脱困保底：若灵梦意外位于神社地面 +3 格以上，立即引导返回地面
+                    if (entity.y > floorY + 3.2) {
+                        if (entity.navigation) entity.navigation.moveTo(shrineX, floorY, shrineZ, 1.0);
+                        state.phase = 'strolling';
+                        state.strollTarget = { x: shrineX, y: floorY, z: shrineZ };
+                        state.strollDeadline = currentTick + 200;
+                    } else if (state.phase === 'idle') {
+                        if (!state.nextStrollTick) {
+                            state.nextStrollTick = currentTick + 60;
+                        }
+                        if (currentTick >= state.nextStrollTick) {
+                            var strollTarget = findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ);
+                            if (strollTarget) {
+                                state.phase = 'strolling';
+                                state.strollTarget = strollTarget;
+                                state.strollDeadline = currentTick + 260; // 最多闲逛 13 秒
+                                state.stuckCheckTick = currentTick;
+                                state.stuckCount = 0;
+                                if (entity.navigation) entity.navigation.moveTo(strollTarget.x, strollTarget.y, strollTarget.z, 0.75);
+                            } else {
+                                state.nextStrollTick = currentTick + 80;
+                            }
+                        } else if (currentTick % 60 === 0 && Math.random() < 0.3) {
+                            // 站立间歇自然微调视角环视
+                            entity.yaw = (entity.yaw + (Math.random() * 60 - 30)) % 360.0;
+                        }
+                    } else if (state.phase === 'strolling') {
+                        tryOpenFrontDoor(entity);
+                        if (state.strollTarget) {
+                            var sdx = entity.x - state.strollTarget.x;
+                            var sdz = entity.z - state.strollTarget.z;
+                            var sDistSq = sdx * sdx + sdz * sdz;
+                            var sDy = Math.abs(entity.y - state.strollTarget.y);
+                            var sStuck = checkStuck(state, currentTick, entity);
+
+                            if ((sDistSq <= 2.5 && sDy <= 1.5) || currentTick >= state.strollDeadline || sStuck) {
+                                if (entity.navigation) entity.navigation.stop();
+                                state.phase = 'idle';
+                                state.nextStrollTick = currentTick + 120 + Math.floor(Math.random() * 160); // 到达后停留 6~14 秒
+                            }
+                        }
                     }
                 }
             }
