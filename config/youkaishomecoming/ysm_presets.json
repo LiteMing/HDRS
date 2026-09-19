@@ -92,10 +92,24 @@
             "v.roaming.custom_anim1_eyes_open": -0.099999994,
             "v.roaming.custom_anim1_emoji_type": 0.0
           }
+        },
+        "sit": {
+          "description": "sit",
+          "clip": "sit",
+          "ticks": 0,
+          "parameters": {}
+        },
+        "swim": {
+          "description": "swim",
+          "clip": "swim",
+          "ticks": 0,
+          "parameters": {}
         }
       },
       "triggers": {
-        "boss_victory": "happy"
+        "boss_victory": "happy",
+        "sit": "sit",
+        "swim": "swim"
       }
     },
     {
