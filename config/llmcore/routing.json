@@ -42,7 +42,7 @@
       "outputReserveTokens": 3000
     },
     "CHAT": {
-      "route": "LMstudio/gemma-4-e4b-it"
+      "route": "123/qwen3.6-27b"
     }
   }
 }

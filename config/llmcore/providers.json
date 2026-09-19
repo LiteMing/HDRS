@@ -57,7 +57,7 @@
     "type": "simple",
     "format": "openai",
     "url": "http://127.0.0.1:1234/v1/chat/completions",
-    "model": "qwen3.5-0.8b",
+    "model": "toutetsu-gemma-3-1b-roleplay-32k",
     "request_mode": "rotation",
     "billing": {
       "inputMultiplier": 1.0,
@@ -65,8 +65,22 @@
     },
     "enabled": true,
     "models": [
+      "toutetsu-gemma-3-1b-roleplay-32k",
+      "gemma-4-e4b-it",
       "qwen3.5-0.8b",
-      "gemma-4-e4b-it"
+      "text-embedding-nomic-embed-text-v1.5"
     ]
+  },
+  "123": {
+    "type": "simple",
+    "url": "http://59.36.21.231:9092/v1/chat/completions",
+    "model": "qwen3.6-27b",
+    "request_mode": "rotation",
+    "format": "openai",
+    "enabled": true,
+    "billing": {
+      "inputMultiplier": 1.0,
+      "outputMultiplier": 1.0
+    }
   }
 }
