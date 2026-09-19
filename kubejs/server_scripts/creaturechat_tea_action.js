@@ -644,6 +644,7 @@
         };
         global.creatureChatSeat.standUp = makeStandUp;
         global.creatureChatSeat.isSitting = isEntityRiding;
+        global.cchatSeatBridge = global.creatureChatSeat;
         console.info('[CreatureChat-Seat] 已导出定时用餐座位桥');
     }
 

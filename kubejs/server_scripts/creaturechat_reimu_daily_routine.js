@@ -138,23 +138,67 @@
     }
 
     function sitDown(entity) {
+        if (!entity) return false;
         try {
-            if (global.cchatSeatBridge && typeof global.cchatSeatBridge.sitOnGround === 'function') {
-                return global.cchatSeatBridge.sitOnGround(entity);
-            }
+            if (entity.isPassenger()) return true;
         } catch (e) {}
+
+        try {
+            var seat = global.creatureChatSeat || global.cchatSeatBridge;
+            if (seat) {
+                if (typeof seat.sitAtCurrent === 'function' && seat.sitAtCurrent(entity, 3.0)) {
+                    return true;
+                }
+                if (typeof seat.sitOnGround === 'function' && seat.sitOnGround(entity)) {
+                    return true;
+                }
+            }
+        } catch (e) {
+            log('sitDown via seat bridge failed: ' + e);
+        }
+
+        // 实体就地就座兜底（创建隐形坐垫 ArmorStand）
+        try {
+            if (entity.block) {
+                var stand = entity.block.createEntity('minecraft:armor_stand');
+                if (stand) {
+                    stand.setPos(entity.x, entity.y - 0.2, entity.z);
+                    stand.setInvisible(true);
+                    stand.setNoGravity(true);
+                    stand.setInvulnerable(true);
+                    stand.tags.add('cchat_seat');
+                    stand.tags.add('cchat_routine_seat');
+                    stand.spawn();
+                    entity.startRiding(stand, true);
+                    return true;
+                }
+            }
+        } catch (e2) {
+            log('sitDown fallback failed: ' + e2);
+        }
         return false;
     }
 
     function standUp(entity) {
+        if (!entity) return false;
         try {
-            if (global.cchatSeatBridge && typeof global.cchatSeatBridge.standUp === 'function') {
-                return global.cchatSeatBridge.standUp(entity);
+            var seat = global.creatureChatSeat || global.cchatSeatBridge;
+            if (seat && typeof seat.standUp === 'function') {
+                return seat.standUp(entity);
             }
-        } catch (e) {}
+        } catch (e) {
+            log('standUp via seat bridge failed: ' + e);
+        }
         try {
-            if (entity.isPassenger()) entity.stopRiding();
-        } catch (e) {}
+            if (entity.isPassenger()) {
+                var vehicle = entity.getVehicle ? entity.getVehicle() : entity.vehicle;
+                entity.stopRiding();
+                if (vehicle && vehicle.tags && vehicle.tags.contains('cchat_seat')) {
+                    vehicle.discard();
+                }
+                return true;
+            }
+        } catch (e2) {}
         return false;
     }
 
@@ -305,6 +349,10 @@
                         log('Reimu ' + id + ' settled down for night resting');
                     }
                 } else if (state.phase === 'resting') {
+                    // 确保夜间就寝持续处于就座状态
+                    if (!entity.isPassenger()) {
+                        sitDown(entity);
+                    }
                     // 若天亮破晓，自然醒来
                     if (localTime >= REST_END || localTime < 1000) {
                         standUp(entity);
