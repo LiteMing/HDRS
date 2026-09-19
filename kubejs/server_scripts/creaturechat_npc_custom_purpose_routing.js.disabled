@@ -1,0 +1,203 @@
+// SPDX-FileCopyrightText: 2026 LiteMing
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// RECIPE EXAMPLE — 1.0.0-rc API set. Place in kubejs/server_scripts/.
+//
+// 通用声明式 NPC Purpose 路由器 (Generic NPC Purpose Router)
+//
+// 设计哲学:
+//   1. 能改脚本就不要改代码: 完全依托已有公开的 KubeJS 桥接 API，零 Java 侧侵入。
+//   2. 能抽象泛用不要耦合专用: 不为特定生物编写散落的硬编码特判，
+//      而是提供一套数据驱动的规则表，支持按 Tag、实体类型、名称正则、谓词统一路由。
+
+(function () {
+    // 基础桥接安全解析 (优先使用已绑定的全局门面，其次回退 Java 反射)
+    const KubeJSEventHelper = (typeof CreatureChatEvents !== 'undefined')
+        ? CreatureChatEvents
+        : ((typeof Java !== 'undefined' && typeof Java.loadClass === 'function')
+            ? Java.loadClass('com.owlmaddie.events.KubeJSEventHelper')
+            : null);
+
+    if (!KubeJSEventHelper) {
+        console.error('[cchat-router] Failed to locate KubeJSEventHelper bridge class.');
+        return;
+    }
+
+    /**
+     * 通用 NPC Purpose 路由规则注册表 (Declarative Routing Table)
+     * 包作者或开发者可在此声明任意专属通道及匹配规则。
+     */
+    const ROUTING_RULES = [
+        {
+            purposeId: 'NPC_REIMU',
+            displayName: '博丽灵梦专属',
+            description: '主线核心主角对话通道 (可在 /llm console 为其绑定高规格模型)',
+            match: {
+                tags: ['cchat.role.reimu'],
+                namePattern: /灵梦|Reimu/i
+            }
+        },
+        {
+            purposeId: 'NPC_BOSS',
+            displayName: 'Boss/强敌专属',
+            description: '关卡头目与挑战NPC对话通道 (可在 /llm console 绑定战斗微调模型)',
+            match: {
+                tags: ['cchat.role.boss'],
+                namePattern: /Boss|魔王|霸主/i,
+                predicate: function (entity) {
+                    return typeof entity.isBoss === 'function' && entity.isBoss();
+                }
+            }
+        },
+        {
+            purposeId: 'NPC_MERCHANT',
+            displayName: '市集商人专属',
+            description: '交易/经济向 NPC 独立模型通道',
+            match: {
+                types: ['minecraft:villager', 'minecraft:wandering_trader'],
+                tags: ['cchat.role.merchant']
+            }
+        }
+    ];
+
+    /**
+     * 1. 服务端加载阶段：统一将规则表中的 Purpose 批量注册进 /llm console
+     */
+    try {
+        var registeredCount = 0;
+        ROUTING_RULES.forEach(function (rule) {
+            if (rule.purposeId && rule.displayName) {
+                KubeJSEventHelper.registerPurpose(
+                    rule.purposeId,
+                    rule.displayName,
+                    rule.description || ''
+                );
+                registeredCount++;
+            }
+        });
+        console.info('[cchat-router] Registered ' + registeredCount + ' custom routing purposes to /llm console.');
+    } catch (e) {
+        console.error('[cchat-router] Failed to register purposes: ' + e);
+    }
+
+    /**
+     * 2. 通用匹配与解析器 (Generic Matcher)
+     * 按规则优先级评估实体，返回匹配命中的 purposeId；若无命中返回 null。
+     */
+    function resolvePurposeForEntity(entity) {
+        if (!entity) return null;
+
+        // 如果实体已经显式绑定了专属 Purpose，直接复用已有配置
+        var existing = KubeJSEventHelper.getEntityPurpose(entity);
+        if (existing) return existing;
+
+        var entityName = '';
+        try {
+            var nameComponent = entity.getCustomName ? entity.getCustomName() : entity.getName();
+            if (nameComponent) entityName = nameComponent.getString();
+        } catch (ignored) {}
+
+        var typeId = '';
+        try {
+            if (entity.getType) typeId = entity.getType().toString();
+        } catch (ignored) {}
+
+        for (var i = 0; i < ROUTING_RULES.length; i++) {
+            var rule = ROUTING_RULES[i];
+            var m = rule.match;
+            if (!m) continue;
+
+            // 规则 A: 计分板/实体标签匹配 (Scoreboard / Command Tags)
+            if (m.tags && Array.isArray(m.tags)) {
+                for (var t = 0; t < m.tags.length; t++) {
+                    if (entity.getTags && entity.getTags().contains(m.tags[t])) {
+                        return rule.purposeId;
+                    }
+                }
+            }
+
+            // 规则 B: 实体类型 ID 匹配 (Entity Types)
+            if (m.types && Array.isArray(m.types)) {
+                for (var k = 0; k < m.types.length; k++) {
+                    if (typeId === m.types[k]) {
+                        return rule.purposeId;
+                    }
+                }
+            }
+
+            // 规则 C: 实体名称匹配 (字符串包含或正则表达式)
+            if (m.namePattern && entityName) {
+                if (m.namePattern instanceof RegExp && m.namePattern.test(entityName)) {
+                    return rule.purposeId;
+                } else if (typeof m.namePattern === 'string' && entityName.indexOf(m.namePattern) !== -1) {
+                    return rule.purposeId;
+                }
+            }
+
+            // 规则 D: 自定义谓词函数 (Custom Predicate)
+            if (typeof m.predicate === 'function') {
+                try {
+                    if (m.predicate(entity)) {
+                        return rule.purposeId;
+                    }
+                } catch (pe) {}
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 3. 通用自动绑定机制
+     * 在实体生成或加入世界时，自动评估并打标绑定
+     */
+    EntityEvents.spawned(function (event) {
+        try {
+            var entity = event.getEntity();
+            if (!entity) return;
+
+            var matchedPurpose = resolvePurposeForEntity(entity);
+            if (matchedPurpose) {
+                KubeJSEventHelper.setEntityPurpose(entity, matchedPurpose);
+            }
+        } catch (e) {
+            // 保持运行时稳健
+        }
+    });
+
+    /**
+     * 4. 暴露全局抽象管理接口 (可供其他 KubeJS 脚本动态调用)
+     */
+    global.CChatPurposeRouter = {
+        /**
+         * 动态注册新的 Purpose 规则
+         * @param {Object} rule { purposeId, displayName, description, match }
+         */
+        registerRule: function (rule) {
+            if (!rule || !rule.purposeId) return;
+            ROUTING_RULES.push(rule);
+            try {
+                KubeJSEventHelper.registerPurpose(
+                    rule.purposeId,
+                    rule.displayName || rule.purposeId,
+                    rule.description || ''
+                );
+            } catch (e) {}
+        },
+        /**
+         * 针对指定实体解析并绑定对应 Purpose
+         */
+        applyToEntity: function (entity) {
+            var purpose = resolvePurposeForEntity(entity);
+            if (purpose) {
+                KubeJSEventHelper.setEntityPurpose(entity, purpose);
+            }
+            return purpose;
+        },
+        /**
+         * 获取当前所有生效的规则快照
+         */
+        getRules: function () {
+            return ROUTING_RULES.slice();
+        }
+    };
+})();
