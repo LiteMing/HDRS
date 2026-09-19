@@ -2094,4 +2094,50 @@
     } catch (e) {
         console.warn('[ReimuFeed] 注册互动按钮失败: ' + e);
     }
+
+    if (typeof global !== 'undefined') {
+        global.reimuFeed = {
+            triggerCooking: function (entity, server) {
+                let id = entityUuidString(entity);
+                let kitchen = readKitchenLocation(entity);
+                if (!kitchen) return { success: false, message: '未找到神社厨房位置（需要米袋/锅/炉子）！' };
+                let currentTick = server.tickCount;
+                let window = { window: { label: '调试加餐' }, key: 'debug:' + currentTick };
+                startCookingMeal(entity, server, window, kitchen, currentTick);
+                return { success: true, message: '已强制触发灵梦厨房烹饪状态机！' };
+            },
+            triggerMeal: function (entity, server) {
+                let currentTick = server.tickCount;
+                let window = { window: { label: '调试进餐' }, key: 'debug:' + currentTick };
+                beginMeal(entity, server, window, currentTick);
+                return { success: true, message: '已强制触发灵梦进餐状态机！' };
+            },
+            getStatus: function (entity, server) {
+                let id = entityUuidString(entity);
+                let task = reimuFeedTasks[id];
+                let cd = getFeedCD(entity);
+                let marker = getMealMarker(entity);
+                let kitchen = readKitchenLocation(entity);
+                let dining = readDiningLocation(entity);
+                return {
+                    uuid: id,
+                    feedCD: cd,
+                    marker: marker,
+                    task: task ? { phase: task.phase, key: task.key } : null,
+                    kitchen: kitchen,
+                    dining: dining
+                };
+            },
+            reset: function (entity) {
+                let id = entityUuidString(entity);
+                delete reimuFeedTasks[id];
+                setMealMarker(entity, '');
+                if (entity.tags) {
+                    entity.tags.remove('cchat_waiting');
+                    entity.tags.remove('cchat_reimu_cooking');
+                }
+                return { success: true, message: '已重置灵梦进食与烹饪任务状态！' };
+            }
+        };
+    }
 })();
