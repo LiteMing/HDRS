@@ -77,6 +77,15 @@
     // creates a REAL place under this name rather than a hidden coordinate, so
     // the panel can show, rename and delete it like any other place.
     var HOME_SUB_LABEL = '归家点';
+    var DINING_LOCATION_NAME = '博丽神社/餐桌';
+    var LEGACY_DINING_LOCATION_NAME = '饭桌';
+    var SHRINE_STRUCTURE_ID = 'youkaishomecoming:hakurei_shrine';
+    var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
+    // Dining discovery is deliberately local.  The shrine's full structure
+    // box is large, while the table and chairs are clustered near the floor.
+    var DINING_SCAN_RADIUS_NEAR = 16;
+    var DINING_SCAN_RADIUS_WIDE = 32;
+    var DINING_SCAN_VERTICAL = 10;
 
     var ResourceLocation = Java.loadClass('net.minecraft.resources.ResourceLocation');
     var Registries = Java.loadClass('net.minecraft.core.registries.Registries');
@@ -95,6 +104,16 @@
     // dimension|structureId|box-corner -> floor Y, so the block scan below runs
     // once per structure instance rather than on every discovery tick.
     var floorCache = {};
+    // bounded scan key -> { x, y, z, blockId, kind }
+    var diningCache = {};
+    // npc UUID -> structure-instance key already written to the public place facade
+    var diningRecordedByNpc = {};
+    // npc UUID -> the current shrine instance whose nearby blocks were scanned
+    var diningStructureScanByNpc = {};
+    // npc UUID -> true after the one-time wider initial scan
+    var diningInitialScanByNpc = {};
+    // npc UUID -> day/window key for the three meal-time refreshes
+    var diningMealScanByNpc = {};
 
     function log(message) {
         console.info('[cchat-structure-location] ' + message);
@@ -334,6 +353,109 @@
             return String(level.dimension);
         } catch (ignored) {
             return '';
+        }
+    }
+
+    function diningBlockKind(blockId) {
+        var id = String(blockId || '').toLowerCase();
+        if (id.indexOf('youkaishomecoming:') !== 0) return '';
+        if (id.indexOf('_dining_table') >= 0) return 'table';
+        if (id.indexOf('_dining_chair') >= 0) return 'chair';
+        return '';
+    }
+
+    // Search a fixed local box around a known shrine/NPC point.  Never scan
+    // the full structure bounding box and never force an unloaded chunk.
+    // Prefer a chair as the destination; the seat bridge then handles riding.
+    function findDiningLocation(level, dimension, center, radius, scanKey) {
+        if (!level || !center) return null;
+        var r = Math.max(1, Math.floor(radius || DINING_SCAN_RADIUS_NEAR));
+        var vertical = Math.max(1, Math.floor(DINING_SCAN_VERTICAL));
+        var minX = Math.floor(center.x - r), maxX = Math.floor(center.x + r);
+        var minY = Math.floor(center.y - vertical), maxY = Math.floor(center.y + vertical);
+        var minZ = Math.floor(center.z - r), maxZ = Math.floor(center.z + r);
+        var key = dimension + '|' + SHRINE_STRUCTURE_ID + '|' + String(scanKey || 'local')
+            + '|' + minX + ',' + minY + ',' + minZ + '|' + maxX + ',' + maxY + ',' + maxZ;
+        if (diningCache[key] !== undefined) return diningCache[key];
+
+        var tables = [];
+        var chairs = [];
+        try {
+            for (var x = minX; x <= maxX; x++) {
+                for (var y = minY; y <= maxY; y++) {
+                    for (var z = minZ; z <= maxZ; z++) {
+                        if (typeof level.hasChunk === 'function'
+                                && !level.hasChunk(x >> 4, z >> 4)) continue;
+                        var block = level.getBlock(new BlockPos(x, y, z));
+                        var id = '';
+                        try { id = String(block.id || ''); } catch (ignoredId) {}
+                        var kind = diningBlockKind(id);
+                        if (kind === '') continue;
+                        var found = { x: x, y: y, z: z, blockId: id, kind: kind };
+                        if (kind === 'table') tables.push(found);
+                        else chairs.push(found);
+                    }
+                }
+            }
+        } catch (error) {
+            warnOnce('dining-scan-' + key, 'dining scan failed: ' + error);
+            diningCache[key] = null;
+            return null;
+        }
+
+        // A chair is the safest navigation target: the table itself has a
+        // collision box and can make a path goal stop one block short.  Keep
+        // the table as a fallback for structures that only expose a table.
+        var candidates = chairs.length > 0 ? chairs : tables;
+        if (candidates.length === 0) {
+            diningCache[key] = null;
+            return null;
+        }
+        candidates.sort(function (a, b) {
+            var adx = a.x - center.x, adz = a.z - center.z;
+            var bdx = b.x - center.x, bdz = b.z - center.z;
+            return (adx * adx + adz * adz) - (bdx * bdx + bdz * bdz);
+        });
+        diningCache[key] = candidates[0];
+        log('found shrine dining furniture ' + candidates[0].blockId
+            + ' at ' + candidates[0].x + ',' + candidates[0].y + ',' + candidates[0].z);
+        return candidates[0];
+    }
+
+    function ensureReimuDiningLocation(entity, id, dimension, center, radius, scanKey) {
+        if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
+        var dining = findDiningLocation(entity.level, dimension, center, radius, scanKey);
+        if (dining === null) return;
+        var key = dimension + '|' + String(scanKey || 'local');
+        if (diningRecordedByNpc[id] === key) return;
+        try {
+            var existing = CreatureChatEvents.getLocation(id, DINING_LOCATION_NAME);
+            if (existing !== null && existing !== undefined && existing.length >= 3) {
+                diningRecordedByNpc[id] = key;
+                return;
+            }
+            // Migrate the first version of this script, which used the bare
+            // name "饭桌" and therefore did not live under the shrine place.
+            var legacy = CreatureChatEvents.getLocation(id, LEGACY_DINING_LOCATION_NAME);
+            if (legacy !== null && legacy !== undefined && legacy.length >= 3
+                    && CreatureChatEvents.renameLocation(
+                        id, LEGACY_DINING_LOCATION_NAME, DINING_LOCATION_NAME)) {
+                log('migrated ' + LEGACY_DINING_LOCATION_NAME + ' -> '
+                    + DINING_LOCATION_NAME + ' for ' + id);
+            }
+        } catch (ignoredExisting) {}
+        try {
+            var migrated = CreatureChatEvents.getLocation(id, DINING_LOCATION_NAME);
+            if (migrated !== null && migrated !== undefined && migrated.length >= 3) {
+                diningRecordedByNpc[id] = key;
+                return;
+            }
+        } catch (ignoredMigrated) {}
+        if (CreatureChatEvents.rememberLocation(
+                id, DINING_LOCATION_NAME, dimension, dining.x, dining.y, dining.z)) {
+            diningRecordedByNpc[id] = key;
+            log('registered ' + DINING_LOCATION_NAME + ' for ' + id
+                + ' at ' + dining.x + ',' + dining.y + ',' + dining.z);
         }
     }
 
@@ -750,8 +872,65 @@
 
     // ---- scan ---------------------------------------------------------------
 
+    function structureAnchorKey(dimension, anchor) {
+        if (!anchor || anchor.hasBounds !== true) return dimension + '|unknown';
+        return dimension + '|' + anchor.minX + ',' + anchor.minY + ',' + anchor.minZ
+            + '|' + anchor.maxX + ',' + anchor.maxY + ',' + anchor.maxZ;
+    }
+
+    function diningHomeCenter(entity, dimension) {
+        var home = readHome(entity);
+        if (home !== null && home.structureId === SHRINE_STRUCTURE_ID
+                && home.dimension === dimension && home.hasBounds === true) {
+            return {
+                x: home.x, y: home.y, z: home.z,
+                key: 'home|' + home.minX + ',' + home.minY + ',' + home.minZ
+                    + '|' + home.maxX + ',' + home.maxY + ',' + home.maxZ
+            };
+        }
+        return {
+            x: Number(entity.x), y: Number(entity.y), z: Number(entity.z),
+            key: 'entity|' + Math.floor(Number(entity.x)) + ','
+                + Math.floor(Number(entity.y)) + ',' + Math.floor(Number(entity.z))
+        };
+    }
+
+    function mealDiscoveryWindow(level) {
+        var time = -1;
+        try { time = Number(level.getDayTime()); } catch (ignored) {}
+        if (time < 0) return null;
+        var local = time % 24000;
+        var day = Math.floor(time / 24000);
+        if (local >= 0 && local < 5000) return day + ':breakfast';
+        if (local >= 6000 && local < 11000) return day + ':lunch';
+        if (local >= 12000 && local < 17000) return day + ':dinner';
+        return null;
+    }
+
+    function runInitialDiningDiscovery(entity, id, dimension) {
+        if (entityType(entity) !== REIMU_ENTITY_ID || diningInitialScanByNpc[id]) return;
+        diningInitialScanByNpc[id] = true;
+        var center = diningHomeCenter(entity, dimension);
+        ensureReimuDiningLocation(entity, id, dimension, center,
+            DINING_SCAN_RADIUS_WIDE, 'spawn|' + center.key);
+        log('initial dining scan for ' + id + ' radius=' + DINING_SCAN_RADIUS_WIDE);
+    }
+
+    function runMealDiningDiscovery(entity, id, dimension) {
+        if (entityType(entity) !== REIMU_ENTITY_ID) return;
+        var windowKey = mealDiscoveryWindow(entity.level);
+        if (windowKey === null || diningMealScanByNpc[id] === windowKey) return;
+        diningMealScanByNpc[id] = windowKey;
+        var center = diningHomeCenter(entity, dimension);
+        ensureReimuDiningLocation(entity, id, dimension, center,
+            DINING_SCAN_RADIUS_WIDE, 'meal|' + windowKey + '|' + center.key);
+        log('meal-time dining scan for ' + id + ' window=' + windowKey
+            + ' radius=' + DINING_SCAN_RADIUS_WIDE);
+    }
+
     function runDiscoveryFor(entity, id, dimension) {
         var found = null;
+        var previousInside = insideByNpc[id];
         for (var s = 0; s < STRUCTURES.length; s++) {
             var entry = STRUCTURES[s];
             if (!validConfig(entry)) continue;
@@ -759,6 +938,19 @@
             if (anchor === null) continue;
             var placeName = rememberStructure(id, dimension, entry, anchor);
             maybeAutoBindHome(entity, id, entry, anchor, dimension, placeName);
+            if (entry.id === SHRINE_STRUCTURE_ID) {
+                var structureKey = structureAnchorKey(dimension, anchor);
+                var enteringShrine = previousInside === undefined
+                    || previousInside.entryId !== entry.id
+                    || structureAnchorKey(previousInside.dimension, previousInside.anchor) !== structureKey;
+                if (enteringShrine && diningStructureScanByNpc[id] !== structureKey) {
+                    diningStructureScanByNpc[id] = structureKey;
+                    ensureReimuDiningLocation(entity, id, dimension,
+                        { x: entity.x, y: entity.y, z: entity.z },
+                        DINING_SCAN_RADIUS_NEAR, 'inside|' + structureKey);
+                    log('nearby dining scan for ' + id + ' radius=' + DINING_SCAN_RADIUS_NEAR);
+                }
+            }
             // Remember the first hit for the panel buttons; overlapping
             // structures are rare and the first is as good as any.
             if (found === null) {
@@ -770,7 +962,10 @@
                 };
             }
         }
-        if (found === null) delete insideByNpc[id];
+        if (found === null) {
+            delete insideByNpc[id];
+            delete diningStructureScanByNpc[id];
+        }
         else insideByNpc[id] = found;
         if (readHome(entity) === null) recoverHomeFromPlaces(entity, id, dimension);
     }
@@ -785,7 +980,9 @@
                 var id = entityId(entity);
                 if (!isAiNpc(id)) continue;
                 handled++;
+                runInitialDiningDiscovery(entity, id, dimensionId(entity.level));
                 if (runDiscovery) runDiscoveryFor(entity, id, dimensionId(entity.level));
+                if (runScheduleStep) runMealDiningDiscovery(entity, id, dimensionId(entity.level));
                 if (runScheduleStep) runSchedule(entity, id, tick);
             } catch (error) {
                 warnOnce('scan-' + error, 'entity scan failed: ' + error);
@@ -920,6 +1117,11 @@
             nightState = {};
             warnedOnce = {};
             floorCache = {};
+            diningCache = {};
+            diningRecordedByNpc = {};
+            diningStructureScanByNpc = {};
+            diningInitialScanByNpc = {};
+            diningMealScanByNpc = {};
         }
         lastServerTick = tick;
 
@@ -928,6 +1130,21 @@
         if (!runDiscovery && !runScheduleStep) return;
         scan(event.server, tick, runDiscovery, runScheduleStep);
     });
+
+    if (typeof EntityEvents !== 'undefined') {
+        EntityEvents.spawned(function (event) {
+            try {
+                var entity = event.entity;
+                if (!entity && typeof event.getEntity === 'function') entity = event.getEntity();
+                if (!entity || !isLivingCandidate(entity)) return;
+                var id = entityId(entity);
+                if (!isAiNpc(id) || entityType(entity) !== REIMU_ENTITY_ID) return;
+                runInitialDiningDiscovery(entity, id, dimensionId(entity.level));
+            } catch (error) {
+                warnOnce('spawn-dining', 'initial dining scan on spawn failed: ' + error);
+            }
+        });
+    }
 
     log('loaded; structures=' + STRUCTURES.length
         + ', homeTypes=' + Object.keys(HOME_STRUCTURE_BY_TYPE).length

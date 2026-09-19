@@ -478,12 +478,25 @@
                 try {
                     let quest = typeof global !== 'undefined' ? global.reimuFeedQuest : null;
                     if (quest && typeof quest.heldFoodCallback === 'function') {
+                        let handoffSource = targetRecord.sourcePlayer || targetRecord.givenByPlayerUuid || '';
+                        // Items placed through the CreatureChat backpack GUI can
+                        // carry the marker "ui" instead of the actual donor.
+                        // The action context still knows who is speaking, so
+                        // use that player as the attribution fallback.
+                        if (!handoffSource || handoffSource === 'ui' || handoffSource === 'self_hand') {
+                            try {
+                                let contextPlayer = '';
+                                if (typeof context.playerId === 'function') contextPlayer = String(context.playerId() || '');
+                                else if (context.playerId) contextPlayer = String(context.playerId);
+                                if (contextPlayer) handoffSource = contextPlayer;
+                            } catch (sourceErr) {}
+                        }
                         quest.heldFoodCallback(entity, stackToHold, {
                             itemId: targetRecord.itemId,
                             count: takeCount,
                             displayName: targetRecord.displayName || '',
                             snbt: targetRecord.snbt || '',
-                            sourcePlayer: targetRecord.sourcePlayer || targetRecord.givenByPlayerUuid || ''
+                            sourcePlayer: handoffSource
                         });
                     }
                 } catch (feedErr) {

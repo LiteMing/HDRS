@@ -260,6 +260,22 @@ test('hold_item takes 1 green tea from a stack of 8 by default', () => {
     assert.equal(teaInPool.count, 7);
 });
 
+test('hold_item uses the speaking player when GUI records carry the ui source marker', () => {
+    const harness = createHarness();
+    const holdAction = harness.extensionActions.get('cchat:hold_item').handler;
+    harness.poolList[2].sourcePlayer = 'ui';
+
+    const ctx = {
+        entityId: () => harness.mobId,
+        stringArgument: () => '3',
+        playerId: () => 'player-1'
+    };
+    const res = JSON.parse(holdAction(ctx));
+    assert.equal(res.success, true);
+    assert.equal(harness.heldFoodEvents.length, 1);
+    assert.equal(harness.heldFoodEvents[0][2].sourcePlayer, 'player-1');
+});
+
 test('hold_item takes 5 green tea when argument is "4 5"', () => {
     const harness = createHarness();
     const holdAction = harness.extensionActions.get('cchat:hold_item').handler;

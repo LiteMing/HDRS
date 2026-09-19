@@ -624,6 +624,29 @@
         }
     }
 
+    // Scheduled meal scripts reuse the same seat implementation as the
+    // cchat:sit_down action.  Keep this bridge tiny so the furniture rules and
+    // armor-stand fallback continue to have one owner.
+    if (typeof global !== 'undefined') {
+        global.creatureChatSeat = global.creatureChatSeat || {};
+        global.creatureChatSeat.sitAtCurrent = function (entity, radius) {
+            if (!entity || isEntityRiding(entity)) return false;
+            var candidates = searchSeatCandidates(entity, radius || 8.0);
+            if (!candidates || candidates.length === 0) return false;
+            var target = candidates[0];
+            actuallySitOn(entity, target.x, target.y, target.z);
+            return isEntityRiding(entity);
+        };
+        global.creatureChatSeat.sitOnGround = function (entity) {
+            if (!entity || isEntityRiding(entity)) return isEntityRiding(entity);
+            sitOnGround(entity);
+            return isEntityRiding(entity);
+        };
+        global.creatureChatSeat.standUp = makeStandUp;
+        global.creatureChatSeat.isSitting = isEntityRiding;
+        console.info('[CreatureChat-Seat] 已导出定时用餐座位桥');
+    }
+
     /**
      * 5. 对话动作注册（不注册 Resolver，消除诱导小模型多步调查的机制）
      */
