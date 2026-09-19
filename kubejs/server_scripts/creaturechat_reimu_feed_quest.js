@@ -163,6 +163,18 @@
         '（捧起食物闻了闻）嗯~【{food}】先放在手里，十秒后慢慢品尝。'
     ];
     const FOOD_TASTE_WAIT_TICKS = 200;
+    const SELF_COOKED_QUOTE =
+        '（啊呜啊呜……咀嚼）哈~ 自己亲手煮的白米饭就是香！果然劳动之后的饭菜最美味啦~';
+    const KITCHEN_LOCATION_NAME = '博丽神社/厨房';
+    const STOLEN_ACCUSATION_QUOTES = [
+        '喂！{player}！你这家伙……是不是偷吃我家大米了？！锅里的米怎么一下子不见了？！',
+        '（双手叉腰气鼓鼓地瞪着{player}）神社本来存粮就不多，你连锅里没煮熟的生米都不放过吗？！',
+        '{player}！刚才就你在厨房附近晃悠，是不是你把我下锅的大米顺走了？！快从实招来！'
+    ];
+    const KITCHEN_BROKEN_QUOTES = [
+        '（挠了挠头，看着空荡荡的锅台）咦……怎么回事？锅里的米怎么没了，难道是灶台或者锅炉出了问题？唉……今天真是诸事不顺。',
+        '（看着灭掉的灶头和空锅叹气）怎么锅炉出了问题……神社的灶台也年久失修了吗？今天连一碗热米饭都吃不上了……'
+    ];
     const GENERIC_FOOD_QUOTE =
         '（嚼嚼嚼）呼……虽然不是幻想乡的特产点心，但普通的【{food}】也很顶饱呢，多谢款待啦！';
 
@@ -751,7 +763,9 @@
             return;
         }
         let speech = '';
-        if (!selected.isYhFood) {
+        if (state.isSelfCooked || (selected.record && selected.record.sourcePlayer === '博丽灵梦')) {
+            speech = SELF_COOKED_QUOTE;
+        } else if (!selected.isYhFood) {
             speech = GENERIC_FOOD_QUOTE;
         } else if (state.milestone) {
             speech = MILESTONE_COMPLETE_QUOTE;
@@ -1082,7 +1096,14 @@
         let wasMilestone = false;
         let hasUdumbara = false;
         if (!selected.isYhFood) {
-            return { wasMilestone: false, hasUdumbara: false, creditedOnline: true, isGenericFood: true };
+            let isSelfCooked = (selected.record && selected.record.sourcePlayer === '博丽灵梦');
+            return {
+                wasMilestone: false,
+                hasUdumbara: false,
+                creditedOnline: true,
+                isGenericFood: true,
+                isSelfCooked: isSelfCooked
+            };
         }
         if (foodProps && YHEffects) {
             try {
@@ -1166,7 +1187,445 @@
             + ' feedCD=' + getFeedCD(entity));
         if (credit.wasMilestone) state.milestone = true;
         if (credit.hasUdumbara) state.udumbara = true;
+        if (credit.isSelfCooked) state.isSelfCooked = true;
         return true;
+    }
+
+    function readKitchenLocation(entity) {
+        let api = locationApi();
+        if (!api) return null;
+        let id = entityUuidString(entity);
+        try {
+            let position = api.getLocation(id, KITCHEN_LOCATION_NAME);
+            if (!position || position.length < 3) return null;
+            let center = { x: Number(position[0]), y: Number(position[1]), z: Number(position[2]) };
+
+            let pot = null;
+            if (entity.persistentData && entity.persistentData.contains('cchat_kitchen_pot_x')) {
+                pot = {
+                    x: entity.persistentData.getInt('cchat_kitchen_pot_x'),
+                    y: entity.persistentData.getInt('cchat_kitchen_pot_y'),
+                    z: entity.persistentData.getInt('cchat_kitchen_pot_z')
+                };
+            }
+            if (!pot && entity.level) {
+                pot = scanNearBlock(entity.level, center, 'farmersdelight:cooking_pot', 4);
+            }
+            return {
+                x: center.x,
+                y: center.y,
+                z: center.z,
+                potPos: pot || center
+            };
+        } catch (ignored) {
+            return null;
+        }
+    }
+
+    function scanNearBlock(level, center, blockId, radius) {
+        if (!level || !center) return null;
+        let BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+        let r = radius || 4;
+        for (let x = center.x - r; x <= center.x + r; x++) {
+            for (let y = center.y - 2; y <= center.y + 2; y++) {
+                for (let z = center.z - r; z <= center.z + r; z++) {
+                    try {
+                        let block = level.getBlock(new BlockPos(x, y, z));
+                        if (block && String(block.id || '') === blockId) {
+                            return { x: x, y: y, z: z };
+                        }
+                    } catch (e) {}
+                }
+            }
+        }
+        return null;
+    }
+
+    function setupCookingPot(level, potPos) {
+        if (!level || !potPos) return false;
+        let BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+        let pos = new BlockPos(potPos.x, potPos.y, potPos.z);
+        let be = level.getBlockEntity(pos);
+        if (!be) return false;
+
+        // 1. 确保下方炉灶点燃
+        try {
+            let belowPos = pos.below();
+            let belowState = level.getBlockState(belowPos);
+            let BlockStateProperties = Java.loadClass('net.minecraft.world.level.block.state.properties.BlockStateProperties');
+            if (BlockStateProperties && belowState.hasProperty(BlockStateProperties.LIT)) {
+                if (!belowState.getValue(BlockStateProperties.LIT)) {
+                    level.setBlock(belowPos, belowState.setValue(BlockStateProperties.LIT, true), 3);
+                }
+            }
+        } catch (e) {
+            console.warn('[ReimuFeed] 炉灶点火异常: ' + e);
+        }
+
+        // 2. 向烹饪锅放入大米 (slot 0) 和木碗 (slot 7)
+        try {
+            let inv = null;
+            if (typeof be.getInventory === 'function') inv = be.getInventory();
+            if (inv) {
+                let curRice = inv.getStackInSlot(0);
+                if (!curRice || curRice.isEmpty()) {
+                    let riceItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation('farmersdelight:rice'));
+                    if (riceItem) inv.setStackInSlot(0, new ItemStack(riceItem, 1));
+                }
+                let curBowl = inv.getStackInSlot(7);
+                if (!curBowl || curBowl.isEmpty()) {
+                    let bowlItem = ForgeRegistries.ITEMS.getValue(new ResourceLocation('minecraft:bowl'));
+                    if (bowlItem) inv.setStackInSlot(7, new ItemStack(bowlItem, 1));
+                }
+                be.setChanged();
+                level.sendBlockUpdated(pos, level.getBlockState(pos), level.getBlockState(pos), 3);
+                return true;
+            }
+        } catch (e) {
+            console.warn('[ReimuFeed] 烹饪锅投料异常: ' + e);
+        }
+        return false;
+    }
+
+    function checkAndHarvestCookingPot(level, potPos) {
+        if (!level || !potPos) return null;
+        let BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+        let pos = new BlockPos(potPos.x, potPos.y, potPos.z);
+        let be = level.getBlockEntity(pos);
+        if (!be) return null;
+
+        try {
+            let inv = null;
+            if (typeof be.getInventory === 'function') inv = be.getInventory();
+            if (inv) {
+                let outStack = inv.getStackInSlot(8);
+                if (outStack && !outStack.isEmpty()) {
+                    let extracted = inv.extractItem(8, 64, false);
+                    if (!extracted || extracted.isEmpty()) {
+                        extracted = outStack.copy();
+                        inv.setStackInSlot(8, ItemStack.EMPTY);
+                    }
+                    be.setChanged();
+                    level.sendBlockUpdated(pos, level.getBlockState(pos), level.getBlockState(pos), 3);
+                    return extracted;
+                }
+            }
+        } catch (e) {
+            console.warn('[ReimuFeed] 烹饪锅收获检测异常: ' + e);
+        }
+        return null;
+    }
+
+    function startCookingMeal(entity, server, window, kitchen, currentTick) {
+        let id = entityUuidString(entity);
+        let pot = kitchen.potPos || kitchen;
+        let state = {
+            cooking: true,
+            reimuUuid: id,
+            window: window,
+            label: window.window.label,
+            phase: 'traveling_kitchen',
+            kitchen: kitchen,
+            potPos: pot,
+            travelDeadline: currentTick + 400,
+            stuckCheckTick: currentTick,
+            lastCheckX: Number(entity.x),
+            lastCheckY: Number(entity.y),
+            lastCheckZ: Number(entity.z),
+            stuckCount: 0,
+            cookStartTick: 0,
+            nextSimmerSoundTick: 0,
+            maxCookWaitTick: 0
+        };
+        reimuFeedTasks[id] = state;
+        setMealMarker(entity, window.key);
+
+        mealSpeech(entity, '（揉了揉干瘪的肚子）神社仓库和塞钱箱又是空的……没办法，我先去厨房煮点米饭填饱肚子吧！', '准备做饭');
+
+        let targetX = pot.x;
+        let targetY = pot.y;
+        let targetZ = pot.z;
+        let nav = false;
+        if (PublishHelper && PublishHelper.gotoPosition) {
+            nav = PublishHelper.gotoPosition(id, targetX + 0.5, targetY, targetZ + 0.5, 1.0, 1.8);
+        }
+        if (!nav && entity.navigation) {
+            entity.navigation.moveTo(targetX + 0.5, targetY, targetZ + 0.5, 1.0);
+        }
+        console.info('[ReimuFeed] 灵梦前往厨房烹饪 reimu=' + id + ' pot=' + targetX + ',' + targetY + ',' + targetZ);
+    }
+
+    function findNearestPlayer(level, entity, radius) {
+        if (!entity) return null;
+        let r = radius || 8.0;
+        let minDSq = r * r;
+        let nearest = null;
+
+        try {
+            let players = null;
+            if (level && level.players) players = level.players;
+            else if (entity.level && entity.level.players) players = entity.level.players;
+            else if (entity.server && entity.server.players) players = entity.server.players;
+
+            if (players) {
+                let size = (typeof players.size === 'function') ? players.size() : players.length;
+                for (let i = 0; i < size; i++) {
+                    let p = (typeof players.get === 'function') ? players.get(i) : players[i];
+                    if (!p) continue;
+                    let dx = Number(p.x) - Number(entity.x);
+                    let dy = Number(p.y) - Number(entity.y);
+                    let dz = Number(p.z) - Number(entity.z);
+                    let dSq = dx * dx + dy * dy + dz * dz;
+                    if (dSq <= minDSq) {
+                        minDSq = dSq;
+                        nearest = p;
+                    }
+                }
+            }
+        } catch (e) {
+            try {
+                let srv = entity.server || (entity.getServer ? entity.getServer() : null);
+                if (srv && srv.getPlayerList) {
+                    let pList = srv.getPlayerList().getPlayers();
+                    let size = pList.size();
+                    for (let i = 0; i < size; i++) {
+                        let p = pList.get(i);
+                        if (p && p.level === entity.level) {
+                            let dx = Number(p.x) - Number(entity.x);
+                            let dy = Number(p.y) - Number(entity.y);
+                            let dz = Number(p.z) - Number(entity.z);
+                            let dSq = dx * dx + dy * dy + dz * dz;
+                            if (dSq <= minDSq) {
+                                minDSq = dSq;
+                                nearest = p;
+                            }
+                        }
+                    }
+                }
+            } catch (e2) {}
+        }
+        return nearest;
+    }
+
+    function checkCookingPotCompromised(level, potPos, state, currentTick) {
+        if (!level || !potPos || !state) return false;
+        if (!state.potSetupDone || currentTick - (state.cookStartTick || 0) < 20) {
+            return false;
+        }
+
+        let BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+        let pos = new BlockPos(potPos.x, potPos.y, potPos.z);
+
+        let block = null;
+        try {
+            block = level.getBlock(pos);
+            let bId = block ? String(block.id || '') : '';
+            if (bId !== 'farmersdelight:cooking_pot' && bId.indexOf('cooking_pot') === -1) {
+                return true;
+            }
+        } catch (e) {
+            return true;
+        }
+
+        let be = level.getBlockEntity(pos);
+        if (!be) return true;
+
+        try {
+            let inv = null;
+            if (typeof be.getInventory === 'function') inv = be.getInventory();
+            if (inv) {
+                let slot0 = inv.getStackInSlot(0);
+                let slot6 = inv.getStackInSlot(6);
+                let slot7 = inv.getStackInSlot(7);
+                let slot8 = inv.getStackInSlot(8);
+
+                let hasRice = slot0 && !slot0.isEmpty();
+                let hasMeal = slot6 && !slot6.isEmpty();
+                let hasOutput = slot8 && !slot8.isEmpty();
+                let hasBowl = slot7 && !slot7.isEmpty();
+
+                if (!hasOutput && !hasMeal && !hasRice) {
+                    return true;
+                }
+                if (!hasOutput && !hasMeal && !hasBowl) {
+                    return true;
+                }
+            }
+        } catch (e) {
+            return true;
+        }
+
+        return false;
+    }
+
+    function handleCookingCompromised(entity, state, server, currentTick) {
+        let id = state.reimuUuid;
+        if (entity.tags && entity.tags.contains('cchat_waiting')) {
+            entity.tags.remove('cchat_waiting');
+        }
+
+        let nearestPlayer = findNearestPlayer(entity.level, entity, 8.0);
+        if (nearestPlayer) {
+            try {
+                let fdx = Number(nearestPlayer.x) - Number(entity.x);
+                let fdz = Number(nearestPlayer.z) - Number(entity.z);
+                let targetYaw = Math.atan2(-fdx, fdz) * (180 / Math.PI);
+                entity.setYRot(targetYaw);
+                entity.setYHeadRot(targetYaw);
+            } catch (e) {}
+
+            let pName = (nearestPlayer.getName) ? nearestPlayer.getName().getString() : '你';
+            let quote = randomChoice(STOLEN_ACCUSATION_QUOTES).replace('{player}', pName);
+            mealSpeech(entity, quote, '质问');
+
+            try {
+                if (SoundEvents && SoundEvents.VILLAGER_NO) {
+                    entity.playSound(SoundEvents.VILLAGER_NO, 1.0, 1.0);
+                }
+            } catch (e) {}
+            console.warn('[ReimuFeed] 灵梦做饭材料丢失，迁怒附近玩家: ' + pName);
+        } else {
+            let quote = randomChoice(KITCHEN_BROKEN_QUOTES);
+            mealSpeech(entity, quote, '懊恼');
+
+            try {
+                if (SoundEvents && SoundEvents.VILLAGER_NO) {
+                    entity.playSound(SoundEvents.VILLAGER_NO, 0.8, 0.8);
+                }
+            } catch (e) {}
+            console.warn('[ReimuFeed] 灵梦做饭结构/材料受损，无附近玩家，进入懊恼状态');
+        }
+
+        delete reimuFeedTasks[id];
+    }
+
+    function tickCookingTask(entity, state, server, currentTick) {
+        let id = state.reimuUuid;
+        let pot = state.potPos;
+
+        if (state.phase === 'traveling_kitchen') {
+            let dx = Number(entity.x) - (pot.x + 0.5);
+            let dz = Number(entity.z) - (pot.z + 0.5);
+            let distSq = dx * dx + dz * dz;
+
+            let isStuck = false;
+            if (currentTick - (state.stuckCheckTick || currentTick) >= 40) {
+                let curX = Number(entity.x);
+                let curZ = Number(entity.z);
+                let moved = Math.hypot(curX - (state.lastCheckX || curX), curZ - (state.lastCheckZ || curZ));
+                if (moved < 0.2) {
+                    state.stuckCount = (state.stuckCount || 0) + 1;
+                    if (state.stuckCount >= 3) isStuck = true;
+                } else {
+                    state.stuckCount = 0;
+                }
+                state.lastCheckX = curX;
+                state.lastCheckZ = curZ;
+                state.stuckCheckTick = currentTick;
+            }
+
+            if (distSq <= 6.25 || currentTick >= state.travelDeadline || isStuck) {
+                if (entity.navigation) entity.navigation.stop();
+                if (entity.tags) entity.tags.add('cchat_waiting');
+                state.phase = 'cooking_standstill';
+                state.cookStartTick = currentTick;
+                state.nextSimmerSoundTick = currentTick;
+                state.maxCookWaitTick = currentTick + 300;
+
+                try {
+                    let fdx = (pot.x + 0.5) - entity.x;
+                    let fdz = (pot.z + 0.5) - entity.z;
+                    let targetYaw = Math.atan2(-fdx, fdz) * (180 / Math.PI);
+                    entity.setYRot(targetYaw);
+                    entity.setYHeadRot(targetYaw);
+                } catch (e) {}
+
+                setupCookingPot(entity.level, pot);
+                state.potSetupDone = true;
+
+                mealSpeech(entity, '（挽起袖子系好围裙）好啦，淘米下锅，生火加水，马上就煮好啦！', '烹饪中');
+                try {
+                    if (SoundEvents && SoundEvents.FLINTANDSTEEL_USE) {
+                        entity.playSound(SoundEvents.FLINTANDSTEEL_USE, 0.8, 1.0);
+                    }
+                } catch (e) {}
+            }
+        } else if (state.phase === 'cooking_standstill') {
+            if (entity.tags && !entity.tags.contains('cchat_waiting')) {
+                entity.tags.add('cchat_waiting');
+            }
+
+            if (currentTick >= state.nextSimmerSoundTick) {
+                state.nextSimmerSoundTick = currentTick + 40;
+                try {
+                    if (SoundEvents && SoundEvents.BUBBLE_COLUMN_UPWARDS_INSIDE) {
+                        entity.playSound(SoundEvents.BUBBLE_COLUMN_UPWARDS_INSIDE, 0.6, 1.2);
+                    }
+                } catch (e) {}
+            }
+
+            // 判定状态机是否受损（材料被偷或结构方块受损）
+            if (checkCookingPotCompromised(entity.level, pot, state, currentTick)) {
+                handleCookingCompromised(entity, state, server, currentTick);
+                return;
+            }
+
+            let harvested = checkAndHarvestCookingPot(entity.level, pot);
+            if (harvested) {
+                finishCookingTask(entity, state, server, harvested, currentTick);
+                return;
+            }
+
+            if (currentTick >= state.maxCookWaitTick) {
+                console.warn('[ReimuFeed] 烹饪等待超时，执行出锅');
+                finishCookingTask(entity, state, server, null, currentTick);
+            }
+        }
+    }
+
+    function finishCookingTask(entity, state, server, harvested, currentTick) {
+        let id = state.reimuUuid;
+        if (entity.tags && entity.tags.contains('cchat_waiting')) {
+            entity.tags.remove('cchat_waiting');
+        }
+
+        let GiftPoolManager = null;
+        try {
+            GiftPoolManager = Java.loadClass('com.owlmaddie.inventory.GiftPoolManager');
+        } catch (e) {}
+
+        let count = harvested ? harvested.getCount() : 1;
+        let itemId = harvested ? stackItemId(harvested) : 'farmersdelight:cooked_rice';
+        let displayName = (harvested && harvested.getHoverName) ? harvested.getHoverName().getString() : '米饭';
+
+        if (GiftPoolManager) {
+            try {
+                GiftPoolManager.getInstance().addGiftRecord(
+                    entity.uuid,
+                    itemId,
+                    count,
+                    displayName,
+                    '博丽灵梦',
+                    ''
+                );
+                console.info('[ReimuFeed] 灵梦亲手制作的【' + displayName + '】已收入背包礼物池');
+            } catch (e) {
+                console.error('[ReimuFeed] 收入背包失败: ' + e);
+            }
+        }
+
+        mealSpeech(entity, '（揭开锅盖，白汽腾腾）哇~ 煮好啦！香喷喷的白米饭出锅咯！', '烹饪完成');
+        try {
+            if (SoundEvents && SoundEvents.ITEM_PICKUP) {
+                entity.playSound(SoundEvents.ITEM_PICKUP, 0.8, 1.0);
+            }
+        } catch (e) {}
+
+        let savedWindow = state.window;
+        delete reimuFeedTasks[id];
+
+        // 烹饪完成，立即无缝转入餐桌就餐
+        beginMeal(entity, server, savedWindow, currentTick + 10);
     }
 
     function beginMeal(entity, server, window, currentTick) {
@@ -1174,6 +1633,11 @@
         let selected = selectBestFoodFromPool(id, entity, server);
         setMealMarker(entity, window.key);
         if (!selected) {
+            let kitchen = readKitchenLocation(entity);
+            if (kitchen) {
+                startCookingMeal(entity, server, window, kitchen, currentTick);
+                return;
+            }
             let quote = randomChoice(HUNGRY_EMPTY_QUOTES).replace('{meal}', window.window.label);
             mealSpeech(entity, quote, '肚子咕噜~');
             try {
@@ -1318,12 +1782,14 @@
                     continue;
                 }
 
-                if (state && !state.meal) {
+                if (state && !state.meal && !state.cooking) {
                     delete reimuFeedTasks[id];
                     state = null;
                 }
 
-                if (state && state.meal) {
+                if (state && state.cooking) {
+                    tickCookingTask(entity, state, server, currentTick);
+                } else if (state && state.meal) {
                     if (state.phase === 'traveling') {
                         if (currentTick >= state.travelDeadline) {
                             useFallbackMeal(entity, state, currentTick, '饭桌到达超时');

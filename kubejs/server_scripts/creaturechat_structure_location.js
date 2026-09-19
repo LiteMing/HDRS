@@ -81,6 +81,7 @@
     var LEGACY_DINING_LOCATION_NAME = '饭桌';
     var BEDROOM_LOCATION_NAME = '博丽神社/卧室';
     var DONATION_LOCATION_NAME = '博丽神社/赛钱箱';
+    var KITCHEN_LOCATION_NAME = '博丽神社/厨房';
     var SHRINE_STRUCTURE_ID = 'youkaishomecoming:hakurei_shrine';
     var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
     // Dining discovery is deliberately local.  The shrine's full structure
@@ -110,10 +111,12 @@
     var diningCache = {};
     var bedroomCache = {};
     var donationCache = {};
+    var kitchenCache = {};
     // npc UUID -> structure-instance key already written to the public place facade
     var diningRecordedByNpc = {};
     var bedroomRecordedByNpc = {};
     var donationRecordedByNpc = {};
+    var kitchenRecordedByNpc = {};
     // npc UUID -> the current shrine instance whose nearby blocks were scanned
     var diningStructureScanByNpc = {};
     // npc UUID -> true after the one-time wider initial scan
@@ -618,11 +621,134 @@
         }
     }
 
+    function findKitchenLocation(level, dimension, center, radius, scanKey) {
+        if (!level || !center) return null;
+        var key = dimension + '|' + String(scanKey || 'default');
+        if (kitchenCache[key] !== undefined) return kitchenCache[key];
+
+        var r = radius || SCAN_RADIUS_FALLBACK;
+        var minX = center.x - r, maxX = center.x + r;
+        var minY = Math.max(level.getMinBuildHeight ? level.getMinBuildHeight() : -64, center.y - 12);
+        var maxY = Math.min(level.getMaxBuildHeight ? level.getMaxBuildHeight() : 320, center.y + 16);
+        var minZ = center.z - r, maxZ = center.z + r;
+
+        var riceBags = [];
+        var cookingPots = [];
+        var stoves = [];
+
+        try {
+            for (var x = minX; x <= maxX; x++) {
+                for (var y = minY; y <= maxY; y++) {
+                    for (var z = minZ; z <= maxZ; z++) {
+                        if (typeof level.hasChunk === 'function'
+                                && !level.hasChunk(x >> 4, z >> 4)) continue;
+                        var block = level.getBlock(new BlockPos(x, y, z));
+                        var id = '';
+                        try { id = String(block.id || ''); } catch (ignoredId) {}
+                        if (id === 'farmersdelight:rice_bag' || id.indexOf('rice_bag') !== -1) {
+                            riceBags.push({ x: x, y: y, z: z, id: id });
+                        } else if (id === 'farmersdelight:cooking_pot' || id.indexOf('cooking_pot') !== -1) {
+                            cookingPots.push({ x: x, y: y, z: z, id: id });
+                        } else if (id === 'farmersdelight:stove' || id.indexOf('stove') !== -1) {
+                            stoves.push({ x: x, y: y, z: z, id: id });
+                        }
+                    }
+                }
+            }
+        } catch (error) {
+            warnOnce('kitchen-scan-' + key, 'kitchen scan failed: ' + error);
+            kitchenCache[key] = null;
+            return null;
+        }
+
+        if (riceBags.length === 0 || cookingPots.length === 0 || stoves.length === 0) {
+            kitchenCache[key] = null;
+            return null;
+        }
+
+        // 寻找相互邻近的三元组（米袋、烹饪锅、炉灶）
+        var bestTriplet = null;
+        var bestDist = 999999;
+        for (var i = 0; i < riceBags.length; i++) {
+            var rb = riceBags[i];
+            for (var j = 0; j < cookingPots.length; j++) {
+                var cp = cookingPots[j];
+                var d1 = Math.abs(rb.x - cp.x) + Math.abs(rb.y - cp.y) + Math.abs(rb.z - cp.z);
+                if (d1 > 12) continue;
+                for (var k = 0; k < stoves.length; k++) {
+                    var st = stoves[k];
+                    var d2 = Math.abs(cp.x - st.x) + Math.abs(cp.y - st.y) + Math.abs(cp.z - st.z);
+                    if (d2 > 6) continue;
+                    var totalDist = d1 + d2;
+                    if (totalDist < bestDist) {
+                        bestDist = totalDist;
+                        bestTriplet = { riceBag: rb, pot: cp, stove: st };
+                    }
+                }
+            }
+        }
+
+        if (!bestTriplet) {
+            bestTriplet = { riceBag: riceBags[0], pot: cookingPots[0], stove: stoves[0] };
+        }
+
+        // 博丽神社/厨房判定：坐标相加后除3
+        var cx = Math.floor((bestTriplet.riceBag.x + bestTriplet.pot.x + bestTriplet.stove.x) / 3);
+        var cy = Math.floor((bestTriplet.riceBag.y + bestTriplet.pot.y + bestTriplet.stove.y) / 3);
+        var cz = Math.floor((bestTriplet.riceBag.z + bestTriplet.pot.z + bestTriplet.stove.z) / 3);
+
+        var result = {
+            x: cx,
+            y: cy,
+            z: cz,
+            pot: bestTriplet.pot,
+            stove: bestTriplet.stove,
+            riceBag: bestTriplet.riceBag
+        };
+
+        kitchenCache[key] = result;
+        log('found shrine kitchen at ' + cx + ',' + cy + ',' + cz
+            + ' (pot at ' + bestTriplet.pot.x + ',' + bestTriplet.pot.y + ',' + bestTriplet.pot.z + ')');
+        return result;
+    }
+
+    function ensureReimuKitchenLocation(entity, id, dimension, center, radius, scanKey) {
+        if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
+        var kitchen = findKitchenLocation(entity.level, dimension, center, radius, scanKey);
+        if (kitchen === null) return;
+        var key = dimension + '|' + String(scanKey || 'local');
+        if (kitchenRecordedByNpc[id] === key) return;
+        try {
+            var existing = CreatureChatEvents.getLocation(id, KITCHEN_LOCATION_NAME);
+            if (existing !== null && existing !== undefined && existing.length >= 3) {
+                kitchenRecordedByNpc[id] = key;
+                return;
+            }
+        } catch (ignoredExisting) {}
+        if (CreatureChatEvents.rememberLocation(
+                id, KITCHEN_LOCATION_NAME, dimension, kitchen.x, kitchen.y, kitchen.z)) {
+            kitchenRecordedByNpc[id] = key;
+            try {
+                if (entity.persistentData) {
+                    entity.persistentData.putInt('cchat_kitchen_pot_x', kitchen.pot.x);
+                    entity.persistentData.putInt('cchat_kitchen_pot_y', kitchen.pot.y);
+                    entity.persistentData.putInt('cchat_kitchen_pot_z', kitchen.pot.z);
+                    entity.persistentData.putInt('cchat_kitchen_stove_x', kitchen.stove.x);
+                    entity.persistentData.putInt('cchat_kitchen_stove_y', kitchen.stove.y);
+                    entity.persistentData.putInt('cchat_kitchen_stove_z', kitchen.stove.z);
+                }
+            } catch (ignoredNbt) {}
+            log('registered ' + KITCHEN_LOCATION_NAME + ' for ' + id
+                + ' at ' + kitchen.x + ',' + kitchen.y + ',' + kitchen.z);
+        }
+    }
+
     function ensureReimuKeyLocations(entity, id, dimension, center, radius, scanKey) {
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         ensureReimuDiningLocation(entity, id, dimension, center, radius, scanKey);
         ensureReimuBedroomLocation(entity, id, dimension, center, radius, scanKey);
         ensureReimuDonationLocation(entity, id, dimension, center, radius, scanKey);
+        ensureReimuKitchenLocation(entity, id, dimension, center, radius, scanKey);
     }
 
 
