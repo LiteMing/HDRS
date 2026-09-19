@@ -428,7 +428,7 @@
         return candidates[0];
     }
 
-    function ensureReimuKeyLocations(entity, id, dimension, center, radius, scanKey) {
+    function ensureReimuDiningLocation(entity, id, dimension, center, radius, scanKey) {
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         var dining = findDiningLocation(entity.level, dimension, center, radius, scanKey);
         if (dining === null) return;
@@ -620,7 +620,7 @@
 
     function ensureReimuKeyLocations(entity, id, dimension, center, radius, scanKey) {
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
-        ensureReimuKeyLocations(entity, id, dimension, center, radius, scanKey);
+        ensureReimuDiningLocation(entity, id, dimension, center, radius, scanKey);
         ensureReimuBedroomLocation(entity, id, dimension, center, radius, scanKey);
         ensureReimuDonationLocation(entity, id, dimension, center, radius, scanKey);
     }

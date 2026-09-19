@@ -163,6 +163,9 @@
         '（捧起食物闻了闻）嗯~【{food}】先放在手里，十秒后慢慢品尝。'
     ];
     const FOOD_TASTE_WAIT_TICKS = 200;
+    const GENERIC_FOOD_QUOTE =
+        '（嚼嚼嚼）呼……虽然不是幻想乡的特产点心，但普通的【{food}】也很顶饱呢，多谢款待啦！';
+
 
     // 当饭点到来但礼物池中无任何食物时的饥饿感叹（空腹兜底）
     const HUNGRY_EMPTY_QUOTES = [
@@ -561,13 +564,13 @@
         let onlineUncompleted = null;
         let onlineAny = null;
         let offlineAny = null;
+        let fallbackEdible = null;
 
         for (let i = 0; i < pool.size(); i++) {
             let rec = pool.get(i);
             if (!rec || !rec.itemId) continue;
 
-            // 必须是 yh 模组食物
-            if (!rec.itemId.startsWith('youkaishomecoming:')) continue;
+            let isYhFood = rec.itemId.startsWith('youkaishomecoming:');
 
             // Do not require sourcePlayer to be a UUID before inspecting the
             // stack. GiftPoolInventory writes "ui" for records edited through
@@ -599,6 +602,7 @@
                 record: rec,
                 itemStack: stack,
                 itemId: rec.itemId,
+                isYhFood: isYhFood,
                 displayName: rec.displayName || stack.getHoverName().getString(),
                 giverPlayer: giver,
                 giverUuid: giverUuid,
@@ -607,18 +611,20 @@
                 isUncompleted: isUncompleted
             };
 
-            if (giver && isUncompleted && !onlineUncompleted) onlineUncompleted = candidate;
-            else if (giver && !onlineAny) onlineAny = candidate;
-            else if (!giver && !offlineAny) offlineAny = candidate;
+            if (isYhFood) {
+                if (giver && isUncompleted && !onlineUncompleted) onlineUncompleted = candidate;
+                else if (giver && !onlineAny) onlineAny = candidate;
+                else if (!giver && !offlineAny) offlineAny = candidate;
+            } else {
+                if (!fallbackEdible) fallbackEdible = candidate;
+            }
         }
 
-        return onlineUncompleted || onlineAny || offlineAny;
+        return onlineUncompleted || onlineAny || offlineAny || fallbackEdible;
     }
 
     function isEligibleFeedFood(server, stack, itemId) {
         if (!server || !stack || stack.isEmpty()) return false;
-        let resolvedId = itemId || stackItemId(stack);
-        if (!resolvedId || !resolvedId.startsWith('youkaishomecoming:')) return false;
         try {
             if (!stack.isEdible() || isFleshFood(stack)) return false;
         } catch (e) {
@@ -744,11 +750,19 @@
             delete reimuFeedTasks[state.reimuUuid];
             return;
         }
-        let speech = state.milestone ? MILESTONE_COMPLETE_QUOTE
-            : (state.udumbara ? UDUMBARA_QUOTE : randomChoice(EATING_QUOTES));
+        let speech = '';
+        if (!selected.isYhFood) {
+            speech = GENERIC_FOOD_QUOTE;
+        } else if (state.milestone) {
+            speech = MILESTONE_COMPLETE_QUOTE;
+        } else if (state.udumbara) {
+            speech = UDUMBARA_QUOTE;
+        } else {
+            speech = randomChoice(EATING_QUOTES);
+        }
         mealSpeech(entity, speech
             .replace('{player}', selected.giverName)
-            .replace('{food}', selected.displayName));
+            .replace('{food}', selected.displayName), '品尝');
         delete reimuFeedTasks[state.reimuUuid];
     }
 
@@ -756,21 +770,22 @@
     let PublishHelper = null;
     try { PublishHelper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper'); } catch (e) {}
 
-    function broadcastReimuSpeech(reimu, message) {
+    function broadcastReimuSpeech(reimu, message, label) {
         try {
             let entityId = entityUuidString(reimu);
             if (!entityId) return;
             if (PublishHelper && PublishHelper.publishNpcMessage) {
                 PublishHelper.publishNpcMessage(entityId, message, JSON.stringify({
                     audience: 'ALL',
-                    label: '品尝'
+                    label: label || '品尝'
                 }));
             } else {
                 // 降级原版公屏
                 let server = reimu.getServer();
                 if (server && ComponentClass) {
+                    let prefix = label ? ('§d[博丽灵梦 - ' + label + '] §f') : '§d[博丽灵梦] §f';
                     server.getPlayerList().broadcastSystemMessage(
-                        ComponentClass.literal('§d[博丽灵梦] §f' + message), false
+                        ComponentClass.literal(prefix + message), false
                     );
                 }
             }
@@ -933,8 +948,8 @@
         return false;
     }
 
-    function mealSpeech(entity, text) {
-        if (text) broadcastReimuSpeech(entity, text);
+    function mealSpeech(entity, text, label) {
+        if (text) broadcastReimuSpeech(entity, text, label || '品尝');
     }
 
     function setMealMarker(entity, key) {
@@ -969,7 +984,7 @@
         state.nextActionTick = currentTick + 10;
         state.travelDeadline = 0;
         sitFallback(entity);
-        mealSpeech(entity, '今天没能顺利到饭桌，就地吃一点东西吧。');
+        mealSpeech(entity, '今天没能顺利到饭桌，就地吃一点东西吧。', '用餐');
         console.info('[ReimuFeed] ' + state.label + '改为原地用餐: ' + reason);
         if (entityIsRiding(entity)) startMealEating(entity, state, currentTick + 10);
     }
@@ -977,9 +992,9 @@
     function finishMeal(entity, state) {
         let count = state.eatenCount || 0;
         if (count > 0) {
-            mealSpeech(entity, state.label + '吃完啦，这次吃了 ' + count + ' 份。');
+            mealSpeech(entity, state.label + '吃完啦，这次吃了 ' + count + ' 份。', '品尝');
         } else {
-            mealSpeech(entity, '在桌前坐下了才发现根本没有吃的……好饿啊，只能先回去了。');
+            mealSpeech(entity, '在桌前坐下了才发现根本没有吃的……好饿啊，只能先回去了。', '叹气');
         }
         stopAndStand(entity);
         delete reimuFeedTasks[state.reimuUuid];
@@ -1066,6 +1081,9 @@
     function creditMealFood(server, entity, selected, foodProps) {
         let wasMilestone = false;
         let hasUdumbara = false;
+        if (!selected.isYhFood) {
+            return { wasMilestone: false, hasUdumbara: false, creditedOnline: true, isGenericFood: true };
+        }
         if (foodProps && YHEffects) {
             try {
                 let effects = foodProps.getEffects();
@@ -1157,7 +1175,7 @@
         setMealMarker(entity, window.key);
         if (!selected) {
             let quote = randomChoice(HUNGRY_EMPTY_QUOTES).replace('{meal}', window.window.label);
-            mealSpeech(entity, quote);
+            mealSpeech(entity, quote, '肚子咕噜~');
             try {
                 if (entity.level && SoundEvents && SoundEvents.PLAYER_BURP) {
                     entity.playSound(SoundEvents.PLAYER_BURP, 0.4, 0.5);
