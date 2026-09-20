@@ -67,17 +67,21 @@
             let entity = getEntityByUuid(npcId);
             if (!entity) return '未找到该实体。';
 
-            if (entity.tags.contains('cchat_waiting')) {
-                entity.tags.remove('cchat_waiting');
-                return '好的，我不在这里等了，恢复自由行动。';
-            } else {
-                entity.tags.add('cchat_waiting');
-                if (entity.navigation) entity.navigation.stop();
-                return '好的，我就在原地等你，不乱跑。';
-            }
+            // The panel exposes a separate stand-up button while this state
+            // is active. Keep this handler one-way so a stale/double click
+            // cannot accidentally cancel a wait that the player just set.
+            entity.tags.add('cchat_waiting');
+            if (entity.navigation) entity.navigation.stop();
+            return '好的，我就在原地等你，不乱跑。';
         },
         function (stateJson) {
-            return 'true'; // 对所有 NPC 可见
+            try {
+                let state = JSON.parse(stateJson || '{}');
+                let tags = state.entityTags || [];
+                return JSON.stringify(tags.indexOf('cchat_waiting') < 0);
+            } catch (e) {
+                return 'false';
+            }
         },
         function (stateJson) {
             // 友谊等级 >= 1 门禁
@@ -88,7 +92,7 @@
                 return 'false';
             }
         },
-        '令 NPC 在原地等待（再次点击可解除）',
+        '令 NPC 在原地等待',
         '需要友谊等级达到 1 级'
     );
 
@@ -118,7 +122,13 @@
             return '（拍了拍衣服站起身）好，我已经站起来了，我们走吧。';
         },
         function (stateJson) {
-            return 'true'; // 始终可见
+            try {
+                let state = JSON.parse(stateJson || '{}');
+                let tags = state.entityTags || [];
+                return JSON.stringify(tags.indexOf('cchat_waiting') >= 0);
+            } catch (e) {
+                return 'false';
+            }
         },
         function (stateJson) {
             return 'true'; // 随时可用

@@ -192,7 +192,7 @@ function createHarness() {
         cb({ server });
     }
 
-    return { sandbox, hooks, extensionActions, navListeners, mob, player, attacker, messages, blocks, seatSmallFlags };
+    return { sandbox, hooks, extensionActions, customInteractions, navListeners, mob, player, attacker, messages, blocks, seatSmallFlags };
 }
 
 function checkRhinoRedeclarations(code) {
@@ -239,6 +239,26 @@ test('Script loads cleanly without syntax errors and registers sit_down', () => 
     const h = createHarness();
     assert.ok(h.extensionActions.has('cchat:sit_down'), 'cchat:sit_down should be registered');
     assert.ok(h.extensionActions.has('cchat:stand_up'), 'cchat:stand_up should be registered');
+});
+
+test('Wait panel is stateful: waiting and stand-up offers are mutually exclusive', () => {
+    const h = createHarness();
+    const wait = h.customInteractions.get('cchat:stand_still');
+    const standUp = h.customInteractions.get('cchat:stand_up_btn');
+    assert.ok(wait && standUp, 'wait and stand-up panel handlers should be registered');
+
+    const freeState = JSON.stringify({ entityTags: [] });
+    const waitingState = JSON.stringify({ entityTags: ['cchat_waiting'] });
+    assert.equal(JSON.parse(wait.onVisible(freeState)), true, 'wait should be visible while free');
+    assert.equal(JSON.parse(wait.onVisible(waitingState)), false, 'wait should hide while waiting');
+    assert.equal(JSON.parse(standUp.onVisible(freeState)), false, 'stand-up should hide while free');
+    assert.equal(JSON.parse(standUp.onVisible(waitingState)), true, 'stand-up should be visible while waiting');
+
+    h.mob.tags.remove('cchat_waiting');
+    assert.match(wait.onAction(JSON.stringify({ npcId: h.mob.uuid })), /原地等你/);
+    assert.equal(h.mob.tags.contains('cchat_waiting'), true, 'wait handler must set the shared tag');
+    assert.match(standUp.onAction(JSON.stringify({ npcId: h.mob.uuid })), /站起来/);
+    assert.equal(h.mob.tags.contains('cchat_waiting'), false, 'stand-up handler must clear the shared tag');
 });
 
 test('sit_down action searches nearby chairs on-the-fly without throwing TypeError', () => {
