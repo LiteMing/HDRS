@@ -531,6 +531,70 @@
         return candidates[0];
     }
 
+    function isDonationBoxAt(level, x, y, z) {
+        try {
+            var block = level.getBlock(new BlockPos(x, y, z));
+            return donationBlockKind(String(block && block.id || '')) === 'donation_box';
+        } catch (ignored) {
+            return false;
+        }
+    }
+
+    function donationStandClearOfBox(level, x, y, z) {
+        // The donation box is a horizontal double block.  Keep a complete
+        // empty cell around both halves so the mob's hitbox never scrapes its
+        // custom 15/16-block collision shape.
+        for (var dx = -1; dx <= 1; dx++) {
+            for (var dy = -1; dy <= 1; dy++) {
+                for (var dz = -1; dz <= 1; dz++) {
+                    if (isDonationBoxAt(level, x + dx, y + dy, z + dz)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    function donationFacingOffsets(level, boxX, boxY, boxZ) {
+        var facing = '';
+        try {
+            var block = level.getBlock(new BlockPos(boxX, boxY, boxZ));
+            if (block.properties && block.properties.facing) {
+                facing = String(block.properties.facing);
+            } else if (block.properties && block.properties.horizontal_facing) {
+                facing = String(block.properties.horizontal_facing);
+            }
+        } catch (ignored) {}
+        if (facing === 'south') return [[0, 1], [1, 0], [-1, 0], [0, -1]];
+        if (facing === 'north') return [[0, -1], [1, 0], [-1, 0], [0, 1]];
+        if (facing === 'east') return [[1, 0], [0, 1], [0, -1], [-1, 0]];
+        if (facing === 'west') return [[-1, 0], [0, 1], [0, -1], [1, 0]];
+        return [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    }
+
+    function findDonationStandingSpot(level, boxX, boxY, boxZ) {
+        var offsets = donationFacingOffsets(level, boxX, boxY, boxZ);
+        // One whole empty block remains between Reimu and the box.  The
+        // farther attempts handle the second half of the double block and
+        // nearby shrine furniture without falling back to the box itself.
+        for (var distance = 2; distance <= 5; distance++) {
+            for (var i = 0; i < offsets.length; i++) {
+                var dx = offsets[i][0] * distance;
+                var dz = offsets[i][1] * distance;
+                var candX = boxX + dx;
+                var candZ = boxZ + dz;
+                for (var dy = 0; dy >= -1; dy--) {
+                    var candY = boxY + dy;
+                    try {
+                        if (!donationStandClearOfBox(level, candX, candY, candZ)) continue;
+                        if (!standableAt(level, candX, candY, candZ)) continue;
+                        return { x: candX, y: candY, z: candZ };
+                    } catch (ignored) {}
+                }
+            }
+        }
+        return null;
+    }
+
     function findDonationLocation(level, dimension, center, radius, scanKey) {
         if (!level || !center) return null;
         var r = Math.max(1, Math.floor(radius || DINING_SCAN_RADIUS_NEAR));
@@ -573,10 +637,42 @@
             var bdx = b.x - center.x, bdz = b.z - center.z;
             return (adx * adx + adz * adz) - (bdx * bdx + bdz * bdz);
         });
-        donationCache[key] = candidates[0];
-        log('found shrine donation box ' + candidates[0].blockId
-            + ' at ' + candidates[0].x + ',' + candidates[0].y + ',' + candidates[0].z);
-        return candidates[0];
+        var box = candidates[0];
+        // donation_box is placed as two adjacent horizontal blocks.  The
+        // nearest half changes when the NPC moves from one side of the shrine
+        // to the other, so collapse that pair to a deterministic anchor before
+        // deriving the stand-off point.
+        for (var c = 1; c < candidates.length; c++) {
+            var sibling = candidates[c];
+            if (sibling.y !== box.y
+                    || Math.abs(sibling.x - box.x) + Math.abs(sibling.z - box.z) > 1) continue;
+            if (sibling.x < box.x || (sibling.x === box.x && sibling.z < box.z)) {
+                box = sibling;
+            }
+        }
+        var stand = findDonationStandingSpot(level, box.x, box.y, box.z);
+        if (stand === null) {
+            warnOnce('donation-stand-' + key,
+                'cannot resolve a safe stand-off spot near donation box at '
+                    + box.x + ',' + box.y + ',' + box.z + '; skipping the location');
+            donationCache[key] = null;
+            return null;
+        }
+        var res = {
+            x: stand.x,
+            y: stand.y,
+            z: stand.z,
+            boxX: box.x,
+            boxY: box.y,
+            boxZ: box.z,
+            blockId: box.blockId,
+            kind: box.kind
+        };
+        donationCache[key] = res;
+        log('found shrine donation box ' + box.blockId
+            + ' at ' + box.x + ',' + box.y + ',' + box.z
+            + ' (safe stand-off at ' + stand.x + ',' + stand.y + ',' + stand.z + ')');
+        return res;
     }
 
     function ensureReimuBedroomLocation(entity, id, dimension, center, radius, scanKey) {
@@ -606,15 +702,60 @@
         if (donation === null) return;
         var key = dimension + '|' + String(scanKey || 'local');
         if (donationRecordedByNpc[id] === key) return;
+
+        function sameLocation(value, expected) {
+            return value !== null && value !== undefined && value.length >= 3
+                && Math.abs(Number(value[0]) - Number(expected.x)) < 0.01
+                && Math.abs(Number(value[1]) - Number(expected.y)) < 0.01
+                && Math.abs(Number(value[2]) - Number(expected.z)) < 0.01;
+        }
+
+        function replaceLocation() {
+            // rememberLocation is not a guaranteed overwrite across older
+            // CreatureChat builds.  Remove first, then verify the public place
+            // facade actually contains the safe point before caching success.
+            try { CreatureChatEvents.removeLocation(id, DONATION_LOCATION_NAME); } catch (ignoredRemove) {}
+            var remembered = false;
+            try {
+                remembered = !!CreatureChatEvents.rememberLocation(
+                    id, DONATION_LOCATION_NAME, dimension, donation.x, donation.y, donation.z);
+            } catch (ignoredRemember) {}
+            if (!remembered) return false;
+            try {
+                return sameLocation(
+                    CreatureChatEvents.getLocation(id, DONATION_LOCATION_NAME), donation);
+            } catch (ignoredVerify) {
+                return false;
+            }
+        }
+
         try {
             var existing = CreatureChatEvents.getLocation(id, DONATION_LOCATION_NAME);
             if (existing !== null && existing !== undefined && existing.length >= 3) {
-                donationRecordedByNpc[id] = key;
+                if (sameLocation(existing, donation)) {
+                    donationRecordedByNpc[id] = key;
+                    return;
+                }
+                // A scan can see a second donation box when its centre changes
+                // (for example after the NPC walks across the shrine).  Keep
+                // the first safe stand-off record; only repair an old record
+                // that is actually on/against a box.
+                if (donationStandClearOfBox(entity.level,
+                        Math.floor(Number(existing[0])),
+                        Math.floor(Number(existing[1])),
+                        Math.floor(Number(existing[2]))) ) {
+                    donationRecordedByNpc[id] = key;
+                    return;
+                }
+                if (replaceLocation()) {
+                    donationRecordedByNpc[id] = key;
+                    log('migrated ' + DONATION_LOCATION_NAME + ' to safe stand-off spot for ' + id
+                        + ' at ' + donation.x + ',' + donation.y + ',' + donation.z);
+                }
                 return;
             }
         } catch (ignoredExisting) {}
-        if (CreatureChatEvents.rememberLocation(
-                id, DONATION_LOCATION_NAME, dimension, donation.x, donation.y, donation.z)) {
+        if (replaceLocation()) {
             donationRecordedByNpc[id] = key;
             log('registered ' + DONATION_LOCATION_NAME + ' for ' + id
                 + ' at ' + donation.x + ',' + donation.y + ',' + donation.z);
@@ -765,6 +906,17 @@
             return String(entity.type);
         } catch (ignored) {
             return '';
+        }
+    }
+
+    function isReimuAdventureMode(entity) {
+        if (entityType(entity) !== REIMU_ENTITY_ID) return false;
+        try {
+            return typeof global !== 'undefined' && global.reimuMode
+                && typeof global.reimuMode.isAdventureMode === 'function'
+                && !!global.reimuMode.isAdventureMode(entity);
+        } catch (ignored) {
+            return false;
         }
     }
 
@@ -1122,6 +1274,13 @@
     // outside the home bounds, until dawn clears the per-night state.
     function runSchedule(entity, id, tick) {
         if (id === '') return;
+        // Adventure mode owns Reimu's movement and eventual teleport home.
+        // The generic night schedule must not start a competing goto task.
+        if (isReimuAdventureMode(entity)) {
+            releaseNavigation(id, nightState[id]);
+            delete nightState[id];
+            return;
+        }
         var level = entity.level;
         var time = dayTimeOf(level);
         if (time < 0) return;

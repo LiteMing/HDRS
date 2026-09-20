@@ -15,7 +15,7 @@
  *   - meal/eat:  Force trigger dining state machine
  *   - sweep:     Force trigger sweeping chore state machine
  *   - rest/sleep:Force trigger night rest state machine
- *   - stroll:    Force trigger smart stroll
+ *   - stroll:    End routine navigation and release MOVE to native YH AI
  *   - stop:      Stop current task and stand still
  *   - reset:     Clear all tasks, tags, and markers
  */
@@ -96,6 +96,24 @@
         return builder.buildFuture();
     }
 
+    var StringArgumentType = null;
+    try {
+        StringArgumentType = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType');
+    } catch (e) {}
+
+    function readStringArg(ctx, name) {
+        try {
+            if (StringArgumentType) {
+                return StringArgumentType.getString(ctx, name);
+            }
+        } catch (e1) {}
+        try {
+            var StrClass = Java.loadClass('java.lang.String');
+            return String(ctx.getArgument(name, StrClass));
+        } catch (e2) {}
+        return null;
+    }
+
     function suggestActionsAndUuids(ctx, builder) {
         ACTION_SUGGESTIONS.forEach(function (a) {
             builder.suggest(a);
@@ -106,6 +124,30 @@
                 builder.suggest(u);
             });
         } catch (e) {}
+        return builder.buildFuture();
+    }
+
+    function suggestArg2(ctx, builder) {
+        var arg1 = '';
+        try {
+            arg1 = readStringArg(ctx, 'arg1');
+            if (arg1) arg1 = String(arg1).trim().toLowerCase();
+        } catch (e) {}
+
+        if (arg1 && KNOWN_ACTIONS[arg1]) {
+            // arg1 是动作，arg2 建议实体 UUID
+            try {
+                var uuids = getNearbyReimuUuids(ctx.getSource());
+                uuids.forEach(function (u) {
+                    builder.suggest(u);
+                });
+            } catch (e) {}
+        } else {
+            // arg1 是 UUID 或其它，arg2 建议可用动作列表
+            ACTION_SUGGESTIONS.forEach(function (a) {
+                builder.suggest(a);
+            });
+        }
         return builder.buildFuture();
     }
 
@@ -188,51 +230,71 @@
         switch (action) {
             case 'cook':
             case 'cooking':
-                if (global.reimuFeed && global.reimuFeed.triggerCooking) {
-                    var res = global.reimuFeed.triggerCooking(reimu, server);
-                    tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
-                } else {
-                    tell(source, '§c[ReimuDebug] reimuFeed.triggerCooking 尚未就绪！');
+                try {
+                    if (global.reimuFeed && global.reimuFeed.triggerCooking) {
+                        var res = global.reimuFeed.triggerCooking(reimu, server);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                    } else {
+                        tell(source, '§c[ReimuDebug] reimuFeed.triggerCooking 尚未就绪！');
+                    }
+                } catch (eCook) {
+                    tell(source, '§c[ReimuDebug] cook 触发异常: ' + eCook);
                 }
                 break;
 
             case 'meal':
             case 'eat':
-                if (global.reimuFeed && global.reimuFeed.triggerMeal) {
-                    var res = global.reimuFeed.triggerMeal(reimu, server);
-                    tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
-                } else {
-                    tell(source, '§c[ReimuDebug] reimuFeed.triggerMeal 尚未就绪！');
+                try {
+                    if (global.reimuFeed && global.reimuFeed.triggerMeal) {
+                        var res = global.reimuFeed.triggerMeal(reimu, server);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                    } else {
+                        tell(source, '§c[ReimuDebug] reimuFeed.triggerMeal 尚未就绪！');
+                    }
+                } catch (eMeal) {
+                    tell(source, '§c[ReimuDebug] meal 触发异常: ' + eMeal);
                 }
                 break;
 
             case 'sweep':
             case 'chore':
-                if (global.reimuRoutine && global.reimuRoutine.triggerSweep) {
-                    var res = global.reimuRoutine.triggerSweep(reimu, server);
-                    tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
-                } else {
-                    tell(source, '§c[ReimuDebug] reimuRoutine.triggerSweep 尚未就绪！');
+                try {
+                    if (global.reimuRoutine && global.reimuRoutine.triggerSweep) {
+                        var res = global.reimuRoutine.triggerSweep(reimu, server);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                    } else {
+                        tell(source, '§c[ReimuDebug] reimuRoutine.triggerSweep 尚未就绪！');
+                    }
+                } catch (eSweep) {
+                    tell(source, '§c[ReimuDebug] sweep 触发异常: ' + eSweep);
                 }
                 break;
 
             case 'rest':
             case 'sleep':
-                if (global.reimuRoutine && global.reimuRoutine.triggerRest) {
-                    var res = global.reimuRoutine.triggerRest(reimu, server);
-                    tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
-                } else {
-                    tell(source, '§c[ReimuDebug] reimuRoutine.triggerRest 尚未就绪！');
+                try {
+                    if (global.reimuRoutine && global.reimuRoutine.triggerRest) {
+                        var res = global.reimuRoutine.triggerRest(reimu, server);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                    } else {
+                        tell(source, '§c[ReimuDebug] reimuRoutine.triggerRest 尚未就绪！');
+                    }
+                } catch (eRest) {
+                    tell(source, '§c[ReimuDebug] rest 触发异常: ' + eRest);
                 }
                 break;
 
             case 'stroll':
             case 'wander':
-                if (global.reimuRoutine && global.reimuRoutine.triggerStroll) {
-                    var res = global.reimuRoutine.triggerStroll(reimu, server);
-                    tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
-                } else {
-                    tell(source, '§c[ReimuDebug] reimuRoutine.triggerStroll 尚未就绪！');
+                try {
+                    if (global.reimuRoutine && global.reimuRoutine.triggerStroll) {
+                        var res = global.reimuRoutine.triggerStroll(reimu, server);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                    } else {
+                        tell(source, '§c[ReimuDebug] reimuRoutine.triggerStroll 尚未就绪！');
+                    }
+                } catch (eStroll) {
+                    tell(source, '§c[ReimuDebug] stroll 触发异常: ' + eStroll);
                 }
                 break;
 
@@ -251,6 +313,7 @@
             case 'clear':
                 if (global.reimuFeed && global.reimuFeed.reset) global.reimuFeed.reset(reimu);
                 if (global.reimuRoutine && global.reimuRoutine.reset) global.reimuRoutine.reset(reimu);
+                if (global.reimuMode && global.reimuMode.reset) global.reimuMode.reset(reimu);
                 try {
                     if (reimu.tags) {
                         reimu.tags.remove('cchat_waiting');
@@ -266,6 +329,7 @@
             default:
                 var feedStatus = (global.reimuFeed && global.reimuFeed.getStatus) ? global.reimuFeed.getStatus(reimu, server) : {};
                 var routineStatus = (global.reimuRoutine && global.reimuRoutine.getStatus) ? global.reimuRoutine.getStatus(reimu) : {};
+                var modeStatus = (global.reimuMode && global.reimuMode.getStatus) ? global.reimuMode.getStatus(reimu, server) : {};
 
                 var posStr = Math.floor(reimu.x) + ', ' + Math.floor(reimu.y) + ', ' + Math.floor(reimu.z);
                 var tagsStr = (reimu.tags) ? reimu.tags.toArray().join(', ') : '无';
@@ -273,9 +337,23 @@
                 tell(source, '§6========== [博丽灵梦 状态机调试面板] ==========');
                 tell(source, '§eUUID: §f' + id);
                 tell(source, '§e当前坐标: §b' + posStr + ' §7(朝向: ' + Math.round(reimu.yRot || 0) + '°)');
+                tell(source, '§e外层模式: §f' + (modeStatus.mode || 'SHRINE')
+                    + ' §7| 跟随玩家: §f' + (modeStatus.companionId || '无')
+                    + ' §7| 无人返程倒计时: §f' + (modeStatus.noPlayerReturnTicks >= 0 ? Math.ceil(modeStatus.noPlayerReturnTicks / 20) + '秒' : '未启动'));
                 tell(source, '§e饱食CD: §f' + (feedStatus.feedCD || 0) + ' ticks §7| 本轮饭点标记: §f' + (feedStatus.marker || '无'));
+                var spirit = feedStatus.spirit || {};
+                tell(source, '§e灵力: §d' + (spirit.value || 0)
+                    + ' §7| 最近一餐: §f' + (spirit.lastMealScore || 0)
+                    + ' §7| 最佳一餐: §b' + (spirit.bestMealScore || 0)
+                    + ' §7| 累计获得: §f' + (spirit.totalEarned || 0));
+                if (spirit.lastMealScore > 0) {
+                    tell(source, '§e最近供餐: §a' + ((spirit.lastCombinations || []).join('＋') || '普通用餐')
+                        + ' §7| ' + ((spirit.lastCategoryLabels || []).join('、') || '其他')
+                        + ' §7(高分餐阈值: ' + (spirit.highScoreThreshold || 100) + ')');
+                }
                 tell(source, '§e烹饪/进餐任务: §a' + (feedStatus.task ? JSON.stringify(feedStatus.task) : '空闲 (无任务)'));
                 tell(source, '§e日常行为阶段: §d' + (routineStatus.phase || 'idle') + ' §7(打扫完成日: ' + (routineStatus.choreDoneDay || '无') + ', 就寝完成日: ' + (routineStatus.restDoneDay || '无') + ')');
+                tell(source, '§e日常 MOVE 请求（脚本记录）: §f' + (routineStatus.movementLocked ? '禁用 MOVE' : '未申请'));
                 tell(source, '§e活跃标签 (Tags): §7[' + tagsStr + ']');
                 if (feedStatus.kitchen) {
                     tell(source, '§e厨房位置: §2' + feedStatus.kitchen.x + ', ' + feedStatus.kitchen.y + ', ' + feedStatus.kitchen.z + ' §7(锅: ' + Math.floor(feedStatus.kitchen.potPos.x) + ',' + Math.floor(feedStatus.kitchen.potPos.y) + ',' + Math.floor(feedStatus.kitchen.potPos.z) + ')');
@@ -295,41 +373,22 @@
     }
 
     function buildBranch(commands, args, event, rootNode) {
-        // 1. Literal branches for each action: /cmd <action> [uuid]
-        ACTION_SUGGESTIONS.forEach(function (act) {
-            rootNode.then(
-                commands.literal(act)
-                    .executes(function (ctx) {
-                        return executeDebug(ctx, act, null);
-                    })
-                    .then(
-                        commands.argument('uuid', args.STRING.create(event))
-                            .suggests(function (ctx, builder) {
-                                return suggestUuids(ctx, builder);
-                            })
-                            .executes(function (ctx) {
-                                return executeDebug(ctx, act, ctx.getArgument('uuid', java.lang.String));
-                            })
-                    )
-            );
-        });
-
-        // 2. Generic argument branches: /cmd <arg1> [arg2]
+        // 纯参数化命令树：/cmd [arg1] [arg2]，避免 literal action 指令树造成的歧义与报错
         rootNode.then(
             commands.argument('arg1', args.STRING.create(event))
                 .suggests(function (ctx, builder) {
                     return suggestActionsAndUuids(ctx, builder);
                 })
                 .executes(function (ctx) {
-                    return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), null);
+                    return executeDebug(ctx, readStringArg(ctx, 'arg1'), null);
                 })
                 .then(
                     commands.argument('arg2', args.STRING.create(event))
                         .suggests(function (ctx, builder) {
-                            return suggestActions(ctx, builder);
+                            return suggestArg2(ctx, builder);
                         })
                         .executes(function (ctx) {
-                            return executeDebug(ctx, ctx.getArgument('arg1', java.lang.String), ctx.getArgument('arg2', java.lang.String));
+                            return executeDebug(ctx, readStringArg(ctx, 'arg1'), readStringArg(ctx, 'arg2'));
                         })
                 )
         );
@@ -361,5 +420,30 @@
         buildBranch(commands, args, event, reimuDebugNode);
 
         event.register(reimuDebugNode);
+    });
+
+    function syncCommandsToPlayers(server) {
+        try {
+            if (!server) return;
+            var playerList = server.getPlayerList ? server.getPlayerList() : null;
+            if (playerList) {
+                var players = playerList.getPlayers ? playerList.getPlayers() : [];
+                var size = (typeof players.size === 'function') ? players.size() : players.length;
+                for (var i = 0; i < size; i++) {
+                    var p = (typeof players.get === 'function') ? players.get(i) : players[i];
+                    if (p && server.getCommands && server.getCommands().sendCommands) {
+                        server.getCommands().sendCommands(p);
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    var syncedClientCommands = false;
+    ServerEvents.tick(function (event) {
+        if (!syncedClientCommands) {
+            syncedClientCommands = true;
+            syncCommandsToPlayers(event.server);
+        }
     });
 })();

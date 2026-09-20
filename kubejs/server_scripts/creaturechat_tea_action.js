@@ -341,7 +341,7 @@
                             } catch (e) {}
                             let displayName = simplifySeatName(name, id);
                             let dir = getDirectionZh(realDx, realDz);
-                            console.info('[CreatureChat-Seat] 座位候选: ' + displayName + ' (' + id + ') 偏移: dx=' + realDx.toFixed(2) + ' dz=' + realDz.toFixed(2) + ' -> 方向: ' + dir + ' 距离: ' + dist + '格');
+                            // console.info('[CreatureChat-Seat] 座位候选: ' + displayName + ' (' + id + ') 偏移: dx=' + realDx.toFixed(2) + ' dz=' + realDz.toFixed(2) + ' -> 方向: ' + dir + ' 距离: ' + dist + '格');
                             results.push({
                                 x: pos.x,
                                 y: pos.y,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // RECIPE EXAMPLE — 1.0.0-rc API set. Place in kubejs/server_scripts/.
 //
+// 整合包已禁用：NPC 聊天栏已有对白，再同步到原版公屏会重复显示。
 // NPC 公聊消息同步至原版公屏聊天栏 (rc-recipes):
 //
 // 背景与需求:

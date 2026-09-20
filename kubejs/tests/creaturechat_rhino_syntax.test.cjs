@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 LiteMing
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Rhino & KubeJS syntax & scope static analysis test
+// Node/V8 syntax and heuristic lint only; use run_cchat_checks.ps1 for installed Rhino.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -35,7 +35,7 @@ function checkRhinoQuirks(filePath, content) {
             const fname = match[1];
             const curScope = scopeStack[scopeStack.length - 1];
             if (curScope.has(fname)) {
-                errors.push(`Line ${lineNo}: duplicate function declaration '${fname}'. Previously declared at line ${curScope.get(fname)}. In Mozilla Rhino this throws fatal 'TypeError: redeclaration of function ${fname}'.`);
+                errors.push(`Line ${lineNo}: duplicate function declaration '${fname}'. Previously declared at line ${curScope.get(fname)}. Possible Rhino scope conflict; verify in the installed engine: 'TypeError: redeclaration of function ${fname}'.`);
             } else {
                 curScope.set(fname, lineNo);
             }
@@ -56,24 +56,32 @@ function checkRhinoQuirks(filePath, content) {
     return errors;
 }
 
-const targetDirs = [
-    path.resolve('D:/IdeaProjects/creature-chat/examples/kubejs'),
-    path.resolve('D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/kubejs/server_scripts')
-];
+const packRoot = path.resolve(__dirname, '..');
+const isPack = fs.existsSync(path.join(packRoot, 'server_scripts'));
+const targetDirs = isPack
+    ? ['server_scripts', 'startup_scripts', 'client_scripts'].map(dir => path.join(packRoot, dir))
+    : [path.resolve(__dirname, '../examples/kubejs')];
+
+function scriptFiles(dir) {
+    assert.ok(fs.existsSync(dir), `Missing script directory: ${dir}`);
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) return scriptFiles(file);
+        return entry.name.endsWith('.js') && (!isPack || /creaturechat|reimu|structure_location/i.test(entry.name)) ? [file] : [];
+    });
+}
 
 for (const dir of targetDirs) {
-    if (!fs.existsSync(dir)) continue;
-    const files = fs.readdirSync(dir).filter(f => f.endsWith('.js') && (f.startsWith('creaturechat') || f.startsWith('structure') || f.startsWith('reimu')));
-    for (const file of files) {
-        const fp = path.join(dir, file);
-        test(`Rhino static check: ${path.basename(dir)}/${file}`, () => {
+    for (const fp of scriptFiles(dir)) {
+        const file = path.relative(dir, fp);
+        test(`Node syntax + heuristic lint: ${path.basename(dir)}/${file}`, () => {
             const code = fs.readFileSync(fp, 'utf8');
             assert.doesNotThrow(() => {
                 new vm.Script(code, { filename: file });
             }, `Syntax error in ${file}`);
 
             const quirks = checkRhinoQuirks(fp, code);
-            assert.equal(quirks.length, 0, `Rhino quirks found in ${file}:\n${quirks.join('\n')}`);
+            assert.equal(quirks.length, 0, `Suspicious script patterns found in ${file}:\n${quirks.join('\n')}`);
         });
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 LiteMing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// startup bridge：ReimuEntity.feedCD 反射 + ForgeEvents 交互
+// startup bridge：ReimuEntity.feedCD 反射桥
 // 这些 API 仅在 startup_scripts 环境中可用。
 // server_scripts 通过 global.reimuFeedBridge 消费。
 
@@ -78,74 +78,8 @@
             } catch (e) {
                 console.error('[ReimuFeedBridge] setFeedCD 失败: ' + e);
             }
-        },
-
-        // 供 ForgeEvents handler 回调的状态查看函数（由 server_scripts 注册）
-        statusCallback: null
-    };
-
-    // ForgeEvents：空手潜行右键灵梦查看状态
-    let InteractionHand = null;
-    let ComponentClass = null;
-    try { InteractionHand = Java.loadClass('net.minecraft.world.InteractionHand'); } catch (e) {}
-    try { ComponentClass = Java.loadClass('net.minecraft.network.chat.Component'); } catch (e) {
-        try { ComponentClass = Java.loadClass('net.minecraft.text.Text'); } catch (e2) {}
-    }
-
-    let handleEntityInteract = event => {
-        try {
-            let player = event.entity;
-            if (!player && event.getEntity) player = event.getEntity();
-            let target = event.target;
-            if (!target && event.getTarget) target = event.getTarget();
-            if (!player || !target) return;
-            // Forge fires the interaction on both physical sides.  Only the
-            // server side owns the chat response and cancellation state.
-            let level = player.level;
-            let clientSide = false;
-            try {
-                clientSide = typeof level.isClientSide === 'function'
-                    ? level.isClientSide()
-                    : !!level.isClientSide;
-            } catch (sideErr) {}
-            if (clientSide) return;
-            if (event.hand && event.hand.name() !== 'MAIN_HAND') return;
-
-            if (!global.reimuFeedBridge.isReimu(target)) return;
-
-            let mainHandStack = InteractionHand
-                ? player.getItemInHand(InteractionHand.MAIN_HAND)
-                : null;
-
-            if (!player.isShiftKeyDown()) return;
-            if (mainHandStack && !mainHandStack.isEmpty()) return;
-
-            // 尝试回调 server_scripts 注册的 statusCallback
-            let cb = global.reimuFeedBridge.statusCallback;
-            if (cb) {
-                console.info('[ReimuFeedBridge] 命中灵梦 shift+右键状态查询');
-                let msg = cb(player, target);
-                if (msg && ComponentClass) {
-                    player.sendSystemMessage(ComponentClass.literal(msg));
-                }
-            } else {
-                // server_scripts 尚未加载，降级显示 feedCD 原始值
-                let cd = global.reimuFeedBridge.getFeedCD(target);
-                if (ComponentClass) {
-                    player.sendSystemMessage(ComponentClass.literal(
-                        cd < 0
-                            ? '§d[灵梦投喂] §c无法读取灵梦的消化状态，请重启游戏后再试。'
-                            : '§d[灵梦投喂] §7feedCD = ' + cd + ' ticks (' + Math.ceil(cd / 20) + 's)'
-                    ));
-                }
-            }
-            event.setCanceled(true);
-        } catch (e) {
-            console.error('[ReimuFeedBridge] 右键交互异常: ' + e);
         }
     };
-
-    ForgeEvents.onEvent('net.minecraftforge.event.entity.player.PlayerInteractEvent$EntityInteract', handleEntityInteract);
 
     console.info('[ReimuFeedBridge] startup bridge 初始化完毕');
 })();

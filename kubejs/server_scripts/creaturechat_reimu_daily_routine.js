@@ -5,17 +5,17 @@
 //
 // 核心日程时间轴 (Minecraft 0..24000 tick)：
 // 0 ~ 2000:   【早餐】（由 reimu_feed_quest.js 调度至 博丽神社/餐桌）
-// 3000 ~ 5000: 【早晨洒扫/巡查】前往 博丽神社/赛钱箱，播放【摇晃御币】Preset 进行门庭除尘与净化
+// 3500 ~ 5500: 【早晨洒扫/巡查】前往 博丽神社/赛钱箱，播放【摇晃御币】Preset 进行门庭除尘与净化
 // 6000 ~ 8000: 【午餐】（由 reimu_feed_quest.js 调度至 博丽神社/餐桌）
 // 8000 ~ 12000:【下午闲暇/茶歇】自由漫步、缘侧品茶 (tea_action)
 // 12000 ~ 14000:【晚餐】（由 reimu_feed_quest.js 调度至 博丽神社/餐桌）
-// 14000 ~ 22000:【夜间卧室休养/就寝】前往 博丽神社/卧室，在床铺旁席地就座并播放【品茶休养】Preset
-// 22000 ~ 24000:【破晓苏醒】晨起伸懒腰，准备迎接新的一天
+// 14000 ~ 22500:【夜间卧室休养/就寝】前往 博丽神社/卧室，在床铺旁席地就座并播放【品茶休养】Preset
+// 22500 ~ 24000:【破晓苏醒】晨起伸懒腰，准备迎接新的一天
 //
 // 交互规则：
 // 1. 就寝被打扰：右键交互触发困倦哈欠与推辞对话；
 // 2. 就寝受击：惊醒起立，怒气反击；
-// 3. 寻路脱困：位移停滞检测（连续 6 秒无位移就地完成/切换）。
+// 3. 寻路脱困：位移停滞/拒绝/超时退出短动作，交回原生 AI。
 
 (function () {
     var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
@@ -24,10 +24,15 @@
     var PRESET_WAVE_GOHEI = 'shake_the_ceremonial_wand';
     var PRESET_DRINK_TEA = 'drink_tea_leisure';
 
-    var CHORE_START = 3000;
-    var CHORE_END = 5000;
+    var CHORE_START = 3500;
+    var CHORE_END = 5500;
+    var CHORE_ARRIVAL_RADIUS_SQ = 1.0;
     var REST_START = 14000;
-    var REST_END = 22000;
+    var REST_END = 22500;
+
+    // Idle movement belongs to Reimu's native AI goal.  The old script-side
+    // replacement removed that goal and left the NPC standing still when its
+    // own fallback did not find a target.
 
     var DONATION_LOCATION_NAME = '博丽神社/赛钱箱';
     var BEDROOM_LOCATION_NAME = '博丽神社/卧室';
@@ -179,6 +184,15 @@
         return false;
     }
 
+    function ensureState(id, dayKey) {
+        var s = routineState[id];
+        if (!s) {
+            s = { phase: 'idle', lastDay: dayKey || 0, choreDoneDay: -1, restDoneDay: -1 };
+            routineState[id] = s;
+        }
+        return s;
+    }
+
     function standUp(entity) {
         if (!entity) return false;
         try {
@@ -202,16 +216,123 @@
         return false;
     }
 
-    function getTargetLocation(id, preferredName) {
+    function getStoredLocation(id, name) {
         try {
             if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.getLocation) {
-                var loc = CreatureChatEvents.getLocation(id, preferredName);
+                var loc = CreatureChatEvents.getLocation(id, name);
                 if (loc && loc.length >= 3) return { x: loc[0], y: loc[1], z: loc[2] };
-                var home = CreatureChatEvents.getLocation(id, HOME_LOCATION_NAME);
-                if (home && home.length >= 3) return { x: home[0], y: home[1], z: home[2] };
             }
         } catch (e) {}
         return null;
+    }
+
+    function isShrineMode(entity) {
+        try {
+            return typeof global === 'undefined' || !global.reimuMode
+                || typeof global.reimuMode.isShrineMode !== 'function'
+                || !!global.reimuMode.isShrineMode(entity);
+        } catch (ignored) {
+            return true;
+        }
+    }
+
+    function getTargetLocation(id, preferredName) {
+        return getStoredLocation(id, preferredName) || getStoredLocation(id, HOME_LOCATION_NAME);
+    }
+
+    function centerBlockLocation(location) {
+        if (!location) return null;
+        return {
+            x: Math.floor(Number(location.x)) + 0.5,
+            y: Number(location.y),
+            z: Math.floor(Number(location.z)) + 0.5
+        };
+    }
+
+    function hasNearbyDonationBox(entity, location, radius) {
+        if (!entity || !entity.level || !location) return false;
+        try {
+            var BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+            var baseX = Math.floor(Number(location.x));
+            var baseY = Math.floor(Number(location.y));
+            var baseZ = Math.floor(Number(location.z));
+            var r = Math.max(1, Math.floor(radius || 1));
+            for (var dx = -r; dx <= r; dx++) {
+                for (var dy = -r; dy <= r; dy++) {
+                    for (var dz = -r; dz <= r; dz++) {
+                        var block = entity.level.getBlock(new BlockPos(baseX + dx, baseY + dy, baseZ + dz));
+                        if (block && String(block.id || '').indexOf('donation_box') !== -1) return true;
+                    }
+                }
+            }
+        } catch (ignored) {}
+        return false;
+    }
+
+    function getDonationTarget(entity, id) {
+        var donation = getStoredLocation(id, DONATION_LOCATION_NAME);
+        // The location scanner may need one tick to migrate an old box-center
+        // record.  Never send the mob toward that stale point in the meantime.
+        if (donation && hasNearbyDonationBox(entity, donation)) return null;
+        return donation ? centerBlockLocation(donation) : null;
+    }
+
+    function maintainNavigation(entity, target, speed) {
+        if (!entity || !target || !entity.navigation) return false;
+        try {
+            return !!entity.navigation.moveTo(target.x, target.y, target.z, speed);
+        } catch (error) {
+            log('navigation refresh failed: ' + error);
+            return false;
+        }
+    }
+
+    function isCreatureChatNavigating(id) {
+        try {
+            return typeof CreatureChatEvents !== 'undefined'
+                && typeof CreatureChatEvents.isNavigating === 'function'
+                && !!CreatureChatEvents.isNavigating(id);
+        } catch (ignored) {
+            return false;
+        }
+    }
+
+    function setRoutineMovementLock(entity, state, locked) {
+        if (!entity || !entity.goalSelector || !state) return;
+        if (!!state.routineMovementLocked === !!locked) return;
+        try {
+            var GoalFlag = Java.loadClass('net.minecraft.world.entity.ai.goal.Goal$Flag');
+            var flag = GoalFlag.MOVE;
+            var selector = entity.goalSelector;
+            if (locked) {
+                if (typeof selector.disableControlFlag === 'function') selector.disableControlFlag(flag);
+                else if (typeof selector.disableControl === 'function') selector.disableControl(flag);
+                else if (typeof selector.m_25355_ === 'function') selector.m_25355_(flag);
+                else return;
+            } else {
+                if (typeof selector.enableControlFlag === 'function') selector.enableControlFlag(flag);
+                else if (typeof selector.enableControl === 'function') selector.enableControl(flag);
+                else if (typeof selector.m_25374_ === 'function') selector.m_25374_(flag);
+                else return;
+            }
+            state.routineMovementLocked = !!locked;
+            log('Reimu ' + String(entity.uuid) + (locked
+                ? ' temporarily disabled MOVE goals for routine navigation'
+                : ' released routine MOVE control'));
+        } catch (error) {
+            log('MOVE goal lock failed: ' + error);
+        }
+    }
+
+    function restoreRoutineMovementControl(entity) {
+        if (!entity || !entity.goalSelector) return;
+        try {
+            var GoalFlag = Java.loadClass('net.minecraft.world.entity.ai.goal.Goal$Flag');
+            var selector = entity.goalSelector;
+            if (typeof selector.enableControlFlag === 'function') selector.enableControlFlag(GoalFlag.MOVE);
+            else if (typeof selector.enableControl === 'function') selector.enableControl(GoalFlag.MOVE);
+            else if (typeof selector.m_25374_ === 'function') selector.m_25374_(GoalFlag.MOVE);
+        } catch (ignored) {}
     }
 
     function randomPick(arr) {
@@ -247,92 +368,19 @@
 
     var aiConfiguredUuids = {};
 
-    function configureReimuPathfindingAndGoals(entity) {
+    function initializeRoutineMovementControl(entity) {
         if (!entity) return;
         var id = String(entity.uuid);
         if (aiConfiguredUuids[id]) return;
 
-        try {
-            var BlockPathTypes = Java.loadClass('net.minecraft.world.level.pathfinder.BlockPathTypes');
-            if (BlockPathTypes) {
-                // 活板门视作实体阻挡避开，防止误走窗户或卡在窗台
-                entity.setPathfindingMalus(BlockPathTypes.TRAPDOOR, -1.0);
-                // 门畅通允许通行
-                entity.setPathfindingMalus(BlockPathTypes.DOOR_OPEN, 0.0);
-                entity.setPathfindingMalus(BlockPathTypes.DOOR_WOOD_CLOSED, 0.0);
-                entity.setPathfindingMalus(BlockPathTypes.WALKABLE_DOOR, 0.0);
-            }
-        } catch (e) {}
+        // /reload recreates this script's state, while GoalSelector keeps its
+        // disabled-control flags.  Always clear a stale lock before taking
+        // ownership of the entity again.
+        restoreRoutineMovementControl(entity);
 
-        if (entity.navigation) {
-            try {
-                entity.navigation.setCanOpenDoors(true);
-            } catch (e) {}
-            try {
-                if (entity.navigation.nodeEvaluator) {
-                    entity.navigation.nodeEvaluator.setCanOpenDoors(true);
-                }
-            } catch (e) {}
-        }
-
-        // 彻底移除原版粗暴游荡 Goal (WaterAvoidingRandomStrollGoal / RandomStrollGoal)
-        // 避免盲目上房顶或试图翻越活板门窗户
-        try {
-            var goalSelector = entity.goalSelector;
-            if (goalSelector) {
-                var WaterAvoidingRandomStrollGoal = Java.loadClass('net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal');
-                var RandomStrollGoal = Java.loadClass('net.minecraft.world.entity.ai.goal.RandomStrollGoal');
-                var goals = null;
-                if (typeof goalSelector.getAvailableGoals === 'function') {
-                    goals = goalSelector.getAvailableGoals();
-                } else if (typeof goalSelector.m_148105_ === 'function') {
-                    goals = goalSelector.m_148105_();
-                }
-                if (goals) {
-                    var toRemove = [];
-                    var iter = goals.iterator ? goals.iterator() : goals;
-                    while (iter.hasNext && iter.hasNext()) {
-                        var wrapped = iter.next();
-                        var g = null;
-                        if (typeof wrapped.getGoal === 'function') g = wrapped.getGoal();
-                        else if (typeof wrapped.m_26015_ === 'function') g = wrapped.m_26015_();
-                        else if (wrapped.goal) g = wrapped.goal;
-                        if (!g) continue;
-                        var isStroll = false;
-                        if (WaterAvoidingRandomStrollGoal && g instanceof WaterAvoidingRandomStrollGoal) isStroll = true;
-                        if (RandomStrollGoal && g instanceof RandomStrollGoal) isStroll = true;
-                        var gName = String(g.getClass ? g.getClass().getName() : '');
-                        if (gName.indexOf('RandomStroll') !== -1 || gName.indexOf('WaterAvoidingRandomStroll') !== -1) isStroll = true;
-                        if (isStroll) toRemove.push(g);
-                    }
-                    for (var i = 0; i < toRemove.length; i++) {
-                        if (typeof goalSelector.removeGoal === 'function') {
-                            goalSelector.removeGoal(toRemove[i]);
-                        } else if (typeof goalSelector.m_25363_ === 'function') {
-                            goalSelector.m_25363_(toRemove[i]);
-                        }
-                    }
-                    if (toRemove.length > 0) {
-                        log('Reimu ' + id + ' removed ' + toRemove.length + ' vanilla stroll goals');
-                    }
-                }
-
-                // 挂载 OpenDoorGoal 确保自主开门通过
-                var OpenDoorGoal = Java.loadClass('net.minecraft.world.entity.ai.goal.OpenDoorGoal');
-                if (OpenDoorGoal) {
-                    if (typeof goalSelector.addGoal === 'function') {
-                        goalSelector.addGoal(3, new OpenDoorGoal(entity, false));
-                    } else if (typeof goalSelector.m_25352_ === 'function') {
-                        goalSelector.m_25352_(3, new OpenDoorGoal(entity, false));
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn('[cchat-reimu-routine] goalSelector config error: ' + e);
-        }
 
         aiConfiguredUuids[id] = true;
-        log('Reimu ' + id + ' AI pathfinding configured (doors enabled, trapdoors blocked, smart stroll attached)');
+        log('Reimu ' + id + ' routine MOVE control initialized; ground navigation owned by YH');
     }
 
     function getEntityYaw(entity) {
@@ -354,82 +402,6 @@
         } catch (e) {}
     }
 
-    function tryOpenFrontDoor(entity) {
-        if (!entity || !entity.level) return;
-        var yawRad = -getEntityYaw(entity) * (Math.PI / 180.0);
-        var frontX = Math.floor(entity.x + Math.sin(yawRad) * 1.2);
-        var frontY = Math.floor(entity.y);
-        var frontZ = Math.floor(entity.z + Math.cos(yawRad) * 1.2);
-        var BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
-        for (var dy = 0; dy <= 1; dy++) {
-            var pos = new BlockPos(frontX, frontY + dy, frontZ);
-            try {
-                var block = entity.level.getBlock(pos);
-                var bId = block ? String(block.id || '') : '';
-                if (bId.indexOf('door') !== -1 && bId.indexOf('trapdoor') === -1) {
-                    var state = entity.level.getBlockState(pos);
-                    var BlockStateProperties = Java.loadClass('net.minecraft.world.level.block.state.properties.BlockStateProperties');
-                    if (state.hasProperty(BlockStateProperties.OPEN) && !state.getValue(BlockStateProperties.OPEN)) {
-                        entity.level.setBlock(pos, state.setValue(BlockStateProperties.OPEN, true), 3);
-                        var SoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents');
-                        if (SoundEvents && SoundEvents.WOODEN_DOOR_OPEN) {
-                            entity.playSound(SoundEvents.WOODEN_DOOR_OPEN, 1.0, 1.0);
-                        }
-                    }
-                }
-            } catch (e) {}
-        }
-    }
-
-    function findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ) {
-        var level = entity.level;
-        if (!level) return null;
-        var BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
-
-        for (var attempt = 0; attempt < 12; attempt++) {
-            var angle = Math.random() * 2 * Math.PI;
-            var dist = 5.0 + Math.random() * 11.0;
-            var candX = Math.floor(entity.x + Math.cos(angle) * dist);
-            var candZ = Math.floor(entity.z + Math.sin(angle) * dist);
-
-            // 限制在神社中心 24 格范围内，避免走丢
-            var dFromCenter = Math.hypot(candX - shrineX, candZ - shrineZ);
-            if (dFromCenter > 24.0) continue;
-
-            // 严格限制在神社地面高度 +-3 格内进行判定
-            for (var candY = floorY + 2; candY >= floorY - 2; candY--) {
-                try {
-                    var posBelow = new BlockPos(candX, candY - 1, candZ);
-                    var posFeet = new BlockPos(candX, candY, candZ);
-                    var posHead = new BlockPos(candX, candY + 1, candZ);
-
-                    var bBelow = level.getBlock(posBelow);
-                    var bFeet = level.getBlock(posFeet);
-                    var bHead = level.getBlock(posHead);
-
-                    var idBelow = bBelow ? String(bBelow.id || '') : '';
-                    var idFeet = bFeet ? String(bFeet.id || '') : '';
-                    var idHead = bHead ? String(bHead.id || '') : '';
-
-                    // 1. 脚下方块必须是坚实地面，不能是空气/液体/活板门/栅栏/墙
-                    if (!idBelow || idBelow === 'minecraft:air' || idBelow.indexOf('water') !== -1 || idBelow.indexOf('lava') !== -1) continue;
-                    if (idBelow.indexOf('trapdoor') !== -1 || idBelow.indexOf('fence') !== -1 || idBelow.indexOf('wall') !== -1) continue;
-
-                    // 2. 身高位置不能是活板门（窗户）或硬阻挡实体方块
-                    if (idFeet.indexOf('trapdoor') !== -1 || idHead.indexOf('trapdoor') !== -1) continue;
-                    if (bFeet.isSolid && bFeet.isSolid()) continue;
-                    if (bHead.isSolid && bHead.isSolid()) continue;
-
-                    // 3. 避免房顶：如果高度高于地面 1 格以上，且头顶无遮挡同时脚下为台阶/楼梯（房顶边缘斜坡），跳过
-                    if (candY > floorY + 1 && (idBelow.indexOf('stairs') !== -1 || idBelow.indexOf('slab') !== -1)) continue;
-
-                    return { x: candX + 0.5, y: candY, z: candZ + 0.5 };
-                } catch (e) {}
-            }
-        }
-        return null;
-    }
-
     // 周期调度主循环（每 20 ticks = 1 秒）
     ServerEvents.tick(function (event) {
         var server = event.server;
@@ -444,7 +416,6 @@
             for (var entity of level.getEntities()) {
                 if (!isReimu(entity)) continue;
                 var id = String(entity.uuid);
-                configureReimuPathfindingAndGoals(entity);
                 var state = routineState[id];
                 if (!state) {
                     state = { phase: 'idle', lastDay: dayKey, choreDoneDay: -1, restDoneDay: -1 };
@@ -456,17 +427,47 @@
                     state.lastDay = dayKey;
                 }
 
-                // 1. 清晨洒扫巡查 (3000 ~ 5000)
+                // The outer mode owns movement away from the shrine. Daily
+                // actions must not pull an adventuring Reimu back to a preset.
+                if (!isShrineMode(entity)) continue;
+                initializeRoutineMovementControl(entity);
+
+                var isOccupied = (entity.tags && (
+                    entity.tags.contains('cchat_waiting') ||
+                    entity.tags.contains('cchat_reimu_resting') ||
+                    entity.tags.contains('cchat_reimu_cooking') ||
+                    entity.tags.contains('cchat_seating_nav')
+                )) || (typeof global !== 'undefined' && global.reimuFeedQuest && typeof global.reimuFeedQuest.isBusy === 'function' && global.reimuFeedQuest.isBusy(id));
+                isOccupied = !!isOccupied || isCreatureChatNavigating(id);
+
+                var ownsDirectNavigation = !isOccupied && (
+                    state.phase === 'traveling_chore' ||
+                    state.phase === 'traveling_rest' ||
+                    state.phase === 'sweeping'
+                );
+                setRoutineMovementLock(entity, state, ownsDirectNavigation);
+
+                if (isOccupied && (state.phase === 'traveling_chore'
+                    || state.phase === 'traveling_rest' || state.phase === 'sweeping')) {
+                    if (state.phase === 'sweeping') stopYsmPreset(entity);
+                    state.phase = 'idle';
+                    state.target = null;
+                    // The new owner may already have a path; neither refresh
+                    // our old destination nor stop the shared navigation here.
+                    continue;
+                }
+
+                // 1. 清晨洒扫巡查 (3500 ~ 5500)
                 if (localTime >= CHORE_START && localTime < CHORE_END) {
-                    if (state.choreDoneDay !== dayKey && state.phase === 'idle') {
-                        var target = getTargetLocation(id, DONATION_LOCATION_NAME);
+                    if (state.choreDoneDay !== dayKey && state.phase === 'idle' && !isOccupied) {
+                        var target = getDonationTarget(entity, id);
                         if (target) {
                             state.phase = 'traveling_chore';
                             state.target = target;
                             state.travelDeadline = currentTick + 400; // 20秒超时
                             state.stuckCheckTick = 0;
                             state.stuckCount = 0;
-                            if (entity.navigation) entity.navigation.moveTo(target.x, target.y, target.z, 1.0);
+                            maintainNavigation(entity, target, 1.0);
                             log('Reimu ' + id + ' heading to donation box for morning chore');
                         }
                     }
@@ -474,12 +475,13 @@
 
                 // 2. 清晨洒扫行进与执行
                 if (state.phase === 'traveling_chore') {
+                    var chorePathAccepted = maintainNavigation(entity, state.target, 1.0);
                     var dx = entity.x - state.target.x;
                     var dz = entity.z - state.target.z;
                     var distSq = dx * dx + dz * dz;
                     var isStuck = checkStuck(state, currentTick, entity);
 
-                    if (distSq <= 6.25 || currentTick >= state.travelDeadline || isStuck) {
+                    if (distSq <= CHORE_ARRIVAL_RADIUS_SQ) {
                         if (entity.navigation) entity.navigation.stop();
                         state.phase = 'sweeping';
                         state.sweepEndTick = currentTick + 200; // 洒扫 10 秒
@@ -487,6 +489,11 @@
                         broadcastSay(entity, randomPick(CHORE_BARKS));
                         playSound(entity, 'minecraft:item.bundle.drop_contents', 1.2);
                         log('Reimu ' + id + ' began morning sweeping chore');
+                    } else if (!chorePathAccepted || currentTick >= state.travelDeadline || isStuck) {
+                        if (entity.navigation) entity.navigation.stop();
+                        state.phase = 'idle';
+                        state.choreDoneDay = dayKey;
+                        log('Reimu ' + id + ' abandoned morning sweeping: safe stand-off was not reached');
                     }
                 } else if (state.phase === 'sweeping') {
                     // 扫地微动作微调朝向
@@ -501,9 +508,9 @@
                     }
                 }
 
-                // 3. 夜间就寝养神 (14000 ~ 22000)
+                // 3. 夜间就寝养神 (14000 ~ 22500)
                 if (localTime >= REST_START && localTime < REST_END) {
-                    if (state.restDoneDay !== dayKey && state.phase === 'idle') {
+                    if (state.restDoneDay !== dayKey && state.phase === 'idle' && !isOccupied) {
                         var bedroom = getTargetLocation(id, BEDROOM_LOCATION_NAME);
                         if (bedroom) {
                             state.phase = 'traveling_rest';
@@ -511,7 +518,7 @@
                             state.travelDeadline = currentTick + 500;
                             state.stuckCheckTick = 0;
                             state.stuckCount = 0;
-                            if (entity.navigation) entity.navigation.moveTo(bedroom.x, bedroom.y, bedroom.z, 1.0);
+                            maintainNavigation(entity, bedroom, 1.0);
                             log('Reimu ' + id + ' heading to bedroom for night rest');
                         }
                     }
@@ -519,12 +526,13 @@
 
                 // 4. 夜间就寝行进与休养
                 if (state.phase === 'traveling_rest') {
+                    var restPathAccepted = maintainNavigation(entity, state.target, 1.0);
                     var bdx = entity.x - state.target.x;
                     var bdz = entity.z - state.target.z;
                     var bDistSq = bdx * bdx + bdz * bdz;
                     var bStuck = checkStuck(state, currentTick, entity);
 
-                    if (bDistSq <= 6.25 || currentTick >= state.travelDeadline || bStuck) {
+                    if (bDistSq <= 6.25) {
                         if (entity.navigation) entity.navigation.stop();
                         state.phase = 'resting';
                         sitDown(entity);
@@ -533,11 +541,19 @@
                         broadcastSay(entity, randomPick(REST_BARKS));
                         playSound(entity, 'minecraft:entity.generic.drink', 0.9);
                         log('Reimu ' + id + ' settled down for night resting');
+                    } else if (!restPathAccepted || currentTick >= state.travelDeadline || bStuck) {
+                        if (entity.navigation) entity.navigation.stop();
+                        state.phase = 'idle';
+                        state.restDoneDay = dayKey;
+                        log('Reimu ' + id + ' abandoned night rest: bedroom was not reached');
                     }
                 } else if (state.phase === 'resting') {
-                    // 确保夜间就寝持续处于就座状态
-                    if (!entity.isPassenger()) {
-                        sitDown(entity);
+                    // 确保夜间就寝处于就座状态（若非骑乘且未处于其他忙碌状态，每10秒尝试一次入座，避免每秒扫描刷日志）
+                    if (!entity.isPassenger() && !isOccupied) {
+                        if (!state.lastSitTick || currentTick - state.lastSitTick >= 200) {
+                            state.lastSitTick = currentTick;
+                            sitDown(entity);
+                        }
                     }
                     // 若天亮破晓，自然醒来
                     if (localTime >= REST_END || localTime < 1000) {
@@ -552,62 +568,13 @@
                     }
                 }
 
-                // 5. 增强闲逛（填充工作与休息以外的闲暇时光）
-                // 仅在非扫地、非就寝、非进餐等待时执行
-                var isOccupied = (entity.tags && (entity.tags.contains('cchat_waiting') || entity.tags.contains('cchat_reimu_resting') || entity.tags.contains('cchat_reimu_cooking')));
-                if (!isOccupied && (state.phase === 'idle' || state.phase === 'strolling')) {
-                    var anchor = getTargetLocation(id, DONATION_LOCATION_NAME) ||
-                                 getTargetLocation(id, BEDROOM_LOCATION_NAME) ||
-                                 getTargetLocation(id, '博丽神社/餐桌') ||
-                                 getTargetLocation(id, '博丽神社/厨房') ||
-                                 getTargetLocation(id, HOME_LOCATION_NAME);
-                    var floorY = anchor ? Math.round(anchor.y) : Math.round(entity.y);
-                    var shrineX = anchor ? anchor.x : entity.x;
-                    var shrineZ = anchor ? anchor.z : entity.z;
-
-                    // 房顶脱困保底：若灵梦意外位于神社地面 +3 格以上，立即引导返回地面
-                    if (entity.y > floorY + 3.2) {
-                        if (entity.navigation) entity.navigation.moveTo(shrineX, floorY, shrineZ, 1.0);
-                        state.phase = 'strolling';
-                        state.strollTarget = { x: shrineX, y: floorY, z: shrineZ };
-                        state.strollDeadline = currentTick + 200;
-                    } else if (state.phase === 'idle') {
-                        if (!state.nextStrollTick) {
-                            state.nextStrollTick = currentTick + 60;
-                        }
-                        if (currentTick >= state.nextStrollTick) {
-                            var strollTarget = findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ);
-                            if (strollTarget) {
-                                state.phase = 'strolling';
-                                state.strollTarget = strollTarget;
-                                state.strollDeadline = currentTick + 260; // 最多闲逛 13 秒
-                                state.stuckCheckTick = currentTick;
-                                state.stuckCount = 0;
-                                if (entity.navigation) entity.navigation.moveTo(strollTarget.x, strollTarget.y, strollTarget.z, 0.75);
-                            } else {
-                                state.nextStrollTick = currentTick + 80;
-                            }
-                        } else if (currentTick % 60 === 0 && Math.random() < 0.3) {
-                            // 站立间歇自然微调视角环视
-                            setEntityYaw(entity, (getEntityYaw(entity) + (Math.random() * 60 - 30)) % 360.0);
-                        }
-                    } else if (state.phase === 'strolling') {
-                        tryOpenFrontDoor(entity);
-                        if (state.strollTarget) {
-                            var sdx = entity.x - state.strollTarget.x;
-                            var sdz = entity.z - state.strollTarget.z;
-                            var sDistSq = sdx * sdx + sdz * sdz;
-                            var sDy = Math.abs(entity.y - state.strollTarget.y);
-                            var sStuck = checkStuck(state, currentTick, entity);
-
-                            if ((sDistSq <= 2.5 && sDy <= 1.5) || currentTick >= state.strollDeadline || sStuck) {
-                                if (entity.navigation) entity.navigation.stop();
-                                state.phase = 'idle';
-                                state.nextStrollTick = currentTick + 120 + Math.floor(Math.random() * 160); // 到达后停留 6~14 秒
-                            }
-                        }
-                    }
-                }
+                // Reconcile after transitions too: an expired/rejected action
+                // must release MOVE in this tick, not on a later callback.
+                setRoutineMovementLock(entity, state, !isOccupied && (
+                    state.phase === 'traveling_chore' ||
+                    state.phase === 'traveling_rest' ||
+                    state.phase === 'sweeping'
+                ));
             }
         }
     });
@@ -616,6 +583,8 @@
     ItemEvents.entityInteracted(function (event) {
         var target = event.target;
         if (!isReimu(target)) return;
+        // Empty-hand sneak interaction is the silent status query in feed_quest.
+        if (event.player && event.player.isShiftKeyDown() && event.item && event.item.isEmpty()) return;
         if (target.tags && target.tags.contains('cchat_reimu_resting')) {
             var id = String(target.uuid);
             var now = target.level.dayTime();
@@ -649,65 +618,113 @@
     if (typeof global !== 'undefined') {
         global.reimuRoutine = {
             triggerSweep: function (entity, server) {
+                if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，神社日常暂时停用。' };
                 var id = entity.uuid.toString();
+                standUp(entity);
+                stopYsmPreset(entity);
+                if (typeof global !== 'undefined' && global.reimuFeed && global.reimuFeed.stop) {
+                    global.reimuFeed.stop(entity);
+                }
+                if (entity.tags) entity.tags.remove('cchat_waiting');
                 var state = ensureState(id);
                 var currentTick = server.tickCount;
-                var donation = getTargetLocation(id, DONATION_LOCATION_NAME) || getTargetLocation(id, HOME_LOCATION_NAME);
+                var donation = getDonationTarget(entity, id);
                 if (!donation) return { success: false, message: '未找到赛钱箱位置！' };
+                if (!maintainNavigation(entity, donation, 1.0)) {
+                    state.phase = 'idle';
+                    state.target = null;
+                    if (entity.navigation) entity.navigation.stop();
+                    restoreRoutineMovementControl(entity);
+                    state.routineMovementLocked = false;
+                    return { success: false, message: '无法到达赛钱箱，已退出打扫并交回原生 AI。' };
+                }
                 state.phase = 'traveling_chore';
                 state.target = donation;
                 state.travelDeadline = currentTick + 500;
                 state.stuckCheckTick = 0;
                 state.stuckCount = 0;
-                if (entity.navigation) entity.navigation.moveTo(donation.x, donation.y, donation.z, 1.0);
                 return { success: true, message: '已强制触发灵梦打扫日常！' };
             },
             triggerRest: function (entity, server) {
+                if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，神社日常暂时停用。' };
                 var id = entity.uuid.toString();
+                standUp(entity);
+                stopYsmPreset(entity);
+                if (typeof global !== 'undefined' && global.reimuFeed && global.reimuFeed.stop) {
+                    global.reimuFeed.stop(entity);
+                }
+                if (entity.tags) entity.tags.remove('cchat_waiting');
                 var state = ensureState(id);
                 var currentTick = server.tickCount;
                 var bedroom = getTargetLocation(id, BEDROOM_LOCATION_NAME);
-                if (!bedroom) return { success: false, message: '未找到寝室位置！' };
+                if (!bedroom) return { success: false, message: '未找到卧室位置！' };
+                if (!maintainNavigation(entity, bedroom, 1.0)) {
+                    state.phase = 'idle';
+                    state.target = null;
+                    if (entity.navigation) entity.navigation.stop();
+                    restoreRoutineMovementControl(entity);
+                    state.routineMovementLocked = false;
+                    return { success: false, message: '无法到达卧室，已退出就寝并交回原生 AI。' };
+                }
                 state.phase = 'traveling_rest';
                 state.target = bedroom;
                 state.travelDeadline = currentTick + 500;
                 state.stuckCheckTick = 0;
                 state.stuckCount = 0;
-                if (entity.navigation) entity.navigation.moveTo(bedroom.x, bedroom.y, bedroom.z, 1.0);
                 return { success: true, message: '已强制触发灵梦就寝休息！' };
             },
             triggerStroll: function (entity, server) {
+                if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，不会离开玩家自行闲逛。' };
                 var id = entity.uuid.toString();
+                standUp(entity);
+                stopYsmPreset(entity);
+                if (typeof global !== 'undefined' && global.reimuFeed && global.reimuFeed.stop) {
+                    global.reimuFeed.stop(entity);
+                }
+                if (entity.tags) {
+                    entity.tags.remove('cchat_waiting');
+                    entity.tags.remove('cchat_reimu_resting');
+                }
                 var state = ensureState(id);
-                var currentTick = server.tickCount;
-                var anchor = getTargetLocation(id, DONATION_LOCATION_NAME) || getTargetLocation(id, HOME_LOCATION_NAME);
-                var floorY = anchor ? Math.round(anchor.y) : Math.round(entity.y);
-                var shrineX = anchor ? anchor.x : entity.x;
-                var shrineZ = anchor ? anchor.z : entity.z;
-                var target = findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ);
-                if (!target) return { success: false, message: '未找到合适闲逛目标点！' };
-                state.phase = 'strolling';
-                state.strollTarget = target;
-                state.strollDeadline = currentTick + 260;
-                state.stuckCheckTick = currentTick;
-                state.stuckCount = 0;
-                if (entity.navigation) entity.navigation.moveTo(target.x, target.y, target.z, 0.75);
-                return { success: true, message: '已强制触发灵梦智能闲逛到 (' + target.x + ', ' + target.y + ', ' + target.z + ')！' };
+                // YH's original idle goal owns idle movement. Never create a
+                // script-only strolling phase or claim a native goal has started.
+                state.phase = 'idle';
+                state.target = null;
+                state.travelDeadline = 0;
+                if (entity.navigation) entity.navigation.stop();
+                restoreRoutineMovementControl(entity);
+                state.routineMovementLocked = false;
+                return { success: true, message: '已结束日常动作并释放移动控制，等待妖归原生 AI 调度闲逛。' };
             },
             getStatus: function (entity) {
                 var id = entity.uuid.toString();
-                var state = reimuStates[id] || {};
+                var state = routineState[id] || {};
                 return {
                     phase: state.phase || 'idle',
+                    movementLocked: !!state.routineMovementLocked,
                     choreDoneDay: state.choreDoneDay,
                     restDoneDay: state.restDoneDay,
-                    target: state.target,
-                    strollTarget: state.strollTarget
+                    target: state.target
                 };
+            },
+            suspendForAdventure: function (entity) {
+                var id = entity.uuid.toString();
+                var state = ensureState(id);
+                restoreRoutineMovementControl(entity);
+                state.routineMovementLocked = false;
+                state.phase = 'idle';
+                state.target = null;
+                state.travelDeadline = 0;
+                if (entity.tags) entity.tags.remove('cchat_reimu_resting');
+                standUp(entity);
+                stopYsmPreset(entity);
+                try { if (entity.navigation) entity.navigation.stop(); } catch (ignored) {}
+                return { success: true, message: '已暂停灵梦的神社日常状态机。' };
             },
             reset: function (entity) {
                 var id = entity.uuid.toString();
-                delete reimuStates[id];
+                restoreRoutineMovementControl(entity);
+                delete routineState[id];
                 if (entity.tags) {
                     entity.tags.remove('cchat_reimu_resting');
                 }
