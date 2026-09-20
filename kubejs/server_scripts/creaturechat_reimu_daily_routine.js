@@ -477,7 +477,9 @@
                     (entity.tags.contains('cchat_waiting') && state.phase !== 'resting') ||
                     entity.tags.contains('cchat_reimu_cooking') ||
                     entity.tags.contains('cchat_seating_nav')
-                )) || (typeof global !== 'undefined' && global.reimuFeedQuest && typeof global.reimuFeedQuest.isBusy === 'function' && global.reimuFeedQuest.isBusy(id));
+                )) || (typeof global !== 'undefined' && global.reimuFeedQuest && typeof global.reimuFeedQuest.isBusy === 'function' && global.reimuFeedQuest.isBusy(id))
+                    || (typeof global !== 'undefined' && ((global.cchatPromiseTasks && typeof global.cchatPromiseTasks.isBusy === 'function' && global.cchatPromiseTasks.isBusy(id))
+                        || (global.reimuPromiseTasks && typeof global.reimuPromiseTasks.isBusy === 'function' && global.reimuPromiseTasks.isBusy(id))));
                 isOccupied = !!isOccupied || isCreatureChatNavigating(id);
 
                 var ownsDirectNavigation = !isOccupied && (

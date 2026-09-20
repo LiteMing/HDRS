@@ -64,6 +64,8 @@ server_scripts/
 
 整合包只加载实际使用的 NPC 玩法脚本。`cchat-smoke` 验证夹具、已停用的 Purpose 路由与公屏转发示例已移除；开发示例仍保留在 CreatureChat 源码仓库的 `examples/kubejs/`，离线回归检查位于整合包 `kubejs/tests/`。
 
+承诺任务的脚本边界和扩展方式见 [`CCHAT_PROMISE_TASK_ARCHITECTURE.md`](CCHAT_PROMISE_TASK_ARCHITECTURE.md)。承诺入口只接受本轮 resolver 返回的结构化 `target.kind/key` 候选，不从玩家对白关键词推断任务；“饭团”只是当前 `item` 适配器的一次目标，换语言或换物品不需要新增路由脚本。新增 NPC/工作区/处理器应注册 adapter，而不是复制文本触发器。
+
 灵梦调试统一使用 `/cchat debug reimu <action> [uuid]`，也支持 UUID 在动作之前。动作仅保留 `status`、`cook`、`meal`、`sweep`、`rest`、`stroll`、`stop`、`reset`，支持 Tab 补全；不传 UUID 时选附近灵梦，显式 UUID 无效时不会改为操作另一实体。查看普通状态也可空手 Shift＋右键或使用互动面板。
 
 ### CreatureChat × YH YSM 表情动作
