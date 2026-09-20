@@ -169,6 +169,9 @@
                 if (stand) {
                     stand.setPos(entity.x, entity.y - 0.2, entity.z);
                     stand.setInvisible(true);
+                    // Match the shared seat bridge: a full-size stand raises
+                    // a riding NPC about one block too high.
+                    stand.setSmall(true);
                     stand.setNoGravity(true);
                     stand.setInvulnerable(true);
                     stand.tags.add('cchat_seat');

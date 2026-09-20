@@ -22,6 +22,7 @@ function createHarness() {
     const customInteractions = new Map();
     const navListeners = { arrival: [], failed: [] };
     const messages = [];
+    const seatSmallFlags = [];
 
     // Mock entity
     const mobId = '91a29365-d651-496c-8d38-6223d51b7c55';
@@ -56,6 +57,7 @@ function createHarness() {
             createEntity: (type) => ({
                 setPos: () => {},
                 setInvisible: () => {},
+                setSmall: (value) => { seatSmallFlags.push(value); },
                 setNoGravity: () => {},
                 setInvulnerable: () => {},
                 tags: { add: () => {}, contains: () => true },
@@ -190,7 +192,7 @@ function createHarness() {
         cb({ server });
     }
 
-    return { sandbox, hooks, extensionActions, navListeners, mob, player, attacker, messages, blocks };
+    return { sandbox, hooks, extensionActions, navListeners, mob, player, attacker, messages, blocks, seatSmallFlags };
 }
 
 function checkRhinoRedeclarations(code) {
@@ -303,4 +305,17 @@ test('sit_down transitions cchat_waiting and cchat_seating_nav tags correctly wi
     });
     assert.ok(!h.mob.tags.contains('cchat_waiting'), 'cchat_waiting should be cleared when walking towards chair');
     assert.ok(h.mob.tags.contains('cchat_seating_nav'), 'cchat_seating_nav should be set during navigation');
+});
+
+test('fallback armor stand seats use the small passenger offset', () => {
+    const h = createHarness();
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+    sitAction.handler({
+        entityId: () => h.mob.uuid,
+        stringArgument: () => 'A'
+    });
+    assert.ok(h.navListeners.arrival.length > 0, 'arrival listener should be registered');
+    h.navListeners.arrival[0]({ entityId: () => h.mob.uuid });
+    assert.ok(h.seatSmallFlags.length > 0, 'fallback seat should configure armor stand size');
+    assert.ok(h.seatSmallFlags.every(Boolean), 'fallback seats must all be small');
 });

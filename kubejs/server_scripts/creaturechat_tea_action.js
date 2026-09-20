@@ -452,6 +452,10 @@
             if (seat) {
                 seat.setPos(entity.x, entity.y - 0.2, entity.z);
                 seat.setInvisible(true);
+                // A normal armor stand is ~2 blocks tall; as a vehicle it
+                // lifts the NPC roughly one block above the intended seat.
+                // The small variant keeps the passenger offset at chair height.
+                seat.setSmall(true);
                 seat.setNoGravity(true);
                 seat.setInvulnerable(true);
                 seat.tags.add('cchat_seat');
@@ -497,6 +501,7 @@
                 if (seat) {
                     seat.setPos(tx + 0.5, ty + 0.15, tz + 0.5);
                     seat.setInvisible(true);
+                    seat.setSmall(true);
                     seat.setNoGravity(true);
                     seat.setInvulnerable(true);
                     seat.tags.add('cchat_seat');
