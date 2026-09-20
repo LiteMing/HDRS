@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const packRoot = path.resolve(__dirname, '../..');
@@ -20,23 +21,55 @@ function reloadBoundary(text) {
   return boundary;
 }
 
+function parseErrorEntries(text) {
+  const source = String(text || '').trim();
+  if (!source) return [];
+  try {
+    const parsed = JSON.parse(source);
+    const entries = Array.isArray(parsed) ? parsed : parsed && parsed.entries;
+    if (Array.isArray(entries)) return entries.filter((entry) => entry && typeof entry === 'object');
+  } catch {
+    // Older versions wrote one human-readable entry per line.
+  }
+  return source.split(/\r?\n/).filter(Boolean);
+}
+
+function entryTimestamp(entry) {
+  if (typeof entry !== 'object' || entry === null) return null;
+  const value = entry.timestamp || entry.time || entry.createdAt;
+  if (!value) return null;
+  const parsed = Date.parse(String(value));
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 function recentErrors() {
   if (!fs.existsSync(errorLog)) return { boundary: null, entries: [], boundaryKnown: false };
   const errorText = fs.readFileSync(errorLog, 'utf8');
   let boundary = null;
   if (fs.existsSync(latestLog)) boundary = reloadBoundary(fs.readFileSync(latestLog, 'utf8'));
   if (boundary === null) return { boundary: null, entries: [], boundaryKnown: false };
-  const entries = errorText.split(/\r?\n/).filter(Boolean).filter((line) => {
-    if (boundary === null) return true;
-    const match = line.match(/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/);
+  const entries = parseErrorEntries(errorText).filter((entry) => {
+    const timestamp = entryTimestamp(entry);
+    if (timestamp !== null) return timestamp >= boundary;
+    if (typeof entry !== 'string') return true;
+    const match = entry.match(/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/);
     if (!match) return true;
-    // llm.log.error uses Date#toISOString() fields (UTC), while latest.log
-    // carries the local +08:00 Forge timestamp.
-    const timestamp = Date.parse(`${match[1].replace(' ', 'T')}Z`);
-    return Number.isNaN(timestamp) || timestamp >= boundary;
+    // Legacy lines had no timezone; they were emitted from the server logger
+    // in the same UTC-normalized format used by the old checker.
+    const legacyTimestamp = Date.parse(`${match[1].replace(' ', 'T')}Z`);
+    return Number.isNaN(legacyTimestamp) || legacyTimestamp >= boundary;
   });
   return { boundary, entries, boundaryKnown: true };
 }
+
+test('parses both bounded JSON and legacy line error logs', () => {
+  const jsonEntries = parseErrorEntries(JSON.stringify({ schemaVersion: '1', entries: [
+    { timestamp: '2026-09-20T10:00:00.000Z', tag: 'TEST', message: 'json', error: '' }
+  ] }));
+  assert.equal(jsonEntries.length, 1);
+  assert.equal(jsonEntries[0].message, 'json');
+  assert.equal(parseErrorEntries('[2026-09-20 10:00:00] [TEST] legacy').length, 1);
+});
 
 test('reports LLM errors since the latest KubeJS reload', () => {
   const result = recentErrors();
@@ -54,8 +87,10 @@ test('reports LLM errors since the latest KubeJS reload', () => {
     return;
   }
   console.error(`[llm.log.error] 本次 reload 后发现 ${result.entries.length} 条错误：`);
-  for (const entry of result.entries) console.error(entry);
+  for (const entry of result.entries) {
+    console.error(typeof entry === 'string' ? entry : JSON.stringify(entry));
+  }
   throw new Error('LLM errors were recorded after the latest script reload');
 });
 
-module.exports = { reloadBoundary, recentErrors };
+module.exports = { reloadBoundary, parseErrorEntries, recentErrors };

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 LiteMing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Full script initialization and event dispatch on the installed Rhino engine.
-// Host doubles do not reproduce Forge event wiring or KubeJS's class filter.
+// Host doubles cover the selected server class-filter rules, not Forge event wiring.
 var global, Java, ServerEvents, PlayerEvents, ItemEvents, EntityEvents, CreatureChatEvents, console;
 var handlers, warnings, errors, reports, dirs, tagHandler, buttons;
 var exit = {};
@@ -12,8 +12,15 @@ ResourceLocation.prototype.toString = function () { return this.id; };
 function JsonObject() {}
 JsonObject.prototype.addProperty = function (key, value) { this[key] = value; };
 JsonObject.prototype.add = JsonObject.prototype.addProperty;
+JsonObject.prototype.isJsonObject = function () { return true; };
+JsonObject.prototype.has = function (key) { return Object.prototype.hasOwnProperty.call(this, key); };
+JsonObject.prototype.get = function (key) { return this[key]; };
+JsonObject.prototype.getAsJsonArray = function (key) { return this[key]; };
 function JsonArray() { this.values = []; }
 JsonArray.prototype.add = function (value) { this.values.push(value); };
+JsonArray.prototype.isJsonArray = function () { return true; };
+JsonArray.prototype.size = function () { return this.values.length; };
+JsonArray.prototype.remove = function (index) { return this.values.splice(index, 1)[0]; };
 
 function load() {
     handlers = []; warnings = []; errors = []; reports = []; dirs = []; buttons = [];
@@ -38,7 +45,10 @@ function load() {
         'net.minecraft.world.level.storage.LevelResource': {},
         'com.google.gson.JsonObject': JsonObject,
         'com.google.gson.JsonArray': JsonArray,
-        'dev.latvian.mods.kubejs.util.JsonIO': { write: function (file, data) { reports.push({ file: file, data: data }); } },
+        'dev.latvian.mods.kubejs.util.JsonIO': {
+            readJson: function () { return null; },
+            write: function (file, data) { reports.push({ file: file, data: data }); }
+        },
         'dev.latvian.mods.kubejs.KubeJSPaths': { dir: function (file) { dirs.push(file); } },
         'net.minecraft.network.chat.Component': {},
         'com.owlmaddie.items.GiftPoolManager': { getInstance: function () { return { getPoolSnapshot: function () { return Host.emptyList(); } }; } },
@@ -48,14 +58,28 @@ function load() {
         } }
     };
     Java = { loadClass: function (name) {
+        if (/^java\.(?:io|nio)(?:\.|$)/.test(name)) {
+            throw new Error("Failed to load Java class '" + name + "' Class is not allowed by class filter!");
+        }
         if (classes[name]) return classes[name];
         throw new Error('Unavailable host class: ' + name);
     } };
+    var forbiddenClasses = ['java.nio.file.Files', 'java.io.File'];
+    for (var f = 0; f < forbiddenClasses.length; f++) {
+        var forbiddenRejected = false;
+        try { Java.loadClass(forbiddenClasses[f]); }
+        catch (error) { forbiddenRejected = String(error).indexOf('Class is not allowed by class filter') >= 0; }
+        check(forbiddenRejected, 'class filter mock did not reject ' + forbiddenClasses[f]);
+    }
+    if (Host.hasScript('util_log')) eval(String(Host.script('util_log')));
     eval(String(Host.script('reimu_food_catalog')));
     eval(String(Host.routine())); // daily listener runs first, like the pack's load order
     eval(String(Host.script('reimu_feed_quest')));
     check(handlers.length === 2, 'expected daily and feed listeners');
     check(buttons.length === 1 && buttons[0] === 'reimu:feed_status', 'GUI entry was not registered');
+    if (Host.hasScript('util_log')) {
+        check(global.cchatLog && typeof global.cchatLog.error === 'function', 'LLM error logger was not initialized');
+    }
     check(warnings.length === 0 && errors.length === 0, 'script initialization logged an error: ' + warnings + errors);
 }
 

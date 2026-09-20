@@ -29,6 +29,13 @@ function checkRhinoQuirks(filePath, content) {
             errors.push(`Line ${lineNo}: suspicious 'entity.level()' call. In KubeJS Forge, entity.level is a property (Level object), calling it as a function throws TypeError in Rhino.`);
         }
 
+        // Fast signal for KubeJS's server-side class filter. This is only a
+        // static guard; the installed-Rhino runner still executes Java calls.
+        const classMatches = line.replace(/\/\/.*$/, '').matchAll(/Java\.loadClass\(\s*['"](java\.(?:io|nio)(?:\.[^'"]*)?)['"]\s*\)/g);
+        for (const match of classMatches) {
+            errors.push(`Line ${lineNo}: Java.loadClass('${match[1]}') is rejected by KubeJS's server class filter; use a supported KubeJS helper or verify a deliberate client-only boundary.`);
+        }
+
         // 2. Detect duplicate function declarations in the same scope
         const funcMatches = clean.matchAll(/(?:^|[\s;{}])function\s+([a-zA-Z0-9_$]+)\s*\(/g);
         for (const match of funcMatches) {

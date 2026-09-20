@@ -4,41 +4,52 @@
 // 基础工具库：提供安全玩家迭代器、专属 LLM 错误日志输出与环境适配
 
 (function () {
-    var Files = Java.loadClass('java.nio.file.Files');
-    var Paths = Java.loadClass('java.nio.file.Paths');
-    var StandardOpenOption = Java.loadClass('java.nio.file.StandardOpenOption');
-    var StringClass = Java.loadClass('java.lang.String');
-
-    var logPath = Paths.get('logs/kubejs/llm.log.error');
+    // KubeJS deliberately filters java.io/java.nio from server scripts. Keep
+    // the file boundary inside the supported KubeJS helpers instead of
+    // reaching for java.nio.file.Files directly.
+    var KubeJSPaths = Java.loadClass('dev.latvian.mods.kubejs.KubeJSPaths');
+    var JsonIO = Java.loadClass('dev.latvian.mods.kubejs.util.JsonIO');
+    var JsonObject = Java.loadClass('com.google.gson.JsonObject');
+    var JsonArray = Java.loadClass('com.google.gson.JsonArray');
+    var logPath = 'logs/kubejs/llm.log.error';
 
     /**
      * 安全记录 LLM / 脚本严重异常至专门的日志文件 logs/kubejs/llm.log.error
      * 格式: [yyyy-MM-dd HH:mm:ss] [TAG] message [error detail]
      */
     function llmLogError(tag, message, err) {
-        var timeStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+        var timeStr = new Date().toISOString();
         var errDetail = '';
-        if (err) {
-            if (err.stack) errDetail = '\n' + String(err.stack);
-            else errDetail = ' | ' + String(err);
-        }
-        var logLine = '[' + timeStr + '] [' + (tag || 'LLM') + '] ' + message + errDetail + '\n';
+        if (err) errDetail = err.stack ? String(err.stack) : String(err);
+        var entry = {
+            timestamp: timeStr,
+            tag: String(tag || 'LLM'),
+            message: String(message || ''),
+            error: errDetail
+        };
 
         // 控制台打标
         console.error('[LLM-ERROR] [' + (tag || 'LLM') + '] ' + message + (err ? (' : ' + err) : ''));
 
-        // 异步/追加写入文件
+        // JsonIO is the KubeJS-approved file boundary. Store an append-only
+        // bounded JSON envelope; the Node checker also accepts legacy lines.
         try {
-            var parent = logPath.getParent();
-            if (parent && !Files.exists(parent)) {
-                Files.createDirectories(parent);
-            }
-            var bytes = new StringClass(logLine).getBytes('UTF-8');
-            Files.write(
-                logPath,
-                bytes,
-                [StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE]
-            );
+            KubeJSPaths.dir('logs/kubejs');
+            var root = null;
+            try { root = JsonIO.readJson(logPath); } catch (readError) {}
+            if (!root || !root.isJsonObject()) root = new JsonObject();
+            var entries = root.has('entries') && root.get('entries').isJsonArray()
+                ? root.getAsJsonArray('entries') : new JsonArray();
+            var item = new JsonObject();
+            item.addProperty('timestamp', entry.timestamp);
+            item.addProperty('tag', entry.tag);
+            item.addProperty('message', entry.message);
+            item.addProperty('error', entry.error);
+            entries.add(item);
+            while (entries.size() > 256) entries.remove(0);
+            root.addProperty('schemaVersion', '1');
+            root.add('entries', entries);
+            JsonIO.write(logPath, root);
         } catch (ioErr) {
             console.error('[LLM-ERROR] Failed to write to llm.log.error: ' + ioErr);
         }

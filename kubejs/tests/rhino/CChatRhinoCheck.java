@@ -53,8 +53,24 @@ public class CChatRhinoCheck {
         }
         public String routine() { return routine; }
         public String adventure() { return adventure; }
+        private Path scriptPath(String name) {
+            String[] candidates = {
+                prefix + name + ".js",
+                "creaturechat_" + name + ".js",
+                "reimu_" + name + ".js"
+            };
+            for (String candidate : candidates) {
+                Path path = scripts.resolve(candidate);
+                if (Files.isRegularFile(path)) return path;
+            }
+            throw new IllegalArgumentException("Missing script " + name + " under " + scripts);
+        }
+        public boolean hasScript(String name) {
+            try { scriptPath(name); return true; }
+            catch (RuntimeException missing) { return false; }
+        }
         public String script(String name) throws Exception {
-            return Files.readString(scripts.resolve(prefix + name + ".js"));
+            return Files.readString(scriptPath(name));
         }
         public Flag moveFlag() { return Flag.MOVE; }
         public Selector selector() { return new Selector(); }

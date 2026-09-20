@@ -4,8 +4,8 @@
 
 | 层次 | 当前工具 | 能证明什么 |
 | --- | --- | --- |
-| 纯逻辑与静态检查 | Node `.test.cjs` | 分类、评分、分支断言和 V8 语法；正则仅提示风险 |
-| 安装版本的 Rhino | `run_cchat_checks.ps1` | Rhino 编译，以及完整移动、进食与分类脚本在宿主替身上的指定事件执行 |
+| 纯逻辑与静态检查 | Node `.test.cjs` | 分类、评分、分支断言、V8 语法及已知 `java.io/java.nio` 静态禁用项；不会执行 Rhino 的 `Java.loadClass` 或 KubeJS 回调 |
+| 安装版本的 Rhino | `run_cchat_checks.ps1` | 使用安装版 Rhino 执行脚本、`Java.loadClass`、注册回调和场景；替身会拒绝 `java.io/java.nio` class filter 禁止项 |
 | Forge/KubeJS 世界 | 尚未自动化 | 实际包装器、注册、物品、碰撞、寻路、Goal 运行与真实 reload |
 
 ## 运行
@@ -38,7 +38,7 @@ Rhino 从 `PackRoot/mods` 读取唯一的 Rhino jar，打印文件名和 SHA256�
 
 ## Rhino 场景的边界
 
-`rhino/CChatRhinoCheck.java` 使用 **dev.latvian.mods.rhino**。`reimu_movement.js` 加载完整的日常和冒险脚本，收集并执行注册的 loaded/tick 回调。`reimu_interaction.js` 加载完整日常、进食与分类脚本，执行右键与食物标签回调。它们不截取内部函数、不修改生产开关。
+`rhino/CChatRhinoCheck.java` 使用 **dev.latvian.mods.rhino**。`reimu_movement.js` 加载完整的日常和冒险脚本，收集并执行注册的 loaded/tick 回调。`reimu_interaction.js` 加载完整日常、进食、分类和（存在时）LLM 日志脚本，执行右键与食物标签回调；它还明确断言 `java.nio.file.Files` 会被 class filter 拒绝。它们不截取内部函数、不修改生产开关。
 
 GoalSelector、Navigation 是 Java 替身，实际穿过 Rhino 的 Java enum、boolean、参数转换和 `ArrayList` 边界。实体、方块、NBT、事件和 CChat facade 是受控替身。因此并不包含 KubeJS 的 Minecraft 映射、包装器、真实 GoalSelector 调度或世界碰撞。模拟重载会替换监听器并重新求值脚本，同时保留实体及 selector；这不等价于实际 `/kubejs reload`。
 
@@ -52,7 +52,7 @@ GoalSelector、Navigation 是 Java 替身，实际穿过 Rhino 的 Java enum、b
 - 冒险先执行、日常后执行以及两次模拟重载时，日常不抢冒险的 MOVE 控制。
 
 - 空手潜行主手交互仅返回一条完整状态消息，不触发睡眠音效；排除副手、持物、非潜行、其他实体和客户端调用，cancel 的 EventExit 不被捕获。
-- 分类脚本顶层加载与报告回调不依赖被禁止的 java.nio 类，目录创建和报告写入均被执行。
+- 分类脚本与 LLM 日志脚本顶层加载及报告回调不依赖被禁止的 java.nio 类，目录创建和报告写入均被执行。
 
 这些回归只验证所列回调，不表示全部脚本或所有回调通过实机验收。
 
