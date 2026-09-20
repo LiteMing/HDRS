@@ -119,19 +119,25 @@
         "drink_tea_leisure": {
           "description": "",
           "clip": "extra6",
-          "ticks": 1000,
+          "ticks": 0,
           "parameters": {}
         },
         "shake_the_ceremonial_wand": {
           "description": "Shake the ceremonial wand",
           "clip": "extra7",
-          "ticks": 1000,
+          "ticks": 3000,
           "parameters": {}
         },
         "sit": {
           "description": "",
           "clip": "sit",
-          "ticks": 100,
+          "ticks": 0,
+          "parameters": {}
+        },
+        "sleep": {
+          "description": "",
+          "clip": "climbing",
+          "ticks": 0,
           "parameters": {}
         }
       },

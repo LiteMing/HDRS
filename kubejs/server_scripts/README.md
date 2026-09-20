@@ -60,6 +60,12 @@ server_scripts/
 
 ## 📝 使用说明
 
+### CreatureChat 运行脚本与调试入口
+
+整合包只加载实际使用的 NPC 玩法脚本。`cchat-smoke` 验证夹具、已停用的 Purpose 路由与公屏转发示例已移除；开发示例仍保留在 CreatureChat 源码仓库的 `examples/kubejs/`，离线回归检查位于整合包 `kubejs/tests/`。
+
+灵梦调试统一使用 `/cchat debug reimu <action> [uuid]`，也支持 UUID 在动作之前。动作仅保留 `status`、`cook`、`meal`、`sweep`、`rest`、`stroll`、`stop`、`reset`，支持 Tab 补全；不传 UUID 时选附近灵梦，显式 UUID 无效时不会改为操作另一实体。查看普通状态也可空手 Shift＋右键或使用互动面板。
+
 ### CreatureChat × YH YSM 表情动作
 
 `creaturechat_yhysm_presentation.js` 是整合包中启用 CChat 角色表情/动作的 capability

@@ -313,12 +313,24 @@
         }
     }
 
+    // 严谨动作门控：仅对当前实际存在且由物理状态机独占的特定 preset 进行精确屏蔽，避免模糊匹配误伤
+    var RESTRICTED_STATE_MACHINE_PRESETS = {
+        sit: true,
+        sleep: true
+    };
+
     function presetIds(profile) {
         var ids = [];
         var presets = profile === null || profile === undefined ? null : profile.presets;
         if (presets === null || presets === undefined) return ids;
         for (var id in presets) {
-            if (Object.prototype.hasOwnProperty.call(presets, id)) ids.push(asText(id));
+            if (Object.prototype.hasOwnProperty.call(presets, id)) {
+                var strId = asText(id);
+                // 仅精确排除目前实际存在的 sit 与 sleep，不搞宽泛模糊匹配，避免创作者自定义命名的动作被误伤
+                if (!RESTRICTED_STATE_MACHINE_PRESETS[strId]) {
+                    ids.push(strId);
+                }
+            }
         }
         return ids;
     }

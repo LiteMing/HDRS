@@ -1,0 +1,16 @@
+{
+	"schemaVersion": "2.0",
+	"classification": "single_meal_role",
+	"generatedAt": "2026-09-20T12:44:43.040Z",
+	"totalFoods": "0.0",
+	"tagRoot": "hcdrs:food/",
+	"categories": {
+		"staple": [],
+		"dish": [],
+		"soup": [],
+		"drink": [],
+		"snack": [],
+		"uncategorized": []
+	},
+	"foods": []
+}

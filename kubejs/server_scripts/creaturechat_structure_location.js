@@ -373,6 +373,43 @@
         return '';
     }
 
+    function isDiningFurnitureAt(level, x, y, z) {
+        try {
+            var block = level.getBlock(new BlockPos(x, y, z));
+            return diningBlockKind(String(block && block.id || '')) !== '';
+        } catch (ignored) {
+            return false;
+        }
+    }
+
+    function isBedroomFurnitureAt(level, x, y, z) {
+        try {
+            var block = level.getBlock(new BlockPos(x, y, z));
+            return bedroomBlockKind(String(block && block.id || '')) !== '';
+        } catch (ignored) {
+            return false;
+        }
+    }
+
+    function isKitchenTripletAt(level, x, y, z) {
+        try {
+            for (var dx = -5; dx <= 5; dx++) {
+                for (var dy = -3; dy <= 3; dy++) {
+                    for (var dz = -5; dz <= 5; dz++) {
+                        var block = level.getBlock(new BlockPos(x + dx, y + dy, z + dz));
+                        var id = String(block && block.id || '');
+                        if (kitchenBlockKind(id) === 'pot' || kitchenBlockKind(id) === 'stove') {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        } catch (ignored) {
+            return false;
+        }
+    }
+
     // Search a fixed local box around a known shrine/NPC point.  Never scan
     // the full structure bounding box and never force an unloaded chunk.
     // Prefer a chair as the destination; the seat bridge then handles riding.
@@ -385,7 +422,13 @@
         var minZ = Math.floor(center.z - r), maxZ = Math.floor(center.z + r);
         var key = dimension + '|' + SHRINE_STRUCTURE_ID + '|' + String(scanKey || 'local')
             + '|' + minX + ',' + minY + ',' + minZ + '|' + maxX + ',' + maxY + ',' + maxZ;
-        if (diningCache[key] !== undefined) return diningCache[key];
+        if (diningCache[key] !== undefined) {
+            var cached = diningCache[key];
+            if (!cached || isDiningFurnitureAt(level, cached.x, cached.y, cached.z)) {
+                return cached;
+            }
+            delete diningCache[key];
+        }
 
         var tables = [];
         var chairs = [];
@@ -434,36 +477,43 @@
     function ensureReimuDiningLocation(entity, id, dimension, center, radius, scanKey) {
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         var dining = findDiningLocation(entity.level, dimension, center, radius, scanKey);
-        if (dining === null) return;
-        var key = dimension + '|' + String(scanKey || 'local');
-        if (diningRecordedByNpc[id] === key) return;
-        try {
-            var existing = CreatureChatEvents.getLocation(id, DINING_LOCATION_NAME);
+        var existing = null;
+        try { existing = CreatureChatEvents.getLocation(id, DINING_LOCATION_NAME); } catch (e) {}
+
+        if (dining === null) {
             if (existing !== null && existing !== undefined && existing.length >= 3) {
+                var ex = Math.floor(Number(existing[0]));
+                var ey = Math.floor(Number(existing[1]));
+                var ez = Math.floor(Number(existing[2]));
+                if (!isDiningFurnitureAt(entity.level, ex, ey, ez)) {
+                    try {
+                        CreatureChatEvents.removeLocation(id, DINING_LOCATION_NAME);
+                        delete diningRecordedByNpc[id];
+                        log('dining furniture removed at ' + ex + ',' + ey + ',' + ez + '; auto-removed ' + DINING_LOCATION_NAME + ' for ' + id);
+                    } catch (e) {}
+                }
+            }
+            return;
+        }
+
+        var key = dimension + '|' + dining.x + ',' + dining.y + ',' + dining.z;
+        if (diningRecordedByNpc[id] === key) return;
+
+        if (existing !== null && existing !== undefined && existing.length >= 3) {
+            var same = Math.abs(Number(existing[0]) - dining.x) < 0.01
+                    && Math.abs(Number(existing[1]) - dining.y) < 0.01
+                    && Math.abs(Number(existing[2]) - dining.z) < 0.01;
+            if (same) {
                 diningRecordedByNpc[id] = key;
                 return;
             }
-            // Migrate the first version of this script, which used the bare
-            // name "饭桌" and therefore did not live under the shrine place.
-            var legacy = CreatureChatEvents.getLocation(id, LEGACY_DINING_LOCATION_NAME);
-            if (legacy !== null && legacy !== undefined && legacy.length >= 3
-                    && CreatureChatEvents.renameLocation(
-                        id, LEGACY_DINING_LOCATION_NAME, DINING_LOCATION_NAME)) {
-                log('migrated ' + LEGACY_DINING_LOCATION_NAME + ' -> '
-                    + DINING_LOCATION_NAME + ' for ' + id);
-            }
-        } catch (ignoredExisting) {}
-        try {
-            var migrated = CreatureChatEvents.getLocation(id, DINING_LOCATION_NAME);
-            if (migrated !== null && migrated !== undefined && migrated.length >= 3) {
-                diningRecordedByNpc[id] = key;
-                return;
-            }
-        } catch (ignoredMigrated) {}
+            try { CreatureChatEvents.removeLocation(id, DINING_LOCATION_NAME); } catch (e) {}
+        }
+
         if (CreatureChatEvents.rememberLocation(
                 id, DINING_LOCATION_NAME, dimension, dining.x, dining.y, dining.z)) {
             diningRecordedByNpc[id] = key;
-            log('registered ' + DINING_LOCATION_NAME + ' for ' + id
+            log('registered dynamic ' + DINING_LOCATION_NAME + ' for ' + id
                 + ' at ' + dining.x + ',' + dining.y + ',' + dining.z);
         }
     }
@@ -489,7 +539,13 @@
         var minZ = Math.floor(center.z - r), maxZ = Math.floor(center.z + r);
         var key = dimension + '|' + SHRINE_STRUCTURE_ID + '|bedroom|' + String(scanKey || 'local')
             + '|' + minX + ',' + minY + ',' + minZ + '|' + maxX + ',' + maxY + ',' + maxZ;
-        if (bedroomCache[key] !== undefined) return bedroomCache[key];
+        if (bedroomCache[key] !== undefined) {
+            var cachedBed = bedroomCache[key];
+            if (!cachedBed || isBedroomFurnitureAt(level, cachedBed.x, cachedBed.y, cachedBed.z)) {
+                return cachedBed;
+            }
+            delete bedroomCache[key];
+        }
 
         var candidates = [];
         try {
@@ -678,20 +734,43 @@
     function ensureReimuBedroomLocation(entity, id, dimension, center, radius, scanKey) {
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         var bedroom = findBedroomLocation(entity.level, dimension, center, radius, scanKey);
-        if (bedroom === null) return;
-        var key = dimension + '|' + String(scanKey || 'local');
-        if (bedroomRecordedByNpc[id] === key) return;
-        try {
-            var existing = CreatureChatEvents.getLocation(id, BEDROOM_LOCATION_NAME);
+        var existing = null;
+        try { existing = CreatureChatEvents.getLocation(id, BEDROOM_LOCATION_NAME); } catch (e) {}
+
+        if (bedroom === null) {
             if (existing !== null && existing !== undefined && existing.length >= 3) {
+                var ex = Math.floor(Number(existing[0]));
+                var ey = Math.floor(Number(existing[1]));
+                var ez = Math.floor(Number(existing[2]));
+                if (!isBedroomFurnitureAt(entity.level, ex, ey, ez)) {
+                    try {
+                        CreatureChatEvents.removeLocation(id, BEDROOM_LOCATION_NAME);
+                        delete bedroomRecordedByNpc[id];
+                        log('bedroom furniture removed at ' + ex + ',' + ey + ',' + ez + '; auto-removed ' + BEDROOM_LOCATION_NAME + ' for ' + id);
+                    } catch (e) {}
+                }
+            }
+            return;
+        }
+
+        var key = dimension + '|' + bedroom.x + ',' + bedroom.y + ',' + bedroom.z;
+        if (bedroomRecordedByNpc[id] === key) return;
+
+        if (existing !== null && existing !== undefined && existing.length >= 3) {
+            var same = Math.abs(Number(existing[0]) - bedroom.x) < 0.01
+                    && Math.abs(Number(existing[1]) - bedroom.y) < 0.01
+                    && Math.abs(Number(existing[2]) - bedroom.z) < 0.01;
+            if (same) {
                 bedroomRecordedByNpc[id] = key;
                 return;
             }
-        } catch (ignoredExisting) {}
+            try { CreatureChatEvents.removeLocation(id, BEDROOM_LOCATION_NAME); } catch (e) {}
+        }
+
         if (CreatureChatEvents.rememberLocation(
                 id, BEDROOM_LOCATION_NAME, dimension, bedroom.x, bedroom.y, bedroom.z)) {
             bedroomRecordedByNpc[id] = key;
-            log('registered ' + BEDROOM_LOCATION_NAME + ' for ' + id
+            log('registered dynamic ' + BEDROOM_LOCATION_NAME + ' for ' + id
                 + ' at ' + bedroom.x + ',' + bedroom.y + ',' + bedroom.z);
         }
     }
@@ -765,7 +844,13 @@
     function findKitchenLocation(level, dimension, center, radius, scanKey) {
         if (!level || !center) return null;
         var key = dimension + '|' + String(scanKey || 'default');
-        if (kitchenCache[key] !== undefined) return kitchenCache[key];
+        if (kitchenCache[key] !== undefined) {
+            var cachedKit = kitchenCache[key];
+            if (!cachedKit || isKitchenTripletAt(level, cachedKit.x, cachedKit.y, cachedKit.z)) {
+                return cachedKit;
+            }
+            delete kitchenCache[key];
+        }
 
         var r = radius || SCAN_RADIUS_FALLBACK;
         var minX = center.x - r, maxX = center.x + r;
@@ -856,16 +941,39 @@
     function ensureReimuKitchenLocation(entity, id, dimension, center, radius, scanKey) {
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         var kitchen = findKitchenLocation(entity.level, dimension, center, radius, scanKey);
-        if (kitchen === null) return;
-        var key = dimension + '|' + String(scanKey || 'local');
-        if (kitchenRecordedByNpc[id] === key) return;
-        try {
-            var existing = CreatureChatEvents.getLocation(id, KITCHEN_LOCATION_NAME);
+        var existing = null;
+        try { existing = CreatureChatEvents.getLocation(id, KITCHEN_LOCATION_NAME); } catch (e) {}
+
+        if (kitchen === null) {
             if (existing !== null && existing !== undefined && existing.length >= 3) {
+                var ex = Math.floor(Number(existing[0]));
+                var ey = Math.floor(Number(existing[1]));
+                var ez = Math.floor(Number(existing[2]));
+                if (!isKitchenTripletAt(entity.level, ex, ey, ez)) {
+                    try {
+                        CreatureChatEvents.removeLocation(id, KITCHEN_LOCATION_NAME);
+                        delete kitchenRecordedByNpc[id];
+                        log('kitchen furniture removed near ' + ex + ',' + ey + ',' + ez + '; auto-removed ' + KITCHEN_LOCATION_NAME + ' for ' + id);
+                    } catch (e) {}
+                }
+            }
+            return;
+        }
+
+        var key = dimension + '|' + kitchen.x + ',' + kitchen.y + ',' + kitchen.z;
+        if (kitchenRecordedByNpc[id] === key) return;
+
+        if (existing !== null && existing !== undefined && existing.length >= 3) {
+            var same = Math.abs(Number(existing[0]) - kitchen.x) < 0.01
+                    && Math.abs(Number(existing[1]) - kitchen.y) < 0.01
+                    && Math.abs(Number(existing[2]) - kitchen.z) < 0.01;
+            if (same) {
                 kitchenRecordedByNpc[id] = key;
                 return;
             }
-        } catch (ignoredExisting) {}
+            try { CreatureChatEvents.removeLocation(id, KITCHEN_LOCATION_NAME); } catch (e) {}
+        }
+
         if (CreatureChatEvents.rememberLocation(
                 id, KITCHEN_LOCATION_NAME, dimension, kitchen.x, kitchen.y, kitchen.z)) {
             kitchenRecordedByNpc[id] = key;
@@ -879,7 +987,7 @@
                     entity.persistentData.putInt('cchat_kitchen_stove_z', kitchen.stove.z);
                 }
             } catch (ignoredNbt) {}
-            log('registered ' + KITCHEN_LOCATION_NAME + ' for ' + id
+            log('registered dynamic ' + KITCHEN_LOCATION_NAME + ' for ' + id
                 + ' at ' + kitchen.x + ',' + kitchen.y + ',' + kitchen.z);
         }
     }

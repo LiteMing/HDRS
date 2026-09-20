@@ -19,4 +19,4 @@
 
 当前灵力是最近 12 餐的总分，重复衰减参考最近 32 份食物。已结算的灵力与历史分数保留，新餐次采用以上规则。达到 100 分时继续调用 `global.reimuSpirit.onHighScoreMeal(entity, summary, server)`；`summary.combinations` 提供 `['定食']`、`['茶点']` 或两者，`summary.combinationBonus` 提供套餐加分。默认 hook 只写日志。
 
-启动世界或 `/reload` 后，脚本重建标签并导出 `kubejs/exported/reimu_food_catalog.json`，包含分类和全部食物的营养、饱和度与基础复杂度。空手 Shift＋右键、`/reimudebug status` 和互动面板“投喂进度”显示最近套餐、类别与灵力；灵力结算不额外广播第二条对白。
+启动世界或 `/reload` 后，脚本重建标签并导出 `kubejs/exported/reimu_food_catalog.json`，包含分类和全部食物的营养、饱和度与基础复杂度。空手 Shift＋右键、`/cchat debug reimu status` 和互动面板“投喂进度”显示最近套餐、类别与灵力；灵力结算不额外广播第二条对白。

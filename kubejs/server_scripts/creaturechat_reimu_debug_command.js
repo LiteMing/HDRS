@@ -6,15 +6,13 @@
  * Usage:
  *   /cchat debug reimu <action> [uuid]
  *   /cchat debug reimu <uuid> <action>
- *   /reimudebug <action> [uuid]
- *   /reimudebug <uuid> <action>
  *
  * Supported Actions:
  *   - status:    Print full state report (feed CD, routine phase, task, tags, registered locations)
  *   - cook:      Force trigger kitchen cooking state machine
- *   - meal/eat:  Force trigger dining state machine
+ *   - meal:      Force trigger dining state machine
  *   - sweep:     Force trigger sweeping chore state machine
- *   - rest/sleep:Force trigger night rest state machine
+ *   - rest:      Force trigger night rest state machine
  *   - stroll:    End routine navigation and release MOVE to native YH AI
  *   - stop:      Stop current task and stand still
  *   - reset:     Clear all tasks, tags, and markers
@@ -33,14 +31,14 @@
     ];
 
     const KNOWN_ACTIONS = {
-        'status': true, 'info': true,
-        'cook': true, 'cooking': true,
-        'meal': true, 'eat': true,
-        'sweep': true, 'chore': true,
-        'rest': true, 'sleep': true,
-        'stroll': true, 'wander': true,
-        'stop': true, 'standstill': true,
-        'reset': true, 'clear': true
+        'status': true,
+        'cook': true,
+        'meal': true,
+        'sweep': true,
+        'rest': true,
+        'stroll': true,
+        'stop': true,
+        'reset': true
     };
 
     function tell(source, message) {
@@ -79,26 +77,9 @@
         return list;
     }
 
-    function suggestActions(ctx, builder) {
-        ACTION_SUGGESTIONS.forEach(function (a) {
-            builder.suggest(a);
-        });
-        return builder.buildFuture();
-    }
-
-    function suggestUuids(ctx, builder) {
-        try {
-            var uuids = getNearbyReimuUuids(ctx.getSource());
-            uuids.forEach(function (u) {
-                builder.suggest(u);
-            });
-        } catch (e) {}
-        return builder.buildFuture();
-    }
-
     var StringArgumentType = null;
     try {
-        StringArgumentType = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType');
+        StringArgumentType = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType');
     } catch (e) {}
 
     function readStringArg(ctx, name) {
@@ -157,14 +138,15 @@
         var level = player ? player.level : (source.getLevel ? source.getLevel() : null);
         if (!level) return null;
 
-        // 1. If UUID string is provided (and not an action keyword), look up directly
-        if (targetUuid && !KNOWN_ACTIONS[targetUuid.toLowerCase()] && targetUuid !== 'nearest' && targetUuid !== '@s') {
+        // 1. An explicit UUID must resolve; never silently fall back to a different NPC.
+        if (targetUuid) {
             try {
                 var UUIDClass = Java.loadClass('java.util.UUID');
                 var parsedUuid = UUIDClass.fromString(targetUuid);
                 var found = level.getEntity(parsedUuid);
-                if (found) return found;
+                if (found && String(found.type) === 'youkaishomecoming:shrine_maiden') return found;
             } catch (e) {}
+            return null;
         }
 
         // 2. Find nearest shrine_maiden within 64 blocks of source
@@ -216,7 +198,11 @@
             if (a2) targetUuid = a2;
         } else if (a1) {
             targetUuid = a1;
-            if (a2 && KNOWN_ACTIONS[a2]) action = a2;
+            if (a2 && !KNOWN_ACTIONS[a2]) {
+                tell(source, '§c[ReimuDebug] 未知动作：' + a2 + '；可用动作：' + ACTION_SUGGESTIONS.join(', '));
+                return 0;
+            }
+            if (a2) action = a2;
         }
 
         var reimu = findTargetReimu(source, targetUuid);
@@ -229,7 +215,6 @@
 
         switch (action) {
             case 'cook':
-            case 'cooking':
                 try {
                     if (global.reimuFeed && global.reimuFeed.triggerCooking) {
                         var res = global.reimuFeed.triggerCooking(reimu, server);
@@ -243,7 +228,6 @@
                 break;
 
             case 'meal':
-            case 'eat':
                 try {
                     if (global.reimuFeed && global.reimuFeed.triggerMeal) {
                         var res = global.reimuFeed.triggerMeal(reimu, server);
@@ -257,7 +241,6 @@
                 break;
 
             case 'sweep':
-            case 'chore':
                 try {
                     if (global.reimuRoutine && global.reimuRoutine.triggerSweep) {
                         var res = global.reimuRoutine.triggerSweep(reimu, server);
@@ -271,7 +254,6 @@
                 break;
 
             case 'rest':
-            case 'sleep':
                 try {
                     if (global.reimuRoutine && global.reimuRoutine.triggerRest) {
                         var res = global.reimuRoutine.triggerRest(reimu, server);
@@ -285,7 +267,6 @@
                 break;
 
             case 'stroll':
-            case 'wander':
                 try {
                     if (global.reimuRoutine && global.reimuRoutine.triggerStroll) {
                         var res = global.reimuRoutine.triggerStroll(reimu, server);
@@ -299,7 +280,6 @@
                 break;
 
             case 'stop':
-            case 'standstill':
                 try {
                     if (reimu.navigation) reimu.navigation.stop();
                     if (reimu.tags) reimu.tags.add('cchat_waiting');
@@ -310,7 +290,6 @@
                 break;
 
             case 'reset':
-            case 'clear':
                 if (global.reimuFeed && global.reimuFeed.reset) global.reimuFeed.reset(reimu);
                 if (global.reimuRoutine && global.reimuRoutine.reset) global.reimuRoutine.reset(reimu);
                 if (global.reimuMode && global.reimuMode.reset) global.reimuMode.reset(reimu);
@@ -325,7 +304,6 @@
                 break;
 
             case 'status':
-            case 'info':
             default:
                 var feedStatus = (global.reimuFeed && global.reimuFeed.getStatus) ? global.reimuFeed.getStatus(reimu, server) : {};
                 var routineStatus = (global.reimuRoutine && global.reimuRoutine.getStatus) ? global.reimuRoutine.getStatus(reimu) : {};
@@ -398,7 +376,7 @@
         var commands = event.getCommands();
         var args = event.getArguments();
 
-        // 1. /cchat debug reimu ...
+        // /cchat debug reimu ...
         var reimuNode = commands.literal('reimu')
             .executes(function (ctx) {
                 return executeDebug(ctx, null, null);
@@ -412,14 +390,6 @@
                 )
         );
 
-        // 2. /reimudebug ... (快捷别名指令)
-        var reimuDebugNode = commands.literal('reimudebug')
-            .executes(function (ctx) {
-                return executeDebug(ctx, null, null);
-            });
-        buildBranch(commands, args, event, reimuDebugNode);
-
-        event.register(reimuDebugNode);
     });
 
     function syncCommandsToPlayers(server) {
