@@ -41,3 +41,7 @@ $javaArgs = @('-Dfile.encoding=UTF-8', '--class-path', $classpath,
     (Join-Path $PSScriptRoot 'rhino/reimu_movement.js'), $routine, $adventure) + @($files.FullName)
 & java @javaArgs
 if ($LASTEXITCODE -ne 0) { throw "CChat checks failed (exit $LASTEXITCODE)." }
+
+$llmLogTest = Join-Path $PSScriptRoot 'llm_error_reload.test.cjs'
+& node --test $llmLogTest
+if ($LASTEXITCODE -ne 0) { throw "LLM error log check failed (exit $LASTEXITCODE)." }

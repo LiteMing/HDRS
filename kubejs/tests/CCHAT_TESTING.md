@@ -19,6 +19,12 @@
 node --test kubejs/tests/creaturechat_rhino_syntax.test.cjs kubejs/tests/reimu_food_roles.test.cjs
 ```
 
+`run_cchat_checks.ps1` 在 Rhino 场景之后还会运行
+`llm_error_reload.test.cjs`。它从 `logs/latest.log` 找到最近一次 KubeJS
+脚本 reload 边界，只读取之后的 `logs/kubejs/llm.log.error`，并把每条错误
+打印出来；没有错误日志文件或本次 reload 后没有错误都明确报告。发现新错误
+时 Node 测试失败，避免把旧日志误当成当前脚本问题。
+
 CreatureChat 源码仓库根目录（替换整合包路径）：
 
 ```powershell

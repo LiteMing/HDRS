@@ -356,23 +356,37 @@
         }
     }
 
-    function broadcastReturn(server, id) {
+    function broadcastReturn(server, id, companionId) {
         var message = '附近已经没人了，我先回神社。要找我的话就来神社吧。';
         try {
             if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.publishNpcMessage) {
-                var result = CreatureChatEvents.publishNpcMessage(id, message, JSON.stringify({
-                    audience: 'ALL',
+                var options = {
+                    audience: companionId ? 'PLAYERS' : 'NEARBY',
+                    radius: 24.0,
                     label: '返程'
-                }));
+                };
+                if (companionId) {
+                    options.recipients = [companionId];
+                }
+                var result = CreatureChatEvents.publishNpcMessage(id, message, JSON.stringify(options));
                 if (result && typeof result.isSuccess === 'function' && result.isSuccess()) return;
+                if (result && typeof global !== 'undefined' && global.cchatLog && global.cchatLog.result) {
+                    global.cchatLog.result('REIMU_ADVENTURE_PRESENTATION', result,
+                        '返程广播失败 npc=' + id);
+                }
             }
         } catch (error) {
+            if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {
+                global.cchatLog.error('REIMU_ADVENTURE_PRESENTATION', '返程广播异常 npc=' + id, error);
+            }
             warn('CreatureChat return broadcast failed: ' + error);
         }
         try {
-            if (Component) {
-                server.getPlayerList().broadcastSystemMessage(
-                    Component.literal('§d[博丽灵梦 - 返程] §f' + message), false);
+            if (Component && companionId) {
+                var targetPlayer = server.getPlayerList().getPlayer(UUID.fromString(companionId));
+                if (targetPlayer) {
+                    targetPlayer.sendSystemMessage(Component.literal('§d[博丽灵梦 - 返程] §f' + message));
+                }
             }
         } catch (error2) {
             warn('vanilla return broadcast failed: ' + error2);
@@ -417,12 +431,23 @@
             writeStoredMode(entity, ADVENTURE_MODE);
             return;
         }
+        var oldCompanionId = state.companionId || state.followBeneficiaryId || state.followDelegatorId || '';
         cancelCreatureChatFollow(server, id, state);
         state.active = false;
         state.companionId = '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
-        broadcastReturn(server, id);
+        broadcastReturn(server, id, oldCompanionId);
+        try {
+            if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.record) {
+                global.reimuActivity.record(entity,
+                    '灵梦结束冒险返回博丽神社，并提醒附近的人可以到神社找她。', 'adventure-return', 180000);
+            }
+        } catch (activityError) {
+            if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {
+                global.cchatLog.error('REIMU_ADVENTURE_REACTION', '返程自然反应异常 npc=' + id, activityError);
+            }
+        }
         log('Reimu ' + id + ' returned to shrine after nearby players left');
     }
 

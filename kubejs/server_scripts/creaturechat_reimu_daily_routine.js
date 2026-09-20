@@ -93,20 +93,57 @@
         }
     }
 
-    function broadcastSay(entity, message) {
+    function hasNearbyPlayer(entity, radius) {
+        if (!entity || !entity.level) return false;
+        var r = radius || 24.0;
+        var rSq = r * r;
         try {
-            if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.publishMessage) {
-                CreatureChatEvents.publishMessage(String(entity.uuid), message);
-                return;
+            var players = entity.level.players || [];
+            for (var p of players) {
+                if (entity.distanceToSqr(p) <= rSq) return true;
             }
         } catch (e) {}
+        return false;
+    }
+
+    function broadcastSay(entity, message, label) {
+        if (!entity || !message) return;
+        // The shared wrapper validates the public API options and applies the
+        // nearby/mid-range LOD. It also records OperationResult failures.
         try {
-            var PublishHelper = Java.loadClass('com.owlmaddie.chat.EntityChatPublishHelper');
-            if (PublishHelper) {
-                PublishHelper.broadcastSpeech(entity, message);
+            if (typeof global !== 'undefined' && global.publishNpcMessageSafe) {
+                global.publishNpcMessageSafe(entity, message, label || '日常', 24.0, 96.0);
                 return;
             }
+        } catch (error) {
+            if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {
+                global.cchatLog.error('REIMU_DAILY_PRESENTATION', '日常喊话包装器异常 npc=' + String(entity.uuid), error);
+            }
+        }
+        try {
+            if (entity.level && typeof Component !== 'undefined') {
+                var prefix = label ? ('§d[博丽灵梦 - ' + label + '] §f') : '§d[博丽灵梦] §f';
+                var rSq = 96.0 * 96.0;
+                for (var p of entity.level.players) {
+                    if (entity.distanceToSqr(p) <= rSq) {
+                        p.sendSystemMessage(Component.literal(prefix + message));
+                    }
+                }
+            }
         } catch (e) {}
+    }
+
+    function notifyActivity(entity, summary, eventKey) {
+        try {
+            if (typeof global !== 'undefined' && global.reimuActivity
+                    && typeof global.reimuActivity.record === 'function') {
+                global.reimuActivity.record(entity, summary, eventKey, 180000);
+            }
+        } catch (error) {
+            if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {
+                global.cchatLog.error('REIMU_DAILY_REACTION', '活动反应提交异常 event=' + eventKey, error);
+            }
+        }
     }
 
     function playSound(entity, soundId, pitch) {
@@ -435,9 +472,9 @@
                 if (!isShrineMode(entity)) continue;
                 initializeRoutineMovementControl(entity);
 
+                // 外部占用检测：只有当处于非日常就寝的外部动作（如吃饭做饭、外部坐下、探险跟随等）时才视为 isOccupied
                 var isOccupied = (entity.tags && (
-                    entity.tags.contains('cchat_waiting') ||
-                    entity.tags.contains('cchat_reimu_resting') ||
+                    (entity.tags.contains('cchat_waiting') && state.phase !== 'resting') ||
                     entity.tags.contains('cchat_reimu_cooking') ||
                     entity.tags.contains('cchat_seating_nav')
                 )) || (typeof global !== 'undefined' && global.reimuFeedQuest && typeof global.reimuFeedQuest.isBusy === 'function' && global.reimuFeedQuest.isBusy(id));
@@ -446,7 +483,8 @@
                 var ownsDirectNavigation = !isOccupied && (
                     state.phase === 'traveling_chore' ||
                     state.phase === 'traveling_rest' ||
-                    state.phase === 'sweeping'
+                    state.phase === 'sweeping' ||
+                    state.phase === 'resting'
                 );
                 setRoutineMovementLock(entity, state, ownsDirectNavigation);
 
@@ -490,6 +528,7 @@
                         state.sweepEndTick = currentTick + 200; // 洒扫 10 秒
                         applyYsmPreset(entity, PRESET_WAVE_GOHEI);
                         broadcastSay(entity, randomPick(CHORE_BARKS));
+                        notifyActivity(entity, '灵梦刚刚完成清晨洒扫，挥动御币清理了神社门前。', 'chore-start');
                         playSound(entity, 'minecraft:item.bundle.drop_contents', 1.2);
                         log('Reimu ' + id + ' began morning sweeping chore');
                     } else if (!chorePathAccepted || currentTick >= state.travelDeadline || isStuck) {
@@ -538,12 +577,16 @@
                     if (bDistSq <= 6.25) {
                         if (entity.navigation) entity.navigation.stop();
                         state.phase = 'resting';
+                        if (entity.tags) {
+                            entity.tags.add('cchat_waiting'); // 严谨 standstill：锁定原生 AI 闲逛与寻路
+                            entity.tags.add('cchat_reimu_resting');
+                        }
                         sitDown(entity);
-                        if (entity.tags) entity.tags.add('cchat_reimu_resting');
                         applyYsmPreset(entity, PRESET_DRINK_TEA);
                         broadcastSay(entity, randomPick(REST_BARKS));
+                        notifyActivity(entity, '灵梦刚刚在神社卧室坐下休息，端茶小憩后准备入睡。', 'rest-start');
                         playSound(entity, 'minecraft:entity.generic.drink', 0.9);
-                        log('Reimu ' + id + ' settled down for night resting');
+                        log('Reimu ' + id + ' settled down for night resting with standstill lock');
                     } else if (!restPathAccepted || currentTick >= state.travelDeadline || bStuck) {
                         if (entity.navigation) entity.navigation.stop();
                         state.phase = 'idle';
@@ -561,11 +604,15 @@
                     // 若天亮破晓，自然醒来
                     if (localTime >= REST_END || localTime < 1000) {
                         standUp(entity);
-                        if (entity.tags) entity.tags.remove('cchat_reimu_resting');
-                        stopYsmPreset(entity);
+                        if (entity.tags) {
+                            entity.tags.remove('cchat_reimu_resting');
+                            entity.tags.remove('cchat_waiting'); // 破晓解除 standstill
+                        }
+                        stopYsmPreset(entity); // 显式清除 0 周期动画
                         state.restDoneDay = dayKey;
                         state.phase = 'idle';
                         broadcastSay(entity, randomPick(WAKEUP_BARKS));
+                        notifyActivity(entity, '灵梦刚刚在破晓时分醒来，结束夜间休息。', 'wake-up');
                         playSound(entity, 'minecraft:entity.player.breath', 1.0);
                         log('Reimu ' + id + ' woke up at dawn');
                     }
@@ -576,7 +623,8 @@
                 setRoutineMovementLock(entity, state, !isOccupied && (
                     state.phase === 'traveling_chore' ||
                     state.phase === 'traveling_rest' ||
-                    state.phase === 'sweeping'
+                    state.phase === 'sweeping' ||
+                    state.phase === 'resting'
                 ));
             }
         }
@@ -594,6 +642,7 @@
             if (!lastInteractBarkTick[id] || Math.abs(now - lastInteractBarkTick[id]) >= 100) {
                 lastInteractBarkTick[id] = now;
                 broadcastSay(target, randomPick(SLEEPY_INTERACT_BARKS));
+                notifyActivity(target, '玩家在深夜打扰了正在休息的灵梦，她困倦地回应并拒绝出门。', 'sleepy-interact');
                 playSound(target, 'minecraft:entity.player.breath', 0.8);
             }
         }
@@ -606,12 +655,14 @@
         if (victim.tags && victim.tags.contains('cchat_reimu_resting')) {
             standUp(victim);
             victim.tags.remove('cchat_reimu_resting');
+            victim.tags.remove('cchat_waiting'); // 惊醒起立反击，释放 standstill
             stopYsmPreset(victim);
             var id = String(victim.uuid);
             if (routineState[id]) {
                 routineState[id].phase = 'idle';
             }
             broadcastSay(victim, randomPick(ANGRY_WAKEUP_BARKS));
+            notifyActivity(victim, '灵梦夜间休息时受到攻击，惊醒后明显生气。', 'rest-interrupted');
             playSound(victim, 'minecraft:entity.lightning_bolt.thunder', 0.8);
             log('Reimu ' + id + ' was rudely awakened by damage!');
         }
