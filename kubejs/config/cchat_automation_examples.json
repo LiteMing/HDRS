@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "events": [
+    {
+      "code": "cchat:reimu.activity",
+      "description": "A structured Reimu routine or task activity became observable"
+    }
+  ],
+  "presets": [
+    {
+      "id": "reimu.activity.notice",
+      "name": "灵梦活动状态",
+      "lines": ["我这边刚处理完一件事。你要是有安排，现在可以告诉我。"],
+      "emotion": "calm",
+      "cueId": "soft",
+      "displayTicks": 40,
+      "recordToHistory": true,
+      "ttlTicks": 0,
+      "pinned": true
+    }
+  ],
+  "triggers": [
+    {
+      "id": "reimu.activity.notice",
+      "eventCode": "cchat:reimu.activity",
+      "npcTypeId": "youkaishomecoming:shrine_maiden",
+      "npcTag": "",
+      "presetId": "reimu.activity.notice",
+      "cooldownTicks": 100,
+      "probability": 1.0,
+      "audience": "NEARBY",
+      "radius": 24
+    }
+  ]
+}
