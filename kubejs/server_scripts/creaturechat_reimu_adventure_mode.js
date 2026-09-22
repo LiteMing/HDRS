@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Reimu outer activity mode
+ * Reimu outer activity mode & 3D Companion Flight Navigation
  *
- * Shrine mode owns the daily routine, cooking and meal state machines.
- * Adventure mode is strictly opt-in: players must interact with the panel
- * button ('一同外出冒险', requiring Friendship >= 2) to start an adventure.
- * Outside adventures, Reimu always stays in Shrine mode to prevent
- * accidental suppression or cancellation of daily routines/cooking/meals.
+ * - Shrine mode: Handles daily routine, cleaning, tea, cooking and meal state machines on foot.
+ * - Adventure mode: Explicitly opt-in via interaction panel button ('一同外出冒险', Friendship >= 2).
+ *   In adventure mode, Reimu activates native YoukaiEntity 3D flight (setFlying),
+ *   floating gracefully beside/behind the player without blocking sight or getting stuck.
+ * - Outside adventures, Reimu strictly stays in Shrine mode on foot (setWalking).
  */
 (function () {
     var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
@@ -22,9 +22,7 @@
     var ACTIVE_PLAYER_RADIUS = 64.0;
     var NO_PLAYER_GRACE_TICKS = 400;
     var RETURN_RETRY_TICKS = 200;
-    var FOLLOW_SPEED = 1.1;
-    var FOLLOW_START_DISTANCE = 5.0;
-    var FOLLOW_STOP_DISTANCE = 3.0;
+    var TELEPORT_CATCHUP_DISTANCE_SQ = 64.0 * 64.0;
 
     var stateByReimu = {};
     var currentServer = null;
@@ -202,14 +200,45 @@
         } catch (ignored3) {}
     }
 
+    function enableFlight(entity) {
+        try {
+            if (typeof entity.setFlying === 'function') {
+                entity.setFlying();
+                return true;
+            }
+        } catch (e) {
+            warn('setFlying failed for ' + entityId(entity) + ': ' + e);
+        }
+        try {
+            entity.setNoGravity(true);
+        } catch (ignored) {}
+        return false;
+    }
+
+    function disableFlight(entity) {
+        try {
+            if (typeof entity.setWalking === 'function') {
+                entity.setWalking();
+                return true;
+            }
+        } catch (e) {
+            warn('setWalking failed for ' + entityId(entity) + ': ' + e);
+        }
+        try {
+            entity.setNoGravity(false);
+        } catch (ignored) {}
+        return false;
+    }
+
     function enterAdventure(entity, state, companionPlayer) {
         clearShrineActivities(entity);
+        enableFlight(entity);
         state.active = true;
         state.companionId = companionPlayer ? entityId(companionPlayer) : '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
         writeStoredMode(entity, ADVENTURE_MODE);
-        log('Reimu ' + entityId(entity) + ' entered ADVENTURE mode (companion=' + state.companionId + ')');
+        log('Reimu ' + entityId(entity) + ' entered ADVENTURE mode (flight enabled, companion=' + state.companionId + ')');
     }
 
     function playerList(server) {
@@ -308,21 +337,63 @@
         }
     }
 
-    function followPlayer(entity, player, state) {
+    /**
+     * 3D Companion Flight Follow Algorithm
+     * Positions Reimu at the player's rear-flank (yaw + 135 deg) hovering 1.6 blocks above ground/player.
+     */
+    function followPlayerFlying(entity, player, state) {
         if (hasCombatTarget(entity)) {
             setAdventureMovementLock(entity, state, false);
+            enableFlight(entity);
             return;
         }
         setAdventureMovementLock(entity, state, true);
-        var distanceSq = playerDistanceSq(player, entity);
+        enableFlight(entity);
+
+        var distSq = playerDistanceSq(player, entity);
+
+        // If player traveled extremely far (e.g. elytra flight or teleportation), catch up instantly
+        if (distSq > TELEPORT_CATCHUP_DISTANCE_SQ) {
+            var catchX = Number(player.x) + 1.5;
+            var catchY = Number(player.y) + 1.6;
+            var catchZ = Number(player.z) + 1.5;
+            try {
+                if (typeof entity.teleportTo === 'function') entity.teleportTo(catchX, catchY, catchZ);
+                else entity.setPos(catchX, catchY, catchZ);
+                enableFlight(entity);
+            } catch (ignored) {}
+            return;
+        }
+
+        // Compute 3D target offset: rear-flank hovering position
+        var pYaw = Number(player.yRot || 0);
+        var offsetAngleRad = (pYaw + 135.0) * Math.PI / 180.0;
+        var orbitDist = 2.5;
+        var targetX = Number(player.x) + Math.sin(offsetAngleRad) * orbitDist;
+        var targetY = Number(player.y) + 1.6;
+        var targetZ = Number(player.z) - Math.cos(offsetAngleRad) * orbitDist;
+
+        var dx = targetX - Number(entity.x);
+        var dy = targetY - Number(entity.y);
+        var dz = targetZ - Number(entity.z);
+        var targetDistSq = dx * dx + dy * dy + dz * dz;
+
         try {
-            if (distanceSq > FOLLOW_START_DISTANCE * FOLLOW_START_DISTANCE) {
-                entity.navigation.moveTo(player, FOLLOW_SPEED);
-            } else if (distanceSq <= FOLLOW_STOP_DISTANCE * FOLLOW_STOP_DISTANCE) {
+            if (targetDistSq > 3.0 * 3.0) {
+                var speed = targetDistSq > 16.0 * 16.0 ? 1.65 : (targetDistSq > 8.0 * 8.0 ? 1.35 : 1.15);
+                entity.navigation.moveTo(targetX, targetY, targetZ, speed);
+            } else {
+                // Close enough: hover and look towards player
                 entity.navigation.stop();
+                if (typeof entity.lookAt === 'function') {
+                    try {
+                        var Anchor = Java.loadClass('net.minecraft.commands.arguments.EntityAnchorArgument$Anchor');
+                        entity.lookAt(Anchor.EYES, player.position().add(0, 1.2, 0));
+                    } catch (eLook) {}
+                }
             }
         } catch (error) {
-            warn('basic follow failed for ' + entityId(entity) + ': ' + error);
+            warn('flight follow moveTo failed for ' + entityId(entity) + ': ' + error);
         }
     }
 
@@ -408,6 +479,7 @@
         if (state.nextReturnAttempt > currentTick) return;
         state.nextReturnAttempt = currentTick + RETURN_RETRY_TICKS;
         setAdventureMovementLock(entity, state, false);
+        disableFlight(entity);
         clearShrineActivities(entity);
         try { if (entity.setTarget) entity.setTarget(null); } catch (ignored) {}
         var id = entityId(entity);
@@ -423,11 +495,12 @@
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
         broadcastMessage(server, id, '附近已经没人了，我先回神社。要找我的话就来神社吧。', '返程', oldCompanionId);
-        log('Reimu ' + id + ' returned to shrine after nearby players left');
+        log('Reimu ' + id + ' returned to shrine on foot after nearby players left');
     }
 
     function leaveAdventure(entity, state, server) {
         setAdventureMovementLock(entity, state, false);
+        disableFlight(entity);
         writeStoredMode(entity, SHRINE_MODE);
         var id = entityId(entity);
         if (server) cancelCreatureChatFollow(server, id, state);
@@ -435,7 +508,7 @@
         state.companionId = '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
-        log('Reimu ' + id + ' left ADVENTURE mode, restored SHRINE mode');
+        log('Reimu ' + id + ' left ADVENTURE mode, returned on foot in SHRINE mode');
     }
 
     function getEntityByUuid(server, uuidStr) {
@@ -489,13 +562,13 @@
 
                 var state = ensureState(reimu);
                 enterAdventure(reimu, state, player);
-                broadcastMessage(server, npcId, '（整了整巫女服）好吧，既然你邀请了，那今天就陪你走一趟吧！可别指望我免费帮你当苦力哦~', '一同冒险', playerId);
+                broadcastMessage(server, npcId, '（御币一扬，身姿轻盈悬浮而起）好吧，既然你邀请了，那今天就陪你走一趟吧！在空中巡视视野可是好得多呢~', '一同冒险', playerId);
                 try {
                     if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.record) {
-                        global.reimuActivity.record(reimu, '答应了玩家一同外出冒险的邀请，目前正跟随玩家在外界探索。', 'adventure-start', 180000);
+                        global.reimuActivity.record(reimu, '答应了玩家一同外出冒险的邀请，目前正御空飞行跟随玩家探索。', 'adventure-start', 180000);
                     }
                 } catch (e) {}
-                return '博丽灵梦已加入同行冒险！';
+                return '博丽灵梦已开启御空飞行跟随！';
             },
             function (stateJson) {
                 // 仅在博丽灵梦处于 SHRINE 模式时显示
@@ -523,7 +596,7 @@
                     return 'false';
                 }
             },
-            '邀请博丽灵梦离开神社一同外出探险',
+            '邀请博丽灵梦离开神社一同外出探险（开启空中飞行伴随跟随）',
             '需要与博丽灵梦的好感度达到 2 级 (Friendship >= 2)'
         );
 
@@ -541,13 +614,13 @@
 
                 var state = ensureState(reimu);
                 var home = readHome(reimu);
-                broadcastMessage(server, npcId, '呼……今天就先到这里吧。我先回神社了，你要有事再来神社找我。', '结束冒险', playerId);
+                broadcastMessage(server, npcId, '（轻巧落地整了整巫女服）呼……今天就先到这里吧。我先回神社了，你要有事再来神社找我。', '结束冒险', playerId);
                 if (home) {
                     returnToShrine(reimu, home, server, state, 0);
                 } else {
                     leaveAdventure(reimu, state, server);
                 }
-                return '已结束冒险同行，博丽灵梦已返回神社常态。';
+                return '已结束冒险同行，博丽灵梦已降落并返回神社常态。';
             },
             function (stateJson) {
                 // 仅在处于 ADVENTURE 模式时显示
@@ -586,7 +659,7 @@
                 var mode = readStoredMode(entity);
                 var state = ensureState(entity);
 
-                // 核心：若未通过按钮显式开启冒险，则严格保持 SHRINE 模式，绝不自动切换！
+                // 核心：若未通过按钮显式开启冒险，则严格保持 SHRINE 步行模式，绝不自动切换！
                 if (mode !== ADVENTURE_MODE) {
                     if (state.active || state.movementLocked) {
                         leaveAdventure(entity, state, server);
@@ -605,12 +678,13 @@
                     }
                     state.companionId = nextCompanionId;
                     state.noPlayerSince = -1;
-                    followPlayer(entity, player, state);
+                    followPlayerFlying(entity, player, state);
                     continue;
                 }
 
                 if (hasCombatTarget(entity)) {
                     setAdventureMovementLock(entity, state, false);
+                    enableFlight(entity);
                 } else {
                     setAdventureMovementLock(entity, state, true);
                     try { if (entity.navigation) entity.navigation.stop(); } catch (ignored3) {}
@@ -662,6 +736,7 @@
                     companionId: state.companionId || '',
                     movementLocked: !!state.movementLocked,
                     noPlayerReturnTicks: remaining,
+                    isFlying: typeof entity.isFlying === 'function' ? entity.isFlying() : false,
                     home: readHome(entity)
                 };
             },
@@ -669,12 +744,13 @@
                 var id = entityId(entity);
                 var state = ensureState(entity);
                 setAdventureMovementLock(entity, state, false);
+                disableFlight(entity);
                 delete stateByReimu[id];
                 writeStoredMode(entity, SHRINE_MODE);
-                return { success: true, message: '已重置灵梦外层活动模式为 SHRINE 模式。' };
+                return { success: true, message: '已重置灵梦外层活动模式为 SHRINE 地面模式。' };
             }
         };
     }
 
-    log('loaded; explicit opt-in adventure mode registered');
+    log('loaded; explicit opt-in adventure mode with 3D flight companion registered');
 })();
