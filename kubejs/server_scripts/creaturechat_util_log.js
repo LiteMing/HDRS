@@ -45,7 +45,11 @@
             item.addProperty('tag', entry.tag);
             item.addProperty('message', entry.message);
             item.addProperty('error', entry.error);
-            entries.add(item);
+            try {
+                entries['add(com.google.gson.JsonElement)'](item);
+            } catch (addErr) {
+                try { entries.add(item.toString()); } catch (addErr2) {}
+            }
             while (entries.size() > 256) entries.remove(0);
             root.addProperty('schemaVersion', '1');
             root.add('entries', entries);

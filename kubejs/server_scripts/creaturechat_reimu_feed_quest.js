@@ -203,12 +203,6 @@
     const SELF_COOKED_QUOTE =
         '（啊呜啊呜……咀嚼）哈~ 自己亲手煮的白米饭就是香！果然劳动之后的饭菜最美味啦~';
     const KITCHEN_LOCATION_NAME = '博丽神社/厨房';
-    const MEAL_RECOVERY_KEY = 'cchat_reimu_meal_recovery';
-    const MEAL_RECOVERY_ACTIONS = [
-        'reimu:meal.retry',
-        'reimu:meal.continue_standing',
-        'reimu:meal.cancel'
-    ];
     const STOLEN_ACCUSATION_QUOTES = [
         '喂！{player}！你这家伙……是不是偷吃我家大米了？！锅里的米怎么一下子不见了？！',
         '（双手叉腰气鼓鼓地瞪着{player}）神社本来存粮就不多，你连锅里没煮熟的生米都不放过吗？！',
@@ -773,7 +767,8 @@ const HUNGRY_EMPTY_QUOTES = [
         };
         delete manualFeedHints[reimuUuid];
 
-        mealSpeech(reimu, randomChoice(MEAL_WAITING_QUOTES).replace('{food}', hint.displayName || hint.itemId), '品尝', 'reimu:meal.start');
+        mealSpeech(reimu, randomChoice(MEAL_WAITING_QUOTES)
+            .replace('{food}', hint.displayName || hint.itemId));
         console.info('[ReimuFeed] 手持食物已登记，等待定时用餐 reimu=' + reimuUuid
             + ' item=' + hint.itemId + ' giver=' + hint.giverUuid);
         return true;
@@ -833,10 +828,6 @@ const HUNGRY_EMPTY_QUOTES = [
         try { hand = entity.getItemInHand(InteractionHand.MAIN_HAND); } catch (e) {}
         if (!hand || hand.isEmpty() || stackItemId(hand) !== state.itemId) {
             delete reimuFeedTasks[state.reimuUuid];
-            stopAndStand(entity);
-            publishMealRecovery(entity, state, 'HAND_PRECONDITION_LOST',
-                'main hand contains the promised food ' + state.itemId,
-                { expectedItemId: state.itemId, phase: 'preparing' });
             console.info('[ReimuFeed] 手持食物已被收起，取消品尝 item=' + state.itemId);
             return;
         }
@@ -852,18 +843,11 @@ const HUNGRY_EMPTY_QUOTES = [
         };
         if (!selected.itemStack) {
             delete reimuFeedTasks[state.reimuUuid];
-            stopAndStand(entity);
-            publishMealRecovery(entity, state, 'HAND_STACK_UNAVAILABLE',
-                'a readable food stack in the main hand', {});
             return;
         }
 
         if (!consumeMealItem(entity, state, server, selected, currentTick)) {
             delete reimuFeedTasks[state.reimuUuid];
-            stopAndStand(entity);
-            publishMealRecovery(entity, state, 'HAND_ITEM_CHANGED',
-                'the same food item to remain in the main hand',
-                { expectedItemId: state.itemId });
             return;
         }
         settleSpiritMeal(entity, state, server, 'manual');
@@ -881,7 +865,7 @@ const HUNGRY_EMPTY_QUOTES = [
         }
         mealSpeech(entity, speech
             .replace('{player}', selected.giverName)
-            .replace('{food}', selected.displayName), '品尝', 'reimu:meal.taste');
+            .replace('{food}', selected.displayName), '品尝');
         delete reimuFeedTasks[state.reimuUuid];
     }
 
@@ -1091,61 +1075,19 @@ const HUNGRY_EMPTY_QUOTES = [
     }
 
     function sitFallback(entity) {
-        if (!entity) return false;
-        try {
-            if (entity.isPassenger()) return true;
-        } catch (e) {}
-
         let helper = seatBridge();
         try {
-            if (helper && typeof helper.sitAtCurrent === 'function' && helper.sitAtCurrent(entity, 3.0)) {
-                return true;
-            }
-            if (helper && typeof helper.sitOnGround === 'function' && helper.sitOnGround(entity)) {
-                return true;
-            }
+            if (helper && helper.sitOnGround) return !!helper.sitOnGround(entity);
         } catch (e) {}
-
-        // 就地入座 ArmorStand 兜底
-        try {
-            if (entity.block) {
-                var stand = entity.block.createEntity('minecraft:armor_stand');
-                if (stand) {
-                    stand.setPos(entity.x, entity.y, entity.z);
-                    stand.setInvisible(true);
-                    stand.setSmall(true);
-                    stand.setNoGravity(true);
-                    stand.setInvulnerable(true);
-                    stand.tags.add('cchat_seat');
-                    stand.tags.add('cchat_routine_seat');
-                    stand.spawn();
-                    entity.startRiding(stand, true);
-                    if (entity.isPassenger && entity.isPassenger()) return true;
-                    try { if (stand.discard) stand.discard(); } catch (discardError) {}
-                }
-            }
-        } catch (e2) {}
-
-        // 终极站立用餐保底：即便没有座位，也锁定原地站立完成进食，绝不交给 LLM 报错崩溃
         try {
             if (entity.tags) entity.tags.add('cchat_waiting');
             if (entity.navigation) entity.navigation.stop();
-            return true;
         } catch (ignored) {}
         return false;
     }
 
-    function mealSpeech(entity, text, label, eventCode) {
-        var fired = false;
-        if (eventCode && typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit && entity) {
-            try {
-                var res = global.cchatAutomation.emit(entity, eventCode, 'reimu-meal-' + eventCode + '-' + Date.now(), null, null);
-                fired = res && res.isSuccess && res.isSuccess();
-            } catch (ignored) {}
-        }
-        if (!fired && text) {
-            broadcastReimuSpeech(entity, text, label || '品尝');
-        }
+    function mealSpeech(entity, text, label) {
+        if (text) broadcastReimuSpeech(entity, text, label || '品尝');
     }
 
     function setMealMarker(entity, key) {
@@ -1174,38 +1116,6 @@ const HUNGRY_EMPTY_QUOTES = [
             + ' limit=' + state.maxItems);
     }
 
-    function startStandingMeal(entity, state, currentTick) {
-        if (!entity || !state) return;
-        // The standing recovery action must bypass the seat bridge entirely.
-        // A failed seat is a recoverable activity failure; retrying the same
-        // bridge here would immediately reproduce SEAT_FALLBACK_FAILED.
-        stopAndStand(entity);
-        state.standingFallback = true;
-        state.fallback = true;
-        state.seated = false;
-        state.phase = 'eating';
-        state.nextActionTick = currentTick;
-        state.seatDeadline = 0;
-        state.phaseDeadline = 0;
-        state.travelDeadline = 0;
-        try {
-            if (entity.tags) entity.tags.add('cchat_waiting');
-            if (entity.navigation) entity.navigation.stop();
-        } catch (ignored) {}
-        setActivityPerception(state.reimuUuid,
-            '座位不可用，已按选择改为站立用餐；当前会继续检查手持食物和餐次进度。',
-            120000, 'meal-standing-recovery-' + state.reimuUuid + '-' + currentTick, {
-                domain: 'reimu_meal',
-                status: 'STANDING_RECOVERY_ACTIVE',
-                previousStage: 'fallback_seating',
-                currentStage: 'eating',
-                failureCode: 'SEAT_FALLBACK_FAILED',
-                recovery: { ownerCleared: false, actionDecision: 'llm', mode: 'standing' },
-                observed: { passenger: entityIsRiding(entity), hand: currentHandFact(entity) }
-            });
-        console.info('[ReimuFeed] ' + state.label + '切换为站立用餐恢复: reimu=' + state.reimuUuid);
-    }
-
     function useFallbackMeal(entity, state, currentTick, reason) {
         if (state.phase === 'fallback_seating') return;
         state.fallback = true;
@@ -1216,36 +1126,14 @@ const HUNGRY_EMPTY_QUOTES = [
         state.seatDeadline = currentTick + MEAL_SEAT_TIMEOUT;
         state.phaseDeadline = 0;
         state.travelDeadline = 0;
-        var fallbackSat = sitFallback(entity);
-        if (!fallbackSat) {
-            // A failed seat fallback is a recoverable state-machine failure.
-            // Close the worker and publish a structured recovery fixture; a
-            // later player turn can choose retry, standing continuation, or
-            // cancellation through the registered actions.
-            abortMealToStroll(entity, state, getServer(), 'SEAT_FALLBACK_FAILED', {
-                fallback: 'ground_seat',
-                availableTransitions: MEAL_RECOVERY_ACTIONS.slice()
-            });
-            return;
-        }
-        setActivityPerception(state.reimuUuid,
-            '餐桌路径未能完成，状态机改为就地用餐候选；是否继续、换成其他活动或结束由当前对话动作决定。',
-            120000, 'meal-fallback-seat-' + state.reimuUuid + '-' + currentTick, {
-                domain: 'reimu_meal',
-                status: 'FALLBACK_ACTIVE',
-                previousStage: 'traveling',
-                currentStage: 'fallback_seating',
-                failureCode: reason || 'DINING_NAVIGATION_FAILED',
-                recovery: { ownerCleared: false, actionDecision: 'llm' },
-                observed: { passenger: entityIsRiding(entity), hand: currentHandFact(entity) }
-            });
+        sitFallback(entity);
+        mealSpeech(entity, '今天没能顺利到饭桌，就地吃一点东西吧。', '用餐');
         console.info('[ReimuFeed] ' + state.label + '改为原地用餐: ' + reason);
         if (entityIsRiding(entity)) startMealEating(entity, state, currentTick + 10);
     }
 
     function finishMeal(entity, state) {
         let count = state.eatenCount || 0;
-        clearMealRecovery(entity);
         if (count > 0) settleSpiritMeal(entity, state, getServer(), 'meal');
         if (count > 0) {
             let quote = '';
@@ -1262,25 +1150,13 @@ const HUNGRY_EMPTY_QUOTES = [
                 quote = randomChoice(FINISH_MEAL_SINGLE_QUOTES);
                 setActivityPerception(state.reimuUuid, '刚刚吃完了一份点心或主食，垫了垫肚子，心情安稳。', 180000);
             }
-            mealSpeech(entity, quote.replace('{meal}', state.label || '这顿饭'), '满足', 'reimu:meal.finish');
+            mealSpeech(entity, quote.replace('{meal}', state.label || '这顿饭'), '满足');
         } else {
-            // The structured recovery fixture below is the single natural
-            // reaction entry point for an empty meal.
+            setActivityPerception(state.reimuUuid, '到饭点在餐桌前坐下了，却发现没有吃的，空腹挨饿，有点委屈和抱怨。', 180000);
+            mealSpeech(entity, '在桌前坐下了才发现根本没有吃的……好饿啊，只能先回去了。', '叹气');
         }
         stopAndStand(entity);
         delete reimuFeedTasks[state.reimuUuid];
-        if (count <= 0) {
-            try {
-                if (typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit) {
-                    global.cchatAutomation.emit(entity, 'reimu:meal.hungry', 'reimu-hungry-' + Date.now(), null, null);
-                }
-            } catch (ignored) {}
-            publishMealRecovery(entity, state, 'MEAL_EMPTY_AT_SEAT',
-                'an eligible food item remains available after sitting', {
-                    seat: state.seatPos || state.targetPos || null,
-                    hand: currentHandFact(entity)
-                });
-        }
         console.info('[ReimuFeed] ' + state.label + '结束 reimu=' + state.reimuUuid + ' eaten=' + count);
     }
 
@@ -1291,7 +1167,6 @@ const HUNGRY_EMPTY_QUOTES = [
     // 维护灵梦短期状态与活动感知，供 CChat LLM 在第一轮对话 Prompt 中自动获取
     let recentActivityPerceptions = {}; // uuid -> { text, timestamp, expiresAt }
     let activityReactionIssued = {}; // uuid -> timestamp, prevents duplicate queue submissions
-    let activityAutomationIssued = {}; // npc+event -> timestamp, prevents duplicate preset fires
 
     try {
         let producerResult = null;
@@ -1314,7 +1189,7 @@ const HUNGRY_EMPTY_QUOTES = [
         }
     }
 
-    function setActivityPerception(npcId, summaryText, ttlMs, eventKey, payload) {
+    function setActivityPerception(npcId, summaryText, ttlMs, eventKey) {
         if (!npcId || !summaryText) return;
         let now = Date.now();
         let ttl = ttlMs || 120000; // 默认 2 分钟
@@ -1322,8 +1197,7 @@ const HUNGRY_EMPTY_QUOTES = [
             text: summaryText.substring(0, 256),
             timestamp: now,
             expiresAt: now + ttl,
-            eventKey: eventKey || ('activity-' + now),
-            payload: payload || null
+            eventKey: eventKey || ('activity-' + now)
         };
         // Emit immediately and request one natural reaction. A later player
         // chat still refreshes the same fixture without spending another turn.
@@ -1348,8 +1222,7 @@ const HUNGRY_EMPTY_QUOTES = [
             dimension: 'minecraft:overworld',
             authority: 'P1_LOCAL_ENHANCED',
             confidence: 1.0,
-            summary: perc.text,
-            payload: perc.payload || {}
+            summary: perc.text
         };
         let emitted = null;
         try {
@@ -1401,25 +1274,10 @@ const HUNGRY_EMPTY_QUOTES = [
 
     if (typeof global !== 'undefined') {
         global.reimuActivity = {
-            record: function (entity, summary, eventKey, ttlMs, payload) {
+            record: function (entity, summary, eventKey, ttlMs) {
                 let npcId = typeof entity === 'string' ? entity : entityUuidString(entity);
                 if (!npcId || !summary) return false;
-                let stableEventKey = eventKey || ('activity-' + Date.now());
-                let automationKey = npcId + ':' + stableEventKey;
-                if (!activityAutomationIssued[automationKey]
-                        && typeof global !== 'undefined' && global.cchatAutomation
-                        && typeof global.cchatAutomation.emit === 'function'
-                        && typeof entity !== 'string') {
-                    let receipt = global.cchatAutomation.emit(entity, 'cchat:reimu.activity',
-                        'reimu-automation-' + automationKey, '', payload || null);
-                    activityAutomationIssued[automationKey] = Date.now();
-                    if (receipt && receipt.isSuccess && !receipt.isSuccess()
-                            && global.cchatLog && global.cchatLog.result) {
-                        global.cchatLog.result('REIMU_ACTIVITY_AUTOMATION', receipt,
-                            'fireAutomationEvent npc=' + npcId + ' event=' + stableEventKey);
-                    }
-                }
-                setActivityPerception(npcId, summary, ttlMs || 180000, stableEventKey, payload || null);
+                setActivityPerception(npcId, summary, ttlMs || 180000, eventKey);
                 return true;
             },
             sync: function (npcId) { return syncActivityPerceptionFixture(npcId, false); }
@@ -1440,197 +1298,6 @@ const HUNGRY_EMPTY_QUOTES = [
             });
         }
     } catch (e) {}
-
-    function currentHandFact(entity) {
-        let hand = null;
-        try { hand = entity.getItemInHand(InteractionHand.MAIN_HAND); } catch (ignored) {}
-        let empty = !hand;
-        try { empty = empty || hand.isEmpty(); } catch (ignored2) {}
-        if (empty) return { empty: true, itemId: '', displayName: '', count: 0 };
-        let itemId = stackItemId(hand) || '';
-        let displayName = itemId;
-        try { if (hand.getHoverName) displayName = hand.getHoverName().getString(); } catch (ignored3) {}
-        let count = 1;
-        try { count = hand.getCount ? Number(hand.getCount()) : Number(hand.count || 1); } catch (ignored4) {}
-        return { empty: false, itemId: itemId, displayName: displayName, count: count };
-    }
-
-    // A failed short action is a world fact, not a canned NPC line. Clear the
-    // owning state first, then send one normal CChat reaction with the current
-    // facts. The LLM still receives its regular action catalog and chooses
-    // whether to retry, switch activity, or stop.
-    function publishMealRecovery(entity, state, reasonCode, expected, details) {
-        if (!entity) return;
-        let id = state && state.reimuUuid ? state.reimuUuid : entityUuidString(entity);
-        let stage = state && state.phase ? state.phase : (state && state.preparing ? 'preparing' : 'unknown');
-        storeMealRecoveryPending(entity, state, reasonCode, stage);
-        let payload = {
-            domain: 'reimu_meal',
-            status: 'RECOVERABLE_FAILURE',
-            failureCode: String(reasonCode || 'MEAL_STATE_FAILED').substring(0, 64),
-            previousStage: String(stage).substring(0, 64),
-            expected: expected || 'meal action to remain valid',
-            observed: { hand: currentHandFact(entity), passenger: entityIsRiding(entity) },
-            recovery: {
-                ownerCleared: true,
-                stateMachineClosed: true,
-                actionDecision: 'llm',
-                actionAvailability: 'next_player_turn',
-                semanticRouting: 'structured_facts_only',
-                availableTransitions: MEAL_RECOVERY_ACTIONS.slice()
-            },
-            details: details || {}
-        };
-        let eventKey = 'meal-recovery-' + id + '-' + String(reasonCode || 'failed') + '-' + Date.now();
-        setActivityPerception(id,
-            '餐次动作未能继续：' + String(reasonCode || '状态失效')
-                + '。原状态已清理，当前手持与座位事实已重新感知。',
-            180000, eventKey, payload);
-    }
-
-    function storeMealRecoveryPending(entity, state, reasonCode, stage) {
-        let server = getServer();
-        writePersistentJson(entity, MEAL_RECOVERY_KEY, {
-            version: 1,
-            status: 'PENDING',
-            reasonCode: String(reasonCode || 'MEAL_STATE_FAILED').substring(0, 64),
-            previousStage: String(stage || (state && state.phase) || 'unknown').substring(0, 64),
-            label: state && state.label ? String(state.label).substring(0, 96) : '恢复餐次',
-            createdAtTick: server && server.getTickCount ? Number(server.getTickCount()) : 0,
-            availableTransitions: MEAL_RECOVERY_ACTIONS.slice()
-        });
-    }
-
-    function clearMealRecovery(entity) {
-        try {
-            if (entity && entity.persistentData && entity.persistentData.remove) {
-                entity.persistentData.remove(MEAL_RECOVERY_KEY);
-                return;
-            }
-        } catch (ignored) {}
-        writePersistentJson(entity, MEAL_RECOVERY_KEY, {});
-    }
-
-    function findMealEntity(entityId, server) {
-        if (!entityId || !server) return null;
-        try {
-            let uuid = UUID.fromString(String(entityId));
-            for (let level of server.getAllLevels()) {
-                let entity = level.getEntity(uuid);
-                if (entity) return entity;
-            }
-        } catch (ignored) {}
-        return null;
-    }
-
-    function mealActionResult(success, detail, perception) {
-        return JSON.stringify({
-            success: !!success,
-            detail: String(detail || '').substring(0, 256),
-            perception: String(perception || '').substring(0, 512)
-        });
-    }
-
-    function registerMealRecoveryActions() {
-        let api = null;
-        try { if (typeof CreatureChatEvents !== 'undefined') api = CreatureChatEvents; } catch (ignored) {}
-        if (!api) {
-            try { api = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper'); } catch (ignored2) {}
-        }
-        if (!api || !api.registerExtensionAction) return;
-
-        function contextEntity(context) {
-            let id = '';
-            try {
-                id = String(typeof context.entityId === 'function'
-                    ? context.entityId() : context.entityId || '');
-            } catch (ignored) {}
-            return findMealEntity(id, getServer());
-        }
-
-        function pendingFor(entity) {
-            let value = readPersistentJson(entity, MEAL_RECOVERY_KEY, null);
-            return value && value.status === 'PENDING' ? value : null;
-        }
-
-        let registrations = [
-            ['retry',
-                'Retry the Reimu meal after a structured recoverable meal failure. Use only when the activity fixture lists reimu:meal.retry as an available transition.',
-                function (context) {
-                    let entity = contextEntity(context);
-                    let server = getServer();
-                    let pending = pendingFor(entity);
-                    if (!entity || !server || !pending) return mealActionResult(false, 'meal recovery is not pending');
-                    let id = entityUuidString(entity);
-                    let active = reimuFeedTasks[id];
-                    if (active && !active.standingFallback) return mealActionResult(false, 'meal state is already active');
-                    if (active && global.reimuFeed && typeof global.reimuFeed.stop === 'function') {
-                        global.reimuFeed.stop(entity);
-                    }
-                    clearMealRecovery(entity);
-                    let tick = Number(server.getTickCount());
-                    beginMeal(entity, server,
-                        { window: { label: pending.label || '恢复餐次' }, key: 'recovery:' + tick }, tick);
-                    return mealActionResult(true, 'meal recovery started', '已按当前食物和座位事实重新开始餐次。');
-                }],
-            ['continue_standing',
-                'Continue the Reimu meal as a standing meal after a structured seat failure. Use only when reimu:meal.continue_standing is listed as an available transition.',
-                function (context) {
-                    let entity = contextEntity(context);
-                    let server = getServer();
-                    let pending = pendingFor(entity);
-                    if (!entity || !server || !pending) return mealActionResult(false, 'meal recovery is not pending');
-                    let id = entityUuidString(entity);
-                    let active = reimuFeedTasks[id];
-                    if (active && active.standingFallback) {
-                        clearMealRecovery(entity);
-                        return mealActionResult(true, 'standing meal is already active', '当前已退出坐姿，继续站立用餐。');
-                    }
-                    if (active) return mealActionResult(false, 'meal state is already active');
-                    clearMealRecovery(entity);
-                    let tick = Number(server.getTickCount());
-                    beginMeal(entity, server,
-                        { window: { label: pending.label || '站立恢复餐次' }, key: 'recovery-standing:' + tick }, tick, false, true);
-                    let state = reimuFeedTasks[id];
-                    if (state && state.meal && state.standingFallback) {
-                        return mealActionResult(true, 'standing meal recovery started', '已退出坐姿，继续站立用餐。');
-                    }
-                    return mealActionResult(false, 'a meal state could not be started');
-                }],
-            ['cancel',
-                'Cancel the pending Reimu meal recovery and return the NPC to ordinary wandering. Use only when reimu:meal.cancel is listed as an available transition.',
-                function (context) {
-                    let entity = contextEntity(context);
-                    let pending = pendingFor(entity);
-                    if (!entity || !pending) return mealActionResult(false, 'meal recovery is not pending');
-                    let id = entityUuidString(entity);
-                    try {
-                        if (global.reimuFeed && typeof global.reimuFeed.stop === 'function') {
-                            global.reimuFeed.stop(entity);
-                        } else {
-                            delete reimuFeedTasks[id];
-                            stopAndStand(entity);
-                        }
-                    } catch (ignored) {
-                        delete reimuFeedTasks[id];
-                        stopAndStand(entity);
-                    }
-                    clearMealRecovery(entity);
-                    return mealActionResult(true, 'meal recovery cancelled', '餐次已结束，恢复为普通活动。');
-                }]
-        ];
-        for (let entry of registrations) {
-            try {
-                let result = api.registerExtensionAction(
-                    'reimu', 'meal.' + entry[0], 'NONE', entry[1], entry[2]);
-                if (result && result.isSuccess && !result.isSuccess()) {
-                    console.warn('[ReimuFeed] 注册餐次恢复动作失败: reimu:meal.' + entry[0]);
-                }
-            } catch (error) {
-                console.warn('[ReimuFeed] 注册餐次恢复动作异常: reimu:meal.' + entry[0] + ' ' + error);
-            }
-        }
-    }
 
     // 进餐阶段异常（抢座、拆凳子、餐桌被拆等）检测与反馈
     function checkDisturbanceDuringMeal(entity, state, server, currentTick) {
@@ -1673,28 +1340,25 @@ const HUNGRY_EMPTY_QUOTES = [
 
             if (thievingPlayer) {
                 let pName = (thievingPlayer.getName) ? thievingPlayer.getName().getString() : '你';
-                let pUuid = thievingPlayer.uuid ? String(thievingPlayer.uuid) : null;
-                var firedSeat = false;
+                setActivityPerception(state.reimuUuid, '刚才正在餐桌坐着吃饭，突然被玩家 ' + pName + ' 强行抢走座位挤了下来，正在生气并质问对方。', 180000);
+                mealSpeech(entity, randomChoice(SEAT_STOLEN_QUOTES).replace('{player}', pName), '愤怒');
+                state.seated = false;
+                // 降级：席地而坐吃完手上的这一口，不再抢回
                 try {
-                    if (typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit) {
-                        var res = global.cchatAutomation.emit(entity, 'reimu:meal.seat_stolen', 'reimu-seat-stolen-' + Date.now(), pUuid, null);
-                        firedSeat = res && res.isSuccess && res.isSuccess();
-                    }
-                } catch (eSeat) {}
-                if (!firedSeat) {
-                    broadcastReimuSpeech(entity, randomChoice(SEAT_STOLEN_QUOTES).replace('{player}', pName), '愤怒');
-                }
-                abortMealToStroll(entity, state, server, 'SEAT_STOLEN', {
-                    player: pName,
-                    seatState: 'occupied_by_other_player'
-                });
+                    if (entity.tags) entity.tags.add('cchat_waiting');
+                    if (entity.navigation) entity.navigation.stop();
+                } catch (e) {}
                 return true;
             }
 
             if (!isChairBlockPresent) {
-                abortMealToStroll(entity, state, server, 'SEAT_BLOCK_REMOVED', {
-                    seatState: 'seat_block_missing'
-                });
+                setActivityPerception(state.reimuUuid, '刚才吃饭时椅子突然被拆掉，差点摔了个大跟头，正在气恼地抱怨谁搞恶作剧。', 180000);
+                mealSpeech(entity, randomChoice(CHAIR_BROKEN_QUOTES), '吃惊');
+                state.seated = false;
+                try {
+                    if (entity.tags) entity.tags.add('cchat_waiting');
+                    if (entity.navigation) entity.navigation.stop();
+                } catch (e) {}
                 return true;
             }
         }
@@ -1702,7 +1366,7 @@ const HUNGRY_EMPTY_QUOTES = [
         return false;
     }
 
-    function abortMealToStroll(entity, state, server, reason, details) {
+    function abortMealToStroll(entity, state, server, reason) {
         if (!state) return;
         let pending = state.pending;
         if (pending) {
@@ -1738,8 +1402,6 @@ const HUNGRY_EMPTY_QUOTES = [
         if (!resumed) {
             try { if (entity.navigation) entity.navigation.stop(); } catch (ignoredNav) {}
         }
-        publishMealRecovery(entity, state, reason || 'MEAL_ABORTED',
-            (details && details.expected) || 'the current meal preconditions remain valid', details || {});
         console.warn('[ReimuFeed] ' + state.label + '用餐状态机退出并回退闲逛: ' + reason);
     }
 
@@ -2161,7 +1823,7 @@ const HUNGRY_EMPTY_QUOTES = [
                 state.phase = 'holding';
                 state.finishTick = currentTick + FOOD_TASTE_WAIT_TICKS;
                 state.nextActionTick = state.finishTick;
-                mealSpeech(entity, randomChoice(MEAL_WAITING_QUOTES).replace('{food}', hDisplayName), '品尝', 'reimu:meal.start');
+                mealSpeech(entity, randomChoice(MEAL_WAITING_QUOTES).replace('{food}', hDisplayName));
                 console.info('[ReimuFeed] ' + state.label + '优先品尝手上现有食物 reimu=' + state.reimuUuid
                     + ' item=' + hItemId + ' finishTick=' + state.finishTick);
                 return true;
@@ -2499,8 +2161,9 @@ const HUNGRY_EMPTY_QUOTES = [
             maxCookWaitTick: 0
         };
         reimuFeedTasks[id] = state;
+        setMealMarker(entity, window.key);
 
-        mealSpeech(entity, '（揉了揉干瘪的肚子）神社仓库和塞钱箱又是空的……没办法，我先去厨房煮点米饭填饱肚子吧！', '准备做饭', 'reimu:cook.start');
+        mealSpeech(entity, '（揉了揉干瘪的肚子）神社仓库和塞钱箱又是空的……没办法，我先去厨房煮点米饭填饱肚子吧！', '准备做饭');
 
         try {
             if (entity.tags) entity.tags.add('cchat_reimu_cooking');
@@ -2641,14 +2304,39 @@ const HUNGRY_EMPTY_QUOTES = [
             }
         } catch (e) {}
 
+        let nearestPlayer = findNearestPlayer(entity.level, entity, 8.0);
+        if (nearestPlayer) {
+            try {
+                let fdx = Number(nearestPlayer.x) - Number(entity.x);
+                let fdz = Number(nearestPlayer.z) - Number(entity.z);
+                let targetYaw = Math.atan2(-fdx, fdz) * (180 / Math.PI);
+                entity.setYRot(targetYaw);
+                entity.setYHeadRot(targetYaw);
+            } catch (e) {}
+
+            let pName = (nearestPlayer.getName) ? nearestPlayer.getName().getString() : '你';
+            let quote = randomChoice(STOLEN_ACCUSATION_QUOTES).replace('{player}', pName);
+            mealSpeech(entity, quote, '质问');
+
+            try {
+                if (SoundEvents && SoundEvents.VILLAGER_NO) {
+                    entity.playSound(SoundEvents.VILLAGER_NO, 1.0, 1.0);
+                }
+            } catch (e) {}
+            console.warn('[ReimuFeed] 灵梦做饭材料丢失，迁怒附近玩家: ' + pName);
+        } else {
+            let quote = randomChoice(KITCHEN_BROKEN_QUOTES);
+            mealSpeech(entity, quote, '懊恼');
+
+            try {
+                if (SoundEvents && SoundEvents.VILLAGER_NO) {
+                    entity.playSound(SoundEvents.VILLAGER_NO, 0.8, 0.8);
+                }
+            } catch (e) {}
+            console.warn('[ReimuFeed] 灵梦做饭结构/材料受损，无附近玩家，进入懊恼状态');
+        }
+
         delete reimuFeedTasks[id];
-        publishMealRecovery(entity, state, 'COOKING_PRECONDITION_LOST',
-            'the cooking workstation and required materials remain available', {
-                pot: state.potPos || null,
-                currentStage: state.phase,
-                playerNearby: !!findNearestPlayer(entity.level, entity, 8.0)
-            });
-        console.warn('[ReimuFeed] 灵梦做饭结构或材料受损，已退出烹饪状态机');
     }
 
 
@@ -2675,8 +2363,8 @@ const HUNGRY_EMPTY_QUOTES = [
         setupCookingPot(entity.level, pot);
         state.potSetupDone = true;
 
-        setActivityPerception(state.reimuUuid, '刚刚前往厨房系上围裙、生火下锅煮饭。', 120000);
-        mealSpeech(entity, '系上围裙，下锅加水，开始生火做饭！', '高兴', 'reimu:cook.start');
+        setActivityPerception(state.reimuUuid, "刚刚前往厨房系上围裙、生火下锅煮饭。", 120000, "cooking-start-" + state.reimuUuid + "-" + currentTick);
+        mealSpeech(entity, '系上围裙，下锅加水，开始生火做饭！', '高兴');
         try {
             if (SoundEvents && SoundEvents.FLINTANDSTEEL_USE) {
                 entity.playSound(SoundEvents.FLINTANDSTEEL_USE, 0.8, 1.0);
@@ -2696,8 +2384,7 @@ const HUNGRY_EMPTY_QUOTES = [
             if (entity && entity.navigation) entity.navigation.stop();
         } catch (e) {}
         delete reimuFeedTasks[id];
-        publishMealRecovery(entity, state, 'COOKING_NAVIGATION_FAILED',
-            'navigation to the cooking workstation remains active', { reason: reason || '' });
+        mealSpeech(entity, '厨房那边怎么过不去啊……算了，晚点再做吧。', '叹气');
     }
 
     function tickCookingTask(entity, state, server, currentTick) {
@@ -2816,7 +2503,8 @@ const HUNGRY_EMPTY_QUOTES = [
             }
         }
 
-        mealSpeech(entity, '好香啊，出锅啦~ 热腾腾的' + displayName + '！', '高兴', 'reimu:cook.done');
+        mealSpeech(entity, '好香啊，出锅啦~ 热腾腾的' + displayName + '！', '高兴');
+        setActivityPerception(state.reimuUuid, "刚刚自己下厨煮好了一锅香喷喷的" + displayName + "出锅了，正准备盛饭去吃。", 120000, "cooking-finish-" + state.reimuUuid + "-" + currentTick);
         try {
             if (SoundEvents && SoundEvents.ITEM_PICKUP) {
                 entity.playSound(SoundEvents.ITEM_PICKUP, 0.8, 1.0);
@@ -2830,13 +2518,16 @@ const HUNGRY_EMPTY_QUOTES = [
         beginMeal(entity, server, savedWindow, currentTick + 10, true);
     }
 
-    function beginMeal(entity, server, window, currentTick, fromCooking, forceStanding) {
+    function beginMeal(entity, server, window, currentTick, fromCooking) {
         if (!isShrineMode(entity)) return;
         let id = entityUuidString(entity);
         if (reimuFeedTasks[id]) return;
 
-        // 1. 先判断是否需要先去厨房烹饪 (Cook -> Meal)
-        if (!fromCooking && !forceStanding && !hasAdequateMealStock(id, entity, server)) {
+        // 锁定当前饭点窗口，无论后续是就餐还是做饭，该窗口内绝不重复触发
+        setMealMarker(entity, window.key);
+
+        // 若灵梦手上/背包食物储备不足以支撑丰盛正餐（< 3份或缺主食），且存在可用厨房，优先继续去做饭加餐
+        if (!fromCooking && !hasAdequateMealStock(id, entity, server)) {
             let kitchen = readKitchenLocation(entity);
             if (kitchen) {
                 console.info('[ReimuFeed] 食物储备尚未满足丰盛搭配，前往厨房做饭补足');
@@ -2844,9 +2535,6 @@ const HUNGRY_EMPTY_QUOTES = [
                 return;
             }
         }
-
-        // 2. 正式进入就餐阶段，锁定当前饭点窗口
-        setMealMarker(entity, window.key);
 
         let selected = selectBestFoodFromPool(id, entity, server);
         if (!selected) {
@@ -2858,16 +2546,8 @@ const HUNGRY_EMPTY_QUOTES = [
             if (!hasHandFood) {
                 if (fromCooking) {
                     console.info('[ReimuFeed] 烹饪后未从背包检索到有效食物，停止做饭循环');
+                    mealSpeech(entity, '（摸了摸肚子）饭做好了，稍微休息一下吧~', '准备中');
                     delete reimuFeedTasks[id];
-                    stopAndStand(entity);
-                    publishMealRecovery(entity, {
-                        reimuUuid: id,
-                        phase: 'cooking_complete'
-                    }, 'COOKING_OUTPUT_UNAVAILABLE',
-                        'a cooked output is available in the NPC inventory', {
-                            window: window.key,
-                            hand: currentHandFact(entity)
-                        });
                     return;
                 }
                 let kitchen = readKitchenLocation(entity);
@@ -2875,21 +2555,15 @@ const HUNGRY_EMPTY_QUOTES = [
                     startCookingMeal(entity, server, window, kitchen, currentTick);
                     return;
                 }
-                delete reimuFeedTasks[id];
-                publishMealRecovery(entity, {
-                    reimuUuid: id,
-                    phase: 'meal_selection'
-                }, 'NO_ELIGIBLE_FOOD',
-                    'an eligible food item exists in hand or storage', {
-                        mealWindow: window.window.label,
-                        kitchen: !!readKitchenLocation(entity),
-                        hand: currentHandFact(entity)
-                    });
+                let quote = randomChoice(HUNGRY_EMPTY_QUOTES).replace('{meal}', window.window.label);
+                setActivityPerception(id, '现在正好是 ' + window.window.label + ' 时间，但神社和背包里没有任何吃的，空腹挨饿，肚子咕咕叫。', 180000);
+                mealSpeech(entity, quote, '肚子咕咕叫~');
                 try {
                     if (entity.level && SoundEvents && SoundEvents.PLAYER_BURP) {
                         entity.playSound(SoundEvents.PLAYER_BURP, 0.4, 0.5);
                     }
                 } catch (ignoredSound) {}
+                delete reimuFeedTasks[id];
                 return;
             }
         }
@@ -2910,11 +2584,6 @@ const HUNGRY_EMPTY_QUOTES = [
             stuckCount: 0
         };
         reimuFeedTasks[id] = state;
-
-        if (forceStanding) {
-            startStandingMeal(entity, state, currentTick);
-            return;
-        }
 
         let dining = readDiningLocation(entity);
         if (!dining) {
@@ -3604,12 +3273,6 @@ const HUNGRY_EMPTY_QUOTES = [
             }
         };
     }
-    try {
-        registerMealRecoveryActions();
-    } catch (e) {
-        console.warn('[ReimuFeed] 注册餐次恢复动作失败: ' + e);
-    }
-
     // 进餐/做饭期间受击打断与反击规则
     EntityEvents.hurt(event => {
         let victim = event.entity;
@@ -3622,10 +3285,10 @@ const HUNGRY_EMPTY_QUOTES = [
 
         if (task.cooking) {
             abortCookingTraveling(victim, task, '烹饪期间受到攻击');
-            mealSpeech(victim, randomChoice(MEAL_HURT_QUOTES), '愤怒', 'reimu:meal.hurt');
+            mealSpeech(victim, randomChoice(MEAL_HURT_QUOTES), '愤怒');
         } else if (task.meal) {
             abortMealToStroll(victim, task, server, '用餐期间受到攻击');
-            mealSpeech(victim, randomChoice(MEAL_HURT_QUOTES), '愤怒', 'reimu:meal.hurt');
+            mealSpeech(victim, randomChoice(MEAL_HURT_QUOTES), '愤怒');
         }
     });
 
@@ -3648,7 +3311,7 @@ const HUNGRY_EMPTY_QUOTES = [
             if (dining && Math.hypot(dining.x - bx, dining.z - bz) < 2.0 && Math.abs(dining.y - by) < 2) {
                 let entity = task.entity;
                 if (entity) {
-                    mealSpeech(entity, randomChoice(TABLE_BROKEN_QUOTES), '吃惊', 'reimu:meal.table_broken');
+                    mealSpeech(entity, randomChoice(TABLE_BROKEN_QUOTES), '吃惊');
                 }
             }
         }

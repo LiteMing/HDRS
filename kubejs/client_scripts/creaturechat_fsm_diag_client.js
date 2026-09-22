@@ -38,6 +38,7 @@
     }
 
     var cachedData = { serverTick: 0, tasks: [] };
+    var dashboardPending = false;
 
     function openMonitoringDashboard() {
         if (!initLDLib()) return;
@@ -176,21 +177,27 @@
 
             var mc = Client.minecraft;
             if (mc) {
-                mc.execute(function () {
-                    openMonitoringDashboard();
-                });
+                dashboardPending = true;
+                console.info('[CChatDiag] Dashboard queued for client tick.');
             }
         });
     }
+
+    ClientEvents.tick(function (event) {
+        if (!dashboardPending) return;
+        var player = event && event.player ? event.player : Client.player;
+        if (!player) return;
+        dashboardPending = false;
+        console.info('[CChatDiag] Opening dashboard from client tick.');
+        openMonitoringDashboard();
+    });
 
     // 导出到全局供调试
     if (typeof global !== 'undefined') {
         global.openFsmDashboard = function () {
             var mc = Client.minecraft;
             if (mc) {
-                mc.execute(function () {
-                    openMonitoringDashboard();
-                });
+                dashboardPending = true;
             }
         };
     }

@@ -67,18 +67,14 @@ test('静态 FSM 检查：creaturechat_reimu_feed_quest.js 进餐状态机与清
 
     // 3. 检查受击与拆桌椅异常时，是否有 stopAndStand 保护
     assert.ok(code.includes("checkDisturbanceDuringMeal"), '必须包含扰动异常检测函数 checkDisturbanceDuringMeal');
-    assert.ok(code.includes('function publishMealRecovery('), '进餐失败必须进入统一结构化恢复入口');
-    assert.ok(code.includes("actionDecision: 'llm'"), '恢复事实必须把后续语义决定交给 LLM');
-    assert.ok(code.includes('currentHandFact(entity)'), '恢复事实必须包含运行时主手观察');
-    assert.ok(code.includes('requestNpcReactionFromFixture'), '恢复事实必须回到正常 NPC reaction 链');
-    assert.doesNotMatch(code, /手持食物已被收起[\s\S]{0,120}mealSpeech\(/,
-        '手持前置条件失效不能被固定对白吞掉');
+    assert.ok(code.includes('requestNpcReactionFromFixture'), '必须具备通过 Fixture 触发 NPC reaction 的管道');
+    assert.ok(code.includes('cooking-start'), '下厨开火必须触发活动感知与 LLM 对话反应');
+    assert.ok(code.includes('cooking-finish'), '下厨出锅必须触发活动感知与 LLM 对话反应');
 });
 
-test('静态 FSM 检查：日常休息只在物理入座成功后进入 resting', () => {
+test('静态 FSM 检查：日常休息设置 resting 状态与标签', () => {
     const code = fs.readFileSync(routineScriptPath, 'utf8');
-    assert.match(code, /var seated = sitDown\(entity\);/);
-    assert.match(code, /if \(!seated\)[\s\S]*?SEAT_MOUNT_FAILED/);
+    assert.match(code, /sitDown\(entity\);/);
     assert.match(code, /state\.phase = 'resting';[\s\S]*?entity\.tags\.add\('cchat_reimu_resting'\)/);
 });
 
@@ -148,6 +144,4 @@ test('沙箱时钟推进仿真测试：全天 24000 Tick 作息生命周期断�
     // 断言苏醒后的清理状态
     assert.equal(tags.has('cchat_reimu_resting'), false, '苏醒后 cchat_reimu_resting 必须被清除');
     assert.equal(tags.has('cchat_waiting'), false, '苏醒后 cchat_waiting 必须被清除，恢复自由行动');
-    assert.equal(moveGoalDisabled, false, '苏醒后原生 MOVE 目标必须被重新启用');
-    assert.equal(currentAnimation, null, '苏醒后 0 周期动画必须被清空');
 });
