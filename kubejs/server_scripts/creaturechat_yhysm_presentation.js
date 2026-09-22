@@ -283,7 +283,39 @@
         return false;
     }
 
-    function applyPresetAction(context) {
+        function ensureStandUp(entity) {
+        if (!entity) return;
+        try {
+            if (typeof global !== "undefined") {
+                if (typeof global.ensureStandUp === "function") {
+                    global.ensureStandUp(entity);
+                    return;
+                }
+                if (global.creatureChatSeat && typeof global.creatureChatSeat.standUp === "function") {
+                    global.creatureChatSeat.standUp(entity);
+                    return;
+                }
+            }
+            var isPassenger = (typeof entity.isPassenger === "function" ? entity.isPassenger() : !!entity.isPassenger);
+            var vehicle = (typeof entity.getVehicle === "function" ? entity.getVehicle() : entity.vehicle);
+            if (isPassenger || vehicle) {
+                if (typeof entity.stopRiding === "function") entity.stopRiding();
+                if (vehicle && typeof vehicle.discard === "function") {
+                    var vType = String(vehicle.type || "");
+                    var hasSeatTag = vehicle.tags && typeof vehicle.tags.contains === "function" && vehicle.tags.contains("cchat_seat");
+                    if (hasSeatTag || vType.indexOf("seat") >= 0 || vType.indexOf("chair") >= 0 || vType.indexOf("armor_stand") >= 0) {
+                        vehicle.discard();
+                    }
+                }
+            }
+            if (entity.tags && typeof entity.tags.contains === "function") {
+                if (entity.tags.contains("cchat_waiting")) entity.tags.remove("cchat_waiting");
+                if (entity.tags.contains("cchat_seating_nav")) entity.tags.remove("cchat_seating_nav");
+            }
+        } catch (e) {}
+    }
+
+function applyPresetAction(context) {
         var presetId = asText(context.stringArgument()).trim();
         var target = findEntityForAction(context);
         var catalog = readCatalog(asText(context.entityId()));
@@ -292,6 +324,9 @@
                 "The preset is not available for the NPC's current model.");
         }
         try {
+            if (target && !RESTRICTED_STATE_MACHINE_PRESETS[presetId]) {
+                ensureStandUp(target);
+            }
             // The profile supplies the saved duration. Re-read and validate
             // the profile, model and entity at dispatch.
             YHModel.applyPreset(target, catalog.modelId, presetId);

@@ -416,19 +416,118 @@
 
     var aiConfiguredUuids = {};
 
-    function initializeRoutineMovementControl(entity) {
+    function configureReimuPathfindingAndGoals(entity) {
         if (!entity) return;
         var id = String(entity.uuid);
         if (aiConfiguredUuids[id]) return;
 
-        // /reload recreates this script's state, while GoalSelector keeps its
-        // disabled-control flags.  Always clear a stale lock before taking
-        // ownership of the entity again.
+        // 1. 恢复 GoalSelector 锁
         restoreRoutineMovementControl(entity);
 
+        // 2. 寻路权重偏好配置：阻断活板门窗户，允许木门通行
+        try {
+            var BlockPathTypes = Java.loadClass('net.minecraft.world.level.pathfinder.BlockPathTypes');
+            if (BlockPathTypes) {
+                // 活板门视作实体阻挡避开，防止误走窗户或卡在窗台
+                entity.setPathfindingMalus(BlockPathTypes.TRAPDOOR, -1.0);
+                // 门畅通允许通行
+                entity.setPathfindingMalus(BlockPathTypes.DOOR_OPEN, 0.0);
+                entity.setPathfindingMalus(BlockPathTypes.DOOR_WOOD_CLOSED, 0.0);
+                entity.setPathfindingMalus(BlockPathTypes.WALKABLE_DOOR, 0.0);
+            }
+        } catch (e) {}
+
+        if (entity.navigation) {
+            try {
+                entity.navigation.setCanOpenDoors(true);
+            } catch (e) {}
+            try {
+                if (entity.navigation.nodeEvaluator) {
+                    entity.navigation.nodeEvaluator.setCanOpenDoors(true);
+                }
+            } catch (e) {}
+        }
 
         aiConfiguredUuids[id] = true;
-        log('Reimu ' + id + ' routine MOVE control initialized; ground navigation owned by YH');
+        log('Reimu ' + id + ' AI pathfinding configured (doors enabled, trapdoors blocked)');
+    }
+
+    function tryOpenFrontDoor(entity) {
+        if (!entity || !entity.level) return;
+        var yawRad = -getEntityYaw(entity) * (Math.PI / 180.0);
+        var frontX = Math.floor(entity.x + Math.sin(yawRad) * 1.2);
+        var frontY = Math.floor(entity.y);
+        var frontZ = Math.floor(entity.z + Math.cos(yawRad) * 1.2);
+        try {
+            var BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+            for (var dy = 0; dy <= 1; dy++) {
+                var pos = new BlockPos(frontX, frontY + dy, frontZ);
+                var block = entity.level.getBlock(pos);
+                var bId = block ? String(block.id || '') : '';
+                if (bId.indexOf('door') !== -1 && bId.indexOf('trapdoor') === -1) {
+                    var state = entity.level.getBlockState(pos);
+                    var BlockStateProperties = Java.loadClass('net.minecraft.world.level.block.state.properties.BlockStateProperties');
+                    if (state.hasProperty(BlockStateProperties.OPEN) && !state.getValue(BlockStateProperties.OPEN)) {
+                        entity.level.setBlock(pos, state.setValue(BlockStateProperties.OPEN, true), 3);
+                        var SoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents');
+                        if (SoundEvents && SoundEvents.WOODEN_DOOR_OPEN) {
+                            entity.playSound(SoundEvents.WOODEN_DOOR_OPEN, 1.0, 1.0);
+                        }
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    function findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ) {
+        var level = entity.level;
+        if (!level) return null;
+        try {
+            var BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+
+            for (var attempt = 0; attempt < 12; attempt++) {
+                var angle = Math.random() * 2 * Math.PI;
+                var dist = 5.0 + Math.random() * 11.0;
+                var candX = Math.floor(entity.x + Math.cos(angle) * dist);
+                var candZ = Math.floor(entity.z + Math.sin(angle) * dist);
+
+                // 限制在神社中心 24 格范围内，避免走丢
+                var dFromCenter = Math.hypot(candX - shrineX, candZ - shrineZ);
+                if (dFromCenter > 24.0) continue;
+
+                // 严格限制在神社地面高度 +-2 格内进行判定
+                for (var candY = floorY + 2; candY >= floorY - 2; candY--) {
+                    try {
+                        var posBelow = new BlockPos(candX, candY - 1, candZ);
+                        var posFeet = new BlockPos(candX, candY, candZ);
+                        var posHead = new BlockPos(candX, candY + 1, candZ);
+
+                        var bBelow = level.getBlock(posBelow);
+                        var bFeet = level.getBlock(posFeet);
+                        var bHead = level.getBlock(posHead);
+
+                        var idBelow = bBelow ? String(bBelow.id || '') : '';
+                        var idFeet = bFeet ? String(bFeet.id || '') : '';
+                        var idHead = bHead ? String(bHead.id || '') : '';
+
+                        // 1. 脚下方块必须是坚实地面，不能是空气/液体/活板门/栅栏/墙
+                        if (!idBelow || idBelow === 'minecraft:air' || idBelow.indexOf('water') !== -1 || idBelow.indexOf('lava') !== -1) continue;
+                        if (idBelow.indexOf('trapdoor') !== -1 || idBelow.indexOf('fence') !== -1 || idBelow.indexOf('wall') !== -1) continue;
+
+                        // 2. 身高位置不能是活板门（窗户）或硬阻挡实体方块
+                        if (idFeet.indexOf('trapdoor') !== -1 || idHead.indexOf('trapdoor') !== -1) continue;
+                        if (bFeet.isSolid && bFeet.isSolid()) continue;
+                        if (bHead.isSolid && bHead.isSolid()) continue;
+
+                        // 3. 避免房顶：如果高度高于地面 1 格以上，且头顶无遮挡同时脚下为台阶/楼梯（房顶边缘斜坡），跳过
+                        if (candY > floorY + 1 && (idBelow.indexOf('stairs') !== -1 || idBelow.indexOf('slab') !== -1)) continue;
+
+                        return { x: candX + 0.5, y: candY, z: candZ + 0.5 };
+                    } catch (e) {}
+                }
+            }
+        } catch (err) {}
+        return null;
     }
 
     function getEntityYaw(entity) {
@@ -478,7 +577,7 @@
                 // The outer mode owns movement away from the shrine. Daily
                 // actions must not pull an adventuring Reimu back to a preset.
                 if (!isShrineMode(entity)) continue;
-                initializeRoutineMovementControl(entity);
+                configureReimuPathfindingAndGoals(entity);
 
                 // 外部占用检测：只有当处于非日常就寝的外部动作（如吃饭做饭、外部坐下、探险跟随等）时才视为 isOccupied
                 var isOccupied = (entity.tags && (
@@ -626,6 +725,63 @@
                     }
                 }
 
+
+                // 5. 增强闲逛与房顶脱困保底（填充工作与休息以外的闲暇时光）
+                // 仅在非扫地、非就寝、非进餐等待时执行
+                if (!isOccupied && (state.phase === 'idle' || state.phase === 'strolling')) {
+                    var anchor = getTargetLocation(id, DONATION_LOCATION_NAME) ||
+                                 getTargetLocation(id, BEDROOM_LOCATION_NAME) ||
+                                 getTargetLocation(id, '博丽神社/餐桌') ||
+                                 getTargetLocation(id, '博丽神社/厨房') ||
+                                 getTargetLocation(id, HOME_LOCATION_NAME);
+                    var floorY = anchor ? Math.round(anchor.y) : Math.round(entity.y);
+                    var shrineX = anchor ? anchor.x : entity.x;
+                    var shrineZ = anchor ? anchor.z : entity.z;
+
+                    // 房顶脱困保底：若灵梦意外位于神社地面 +3 格以上，立即引导返回地面
+                    if (entity.y > floorY + 3.2) {
+                        if (entity.navigation) entity.navigation.moveTo(shrineX, floorY, shrineZ, 1.0);
+                        state.phase = 'strolling';
+                        state.strollTarget = { x: shrineX, y: floorY, z: shrineZ };
+                        state.strollDeadline = currentTick + 200;
+                        log('Reimu ' + id + ' detected on roof (y=' + entity.y.toFixed(1) + ' > floor+' + (entity.y - floorY).toFixed(1) + '); guiding back to ground');
+                    } else if (state.phase === 'idle') {
+                        if (!state.nextStrollTick) {
+                            state.nextStrollTick = currentTick + 100;
+                        }
+                        if (currentTick >= state.nextStrollTick) {
+                            var strollTarget = findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ);
+                            if (strollTarget) {
+                                state.phase = 'strolling';
+                                state.strollTarget = strollTarget;
+                                state.strollDeadline = currentTick + 260; // 最多闲逛 13 秒
+                                state.stuckCheckTick = currentTick;
+                                state.stuckCount = 0;
+                                if (entity.navigation) entity.navigation.moveTo(strollTarget.x, strollTarget.y, strollTarget.z, 0.75);
+                            } else {
+                                state.nextStrollTick = currentTick + 120;
+                            }
+                        } else if (currentTick % 60 === 0 && Math.random() < 0.3) {
+                            // 站立间歇自然微调视角环视
+                            setEntityYaw(entity, (getEntityYaw(entity) + (Math.random() * 60 - 30)) % 360.0);
+                        }
+                    } else if (state.phase === 'strolling') {
+                        tryOpenFrontDoor(entity);
+                        if (state.strollTarget) {
+                            var sdx = entity.x - state.strollTarget.x;
+                            var sdz = entity.z - state.strollTarget.z;
+                            var sDistSq = sdx * sdx + sdz * sdz;
+                            var sDy = Math.abs(entity.y - state.strollTarget.y);
+                            var sStuck = checkStuck(state, currentTick, entity);
+
+                            if ((sDistSq <= 2.5 && sDy <= 1.5) || currentTick >= state.strollDeadline || sStuck) {
+                                if (entity.navigation) entity.navigation.stop();
+                                state.phase = 'idle';
+                                state.nextStrollTick = currentTick + 160 + Math.floor(Math.random() * 160); // 到达后停留 8~16 秒
+                            }
+                        }
+                    }
+                }
                 // Reconcile after transitions too: an expired/rejected action
                 // must release MOVE in this tick, not on a later callback.
                 setRoutineMovementLock(entity, state, !isOccupied && (
@@ -748,15 +904,20 @@
                     entity.tags.remove('cchat_reimu_resting');
                 }
                 var state = ensureState(id);
-                // YH's original idle goal owns idle movement. Never create a
-                // script-only strolling phase or claim a native goal has started.
-                state.phase = 'idle';
-                state.target = null;
-                state.travelDeadline = 0;
-                if (entity.navigation) entity.navigation.stop();
-                restoreRoutineMovementControl(entity);
-                state.routineMovementLocked = false;
-                return { success: true, message: '已结束日常动作并释放移动控制，等待妖归原生 AI 调度闲逛。' };
+                var currentTick = server.tickCount;
+                var anchor = getTargetLocation(id, DONATION_LOCATION_NAME) || getTargetLocation(id, HOME_LOCATION_NAME);
+                var floorY = anchor ? Math.round(anchor.y) : Math.round(entity.y);
+                var shrineX = anchor ? anchor.x : entity.x;
+                var shrineZ = anchor ? anchor.z : entity.z;
+                var target = findSmartStrollTarget(entity, id, floorY, shrineX, shrineZ);
+                if (!target) return { success: false, message: '未找到合适闲逛目标点！' };
+                state.phase = 'strolling';
+                state.strollTarget = target;
+                state.strollDeadline = currentTick + 260;
+                state.stuckCheckTick = currentTick;
+                state.stuckCount = 0;
+                if (entity.navigation) entity.navigation.moveTo(target.x, target.y, target.z, 0.75);
+                return { success: true, message: '已强制触发灵梦智能闲逛到 (' + target.x + ', ' + target.y + ', ' + target.z + ')！' };
             },
             getAllStates: function () {
                 return routineState;
@@ -769,7 +930,8 @@
                     movementLocked: !!state.routineMovementLocked,
                     choreDoneDay: state.choreDoneDay,
                     restDoneDay: state.restDoneDay,
-                    target: state.target
+                    target: state.target,
+                    strollTarget: state.strollTarget
                 };
             },
             suspendForAdventure: function (entity) {

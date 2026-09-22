@@ -1058,7 +1058,20 @@ const HUNGRY_EMPTY_QUOTES = [
             }
         } catch (e) {}
         try {
+            let isPass = (typeof entity.isPassenger === 'function' ? entity.isPassenger() : !!entity.isPassenger);
+            let veh = (typeof entity.getVehicle === 'function' ? entity.getVehicle() : entity.vehicle);
+            if (isPass || veh) {
+                entity.stopRiding();
+                if (veh && typeof veh.discard === 'function') {
+                    let vType = String(veh.type || "");
+                    let isSeat = (veh.tags && veh.tags.contains('cchat_seat')) || vType.includes('seat') || vType.includes('chair') || vType.includes('armor_stand');
+                    if (isSeat) veh.discard();
+                }
+            }
+        } catch (eDismount) {}
+        try {
             if (entity.tags && entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
+            if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
             if (entity.navigation) entity.navigation.stop();
         } catch (ignored) {}
     }
@@ -2164,6 +2177,7 @@ const HUNGRY_EMPTY_QUOTES = [
     }
 
     function startCookingMeal(entity, server, window, kitchen, currentTick) {
+        stopAndStand(entity);
         let id = entityUuidString(entity);
         let pot = kitchen.potPos || kitchen;
         let state = {
@@ -2629,6 +2643,7 @@ const HUNGRY_EMPTY_QUOTES = [
             return;
         }
 
+        stopAndStand(entity);
         let nav = null;
         try {
             if (PublishHelper && PublishHelper.gotoPosition) {

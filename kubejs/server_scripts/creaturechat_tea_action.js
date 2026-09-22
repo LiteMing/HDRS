@@ -625,6 +625,7 @@
 
     function dispatchWalkAndSit(npcId, entity, targetSeat) {
         if (!entity || !targetSeat) return;
+        makeStandUp(entity);
         if (entity.tags) {
             if (entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
             entity.tags.add('cchat_seating_nav');
@@ -721,8 +722,51 @@
         global.creatureChatSeat.standUp = makeStandUp;
         global.creatureChatSeat.isSitting = isEntityRiding;
         global.cchatSeatBridge = global.creatureChatSeat;
+        global.ensureStandUp = makeStandUp;
         console.info('[CreatureChat-Seat] 已导出定时用餐座位桥');
     }
+
+
+    // 动态行为看门狗：当任何就座/骑乘中的NPC被赋予寻路、跟随或攻击目标时，自动起身脱困
+    ServerEvents.tick(event => {
+        if (event.server.tickCount % 10 !== 0) return;
+        try {
+            let ActiveIndex = Java.loadClass('com.owlmaddie.tracker.ActiveChatEntityIndex');
+            let server = event.server;
+            for (let level of server.getAllLevels()) {
+                let npcs = ActiveIndex.getUrgeTrackedEntities(level);
+                if (!npcs) continue;
+                let isEmpty = false;
+                try {
+                    if (typeof npcs.isEmpty === 'function') isEmpty = npcs.isEmpty();
+                    else if (typeof npcs.size === 'function') isEmpty = npcs.size() === 0;
+                    else if (Array.isArray(npcs)) isEmpty = npcs.length === 0;
+                } catch (e) {}
+                if (isEmpty) continue;
+
+                for (let mob of npcs) {
+                    if (!mob || mob.isRemoved()) continue;
+                    if (isEntityRiding(mob)) {
+                        let isNav = false;
+                        try {
+                            if (mob.navigation && mob.navigation.isInProgress()) isNav = true;
+                            if (KubeJSEventHelper && KubeJSEventHelper.isNavigating && KubeJSEventHelper.isNavigating(String(mob.uuid))) isNav = true;
+                        } catch (eNav) {}
+                        let hasTgt = false;
+                        try {
+                            if (mob.getTarget && mob.getTarget() != null) hasTgt = true;
+                            else if (mob.target != null) hasTgt = true;
+                        } catch (eTgt) {}
+
+                        if (isNav || hasTgt) {
+                            console.info('[CreatureChat-Seat] 骑乘实体正在寻路或攻击，自动起身脱困 uuid=' + mob.uuid);
+                            makeStandUp(mob);
+                        }
+                    }
+                }
+            }
+        } catch (ignored) {}
+    });
 
     /**
      * 5. 对话动作注册（不注册 Resolver，消除诱导小模型多步调查的机制）
