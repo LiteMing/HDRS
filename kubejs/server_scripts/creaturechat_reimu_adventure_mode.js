@@ -27,6 +27,16 @@
     var FOLLOW_STOP_DISTANCE = 3.0;
 
     var stateByReimu = {};
+    var currentServer = null;
+    ServerEvents.loaded(function (event) {
+        currentServer = event.server;
+    });
+
+    function getServer() {
+        if (currentServer) return currentServer;
+        if (typeof Utils !== "undefined" && Utils.server) return Utils.server;
+        return null;
+    }
     var Component = null;
     try { Component = Java.loadClass('net.minecraft.network.chat.Component'); } catch (ignored) {}
     var UUID = Java.loadClass('java.util.UUID');
@@ -456,7 +466,7 @@
                 var input = JSON.parse(inputJson || '{}');
                 var npcId = input.npcId;
                 var playerId = input.playerId;
-                var server = Utils.server;
+                var server = getServer();
                 var reimu = getEntityByUuid(server, npcId);
                 var player = findOnlinePlayer(server, playerId);
                 if (!reimu) return '未找到博丽灵梦。';
@@ -504,7 +514,7 @@
                 var input = JSON.parse(inputJson || '{}');
                 var npcId = input.npcId;
                 var playerId = input.playerId;
-                var server = Utils.server;
+                var server = getServer();
                 var reimu = getEntityByUuid(server, npcId);
                 if (!reimu) return '未找到博丽灵梦。';
 
