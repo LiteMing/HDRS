@@ -137,7 +137,7 @@
         try {
             if (typeof global !== 'undefined' && global.reimuActivity
                     && typeof global.reimuActivity.record === 'function') {
-                global.reimuActivity.record(entity, summary, eventKey, 180000);
+                var uuidStr = typeof entity === 'string' ? entity : (entity && entity.uuid ? String(entity.uuid) : (entity && entity.getUUID ? String(entity.getUUID().toString()) : '')); if (uuidStr) global.reimuActivity.record(uuidStr, summary, eventKey, 180000);
             }
         } catch (error) {
             if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {

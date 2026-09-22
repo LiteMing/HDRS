@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 119 个文件 / 403.2 MiB
+# 共 120 个文件 / 403.8 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 3565ddea132785a044ddfca670610a870c976e52d47a957d0a5f1db78563d046	1144128	mods/CreativeCore_FORGE_v2.12.39_mc1.20.1.jar
@@ -66,6 +66,7 @@ b4a9817a19ca32d253d245a42a347f31d2123908b79ec86e988e494d48ffdeae	10721572	mods/b
 34c8487c255436ae8636e38386ffbb9dd27c6c0962b7d02eaf9a8a94d8ab853b	10727520	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1.jar
 92b83295ef468dd9ea06e42953a169156f492f9e16704d33950ef30bedcb1e71	615542	mods/backup/dstage-forge-1.6.4-20260922-215241.jar
 492632d39f25ebe0c33d8fdd5e1ec1fee37345219c0e05458c5ed92a1e20e410	614871	mods/backup/dstage-forge-1.6.4-20260922-221453.jar
+df6d65e7c8c51fcf212db9545e18a47adbb08cf7dd73b72c6ebed40b311d1823	597964	mods/backup/dstage-forge-1.6.4-before-1f04cdc-20260922-224250.jar
 da07553696698898b5ade907dee6bcee412bed916ca026e4e0e28826830b00af	614875	mods/backup/dstage-forge-1.6.4-before-e659183-20260922-222650.jar
 277393ed2df9c0418ab0af23e7c4213bb08b71d139c022d38ca3ead93235ec35	207272	mods/backup/fabricskyboxes-0.7.3+mc1.20.1.jar.disabled
 353677c2c5fe80ba0bf6d1c5fcb0cbda93dcc5004d4fead170c0ea48ba290e4a	46855	mods/backup/freelook-1.1.3-specialized.jar.disabled
@@ -90,7 +91,7 @@ e645bae42e22a79c2b46e221327abb0faff60049c7471548f33d70f8682b3bee	32206	mods/comm
 38747dd275dff11474ccdf6de2c5e2a59cda67a107d0b938e9b1afdbc51cce91	10633037	mods/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4+1.20.1.jar
 1e817919a35b37cf30524aaec73f0ca5130452f23f168f844854df282eb8e51f	398066	mods/curios-forge-5.14.1+1.20.1.jar
 71ffc54d3f1fbe9497cf7b398c79a2724c60f7b06809941e9ded0888587347af	625488	mods/do_a_barrel_roll-forge-3.5.6+1.20.1.jar
-df6d65e7c8c51fcf212db9545e18a47adbb08cf7dd73b72c6ebed40b311d1823	597964	mods/dstage-forge-1.6.4.jar
+b050e9be9f29b0102063ccec220570a09015566f0e5fc55ce3a1e4db0216a6b9	613160	mods/dstage-forge-1.6.4.jar
 963601e78beec1b4a72820f8bfa671768ce9c4d00f9812a59485107b7e8c0281	467595	mods/e33chat-Forge-1.20.1-2.4.8.jar
 eed3d1325f2acc2fd4e69bb495e5ccb91d962126ac5330f0582ebc2a3daf47fb	1320675	mods/embeddium-0.3.31+mc1.20.1.jar
 3dd3f93c31122d928297220601f521e6a8a20356bafc7819bf4ddce4c2bb085d	3065833	mods/fabric-api-0.92.6+1.11.15+1.20.1.jar

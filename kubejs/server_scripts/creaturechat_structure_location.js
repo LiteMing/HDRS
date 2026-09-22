@@ -367,9 +367,17 @@
 
     function diningBlockKind(blockId) {
         var id = String(blockId || '').toLowerCase();
-        if (id.indexOf('youkaishomecoming:') !== 0) return '';
-        if (id.indexOf('_dining_table') >= 0) return 'table';
-        if (id.indexOf('_dining_chair') >= 0) return 'chair';
+        if (id.indexOf('table') >= 0) {
+            if (id.indexOf('crafting') < 0 && id.indexOf('enchanting') < 0 && id.indexOf('smithing') < 0
+                && id.indexOf('cartography') < 0 && id.indexOf('fletching') < 0 && id.indexOf('loot_table') < 0) {
+                return 'table';
+            }
+        }
+        if (id.indexOf('chair') >= 0 || id.indexOf('seat') >= 0 || id.indexOf('bench') >= 0
+            || id.indexOf('stool') >= 0 || id.indexOf('cushion') >= 0 || id.indexOf('tatami') >= 0
+            || id.indexOf('sofa') >= 0) {
+            return 'chair';
+        }
         return '';
     }
 

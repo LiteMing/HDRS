@@ -72,7 +72,11 @@
         try {
             if (result && result.isSuccess && result.isSuccess()) return true;
         } catch (ignored) {}
-        llmLogError(tag, (context || 'operation') + ' failed (' + resultDetail(result) + ')');
+        var detail = resultDetail(result);
+        if (detail.indexOf('no online audience within hearing range') !== -1) {
+            return false;
+        }
+        llmLogError(tag, (context || 'operation') + ' failed (' + detail + ')');
         return false;
     }
 

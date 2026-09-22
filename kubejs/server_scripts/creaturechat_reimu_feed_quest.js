@@ -1155,6 +1155,12 @@ const HUNGRY_EMPTY_QUOTES = [
             setActivityPerception(state.reimuUuid, '到饭点在餐桌前坐下了，却发现没有吃的，空腹挨饿，有点委屈和抱怨。', 180000);
             mealSpeech(entity, '在桌前坐下了才发现根本没有吃的……好饿啊，只能先回去了。', '叹气');
         }
+        if (state.originalHeldItem) {
+            try {
+                entity.setItemInHand(InteractionHand.MAIN_HAND, state.originalHeldItem);
+            } catch (eHeld) {}
+            state.originalHeldItem = null;
+        }
         stopAndStand(entity);
         delete reimuFeedTasks[state.reimuUuid];
         console.info('[ReimuFeed] ' + state.label + '结束 reimu=' + state.reimuUuid + ' eaten=' + count);
@@ -1259,6 +1265,8 @@ const HUNGRY_EMPTY_QUOTES = [
                     'reimu-activity-' + perc.eventKey);
             }
             if (reaction && reaction.isSuccess && reaction.isSuccess()) return true;
+            let errStr = reaction ? String(reaction.error ? reaction.error() : (reaction.message || '')) : '';
+            if (errStr.indexOf('no online audience within hearing range') !== -1) return true;
             if (reaction && typeof global !== 'undefined' && global.cchatLog && global.cchatLog.result) {
                 global.cchatLog.result('REIMU_ACTIVITY_REACTION', reaction,
                     'requestNpcReactionFromFixture npc=' + npcId + ' fixture=' + fixtureObj.fixtureId);
@@ -1380,6 +1388,12 @@ const HUNGRY_EMPTY_QUOTES = [
         }
 
         if ((state.eatenCount || 0) > 0) settleSpiritMeal(entity, state, server, 'aborted');
+        if (state.originalHeldItem) {
+            try {
+                entity.setItemInHand(InteractionHand.MAIN_HAND, state.originalHeldItem);
+            } catch (eHeld) {}
+            state.originalHeldItem = null;
+        }
         stopAndStand(entity);
         try {
             if (entity.tags) {
@@ -1828,11 +1842,21 @@ const HUNGRY_EMPTY_QUOTES = [
                     + ' item=' + hItemId + ' finishTick=' + state.finishTick);
                 return true;
             } else {
-                // 主手拿的不是食物（比如御币或方块），等待清空
-                if (!state.handBlockedSinceTick) state.handBlockedSinceTick = currentTick;
-                state.phaseDeadline = state.handBlockedSinceTick + MEAL_HAND_WAIT_TIMEOUT;
-                state.nextActionTick = currentTick + 20;
-                return false;
+                // 主手拿的不是食物（比如御币或手持工具），临时收起暂存，腾空主手拿取食物就餐
+                if (!state.originalHeldItem) {
+                    try {
+                        state.originalHeldItem = held.copy();
+                    } catch (eCopy) {
+                        state.originalHeldItem = held;
+                    }
+                }
+                try {
+                    entity.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                } catch (eClear) {
+                    console.warn('[ReimuFeed] 暂存主手物品失败: ' + eClear);
+                }
+                state.handBlockedSinceTick = 0;
+                state.phaseDeadline = 0;
             }
         }
 
@@ -3216,6 +3240,12 @@ const HUNGRY_EMPTY_QUOTES = [
                     state.pending = null;
                 }
                 if (state && (state.eatenCount || 0) > 0) settleSpiritMeal(entity, state, getServer(), 'stopped');
+                if (state && state.originalHeldItem) {
+                    try {
+                        entity.setItemInHand(InteractionHand.MAIN_HAND, state.originalHeldItem);
+                    } catch (eHeld) {}
+                    state.originalHeldItem = null;
+                }
                 delete reimuFeedTasks[id];
                 stopAndStand(entity);
                 if (entity.tags) {
