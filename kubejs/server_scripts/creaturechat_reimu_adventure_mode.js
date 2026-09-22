@@ -762,12 +762,11 @@
                         }
                     } catch (ignored3) {}
                 }
-                if (!playerContext.anyInDimension) {
-                    state.noPlayerSince = currentTick - NO_PLAYER_GRACE_TICKS;
-                } else if (state.noPlayerSince < 0) {
+                if (state.noPlayerSince < 0) {
                     state.noPlayerSince = currentTick;
                 }
-                if (currentTick - state.noPlayerSince >= NO_PLAYER_GRACE_TICKS) {
+                // Grace period: allow 20 seconds of absence, and never trigger within first 5 seconds of world startup
+                if (currentTick > 100 && (currentTick - state.noPlayerSince >= NO_PLAYER_GRACE_TICKS)) {
                     returnToShrine(entity, home, server, state, currentTick);
                 }
                 } catch (eEntity) {}

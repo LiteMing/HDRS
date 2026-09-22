@@ -2247,9 +2247,15 @@ const HUNGRY_EMPTY_QUOTES = [
                 for (let i = 0; i < size; i++) {
                     let p = (typeof players.get === 'function') ? players.get(i) : players[i];
                     if (!p) continue;
-                    let dx = Number(p.x) - Number(entity.x);
-                    let dy = Number(p.y) - Number(entity.y);
-                    let dz = Number(p.z) - Number(entity.z);
+                    let px = p.getX ? (p.getX() * 1.0) : (parseFloat(p.x) || 0.0);
+                    let py = p.getY ? (p.getY() * 1.0) : (parseFloat(p.y) || 0.0);
+                    let pz = p.getZ ? (p.getZ() * 1.0) : (parseFloat(p.z) || 0.0);
+                    let ex = entity.getX ? (entity.getX() * 1.0) : (parseFloat(entity.x) || 0.0);
+                    let ey = entity.getY ? (entity.getY() * 1.0) : (parseFloat(entity.y) || 0.0);
+                    let ez = entity.getZ ? (entity.getZ() * 1.0) : (parseFloat(entity.z) || 0.0);
+                    let dx = px - ex;
+                    let dy = py - ey;
+                    let dz = pz - ez;
                     let dSq = dx * dx + dy * dy + dz * dz;
                     if (dSq <= minDSq) {
                         minDSq = dSq;
@@ -2266,9 +2272,15 @@ const HUNGRY_EMPTY_QUOTES = [
                     for (let i = 0; i < size; i++) {
                         let p = pList.get(i);
                         if (p && p.level === entity.level) {
-                            let dx = Number(p.x) - Number(entity.x);
-                            let dy = Number(p.y) - Number(entity.y);
-                            let dz = Number(p.z) - Number(entity.z);
+                            let px = p.getX ? (p.getX() * 1.0) : (parseFloat(p.x) || 0.0);
+                            let py = p.getY ? (p.getY() * 1.0) : (parseFloat(p.y) || 0.0);
+                            let pz = p.getZ ? (p.getZ() * 1.0) : (parseFloat(p.z) || 0.0);
+                            let ex = entity.getX ? (entity.getX() * 1.0) : (parseFloat(entity.x) || 0.0);
+                            let ey = entity.getY ? (entity.getY() * 1.0) : (parseFloat(entity.y) || 0.0);
+                            let ez = entity.getZ ? (entity.getZ() * 1.0) : (parseFloat(entity.z) || 0.0);
+                            let dx = px - ex;
+                            let dy = py - ey;
+                            let dz = pz - ez;
                             let dSq = dx * dx + dy * dy + dz * dz;
                             if (dSq <= minDSq) {
                                 minDSq = dSq;

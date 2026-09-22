@@ -21,6 +21,7 @@
 (function () {
     const ACTION_SUGGESTIONS = [
         'status',
+        'adventure',
         'cook',
         'meal',
         'sweep',
@@ -32,6 +33,7 @@
 
     const KNOWN_ACTIONS = {
         'status': true,
+        'adventure': true,
         'cook': true,
         'meal': true,
         'sweep': true,
@@ -214,6 +216,29 @@
         var id = reimu.uuid.toString();
 
         switch (action) {
+            case 'adventure':
+                try {
+                    var player = source.getPlayer ? source.getPlayer() : null;
+                    if (!player) {
+                        tell(source, '§c[ReimuDebug] 必须由玩家执行 adventure 命令！');
+                        return 0;
+                    }
+                    if (global.reimuMode) {
+                        var isAdv = global.reimuMode.isAdventureMode(reimu);
+                        if (isAdv && (arg2 === 'stop' || !arg2)) {
+                            global.reimuMode.stopAdventure(reimu, server);
+                            tell(source, '§a[ReimuDebug] 已让博丽灵梦退出外出冒险，返回神社常态！');
+                        } else {
+                            global.reimuMode.startAdventure(reimu, player);
+                            tell(source, '§a[ReimuDebug] 已为玩家强制拉起博丽灵梦外出同行冒险（御空飞行跟随）！');
+                        }
+                    } else {
+                        tell(source, '§c[ReimuDebug] reimuMode 尚未就绪！');
+                    }
+                } catch (eAdv) {
+                    tell(source, '§c[ReimuDebug] adventure 触发异常: ' + eAdv);
+                }
+                break;
             case 'cook':
                 try {
                     if (global.reimuFeed && global.reimuFeed.triggerCooking) {
