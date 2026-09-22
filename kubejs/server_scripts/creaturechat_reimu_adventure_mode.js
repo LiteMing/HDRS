@@ -34,9 +34,10 @@
 
     function getServer() {
         if (currentServer) return currentServer;
-        if (typeof Utils !== "undefined" && Utils.server) return Utils.server;
+        if (typeof Utils !== 'undefined' && Utils.server) return Utils.server;
         return null;
     }
+
     var Component = null;
     try { Component = Java.loadClass('net.minecraft.network.chat.Component'); } catch (ignored) {}
     var UUID = Java.loadClass('java.util.UUID');
@@ -55,7 +56,8 @@
     function isReimu(entity) {
         if (!entity) return false;
         try {
-            return entity.isLiving() && String(entity.type) === REIMU_ENTITY_ID;
+            var typeStr = String(entity.type || '');
+            return entity.isLiving() && (typeStr === REIMU_ENTITY_ID || typeStr.indexOf('shrine_maiden') !== -1 || typeStr.indexOf('reimu') !== -1);
         } catch (ignored) {
             return false;
         }
@@ -439,7 +441,7 @@
     function getEntityByUuid(server, uuidStr) {
         if (!server || !uuidStr) return null;
         try {
-            var u = UUID.fromString(uuidStr);
+            var u = typeof uuidStr === 'string' ? UUID.fromString(uuidStr) : uuidStr;
             for (var lvl of server.getAllLevels()) {
                 var e = lvl.getEntity(u);
                 if (e) return e;
@@ -451,9 +453,23 @@
     function findOnlinePlayer(server, uuidStr) {
         if (!server || !uuidStr) return null;
         try {
-            return server.getPlayerList().getPlayer(UUID.fromString(uuidStr));
+            var u = typeof uuidStr === 'string' ? UUID.fromString(uuidStr) : uuidStr;
+            return server.getPlayerList().getPlayer(u);
         } catch (e) {}
         return null;
+    }
+
+    function getFriendshipLevelSafe(npcId) {
+        try {
+            var ChatDataManager = Java.loadClass('com.owlmaddie.chat.ChatDataManager');
+            if (ChatDataManager && ChatDataManager.getServerInstance()) {
+                var chatData = ChatDataManager.getServerInstance().getOrCreateChatData(npcId);
+                if (chatData) {
+                    return Number(chatData.friendship || 0);
+                }
+            }
+        } catch (e) {}
+        return 0;
     }
 
     // 注册 CreatureChat 互动面板自定义按钮
@@ -482,22 +498,27 @@
                 return '博丽灵梦已加入同行冒险！';
             },
             function (stateJson) {
-                // 只有处于 SHRINE 模式时才显示开始冒险按钮
+                // 仅在博丽灵梦处于 SHRINE 模式时显示
                 try {
-                    var state = JSON.parse(stateJson || '{}');
-                    var tags = state.entityTags || [];
-                    var entityType = state.entityType || '';
-                    if (entityType.indexOf('shrine_maiden') === -1 && entityType.indexOf('reimu') === -1) return 'false';
-                    return JSON.stringify(tags.indexOf(ADVENTURE_TAG) < 0);
+                    var data = JSON.parse(stateJson || '{}');
+                    var entity = getEntityByUuid(getServer(), data.npcId);
+                    if (entity) {
+                        if (!isReimu(entity)) return 'false';
+                        return JSON.stringify(readStoredMode(entity) !== ADVENTURE_MODE);
+                    }
+                    return 'true';
                 } catch (e) {
-                    return 'false';
+                    return 'true';
                 }
             },
             function (stateJson) {
-                // 门禁：Friendship >= 2
+                // 好感度门禁：Friendship >= 2
                 try {
-                    var state = JSON.parse(stateJson || '{}');
-                    return JSON.stringify((state.friendship || 0) >= 2);
+                    var data = JSON.parse(stateJson || '{}');
+                    var friendship = 0;
+                    if (typeof data.friendship === 'number') friendship = data.friendship;
+                    else if (data.npcId) friendship = getFriendshipLevelSafe(data.npcId);
+                    return JSON.stringify(friendship >= 2);
                 } catch (e) {
                     return 'false';
                 }
@@ -529,13 +550,15 @@
                 return '已结束冒险同行，博丽灵梦已返回神社常态。';
             },
             function (stateJson) {
-                // 只有处于 ADVENTURE 模式时才显示结束冒险按钮
+                // 仅在处于 ADVENTURE 模式时显示
                 try {
-                    var state = JSON.parse(stateJson || '{}');
-                    var tags = state.entityTags || [];
-                    var entityType = state.entityType || '';
-                    if (entityType.indexOf('shrine_maiden') === -1 && entityType.indexOf('reimu') === -1) return 'false';
-                    return JSON.stringify(tags.indexOf(ADVENTURE_TAG) >= 0);
+                    var data = JSON.parse(stateJson || '{}');
+                    var entity = getEntityByUuid(getServer(), data.npcId);
+                    if (entity) {
+                        if (!isReimu(entity)) return 'false';
+                        return JSON.stringify(readStoredMode(entity) === ADVENTURE_MODE);
+                    }
+                    return 'false';
                 } catch (e) {
                     return 'false';
                 }

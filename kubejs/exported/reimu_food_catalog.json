@@ -1,7 +1,7 @@
 {
 	"schemaVersion": "2.0",
 	"classification": "single_meal_role",
-	"generatedAt": "2026-09-22T15:36:13.554Z",
+	"generatedAt": "2026-09-22T15:39:41.045Z",
 	"totalFoods": "0.0",
 	"tagRoot": "hcdrs:food/",
 	"categories": {
