@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Reimu True 3D Companion Flight & Adventure State Machine
+ * Reimu 3D Companion Flight & Adventure Navigation System
  *
- * - Shrine mode: Walks on ground, handles cleaning, cooking, meals, tea, sleeping.
- * - Adventure mode: Pure 3D aerial flight with smooth physics steering, floating beside
- *   the player, dynamic cruising speed, floating breath bobbing, and zero ground-stuck issues.
+ * - Shrine mode: Walks on ground, manages shrines, cooking, meals, tea, sleeping.
+ * - Adventure mode: Explicitly opted in via interaction panel button ('一同外出冒险').
+ *   Activates full 3D aerial flight: combines FlyingMoveControl, FlyingPathNavigation,
+ *   and 3D physical steering to float and fly gracefully alongside the player.
  */
 (function () {
     var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
@@ -121,37 +122,14 @@
                 companionId: '',
                 noPlayerSince: -1,
                 nextReturnAttempt: -1,
-                movementLocked: false,
                 followKnown: false,
                 followBeneficiaryId: '',
-                followDelegatorId: ''
+                followDelegatorId: '',
+                lastNavTick: 0
             };
             stateByReimu[id] = state;
         }
         return state;
-    }
-
-    function setAdventureMovementLock(entity, state, locked) {
-        if (!entity || !entity.goalSelector || !state) return;
-        if (state.movementLocked === !!locked) return;
-        try {
-            var GoalFlag = Java.loadClass('net.minecraft.world.entity.ai.goal.Goal$Flag');
-            var selector = entity.goalSelector;
-            if (locked) {
-                if (typeof selector.disableControlFlag === 'function') selector.disableControlFlag(GoalFlag.MOVE);
-                else if (typeof selector.disableControl === 'function') selector.disableControl(GoalFlag.MOVE);
-                else if (typeof selector.m_25355_ === 'function') selector.m_25355_(GoalFlag.MOVE);
-                else return;
-            } else {
-                if (typeof selector.enableControlFlag === 'function') selector.enableControlFlag(GoalFlag.MOVE);
-                else if (typeof selector.enableControl === 'function') selector.enableControl(GoalFlag.MOVE);
-                else if (typeof selector.m_25374_ === 'function') selector.m_25374_(GoalFlag.MOVE);
-                else return;
-            }
-            state.movementLocked = !!locked;
-        } catch (error) {
-            warn('MOVE control switch failed for ' + entityId(entity) + ': ' + error);
-        }
     }
 
     function stopCreatureChatNavigation(id) {
@@ -328,25 +306,39 @@
         }
     }
 
+    function lookAtPlayer(entity, player) {
+        try {
+            var Anchor = Java.loadClass('net.minecraft.commands.arguments.EntityAnchorArgument$Anchor');
+            if (typeof entity.lookAt === 'function') {
+                entity.lookAt(Anchor.EYES, player.position().add(0, 1.2, 0));
+                return;
+            }
+        } catch (ignored) {}
+        try {
+            var toPlayerDx = Number(player.x) - Number(entity.x);
+            var toPlayerDz = Number(player.z) - Number(entity.z);
+            var lookYaw = -Math.atan2(toPlayerDx, toPlayerDz) * (180.0 / Math.PI);
+            entity.setYRot(lookYaw);
+            entity.setYHeadRot(lookYaw);
+            entity.setYBodyRot(lookYaw);
+        } catch (ignored2) {}
+    }
+
     /**
-     * True 3D Companion Flight Steering Engine
-     * Runs smoothly every tick with vector physics interpolation & hovering breath bobbing.
+     * True 3D Companion Flight Follow Engine
+     * Positions Reimu hovering ~1.7 blocks above player at rear-flank (yaw + 135 deg).
+     * Applies FlyingMoveControl + 3D momentum propulsion smoothly.
      */
-    function tickFlightCompanion(entity, player, state, tickCount) {
+    function tickFlightCompanion(entity, player, state, currentTick) {
         if (hasCombatTarget(entity)) {
-            setAdventureMovementLock(entity, state, false);
             enableFlight(entity);
             return;
         }
-        setAdventureMovementLock(entity, state, true);
         enableFlight(entity);
-
-        // Stop vanilla ground pathfinding so it does not pull Reimu downwards
-        try { if (entity.navigation && !entity.navigation.isDone()) entity.navigation.stop(); } catch (ignored) {}
 
         var distSq = playerDistanceSq(player, entity);
 
-        // 1. Extreme distance catch-up (e.g. elytra or warp)
+        // 1. Teleport catch-up for extreme distances (e.g. elytra or warp)
         if (distSq > TELEPORT_CATCHUP_DISTANCE_SQ) {
             var catchX = Number(player.x) + 1.8;
             var catchY = Number(player.y) + 1.8;
@@ -359,7 +351,7 @@
             return;
         }
 
-        // 2. Compute 3D target point in the air (rear flank: yaw + 135 deg, +1.7 blocks up)
+        // 2. Calculate 3D target point hovering at player's rear-flank
         var pYaw = Number(player.yRot || 0);
         var offsetAngleRad = (pYaw + 135.0) * Math.PI / 180.0;
         var orbitDist = 2.4;
@@ -376,47 +368,55 @@
         var dz = targetZ - curZ;
         var dist3D = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-        // 3. Vector velocity steering with momentum smoothing
+        // 3. MoveControl & Flying Navigation feeding
+        var speedModifier = dist3D > 10.0 ? 1.5 : (dist3D > 5.0 ? 1.25 : 1.0);
+        try {
+            if (entity.moveControl && typeof entity.moveControl.setWantedPosition === 'function') {
+                entity.moveControl.setWantedPosition(targetX, targetY, targetZ, speedModifier);
+            }
+        } catch (eMove) {}
+
+        if (currentTick - (state.lastNavTick || 0) >= 5) {
+            state.lastNavTick = currentTick;
+            try {
+                if (dist3D > 2.5 && entity.navigation) {
+                    entity.navigation.moveTo(targetX, targetY, targetZ, speedModifier);
+                } else if (entity.navigation) {
+                    entity.navigation.stop();
+                }
+            } catch (eNav) {}
+        }
+
+        // 4. 3D physical steering momentum to ensure zero ground friction / zero getting stuck
         var curMotion = entity.getDeltaMovement ? entity.getDeltaMovement() : { x: 0, y: 0, z: 0 };
         var curVx = Number(curMotion.x || 0);
         var curVy = Number(curMotion.y || 0);
         var curVz = Number(curMotion.z || 0);
 
         var nextVx, nextVy, nextVz;
-
-        if (dist3D > 0.45) {
-            // Desired speed proportional to distance (cruising ~0.35 to sprint ~0.85)
-            var targetSpeed = Math.min(0.9, Math.max(0.25, dist3D * 0.18));
-            if (dist3D > 12.0) targetSpeed = 0.95;
-
+        if (dist3D > 0.5) {
+            var targetSpeed = Math.min(0.75, Math.max(0.20, dist3D * 0.15));
             var desiredVx = (dx / dist3D) * targetSpeed;
             var desiredVy = (dy / dist3D) * targetSpeed;
             var desiredVz = (dz / dist3D) * targetSpeed;
 
-            // Lerp velocity: 70% current momentum + 30% steering force
-            nextVx = curVx * 0.70 + desiredVx * 0.30;
-            nextVy = curVy * 0.70 + desiredVy * 0.30;
-            nextVz = curVz * 0.70 + desiredVz * 0.30;
+            // 65% momentum + 35% steering force
+            nextVx = curVx * 0.65 + desiredVx * 0.35;
+            nextVy = curVy * 0.65 + desiredVy * 0.35;
+            nextVz = curVz * 0.65 + desiredVz * 0.35;
 
-            // Face towards the flight direction
+            // Face movement direction
             var moveYaw = -Math.atan2(nextVx, nextVz) * (180.0 / Math.PI);
             entity.setYRot(moveYaw);
             entity.setYHeadRot(moveYaw);
             entity.setYBodyRot(moveYaw);
         } else {
-            // Hovering idle: apply gentle sinusoidal breath bobbing
-            var bobbingVy = Math.sin(tickCount * 0.15) * 0.025;
-            nextVx = curVx * 0.60;
-            nextVy = curVy * 0.60 + bobbingVy;
-            nextVz = curVz * 0.60;
-
-            // Face towards the player when hovering nearby
-            var toPlayerDx = Number(player.x) - curX;
-            var toPlayerDz = Number(player.z) - curZ;
-            var lookYaw = -Math.atan2(toPlayerDx, toPlayerDz) * (180.0 / Math.PI);
-            entity.setYRot(lookYaw);
-            entity.setYHeadRot(lookYaw);
-            entity.setYBodyRot(lookYaw);
+            // Hovering idle: breathing bobbing
+            var bobbingVy = Math.sin(currentTick * 0.15) * 0.025;
+            nextVx = curVx * 0.50;
+            nextVy = curVy * 0.50 + bobbingVy;
+            nextVz = curVz * 0.50;
+            lookAtPlayer(entity, player);
         }
 
         try {
@@ -428,9 +428,7 @@
                 }
                 entity.hasImpulse = true;
             }
-        } catch (eMotion) {
-            warn('apply 3D flight motion failed: ' + eMotion);
-        }
+        } catch (eMotion) {}
     }
 
     function teleportHome(entity, home, server) {
@@ -514,7 +512,6 @@
     function returnToShrine(entity, home, server, state, currentTick) {
         if (state.nextReturnAttempt > currentTick) return;
         state.nextReturnAttempt = currentTick + RETURN_RETRY_TICKS;
-        setAdventureMovementLock(entity, state, false);
         disableFlight(entity);
         clearShrineActivities(entity);
         try { if (entity.setTarget) entity.setTarget(null); } catch (ignored) {}
@@ -535,7 +532,6 @@
     }
 
     function leaveAdventure(entity, state, server) {
-        setAdventureMovementLock(entity, state, false);
         disableFlight(entity);
         writeStoredMode(entity, SHRINE_MODE);
         var id = entityId(entity);
@@ -551,8 +547,9 @@
         if (!server || !uuidStr) return null;
         try {
             var u = typeof uuidStr === 'string' ? UUID.fromString(uuidStr) : uuidStr;
-            for (var lvl of server.getAllLevels()) {
-                var e = lvl.getEntity(u);
+            var levels = server.getAllLevels();
+            for (var level of levels) {
+                var e = level.getEntity(u);
                 if (e) return e;
             }
         } catch (e) {}
@@ -686,17 +683,21 @@
         if (!server) return;
         var currentTick = Number(server.getTickCount ? server.getTickCount() : server.tickCount);
 
-        for (var level of server.getAllLevels()) {
-            var entities;
-            try { entities = level.getEntities(); } catch (ignored) { continue; }
-            for (var entity of entities) {
+        var entities = null;
+        try {
+            entities = server.getEntities ? server.getEntities() : null;
+        } catch (ignored) {}
+
+        if (entities) {
+            var size = listSize(entities);
+            for (var i = 0; i < size; i++) {
+                var entity = listGet(entities, i);
                 if (!isReimu(entity)) continue;
                 var mode = readStoredMode(entity);
                 var state = ensureState(entity);
 
-                // 若未通过按钮显式开启冒险，则严格保持 SHRINE 模式并关闭飞行
                 if (mode !== ADVENTURE_MODE) {
-                    if (state.active || state.movementLocked) {
+                    if (state.active) {
                         leaveAdventure(entity, state, server);
                     }
                     continue;
@@ -710,17 +711,14 @@
                     var nextCompanionId = entityId(player);
                     state.companionId = nextCompanionId;
                     state.noPlayerSince = -1;
-                    // 每一 tick 进行高频三维物理飞行平滑伴飞插值
                     tickFlightCompanion(entity, player, state, currentTick);
                     continue;
                 }
 
-                // 附近暂无活跃玩家：悬浮等待并计时
+                // 附近暂无活跃玩家：悬浮等待
                 if (hasCombatTarget(entity)) {
-                    setAdventureMovementLock(entity, state, false);
                     enableFlight(entity);
                 } else {
-                    setAdventureMovementLock(entity, state, true);
                     enableFlight(entity);
                     try {
                         if (typeof entity.setDeltaMovement === 'function') {
@@ -780,7 +778,6 @@
                 return {
                     mode: mode,
                     companionId: state.companionId || '',
-                    movementLocked: !!state.movementLocked,
                     noPlayerReturnTicks: remaining,
                     isFlying: typeof entity.isFlying === 'function' ? entity.isFlying() : false,
                     home: readHome(entity)
@@ -789,7 +786,6 @@
             reset: function (entity) {
                 var id = entityId(entity);
                 var state = ensureState(entity);
-                setAdventureMovementLock(entity, state, false);
                 disableFlight(entity);
                 delete stateByReimu[id];
                 writeStoredMode(entity, SHRINE_MODE);
@@ -798,5 +794,5 @@
         };
     }
 
-    log('loaded; True 3D Companion Flight Steering registered');
+    log('loaded; True 3D Companion Flight Navigation registered');
 })();
