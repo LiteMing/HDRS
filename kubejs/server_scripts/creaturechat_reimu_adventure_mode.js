@@ -233,10 +233,30 @@
         return true;
     }
 
+    function safeCoord(entity, axis) {
+        if (!entity) return 0.0;
+        try {
+            if (axis === 'x') return entity.getX ? (entity.getX() * 1.0) : (parseFloat(entity.x) || 0.0);
+            if (axis === 'y') return entity.getY ? (entity.getY() * 1.0) : (parseFloat(entity.y) || 0.0);
+            if (axis === 'z') return entity.getZ ? (entity.getZ() * 1.0) : (parseFloat(entity.z) || 0.0);
+        } catch (ignored) {}
+        return 0.0;
+    }
+
+    function safeYaw(entity) {
+        if (!entity) return 0.0;
+        try {
+            var y = entity.getYRot ? entity.getYRot() : entity.yRot;
+            var num = parseFloat(y);
+            return (isFinite(num) && !isNaN(num)) ? num : 0.0;
+        } catch (ignored) {}
+        return 0.0;
+    }
+
     function playerDistanceSq(player, entity) {
-        var dx = Number(player.x) - Number(entity.x);
-        var dy = Number(player.y) - Number(entity.y);
-        var dz = Number(player.z) - Number(entity.z);
+        var dx = safeCoord(player, 'x') - safeCoord(entity, 'x');
+        var dy = safeCoord(player, 'y') - safeCoord(entity, 'y');
+        var dz = safeCoord(player, 'z') - safeCoord(entity, 'z');
         return dx * dx + dy * dy + dz * dz;
     }
 
@@ -315,12 +335,16 @@
             }
         } catch (ignored) {}
         try {
-            var toPlayerDx = Number(player.x) - Number(entity.x);
-            var toPlayerDz = Number(player.z) - Number(entity.z);
-            var lookYaw = -Math.atan2(toPlayerDx, toPlayerDz) * (180.0 / Math.PI);
-            entity.setYRot(lookYaw);
-            entity.setYHeadRot(lookYaw);
-            entity.setYBodyRot(lookYaw);
+            var toPlayerDx = safeCoord(player, 'x') - safeCoord(entity, 'x');
+            var toPlayerDz = safeCoord(player, 'z') - safeCoord(entity, 'z');
+            if (Math.abs(toPlayerDx) > 0.001 || Math.abs(toPlayerDz) > 0.001) {
+                var lookYaw = -Math.atan2(toPlayerDx, toPlayerDz) * (180.0 / Math.PI);
+                if (isFinite(lookYaw) && !isNaN(lookYaw)) {
+                    entity.setYRot(lookYaw);
+                    entity.setYHeadRot(lookYaw);
+                    entity.setYBodyRot(lookYaw);
+                }
+            }
         } catch (ignored2) {}
     }
 
@@ -339,10 +363,17 @@
         var distSq = playerDistanceSq(player, entity);
 
         // 1. Teleport catch-up for extreme distances (e.g. elytra or warp)
+        var px = safeCoord(player, 'x');
+        var py = safeCoord(player, 'y');
+        var pz = safeCoord(player, 'z');
+        var curX = safeCoord(entity, 'x');
+        var curY = safeCoord(entity, 'y');
+        var curZ = safeCoord(entity, 'z');
+
         if (distSq > TELEPORT_CATCHUP_DISTANCE_SQ) {
-            var catchX = Number(player.x) + 1.8;
-            var catchY = Number(player.y) + 1.8;
-            var catchZ = Number(player.z) + 1.8;
+            var catchX = px + 1.8;
+            var catchY = py + 1.8;
+            var catchZ = pz + 1.8;
             try {
                 if (typeof entity.teleportTo === 'function') entity.teleportTo(catchX, catchY, catchZ);
                 else entity.setPos(catchX, catchY, catchZ);
@@ -352,16 +383,12 @@
         }
 
         // 2. Calculate 3D target point hovering at player's rear-flank
-        var pYaw = Number(player.yRot || 0);
+        var pYaw = safeYaw(player);
         var offsetAngleRad = (pYaw + 135.0) * Math.PI / 180.0;
         var orbitDist = 2.4;
-        var targetX = Number(player.x) + Math.sin(offsetAngleRad) * orbitDist;
-        var targetY = Number(player.y) + 1.7;
-        var targetZ = Number(player.z) - Math.cos(offsetAngleRad) * orbitDist;
-
-        var curX = Number(entity.x);
-        var curY = Number(entity.y);
-        var curZ = Number(entity.z);
+        var targetX = px + Math.sin(offsetAngleRad) * orbitDist;
+        var targetY = py + 1.7;
+        var targetZ = pz - Math.cos(offsetAngleRad) * orbitDist;
 
         var dx = targetX - curX;
         var dy = targetY - curY;
@@ -681,6 +708,7 @@
     ServerEvents.tick(function (event) {
         var server = event.server;
         if (!server) return;
+        currentServer = server;
         var currentTick = Number(server.getTickCount ? server.getTickCount() : server.tickCount);
 
         var entities = null;
@@ -691,8 +719,9 @@
         if (entities) {
             var size = listSize(entities);
             for (var i = 0; i < size; i++) {
-                var entity = listGet(entities, i);
-                if (!isReimu(entity)) continue;
+                try {
+                    var entity = listGet(entities, i);
+                    if (!isReimu(entity)) continue;
                 var mode = readStoredMode(entity);
                 var state = ensureState(entity);
 
@@ -741,6 +770,7 @@
                 if (currentTick - state.noPlayerSince >= NO_PLAYER_GRACE_TICKS) {
                     returnToShrine(entity, home, server, state, currentTick);
                 }
+                } catch (eEntity) {}
             }
         }
     });
