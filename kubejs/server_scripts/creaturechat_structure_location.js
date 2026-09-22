@@ -1706,6 +1706,28 @@
         });
     }
 
+    if (typeof global !== 'undefined') {
+        global.reimuLocationHelper = {
+            isBedroomFurnitureAt: isBedroomFurnitureAt,
+            refreshBedroomLocation: function(entity) {
+                if (!entity) return null;
+                var id = entityId(entity);
+                var dim = dimensionId(entity.level);
+                var center = diningHomeCenter(entity, dim);
+                // Clear bedroom cache for this region to force re-scan
+                bedroomCache = {};
+                delete bedroomRecordedByNpc[id];
+                try { CreatureChatEvents.removeLocation(id, BEDROOM_LOCATION_NAME); } catch (e) {}
+                ensureReimuBedroomLocation(entity, id, dim, center, DINING_SCAN_RADIUS_WIDE, 'rebind|' + Date.now());
+                try {
+                    var loc = CreatureChatEvents.getLocation(id, BEDROOM_LOCATION_NAME);
+                    if (loc && loc.length >= 3) return { x: loc[0], y: loc[1], z: loc[2] };
+                } catch (e2) {}
+                return null;
+            }
+        };
+    }
+
     log('loaded; structures=' + STRUCTURES.length
         + ', homeTypes=' + Object.keys(HOME_STRUCTURE_BY_TYPE).length
         + ', night=' + NIGHT_START + '..' + DAWN);

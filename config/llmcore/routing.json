@@ -42,7 +42,7 @@
       "outputReserveTokens": 3000
     },
     "CHAT": {
-      "route": "123/qwen3.6-27b"
+      "route": "deepseek/deepseek-v4-flash"
     }
   }
 }

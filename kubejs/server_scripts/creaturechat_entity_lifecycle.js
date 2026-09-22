@@ -1,0 +1,461 @@
+// SPDX-FileCopyrightText: 2026 LiteMing
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// CreatureChat NPC lifecycle bridge.
+//
+// KubeJS 6 exposes death and spawn callbacks, but it does not expose a
+// reliable callback for Entity#discard or for an entity type disappearing
+// during a mod transition.  This observer records a CChat NPC only after its
+// last observed location is in a loaded chunk and the entity is absent from
+// the server's loaded entity set.  Unloaded chunks remain pending.
+
+(function () {
+    var ChatDataManagerClass = null;
+    var InstanceServiceClass = null;
+    var DeadEntityRecordClass = null;
+    try { ChatDataManagerClass = Java.loadClass('com.owlmaddie.chat.ChatDataManager'); } catch (e1) {}
+    try { InstanceServiceClass = Java.loadClass('com.owlmaddie.service.CreatureChatInstanceService'); } catch (e2) {}
+    try { DeadEntityRecordClass = Java.loadClass('com.owlmaddie.chat.DeadEntityRecord'); } catch (e3) {}
+
+    var SCAN_INTERVAL_TICKS = 20;
+    var STARTUP_GRACE_TICKS = 100;
+    var state = {
+        server: null,
+        initialized: false,
+        readyAt: 0,
+        observed: {},
+        pendingUnloaded: {},
+        lastScanTick: -1,
+        recorded: 0,
+        diagnostics: {}
+    };
+
+    function warn(message) {
+        try { console.warn('[CreatureChatLifecycle] ' + message); } catch (ignored) {}
+    }
+
+    function info(message) {
+        try { console.info('[CreatureChatLifecycle] ' + message); } catch (ignored) {}
+    }
+
+    function reset(server) {
+        state.server = server || null;
+        state.initialized = false;
+        state.readyAt = 0;
+        state.observed = {};
+        state.pendingUnloaded = {};
+        state.lastScanTick = -1;
+        state.recorded = 0;
+        state.diagnostics = {};
+    }
+
+    function number(value, fallback) {
+        var n = Number(value);
+        return isFinite(n) ? n : fallback;
+    }
+
+    function text(value) {
+        if (value === null || value === undefined) return '';
+        try { return String(value); } catch (ignored) { return ''; }
+    }
+
+    function entityId(entity) {
+        if (!entity) return '';
+        try {
+            if (entity.uuid !== undefined && entity.uuid !== null) return text(entity.uuid);
+            if (typeof entity.getUUID === 'function') return text(entity.getUUID());
+        } catch (ignored) {}
+        return '';
+    }
+
+    function position(entity) {
+        return {
+            x: number(entity && (entity.x !== undefined ? entity.x : (entity.getX ? entity.getX() : NaN)), 0),
+            y: number(entity && (entity.y !== undefined ? entity.y : (entity.getY ? entity.getY() : NaN)), 0),
+            z: number(entity && (entity.z !== undefined ? entity.z : (entity.getZ ? entity.getZ() : NaN)), 0)
+        };
+    }
+
+    function componentText(entity, methodName, propertyName) {
+        try {
+            var component = methodName && typeof entity[methodName] === 'function'
+                ? entity[methodName]() : entity[propertyName];
+            if (component === null || component === undefined) return '';
+            if (typeof component.getString === 'function') return text(component.getString());
+            return text(component);
+        } catch (ignored) {
+            return '';
+        }
+    }
+
+    function bool(entity, methodName, propertyName) {
+        try {
+            if (methodName && typeof entity[methodName] === 'function') return !!entity[methodName]();
+            return !!(entity && entity[propertyName]);
+        } catch (ignored) {
+            return false;
+        }
+    }
+
+    function dimensionId(level) {
+        if (!level) return '';
+        try {
+            var dimension = level.dimension;
+            if (dimension && typeof dimension.location === 'function') return text(dimension.location());
+            if (dimension && dimension.location !== undefined) return text(dimension.location);
+            var raw = text(dimension);
+            var match = raw.match(/\/\s*([a-z0-9_.-]+:[a-z0-9_.-]+)\s*\]?/i);
+            return match ? match[1] : raw;
+        } catch (ignored) {
+            return '';
+        }
+    }
+
+    function entityType(server, id, data, entity) {
+        // A loaded entity is authoritative.  The persisted binding is the
+        // fallback for a mod-transition case where no entity remains.
+        try {
+            if (entity && typeof entity.getType === 'function') {
+                var registries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries');
+                var key = registries.ENTITY_TYPE.getKey(entity.getType());
+                if (key) return text(key);
+            }
+        } catch (ignored0) {}
+        try {
+            if (InstanceServiceClass && typeof InstanceServiceClass.resolveInstanceEntityType === 'function') {
+                var resolved = InstanceServiceClass.resolveInstanceEntityType(server, id, data);
+                if (resolved && text(resolved).trim()) return text(resolved);
+            }
+        } catch (ignored) {}
+        try {
+            if (entity && entity.type) return text(entity.type);
+        } catch (ignored2) {}
+        return '';
+    }
+
+    function activePersona(data) {
+        if (!data) return false;
+        try {
+            if (typeof data.hasActivePersona === 'function') return !!data.hasActivePersona();
+        } catch (ignored) {}
+        try { return !!(data.characterSheet && text(data.characterSheet).trim()); } catch (ignored2) { return false; }
+    }
+
+    function snapshot(server, id, data, entity) {
+        var level = entity && entity.level;
+        var pos = position(entity);
+        var displayName = componentText(entity, 'getDisplayName', 'displayName');
+        var customNameText = componentText(entity, 'getCustomName', 'customName');
+        return {
+            entityId: id,
+            entityType: entityType(server, id, data, entity),
+            chatDataSnapshot: data,
+            displayNameText: displayName,
+            customNameText: customNameText,
+            customName: customNameText,
+            customNameVisible: bool(entity, 'isCustomNameVisible', 'customNameVisible'),
+            persistent: bool(entity, 'isPersistenceRequired', 'persistent'),
+            silent: bool(entity, 'isSilent', 'silent'),
+            aiDisabled: bool(entity, 'isNoAi', 'noAi'),
+            invulnerable: bool(entity, 'isInvulnerable', 'invulnerable'),
+            glowing: bool(entity, 'hasGlowingTag', 'glowing'),
+            canPickUpLoot: bool(entity, 'canPickUpLoot', 'canPickUpLoot'),
+            deathDimension: dimensionId(level),
+            deathX: pos.x,
+            deathY: pos.y,
+            deathZ: pos.z,
+            deathTimeMs: Date.now(),
+            killerName: ''
+        };
+    }
+
+    function mapValue(map, key) {
+        try { return map && typeof map.get === 'function' ? map.get(key) : (map ? map[key] : null); }
+        catch (ignored) { return null; }
+    }
+
+    function mapContains(map, key) {
+        try {
+            if (map && typeof map.containsKey === 'function') return !!map.containsKey(key);
+            return !!(map && map[key] !== undefined);
+        } catch (ignored) { return false; }
+    }
+
+    function forEachCollection(collection, callback) {
+        if (!collection || typeof callback !== 'function') return;
+        try {
+            if (typeof collection.size === 'function' && typeof collection.get === 'function') {
+                for (var i = 0; i < collection.size(); i++) callback(collection.get(i));
+                return;
+            }
+        } catch (ignored) {}
+        try {
+            if (typeof collection.iterator === 'function') {
+                var iterator = collection.iterator();
+                while (iterator.hasNext()) callback(iterator.next());
+                return;
+            }
+        } catch (ignored2) {}
+        try {
+            for (var value of collection) callback(value);
+        } catch (ignored3) {}
+    }
+
+    function activeDataEntries(manager) {
+        var entries = [];
+        var map = manager && manager.entityChatDataMap;
+        if (!map) return entries;
+        try {
+            forEachCollection(map.entrySet(), function (entry) {
+                var id = text(entry && (entry.getKey ? entry.getKey() : entry.key));
+                var data = entry && (entry.getValue ? entry.getValue() : entry.value);
+                if (id && activePersona(data)) entries.push({ id: id, data: data });
+            });
+            return entries;
+        } catch (ignored) {}
+        return entries;
+    }
+
+    function loadedEntities(server, manager) {
+        var result = {};
+        if (!server) return result;
+        try {
+            forEachCollection(server.getAllLevels(), function (level) {
+                var entities = null;
+                try { entities = level.getAllEntities ? level.getAllEntities() : level.getEntities(); } catch (ignored) { return; }
+                forEachCollection(entities, function (entity) {
+                    var id = entityId(entity);
+                    if (!id || !mapContains(manager.entityChatDataMap, id)) return;
+                    try { if (entity.isRemoved && entity.isRemoved()) return; } catch (ignored2) {}
+                    var data = mapValue(manager.entityChatDataMap, id);
+                    if (!activePersona(data)) return;
+                    result[id] = snapshot(server, id, data, entity);
+                    try {
+                        if (InstanceServiceClass && InstanceServiceClass.captureLastKnownLocation) {
+                            InstanceServiceClass.captureLastKnownLocation(entity);
+                        }
+                    } catch (ignored3) {}
+                });
+            });
+        } catch (error) {
+            warn('entity scan failed: ' + error);
+        }
+        return result;
+    }
+
+    function locationFromService(id) {
+        try {
+            if (InstanceServiceClass && InstanceServiceClass.lastKnownLocation) {
+                var location = InstanceServiceClass.lastKnownLocation(id);
+                if (location && location.isValid && location.isValid()) return location;
+            }
+        } catch (ignored) {}
+        return null;
+    }
+
+    function locationDimension(location) {
+        try { return text(location.getDimension ? location.getDimension() : location.dimension); } catch (ignored) { return ''; }
+    }
+
+    function chunkLoaded(level, x, z) {
+        try {
+            var source = level && level.getChunkSource ? level.getChunkSource() : null;
+            if (source && typeof source.hasChunk === 'function') {
+                return !!source.hasChunk(Math.floor(x) >> 4, Math.floor(z) >> 4);
+            }
+        } catch (ignored) {}
+        return false;
+    }
+
+    function locationIsLoaded(server, location) {
+        if (!server || !location) return false;
+        var dimension = locationDimension(location);
+        var x = number(location.getX ? location.getX() : location.x, NaN);
+        var z = number(location.getZ ? location.getZ() : location.z, NaN);
+        if (!dimension || !isFinite(x) || !isFinite(z)) return false;
+        var loaded = false;
+        try {
+            forEachCollection(server.getAllLevels(), function (level) {
+                if (loaded || dimensionId(level) !== dimension) return;
+                loaded = chunkLoaded(level, x, z);
+            });
+        } catch (ignored) {}
+        return loaded;
+    }
+
+    function fallbackSnapshot(server, id, data, previous) {
+        if (previous) return previous;
+        var location = locationFromService(id);
+        if (!location) return { entityId: id, chatDataSnapshot: data, entityType: entityType(server, id, data, null) };
+        return {
+            entityId: id,
+            entityType: entityType(server, id, data, null),
+            chatDataSnapshot: data,
+            displayNameText: text(location.getDisplayNameText ? location.getDisplayNameText() : ''),
+            customNameText: '',
+            customName: '',
+            customNameVisible: false,
+            persistent: true,
+            silent: false,
+            aiDisabled: false,
+            invulnerable: false,
+            glowing: false,
+            canPickUpLoot: false,
+            deathDimension: locationDimension(location),
+            deathX: number(location.getX ? location.getX() : location.x, 0),
+            deathY: number(location.getY ? location.getY() : location.y, 0),
+            deathZ: number(location.getZ ? location.getZ() : location.z, 0),
+            deathTimeMs: Date.now(),
+            killerName: ''
+        };
+    }
+
+    function alreadyDead(manager, id) {
+        return !!(manager && manager.deadBondedEntities && mapContains(manager.deadBondedEntities, id));
+    }
+
+    function toDeadRecord(server, snapshotValue) {
+        if (!DeadEntityRecordClass || !snapshotValue || !snapshotValue.entityId || !snapshotValue.entityType) return null;
+        var record = new DeadEntityRecordClass();
+        record.entityId = snapshotValue.entityId;
+        record.entityType = snapshotValue.entityType;
+        record.chatDataSnapshot = snapshotValue.chatDataSnapshot || null;
+        record.safePropertiesCaptured = true;
+        record.displayNameText = snapshotValue.displayNameText || '';
+        record.customNameText = snapshotValue.customNameText || '';
+        record.customName = snapshotValue.customName || '';
+        record.customNameVisible = !!snapshotValue.customNameVisible;
+        record.persistent = !!snapshotValue.persistent;
+        record.silent = !!snapshotValue.silent;
+        record.aiDisabled = !!snapshotValue.aiDisabled;
+        record.invulnerable = !!snapshotValue.invulnerable;
+        record.glowing = !!snapshotValue.glowing;
+        record.canPickUpLoot = !!snapshotValue.canPickUpLoot;
+        record.deathTimeMs = number(snapshotValue.deathTimeMs, Date.now());
+        record.deathDimension = snapshotValue.deathDimension || '';
+        record.deathX = number(snapshotValue.deathX, 0);
+        record.deathY = number(snapshotValue.deathY, 0);
+        record.deathZ = number(snapshotValue.deathZ, 0);
+        record.killerName = snapshotValue.killerName || '';
+        return record;
+    }
+
+    function recordMissing(server, manager, id, data, previous) {
+        if (alreadyDead(manager, id)) return true;
+        var snapshotValue = fallbackSnapshot(server, id, data, previous);
+        if (!snapshotValue.entityType) {
+            if (state.diagnostics[id] !== 'type_unavailable') {
+                state.diagnostics[id] = 'type_unavailable';
+                warn('cannot record missing NPC ' + id + ': entity type is unavailable; keeping it pending');
+            }
+            return false;
+        }
+        var record = toDeadRecord(server, snapshotValue);
+        if (!record) return false;
+        try {
+            if (!manager.recordConfirmedDeath(server, record)) {
+                state.diagnostics[id] = 'persist_failed';
+                warn('recordConfirmedDeath rejected missing NPC ' + id + '; keeping it pending');
+                return false;
+            }
+            try { if (manager.saveDeadBondedEntities) manager.saveDeadBondedEntities(server); } catch (saveError) {
+                warn('dead_bonded save retry failed for ' + id + ': ' + saveError);
+            }
+            state.recorded++;
+            state.diagnostics[id] = 'recorded';
+            delete state.pendingUnloaded[id];
+            delete state.observed[id];
+            info('recorded missing/discarded NPC ' + id + ' as revivable type=' + snapshotValue.entityType);
+            return true;
+        } catch (error) {
+            warn('recording missing NPC ' + id + ' failed; keeping it pending: ' + error);
+            return false;
+        }
+    }
+
+    function scan(server) {
+        if (!server || !ChatDataManagerClass) return;
+        var tick = number(server.getTickCount ? server.getTickCount() : server.tickCount, 0);
+        if (state.server !== server) reset(server);
+        if (state.lastScanTick >= 0 && tick - state.lastScanTick < SCAN_INTERVAL_TICKS) return;
+        state.lastScanTick = tick;
+
+        var manager = null;
+        try { manager = ChatDataManagerClass.getServerInstance(); } catch (error) {
+            warn('ChatDataManager unavailable: ' + error);
+            return;
+        }
+        if (!manager || !manager.entityChatDataMap) return;
+
+        var current = loadedEntities(server, manager);
+        var entries = activeDataEntries(manager);
+        for (var i = 0; i < entries.length; i++) {
+            var entry = entries[i];
+            if (current[entry.id]) {
+                state.observed[entry.id] = current[entry.id];
+                delete state.pendingUnloaded[entry.id];
+                if (state.diagnostics[entry.id] === 'pending_unloaded') delete state.diagnostics[entry.id];
+            } else if (!state.observed[entry.id]) {
+                state.observed[entry.id] = fallbackSnapshot(server, entry.id, entry.data, null);
+            }
+        }
+
+        if (!state.initialized) {
+            state.initialized = true;
+            state.readyAt = tick + STARTUP_GRACE_TICKS;
+            return;
+        }
+        if (tick < state.readyAt) return;
+
+        var ids = Object.keys(state.observed);
+        for (var j = 0; j < ids.length; j++) {
+            var id = ids[j];
+            if (current[id]) continue;
+            var data = mapValue(manager.entityChatDataMap, id);
+            if (!activePersona(data) || alreadyDead(manager, id)) {
+                delete state.observed[id];
+                delete state.pendingUnloaded[id];
+                continue;
+            }
+            var previous = state.observed[id];
+            var location = locationFromService(id);
+            if (!location && previous && previous.deathDimension) {
+                location = { getDimension: function () { return previous.deathDimension; },
+                    getX: function () { return previous.deathX; },
+                    getY: function () { return previous.deathY; },
+                    getZ: function () { return previous.deathZ; } };
+            }
+            if (!locationIsLoaded(server, location)) {
+                state.pendingUnloaded[id] = true;
+                state.diagnostics[id] = 'pending_unloaded';
+                continue;
+            }
+            recordMissing(server, manager, id, data, previous);
+        }
+    }
+
+    if (typeof ServerEvents !== 'undefined') {
+        if (typeof ServerEvents.loaded === 'function') ServerEvents.loaded(function (event) { reset(event.server); });
+        if (typeof ServerEvents.unloaded === 'function') ServerEvents.unloaded(function () { reset(null); });
+        if (typeof ServerEvents.tick === 'function') ServerEvents.tick(function (event) { scan(event.server); });
+    }
+
+    if (typeof global !== 'undefined') {
+        global.cchatEntityLifecycle = {
+            reset: reset,
+            scan: scan,
+            state: state,
+            status: function () {
+                return {
+                    initialized: state.initialized,
+                    readyAt: state.readyAt,
+                    observed: Object.keys(state.observed),
+                    pendingUnloaded: Object.keys(state.pendingUnloaded),
+                    diagnostics: state.diagnostics,
+                    recorded: state.recorded
+                };
+            },
+            buildDeadRecord: toDeadRecord,
+            locationIsLoaded: locationIsLoaded
+        };
+    }
+})();

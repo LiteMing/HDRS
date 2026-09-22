@@ -123,3 +123,13 @@ test('FTB Quests 是可选的显示桥接，本地 FSM 仍有超时和失败回�
     assert.match(source, /deliveryDeadline/);
     assert.match(source, /navigation start failed/);
 });
+
+test('失败反应看到的是已收口的 task，而不是仍占用 NPC 的旧 owner', () => {
+    const failBlock = source.match(/function fail\(entity, state, reasonCode\)[\s\S]*?\n    \}/);
+    assert.ok(failBlock, '必须存在统一失败出口');
+    const block = failBlock[0];
+    assert.ok(block.indexOf('clearTask(entity, state)') < block.indexOf("emitTaskEvent(entity, state, 'FAILED'"),
+        '失败事件请求自然反应前必须先清理活动 task');
+    assert.match(block, /terminal: true/);
+    assert.match(source, /if \(!options \|\| !options\.terminal\) writeTask\(entity, state\);/);
+});

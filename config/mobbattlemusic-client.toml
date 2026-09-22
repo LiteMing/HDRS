@@ -107,5 +107,5 @@ idleResumeDelay = 15
 	#Play server CUE (synchronized) music. Disabling only silences the CUE audio on this client; the server's authoritative marker/Boss timeline is unaffected
 	acceptServerCues = true
 	#ESC player lock: while enabled, opening/closing the ESC screen or losing window focus never pauses or mutes the music - the current playback state is held (no state switch, no gap). Manual play/pause in the player still works.
-	escPauseLock = false
+	escPauseLock = true
 

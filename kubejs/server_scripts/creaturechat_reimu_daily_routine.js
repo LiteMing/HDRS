@@ -133,17 +133,38 @@
         } catch (e) {}
     }
 
-    function notifyActivity(entity, summary, eventKey) {
+    function notifyActivity(entity, summary, eventKey, payload) {
         try {
             if (typeof global !== 'undefined' && global.reimuActivity
                     && typeof global.reimuActivity.record === 'function') {
-                global.reimuActivity.record(entity, summary, eventKey, 180000);
+                global.reimuActivity.record(entity, summary, eventKey, 180000, payload || null);
             }
         } catch (error) {
             if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {
                 global.cchatLog.error('REIMU_DAILY_REACTION', '活动反应提交异常 event=' + eventKey, error);
             }
         }
+    }
+
+    function notifyRoutineRecovery(entity, phase, failureCode, expected, details) {
+        try { restoreRoutineMovementControl(entity); } catch (ignored) {}
+        notifyActivity(entity,
+            '日常动作未能继续：' + String(failureCode || 'ROUTINE_STATE_FAILED')
+                + '。旧状态已清理，后续动作交由当前对话回合选择。',
+            'routine-recovery-' + String(failureCode || 'failed') + '-' + Date.now(), {
+                domain: 'reimu_daily_routine',
+                status: 'RECOVERABLE_FAILURE',
+                previousStage: phase || 'unknown',
+                failureCode: failureCode || 'ROUTINE_STATE_FAILED',
+                expected: expected || 'routine preconditions remain valid',
+                recovery: {
+                    ownerCleared: true,
+                    stateMachineClosed: true,
+                    actionDecision: 'llm',
+                    semanticRouting: 'structured_facts_only'
+                },
+                details: details || {}
+            });
     }
 
     function playSound(entity, soundId, pitch) {
@@ -204,7 +225,7 @@
             if (entity.block) {
                 var stand = entity.block.createEntity('minecraft:armor_stand');
                 if (stand) {
-                    stand.setPos(entity.x, entity.y - 0.2, entity.z);
+                    stand.setPos(entity.x, entity.y, entity.z);
                     stand.setInvisible(true);
                     // Match the shared seat bridge: a full-size stand raises
                     // a riding NPC about one block too high.
@@ -215,7 +236,8 @@
                     stand.tags.add('cchat_routine_seat');
                     stand.spawn();
                     entity.startRiding(stand, true);
-                    return true;
+                    if (entity.isPassenger && entity.isPassenger()) return true;
+                    try { if (stand.discard) stand.discard(); } catch (discardError) {}
                 }
             }
         } catch (e2) {
@@ -493,8 +515,13 @@
                 if (isOccupied && (state.phase === 'traveling_chore'
                     || state.phase === 'traveling_rest' || state.phase === 'sweeping')) {
                     if (state.phase === 'sweeping') stopYsmPreset(entity);
+                    var interruptedPhase = state.phase;
                     state.phase = 'idle';
                     state.target = null;
+                    notifyRoutineRecovery(entity, interruptedPhase, 'ROUTINE_PREEMPTED',
+                        'the daily routine remains the current owner', {
+                            replacementOwner: 'external_action_or_navigation'
+                        });
                     // The new owner may already have a path; neither refresh
                     // our old destination nor stop the shared navigation here.
                     continue;
@@ -529,7 +556,14 @@
                         state.phase = 'sweeping';
                         state.sweepEndTick = currentTick + 200; // 洒扫 10 秒
                         applyYsmPreset(entity, PRESET_WAVE_GOHEI);
-                        broadcastSay(entity, randomPick(CHORE_BARKS));
+                        var firedChore = false;
+                        try {
+                            if (typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit) {
+                                var res = global.cchatAutomation.emit(entity, 'reimu:daily.chore', 'reimu-chore-' + currentTick, null, null);
+                                firedChore = res && res.isSuccess && res.isSuccess();
+                            }
+                        } catch (eChore) {}
+                        if (!firedChore) broadcastSay(entity, randomPick(CHORE_BARKS));
                         notifyActivity(entity, '灵梦刚刚完成清晨洒扫，挥动御币清理了神社门前。', 'chore-start');
                         playSound(entity, 'minecraft:item.bundle.drop_contents', 1.2);
                         log('Reimu ' + id + ' began morning sweeping chore');
@@ -537,6 +571,10 @@
                         if (entity.navigation) entity.navigation.stop();
                         state.phase = 'idle';
                         state.choreDoneDay = dayKey;
+                        notifyRoutineRecovery(entity, 'traveling_chore', 'CHORE_NAVIGATION_FAILED',
+                            'navigation reaches the donation location before the deadline', {
+                                target: state.target || null
+                            });
                         log('Reimu ' + id + ' abandoned morning sweeping: safe stand-off was not reached');
                     }
                 } else if (state.phase === 'sweeping') {
@@ -556,6 +594,19 @@
                 if (localTime >= REST_START && localTime < REST_END) {
                     if (state.restDoneDay !== dayKey && state.phase === 'idle' && !isOccupied) {
                         var bedroom = getTargetLocation(id, BEDROOM_LOCATION_NAME);
+                        // 校验床铺有效性：若绑定的床方块已不存在（被拆毁），触发重新扫描绑定
+                        if (bedroom && typeof global !== 'undefined' && global.reimuLocationHelper) {
+                            var bx = Math.floor(bedroom.x);
+                            var by = Math.floor(bedroom.y);
+                            var bz = Math.floor(bedroom.z);
+                            if (!global.reimuLocationHelper.isBedroomFurnitureAt(entity.level, bx, by, bz)) {
+                                log('Reimu ' + id + ' bound bed at ' + bx + ',' + by + ',' + bz + ' is missing; re-scanning bedroom...');
+                                bedroom = global.reimuLocationHelper.refreshBedroomLocation(entity);
+                            }
+                        } else if (!bedroom && typeof global !== 'undefined' && global.reimuLocationHelper) {
+                            bedroom = global.reimuLocationHelper.refreshBedroomLocation(entity);
+                        }
+
                         if (bedroom) {
                             state.phase = 'traveling_rest';
                             state.target = bedroom;
@@ -578,14 +629,41 @@
 
                     if (bDistSq <= 6.25) {
                         if (entity.navigation) entity.navigation.stop();
+                        var seated = sitDown(entity);
+                        if (!seated) {
+                            if (entity.tags) {
+                                entity.tags.remove('cchat_waiting');
+                                entity.tags.remove('cchat_reimu_resting');
+                            }
+                            state.phase = 'idle';
+                            state.restDoneDay = dayKey;
+                            stopYsmPreset(entity);
+                            notifyActivity(entity,
+                                '夜间休息状态未能建立：预期坐下，但座位执行失败；旧的休息状态已清理。',
+                                'rest-seat-failed', {
+                                    state: 'traveling_rest',
+                                    failureCode: 'SEAT_MOUNT_FAILED',
+                                    expected: 'resting',
+                                    observed: { passenger: false },
+                                    recovery: { ownerCleared: true, actionDecision: 'llm' }
+                                });
+                            log('Reimu ' + id + ' could not establish a physical seat; rest state rolled back');
+                            continue;
+                        }
                         state.phase = 'resting';
                         if (entity.tags) {
                             entity.tags.add('cchat_waiting'); // 严谨 standstill：锁定原生 AI 闲逛与寻路
                             entity.tags.add('cchat_reimu_resting');
                         }
-                        sitDown(entity);
                         applyYsmPreset(entity, PRESET_DRINK_TEA);
-                        broadcastSay(entity, randomPick(REST_BARKS));
+                        var firedRest = false;
+                        try {
+                            if (typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit) {
+                                var res = global.cchatAutomation.emit(entity, 'reimu:daily.rest', 'reimu-rest-' + currentTick, null, null);
+                                firedRest = res && res.isSuccess && res.isSuccess();
+                            }
+                        } catch (eRest) {}
+                        if (!firedRest) broadcastSay(entity, randomPick(REST_BARKS));
                         notifyActivity(entity, '灵梦刚刚在神社卧室坐下休息，端茶小憩后准备入睡。', 'rest-start');
                         playSound(entity, 'minecraft:entity.generic.drink', 0.9);
                         log('Reimu ' + id + ' settled down for night resting with standstill lock');
@@ -593,6 +671,10 @@
                         if (entity.navigation) entity.navigation.stop();
                         state.phase = 'idle';
                         state.restDoneDay = dayKey;
+                        notifyRoutineRecovery(entity, 'traveling_rest', 'REST_NAVIGATION_FAILED',
+                            'navigation reaches the bedroom before the deadline', {
+                                target: state.target || null
+                            });
                         log('Reimu ' + id + ' abandoned night rest: bedroom was not reached');
                     }
                 } else if (state.phase === 'resting') {
@@ -600,7 +682,25 @@
                     if (!entity.isPassenger() && !isOccupied) {
                         if (!state.lastSitTick || currentTick - state.lastSitTick >= 200) {
                             state.lastSitTick = currentTick;
-                            sitDown(entity);
+                            if (!sitDown(entity)) {
+                                if (entity.tags) {
+                                    entity.tags.remove('cchat_waiting');
+                                    entity.tags.remove('cchat_reimu_resting');
+                                }
+                                stopYsmPreset(entity);
+                                state.phase = 'idle';
+                                state.restDoneDay = dayKey;
+                                notifyActivity(entity,
+                                    '休息中的座位已失效：预期继续坐下，但当前没有可用的乘骑座位；休息状态已退出。',
+                                    'rest-seat-lost', {
+                                        state: 'resting',
+                                        failureCode: 'SEAT_PRECONDITION_LOST',
+                                        expected: 'passenger=true',
+                                        observed: { passenger: false },
+                                        recovery: { ownerCleared: true, actionDecision: 'llm' }
+                                    });
+                                log('Reimu ' + id + ' lost the physical rest seat; rest state exited');
+                            }
                         }
                     }
                     // 若天亮破晓，自然醒来
@@ -613,7 +713,14 @@
                         stopYsmPreset(entity); // 显式清除 0 周期动画
                         state.restDoneDay = dayKey;
                         state.phase = 'idle';
-                        broadcastSay(entity, randomPick(WAKEUP_BARKS));
+                        var firedWake = false;
+                        try {
+                            if (typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit) {
+                                var res = global.cchatAutomation.emit(entity, 'reimu:daily.wake', 'reimu-wake-' + currentTick, null, null);
+                                firedWake = res && res.isSuccess && res.isSuccess();
+                            }
+                        } catch (eWake) {}
+                        if (!firedWake) broadcastSay(entity, randomPick(WAKEUP_BARKS));
                         notifyActivity(entity, '灵梦刚刚在破晓时分醒来，结束夜间休息。', 'wake-up');
                         playSound(entity, 'minecraft:entity.player.breath', 1.0);
                         log('Reimu ' + id + ' woke up at dawn');
@@ -643,7 +750,14 @@
             var now = target.level.dayTime();
             if (!lastInteractBarkTick[id] || Math.abs(now - lastInteractBarkTick[id]) >= 100) {
                 lastInteractBarkTick[id] = now;
-                broadcastSay(target, randomPick(SLEEPY_INTERACT_BARKS));
+                var firedSleepy = false;
+                try {
+                    if (typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit) {
+                        var res = global.cchatAutomation.emit(target, 'reimu:interact.sleepy', 'reimu-sleepy-' + now, event.player ? String(event.player.uuid) : null, null);
+                        firedSleepy = res && res.isSuccess && res.isSuccess();
+                    }
+                } catch (eSleepy) {}
+                if (!firedSleepy) broadcastSay(target, randomPick(SLEEPY_INTERACT_BARKS));
                 notifyActivity(target, '玩家在深夜打扰了正在休息的灵梦，她困倦地回应并拒绝出门。', 'sleepy-interact');
                 playSound(target, 'minecraft:entity.player.breath', 0.8);
             }
@@ -663,7 +777,15 @@
             if (routineState[id]) {
                 routineState[id].phase = 'idle';
             }
-            broadcastSay(victim, randomPick(ANGRY_WAKEUP_BARKS));
+            var firedHurt = false;
+            try {
+                if (typeof global !== 'undefined' && global.cchatAutomation && global.cchatAutomation.emit) {
+                    var attackerId = event.source && event.source.actual ? String(event.source.actual.uuid) : null;
+                    var res = global.cchatAutomation.emit(victim, 'reimu:interact.hurt', 'reimu-hurt-' + Date.now(), attackerId, null);
+                    firedHurt = res && res.isSuccess && res.isSuccess();
+                }
+            } catch (eHurt) {}
+            if (!firedHurt) broadcastSay(victim, randomPick(ANGRY_WAKEUP_BARKS));
             notifyActivity(victim, '灵梦夜间休息时受到攻击，惊醒后明显生气。', 'rest-interrupted');
             playSound(victim, 'minecraft:entity.lightning_bolt.thunder', 0.8);
             log('Reimu ' + id + ' was rudely awakened by damage!');
@@ -751,6 +873,9 @@
                 restoreRoutineMovementControl(entity);
                 state.routineMovementLocked = false;
                 return { success: true, message: '已结束日常动作并释放移动控制，等待妖归原生 AI 调度闲逛。' };
+            },
+            getAllStates: function () {
+                return routineState;
             },
             getStatus: function (entity) {
                 var id = entity.uuid.toString();

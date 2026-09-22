@@ -71,7 +71,7 @@
       "text-embedding-nomic-embed-text-v1.5"
     ]
   },
-  "123": {
+  "群友赞助": {
     "type": "simple",
     "url": "http://59.36.21.231:9092/v1/chat/completions",
     "model": "qwen3.6-27b",

@@ -483,7 +483,7 @@
         return { success: false, detail: detail || text(code || 'INVALID_PROPOSAL') };
     }
 
-    function emitTaskEvent(entity, state, eventCode, details) {
+    function emitTaskEvent(entity, state, eventCode, details, options) {
         if (!entity || !state || !state.taskId || !eventCode) return false;
         var eventKey = details && details.eventKey ? String(details.eventKey) : String(eventCode);
         var key = state.taskId + ':' + eventKey;
@@ -523,7 +523,7 @@
         announcedTaskEvents[key] = Date.now();
         if (!state.emittedEvents) state.emittedEvents = {};
         state.emittedEvents[eventKey] = Date.now();
-        writeTask(entity, state);
+        if (!options || !options.terminal) writeTask(entity, state);
         try {
             if (api.requestNpcReactionFromFixture) {
                 var reaction = api.requestNpcReactionFromFixture(
@@ -1524,9 +1524,13 @@
         if (state) {
             state.stage = 'failed';
             state.failureCode = reasonCode || 'TASK_FAILED';
-            emitTaskEvent(entity, state, 'FAILED', { reasonCode: reasonCode || 'TASK_FAILED' });
+            // Clear the active owner before requesting the natural fallback
+            // turn. The model must see a terminal fact plus the normal action
+            // catalog, never a stale task that still claims the NPC.
+            clearTask(entity, state);
+            emitTaskEvent(entity, state, 'FAILED', { reasonCode: reasonCode || 'TASK_FAILED' }, { terminal: true });
+            return;
         }
-        clearTask(entity, state);
     }
 
     function complete(entity, state, player) {

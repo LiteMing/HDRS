@@ -17,6 +17,7 @@
 ```powershell
 .\kubejs\tests\run_cchat_checks.ps1
 node --test kubejs/tests/creaturechat_rhino_syntax.test.cjs kubejs/tests/reimu_food_roles.test.cjs
+node --test kubejs/tests/creaturechat_entity_lifecycle.test.cjs
 ```
 
 `run_cchat_checks.ps1` 在 Rhino 场景之后还会运行
@@ -53,6 +54,7 @@ GoalSelector、Navigation 是 Java 替身，实际穿过 Rhino 的 Java enum、b
 
 - 空手潜行主手交互仅返回一条完整状态消息，不触发睡眠音效；排除副手、持物、非潜行、其他实体和客户端调用，cancel 的 EventExit 不被捕获。
 - 分类脚本与 LLM 日志脚本顶层加载及报告回调不依赖被禁止的 java.nio 类，目录创建和报告写入均被执行。
+- 生命周期观察器在已加载区块中把缺失的 CChat NPC 写入可复活记录，重复扫描保持幂等；未加载区块只进入 pending，不会误判死亡。该项由 `creaturechat_entity_lifecycle.test.cjs` 覆盖，尚未替代 Forge 世界中的 discard/模组迁移回放。
 
 这些回归只验证所列回调，不表示全部脚本或所有回调通过实机验收。
 

@@ -455,12 +455,44 @@
         return false;
     }
 
+    function clearSeatAttempt(entity) {
+        if (!entity) return;
+        try {
+            if (entity.tags) {
+                if (entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
+                if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
+            }
+            if (entity.navigation) entity.navigation.stop();
+        } catch (e) {}
+    }
+
+    function mountSeat(entity, seat, label) {
+        if (!entity || !seat) return false;
+        try {
+            // KubeJS may expose spawn() as void. The passenger relation after
+            // startRiding is the authoritative success signal.
+            seat.spawn();
+            entity.startRiding(seat, true);
+            if (isEntityRiding(entity)) return true;
+            try { if (seat.discard) seat.discard(); } catch (discardError) {}
+            console.warn('[CreatureChat-Seat] ' + (label || 'seat') + ' mount rejected by entity');
+            return false;
+        } catch (e) {
+            try { if (seat.discard) seat.discard(); } catch (discardError2) {}
+            console.warn('[CreatureChat-Seat] ' + (label || 'seat') + ' mount failed: ' + e);
+            return false;
+        }
+    }
+
     function sitOnGround(entity) {
-        if (!entity || isEntityRiding(entity)) return;
+        if (!entity) return false;
+        if (isEntityRiding(entity)) return true;
         try {
             let seat = entity.block.createEntity('minecraft:armor_stand');
             if (seat) {
-                seat.setPos(entity.x, entity.y - 0.2, entity.z);
+                // Keep the small stand on the supporting block's top surface;
+                // a below-floor stand is rejected by some Forge entity types.
+                seat.setPos(entity.x, entity.y, entity.z);
                 seat.setInvisible(true);
                 // A normal armor stand is ~2 blocks tall; as a vehicle it
                 // lifts the NPC roughly one block above the intended seat.
@@ -469,19 +501,22 @@
                 seat.setNoGravity(true);
                 seat.setInvulnerable(true);
                 seat.tags.add('cchat_seat');
-                seat.spawn();
-                entity.startRiding(seat, true);
-                if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
-                entity.tags.add('cchat_waiting');
+                if (mountSeat(entity, seat, 'ground seat')) {
+                    if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
+                    entity.tags.add('cchat_waiting');
+                    return true;
+                }
             }
         } catch (e) {
             console.warn('[CreatureChat-Seat] sitOnGround 异常: ' + e);
         }
+        clearSeatAttempt(entity);
+        return false;
     }
 
     function actuallySitOn(entity, tx, ty, tz) {
-        if (!entity) return;
-        if (isEntityRiding(entity)) return;
+        if (!entity) return false;
+        if (isEntityRiding(entity)) return true;
         try {
             if (entity.navigation) entity.navigation.stop();
             if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
@@ -498,7 +533,7 @@
                 for (let m of blockClass.getMethods()) {
                     if (m.getName() === 'sitDown' && m.getParameterCount() === 3) {
                         m.invoke(null, level, targetPos, entity);
-                        sat = true;
+                        sat = isEntityRiding(entity);
                         console.info('[CreatureChat-Seat] 成功调用家具 sitDown 原生入座');
                         break;
                     }
@@ -515,14 +550,19 @@
                     seat.setNoGravity(true);
                     seat.setInvulnerable(true);
                     seat.tags.add('cchat_seat');
-                    seat.spawn();
-                    entity.startRiding(seat, true);
-                    console.info('[CreatureChat-Seat] 生成隐形座鞍入座成功');
+                    sat = mountSeat(entity, seat, 'chair fallback');
+                    if (sat) console.info('[CreatureChat-Seat] 生成隐形座鞍入座成功');
                 }
+            }
+            if (sat) {
+                entity.tags.add('cchat_waiting');
+                return true;
             }
         } catch (e) {
             console.warn('[CreatureChat-Seat] actuallySitOn 异常: ' + e);
         }
+        clearSeatAttempt(entity);
+        return false;
     }
 
     // 监听高优先级寻路到达事件：到达后停止并就座
@@ -538,7 +578,9 @@
                 if (!entity) return;
 
                 console.info('[CreatureChat-Seat] NPC ' + npcId + ' 已寻路到位，入座: ' + targetSeat.summary);
-                actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z);
+                if (!actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z)) {
+                    console.warn('[CreatureChat-Seat] 到达座位但物理入座失败，已释放座位状态');
+                }
             } catch (err) {
                 console.warn('[CreatureChat-Seat] onArrival 处理异常: ' + err);
             }
@@ -553,7 +595,10 @@
                     let entity = getEntityByUuid(npcId);
                     if (entity) {
                         if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
-                        sitOnGround(entity);
+                        if (!sitOnGround(entity)) {
+                            clearSeatAttempt(entity);
+                            console.warn('[CreatureChat-Seat] 寻路失败后的就地入座也失败');
+                        }
                     }
                 }
             } catch (err) {}
@@ -572,7 +617,9 @@
         // 如果就在椅子身边 1.2 格内，直接坐下
         if (distSq <= 1.44) {
             console.info('[CreatureChat-Seat] NPC 距目标椅子极近，直接坐下');
-            actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z);
+            if (!actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z)) {
+                clearSeatAttempt(entity);
+            }
             return;
         }
 
@@ -649,13 +696,11 @@
             var candidates = searchSeatCandidates(entity, radius || 8.0);
             if (!candidates || candidates.length === 0) return false;
             var target = candidates[0];
-            actuallySitOn(entity, target.x, target.y, target.z);
-            return isEntityRiding(entity);
+            return actuallySitOn(entity, target.x, target.y, target.z);
         };
         global.creatureChatSeat.sitOnGround = function (entity) {
             if (!entity || isEntityRiding(entity)) return isEntityRiding(entity);
-            sitOnGround(entity);
-            return isEntityRiding(entity);
+            return sitOnGround(entity);
         };
         global.creatureChatSeat.standUp = makeStandUp;
         global.creatureChatSeat.isSitting = isEntityRiding;
@@ -720,8 +765,9 @@
                     return result(true, 'moving to seat', '走向并坐到 ' + targetSeat.summary);
                 } else {
                     console.info('[CreatureChat-Seat] 周围未扫描到可用椅子方块，就地坐下休息');
-                    sitOnGround(entity);
-                    return result(true, 'sat down in place', '在身旁就地坐下休息');
+                    var sat = sitOnGround(entity);
+                    return result(sat, sat ? 'sat down in place' : 'seat mount rejected',
+                        sat ? '在身旁就地坐下休息' : '就地座位未能落地，已恢复自由行动');
                 }
             } catch (err) {
                 console.error('[CreatureChat-Seat] sit_down 回调异常: ' + err);

@@ -67,6 +67,19 @@ test('静态 FSM 检查：creaturechat_reimu_feed_quest.js 进餐状态机与清
 
     // 3. 检查受击与拆桌椅异常时，是否有 stopAndStand 保护
     assert.ok(code.includes("checkDisturbanceDuringMeal"), '必须包含扰动异常检测函数 checkDisturbanceDuringMeal');
+    assert.ok(code.includes('function publishMealRecovery('), '进餐失败必须进入统一结构化恢复入口');
+    assert.ok(code.includes("actionDecision: 'llm'"), '恢复事实必须把后续语义决定交给 LLM');
+    assert.ok(code.includes('currentHandFact(entity)'), '恢复事实必须包含运行时主手观察');
+    assert.ok(code.includes('requestNpcReactionFromFixture'), '恢复事实必须回到正常 NPC reaction 链');
+    assert.doesNotMatch(code, /手持食物已被收起[\s\S]{0,120}mealSpeech\(/,
+        '手持前置条件失效不能被固定对白吞掉');
+});
+
+test('静态 FSM 检查：日常休息只在物理入座成功后进入 resting', () => {
+    const code = fs.readFileSync(routineScriptPath, 'utf8');
+    assert.match(code, /var seated = sitDown\(entity\);/);
+    assert.match(code, /if \(!seated\)[\s\S]*?SEAT_MOUNT_FAILED/);
+    assert.match(code, /state\.phase = 'resting';[\s\S]*?entity\.tags\.add\('cchat_reimu_resting'\)/);
 });
 
 test('沙箱时钟推进仿真测试：全天 24000 Tick 作息生命周期断言', (t) => {

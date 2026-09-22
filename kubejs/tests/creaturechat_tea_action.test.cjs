@@ -29,6 +29,7 @@ function createHarness() {
     const playerId = '2b7ba93b-92ac-4583-aa7f-5f91825a8ec7';
 
     let currentVehicle = null;
+    let mountAccepted = true;
     const mobTags = new Set(['cchat_waiting', 'creaturechat:npc']);
     const mob = {
         uuid: mobId,
@@ -52,7 +53,7 @@ function createHarness() {
         isPassenger: () => currentVehicle !== null,
         getVehicle: () => currentVehicle,
         stopRiding: () => { currentVehicle = null; },
-        startRiding: (v) => { currentVehicle = v; },
+        startRiding: (v) => { if (!mountAccepted) return false; currentVehicle = v; return true; },
         block: {
             createEntity: (type) => ({
                 setPos: () => {},
@@ -192,7 +193,8 @@ function createHarness() {
         cb({ server });
     }
 
-    return { sandbox, hooks, extensionActions, customInteractions, navListeners, mob, player, attacker, messages, blocks, seatSmallFlags };
+    return { sandbox, hooks, extensionActions, customInteractions, navListeners, mob, player, attacker, messages, blocks, seatSmallFlags,
+        setMountAccepted: value => { mountAccepted = !!value; } };
 }
 
 function checkRhinoRedeclarations(code) {
@@ -338,4 +340,32 @@ test('fallback armor stand seats use the small passenger offset', () => {
     h.navListeners.arrival[0]({ entityId: () => h.mob.uuid });
     assert.ok(h.seatSmallFlags.length > 0, 'fallback seat should configure armor stand size');
     assert.ok(h.seatSmallFlags.every(Boolean), 'fallback seats must all be small');
+});
+
+test('rejected armor stand mounts roll back waiting and navigation state', () => {
+    const h = createHarness();
+    h.blocks.clear();
+    h.setMountAccepted(false);
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+    const parsed = JSON.parse(sitAction.handler({
+        entityId: () => h.mob.uuid,
+        stringArgument: () => 'NONE'
+    }));
+
+    assert.equal(parsed.success, false, 'a rejected mount must not report success');
+    assert.equal(h.mob.isPassenger(), false, 'rejected mount must leave no vehicle');
+    assert.equal(h.mob.tags.contains('cchat_waiting'), false, 'waiting lock must roll back');
+    assert.equal(h.mob.tags.contains('cchat_seating_nav'), false, 'navigation lock must roll back');
+});
+
+test('arrival seat failure releases the pending navigation lock', () => {
+    const h = createHarness();
+    h.setMountAccepted(false);
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+    sitAction.handler({ entityId: () => h.mob.uuid, stringArgument: () => 'A' });
+    assert.equal(h.mob.tags.contains('cchat_seating_nav'), true);
+    h.navListeners.arrival[0]({ entityId: () => h.mob.uuid });
+    assert.equal(h.mob.isPassenger(), false);
+    assert.equal(h.mob.tags.contains('cchat_waiting'), false);
+    assert.equal(h.mob.tags.contains('cchat_seating_nav'), false);
 });
