@@ -204,21 +204,29 @@
             if (entity.block) {
                 var stand = entity.block.createEntity('minecraft:armor_stand');
                 if (stand) {
-                    stand.setPos(entity.x, entity.y - 0.2, entity.z);
+                    stand.setPos(entity.x, entity.y - 0.25, entity.z);
                     stand.setInvisible(true);
-                    // Match the shared seat bridge: a full-size stand raises
-                    // a riding NPC about one block too high.
-                    try {
-                        if (typeof stand.setSmall === 'function') {
-                            stand.setSmall(true);
-                        } else if (stand.nbt) {
-                            stand.nbt.putBoolean('Small', true);
-                        } else if (stand.mergeNbt) {
-                            stand.mergeNbt('{Small:1b}');
-                        }
-                    } catch (ignoredSmall) {}
                     stand.setNoGravity(true);
                     stand.setInvulnerable(true);
+                    try {
+                        if (typeof stand.setMarker === 'function') stand.setMarker(true);
+                        else if (typeof stand.m_7173_ === 'function') stand.m_7173_(true);
+                    } catch (e1) {}
+                    try {
+                        if (typeof stand.setSmall === 'function') stand.setSmall(true);
+                        else if (typeof stand.m_7169_ === 'function') stand.m_7169_(true);
+                    } catch (e2) {}
+                    try {
+                        if (stand.nbt) {
+                            stand.nbt.putBoolean('Marker', true);
+                            stand.nbt.putBoolean('Small', true);
+                            stand.nbt.putBoolean('Invisible', true);
+                            stand.nbt.putBoolean('NoGravity', true);
+                            stand.nbt.putBoolean('Invulnerable', true);
+                        } else if (stand.mergeNbt) {
+                            stand.mergeNbt('{Marker:1b,Small:1b,Invisible:1b,NoGravity:1b,Invulnerable:1b}');
+                        }
+                    } catch (eNbt) {}
                     stand.tags.add('cchat_seat');
                     stand.tags.add('cchat_routine_seat');
                     stand.spawn();

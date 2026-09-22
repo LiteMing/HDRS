@@ -1471,7 +1471,7 @@
         var day = Math.floor(time / 24000);
         if (local >= 0 && local < 5000) return day + ':breakfast';
         if (local >= 6000 && local < 11000) return day + ':lunch';
-        if (local >= 12000 && local < 17000) return day + ':dinner';
+        if (local >= 11500 && local < 17000) return day + ':dinner';
         return null;
     }
 

@@ -5,9 +5,10 @@
  * Reimu outer activity mode
  *
  * Shrine mode owns the daily routine, cooking and meal state machines.
- * Outside the registered shrine home, adventure mode suppresses idle MOVE
- * goals and keeps Reimu near an active player. If nobody remains nearby for a
- * short grace period, she returns to the shrine and announces it once.
+ * Adventure mode is strictly opt-in: players must interact with the panel
+ * button ('一同外出冒险', requiring Friendship >= 2) to start an adventure.
+ * Outside adventures, Reimu always stays in Shrine mode to prevent
+ * accidental suppression or cancellation of daily routines/cooking/meals.
  */
 (function () {
     var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
@@ -24,12 +25,14 @@
     var FOLLOW_SPEED = 1.1;
     var FOLLOW_START_DISTANCE = 5.0;
     var FOLLOW_STOP_DISTANCE = 3.0;
-    var HOME_MARGIN = 8.0;
-    var HOME_RADIUS = 24.0;
 
     var stateByReimu = {};
     var Component = null;
     try { Component = Java.loadClass('net.minecraft.network.chat.Component'); } catch (ignored) {}
+    var UUID = Java.loadClass('java.util.UUID');
+    var KubeJSEventHelper = (typeof Java !== 'undefined' && typeof Java.loadClass === 'function')
+        ? Java.loadClass('com.owlmaddie.events.KubeJSEventHelper')
+        : (typeof com !== 'undefined' && com.owlmaddie && com.owlmaddie.events && com.owlmaddie.events.KubeJSEventHelper);
 
     function log(message) {
         console.info('[cchat-reimu-mode] ' + message);
@@ -81,22 +84,6 @@
             warn('cannot read shrine home: ' + error);
             return null;
         }
-    }
-
-    function isAtShrine(entity, home) {
-        if (!home || home.dimension !== dimensionId(entity.level)) return false;
-        if (home.hasBounds) {
-            return Number(entity.x) >= home.minX - HOME_MARGIN
-                && Number(entity.x) <= home.maxX + HOME_MARGIN
-                && Number(entity.y) >= home.minY - HOME_MARGIN
-                && Number(entity.y) <= home.maxY + HOME_MARGIN
-                && Number(entity.z) >= home.minZ - HOME_MARGIN
-                && Number(entity.z) <= home.maxZ + HOME_MARGIN;
-        }
-        var dx = Number(entity.x) - (home.x + 0.5);
-        var dy = Number(entity.y) - home.y;
-        var dz = Number(entity.z) - (home.z + 0.5);
-        return dx * dx + dy * dy + dz * dz <= HOME_RADIUS * HOME_RADIUS;
     }
 
     function readStoredMode(entity) {
@@ -203,14 +190,14 @@
         } catch (ignored3) {}
     }
 
-    function enterAdventure(entity, state) {
+    function enterAdventure(entity, state, companionPlayer) {
         clearShrineActivities(entity);
         state.active = true;
-        state.companionId = '';
+        state.companionId = companionPlayer ? entityId(companionPlayer) : '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
         writeStoredMode(entity, ADVENTURE_MODE);
-        log('Reimu ' + entityId(entity) + ' entered ADVENTURE mode');
+        log('Reimu ' + entityId(entity) + ' entered ADVENTURE mode (companion=' + state.companionId + ')');
     }
 
     function playerList(server) {
@@ -279,7 +266,7 @@
             state.followBeneficiaryId = '';
             state.followDelegatorId = '';
         }
-        var preferredId = state.followBeneficiaryId || state.companionId;
+        var preferredId = state.companionId || state.followBeneficiaryId || state.followDelegatorId;
         var preferred = null;
         var nearest = null;
         var nearestSq = radiusSq;
@@ -290,8 +277,8 @@
             anyInDimension = true;
             var distanceSq = playerDistanceSq(player, entity);
             if (distanceSq > radiusSq) continue;
-            var playerId = entityId(player);
-            if (preferredId && playerId === preferredId) preferred = player;
+            var pId = entityId(player);
+            if (preferredId && pId === preferredId) preferred = player;
             if (distanceSq <= nearestSq) {
                 nearestSq = distanceSq;
                 nearest = player;
@@ -356,41 +343,29 @@
         }
     }
 
-    function broadcastReturn(server, id, companionId) {
-        var message = '附近已经没人了，我先回神社。要找我的话就来神社吧。';
+    function broadcastMessage(server, id, message, label, companionId) {
         try {
             if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.publishNpcMessage) {
                 var options = {
                     audience: companionId ? 'PLAYERS' : 'NEARBY',
                     radius: 24.0,
-                    label: '返程'
+                    label: label || '巫女'
                 };
                 if (companionId) {
                     options.recipients = [companionId];
                 }
-                var result = CreatureChatEvents.publishNpcMessage(id, message, JSON.stringify(options));
-                if (result && typeof result.isSuccess === 'function' && result.isSuccess()) return;
-                if (result && typeof global !== 'undefined' && global.cchatLog && global.cchatLog.result) {
-                    global.cchatLog.result('REIMU_ADVENTURE_PRESENTATION', result,
-                        '返程广播失败 npc=' + id);
-                }
+                CreatureChatEvents.publishNpcMessage(id, message, JSON.stringify(options));
+                return;
             }
-        } catch (error) {
-            if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {
-                global.cchatLog.error('REIMU_ADVENTURE_PRESENTATION', '返程广播异常 npc=' + id, error);
-            }
-            warn('CreatureChat return broadcast failed: ' + error);
-        }
+        } catch (error) {}
         try {
-            if (Component && companionId) {
+            if (Component && companionId && server) {
                 var targetPlayer = server.getPlayerList().getPlayer(UUID.fromString(companionId));
                 if (targetPlayer) {
-                    targetPlayer.sendSystemMessage(Component.literal('§d[博丽灵梦 - 返程] §f' + message));
+                    targetPlayer.sendSystemMessage(Component.literal('§d[博丽灵梦 - ' + (label || '巫女') + '] §f' + message));
                 }
             }
-        } catch (error2) {
-            warn('vanilla return broadcast failed: ' + error2);
-        }
+        } catch (error2) {}
     }
 
     function cancelCreatureChatFollow(server, id, state) {
@@ -424,10 +399,8 @@
         clearShrineActivities(entity);
         try { if (entity.setTarget) entity.setTarget(null); } catch (ignored) {}
         var id = entityId(entity);
-        // Cross-dimension teleport may replace the entity object. Persist the
-        // destination mode before the transfer so the copied NBT is correct.
         writeStoredMode(entity, SHRINE_MODE);
-        if (!teleportHome(entity, home, server)) {
+        if (home && !teleportHome(entity, home, server)) {
             writeStoredMode(entity, ADVENTURE_MODE);
             return;
         }
@@ -437,32 +410,133 @@
         state.companionId = '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
-        broadcastReturn(server, id, oldCompanionId);
-        try {
-            if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.record) {
-                global.reimuActivity.record(entity,
-                    '灵梦结束冒险返回博丽神社，并提醒附近的人可以到神社找她。', 'adventure-return', 180000);
-            }
-        } catch (activityError) {
-            if (typeof global !== 'undefined' && global.cchatLog && global.cchatLog.error) {
-                global.cchatLog.error('REIMU_ADVENTURE_REACTION', '返程自然反应异常 npc=' + id, activityError);
-            }
-        }
+        broadcastMessage(server, id, '附近已经没人了，我先回神社。要找我的话就来神社吧。', '返程', oldCompanionId);
         log('Reimu ' + id + ' returned to shrine after nearby players left');
     }
 
-    function leaveAdventureAtShrine(entity, state) {
-        if (state.active || readStoredMode(entity) === ADVENTURE_MODE
-                || (entity.tags && entity.tags.contains(ADVENTURE_TAG))) {
-            try { if (entity.navigation) entity.navigation.stop(); } catch (ignored) {}
-            setAdventureMovementLock(entity, state, false);
-            writeStoredMode(entity, SHRINE_MODE);
-            log('Reimu ' + entityId(entity) + ' entered SHRINE mode');
-        }
+    function leaveAdventure(entity, state, server) {
+        setAdventureMovementLock(entity, state, false);
+        writeStoredMode(entity, SHRINE_MODE);
+        var id = entityId(entity);
+        if (server) cancelCreatureChatFollow(server, id, state);
         state.active = false;
         state.companionId = '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
+        log('Reimu ' + id + ' left ADVENTURE mode, restored SHRINE mode');
+    }
+
+    function getEntityByUuid(server, uuidStr) {
+        if (!server || !uuidStr) return null;
+        try {
+            var u = UUID.fromString(uuidStr);
+            for (var lvl of server.getAllLevels()) {
+                var e = lvl.getEntity(u);
+                if (e) return e;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function findOnlinePlayer(server, uuidStr) {
+        if (!server || !uuidStr) return null;
+        try {
+            return server.getPlayerList().getPlayer(UUID.fromString(uuidStr));
+        } catch (e) {}
+        return null;
+    }
+
+    // 注册 CreatureChat 互动面板自定义按钮
+    if (KubeJSEventHelper && KubeJSEventHelper.registerCustomInteraction) {
+        // 1. 一同外出冒险 按钮 (门禁: Friendship >= 2)
+        KubeJSEventHelper.registerCustomInteraction(
+            'cchat:reimu_adventure_start',
+            '一同外出冒险',
+            function (inputJson) {
+                var input = JSON.parse(inputJson || '{}');
+                var npcId = input.npcId;
+                var playerId = input.playerId;
+                var server = Utils.server;
+                var reimu = getEntityByUuid(server, npcId);
+                var player = findOnlinePlayer(server, playerId);
+                if (!reimu) return '未找到博丽灵梦。';
+
+                var state = ensureState(reimu);
+                enterAdventure(reimu, state, player);
+                broadcastMessage(server, npcId, '（整了整巫女服）好吧，既然你邀请了，那今天就陪你走一趟吧！可别指望我免费帮你当苦力哦~', '一同冒险', playerId);
+                try {
+                    if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.record) {
+                        global.reimuActivity.record(reimu, '答应了玩家一同外出冒险的邀请，目前正跟随玩家在外界探索。', 'adventure-start', 180000);
+                    }
+                } catch (e) {}
+                return '博丽灵梦已加入同行冒险！';
+            },
+            function (stateJson) {
+                // 只有处于 SHRINE 模式时才显示开始冒险按钮
+                try {
+                    var state = JSON.parse(stateJson || '{}');
+                    var tags = state.entityTags || [];
+                    var entityType = state.entityType || '';
+                    if (entityType.indexOf('shrine_maiden') === -1 && entityType.indexOf('reimu') === -1) return 'false';
+                    return JSON.stringify(tags.indexOf(ADVENTURE_TAG) < 0);
+                } catch (e) {
+                    return 'false';
+                }
+            },
+            function (stateJson) {
+                // 门禁：Friendship >= 2
+                try {
+                    var state = JSON.parse(stateJson || '{}');
+                    return JSON.stringify((state.friendship || 0) >= 2);
+                } catch (e) {
+                    return 'false';
+                }
+            },
+            '邀请博丽灵梦离开神社一同外出探险',
+            '需要与博丽灵梦的好感度达到 2 级 (Friendship >= 2)'
+        );
+
+        // 2. 结束冒险/返回神社 按钮
+        KubeJSEventHelper.registerCustomInteraction(
+            'cchat:reimu_adventure_stop',
+            '返回神社/结束冒险',
+            function (inputJson) {
+                var input = JSON.parse(inputJson || '{}');
+                var npcId = input.npcId;
+                var playerId = input.playerId;
+                var server = Utils.server;
+                var reimu = getEntityByUuid(server, npcId);
+                if (!reimu) return '未找到博丽灵梦。';
+
+                var state = ensureState(reimu);
+                var home = readHome(reimu);
+                broadcastMessage(server, npcId, '呼……今天就先到这里吧。我先回神社了，你要有事再来神社找我。', '结束冒险', playerId);
+                if (home) {
+                    returnToShrine(reimu, home, server, state, 0);
+                } else {
+                    leaveAdventure(reimu, state, server);
+                }
+                return '已结束冒险同行，博丽灵梦已返回神社常态。';
+            },
+            function (stateJson) {
+                // 只有处于 ADVENTURE 模式时才显示结束冒险按钮
+                try {
+                    var state = JSON.parse(stateJson || '{}');
+                    var tags = state.entityTags || [];
+                    var entityType = state.entityType || '';
+                    if (entityType.indexOf('shrine_maiden') === -1 && entityType.indexOf('reimu') === -1) return 'false';
+                    return JSON.stringify(tags.indexOf(ADVENTURE_TAG) >= 0);
+                } catch (e) {
+                    return 'false';
+                }
+            },
+            function () {
+                return 'true';
+            },
+            '结束外出冒险同行，让博丽灵梦返回神社',
+            '点击即可结束探险同行'
+        );
+        log('Custom interaction buttons registered: reimu_adventure_start & reimu_adventure_stop');
     }
 
     ServerEvents.tick(function (event) {
@@ -476,18 +550,19 @@
             try { entities = level.getEntities(); } catch (ignored) { continue; }
             for (var entity of entities) {
                 if (!isReimu(entity)) continue;
-                var home = readHome(entity);
+                var mode = readStoredMode(entity);
                 var state = ensureState(entity);
-                if (!home) {
-                    leaveAdventureAtShrine(entity, state);
-                    continue;
-                }
-                if (isAtShrine(entity, home)) {
-                    leaveAdventureAtShrine(entity, state);
-                    continue;
-                }
-                if (!state.active) enterAdventure(entity, state);
 
+                // 核心：若未通过按钮显式开启冒险，则严格保持 SHRINE 模式，绝不自动切换！
+                if (mode !== ADVENTURE_MODE) {
+                    if (state.active || state.movementLocked) {
+                        leaveAdventure(entity, state, server);
+                    }
+                    continue;
+                }
+
+                state.active = true;
+                var home = readHome(entity);
                 var playerContext = nearestActivePlayer(server, entity, state);
                 var player = playerContext.player;
                 if (player) {
@@ -508,8 +583,6 @@
                     try { if (entity.navigation) entity.navigation.stop(); } catch (ignored3) {}
                 }
                 if (!playerContext.anyInDimension) {
-                    // Dimension changes and logouts can unload this chunk before
-                    // a long grace period elapses, so hand off immediately.
                     state.noPlayerSince = currentTick - NO_PLAYER_GRACE_TICKS;
                 } else if (state.noPlayerSince < 0) {
                     state.noPlayerSince = currentTick;
@@ -525,18 +598,29 @@
         global.reimuMode = {
             isShrineMode: function (entity) {
                 if (!isReimu(entity)) return true;
-                var home = readHome(entity);
-                return !home || isAtShrine(entity, home);
+                return readStoredMode(entity) === SHRINE_MODE;
             },
             isAdventureMode: function (entity) {
                 if (!isReimu(entity)) return false;
+                return readStoredMode(entity) === ADVENTURE_MODE;
+            },
+            startAdventure: function (entity, player) {
+                if (!isReimu(entity)) return false;
+                var state = ensureState(entity);
+                enterAdventure(entity, state, player);
+                return true;
+            },
+            stopAdventure: function (entity, server) {
+                if (!isReimu(entity)) return false;
+                var state = ensureState(entity);
                 var home = readHome(entity);
-                return !!home && !isAtShrine(entity, home);
+                if (home) returnToShrine(entity, home, server, state, 0);
+                else leaveAdventure(entity, state, server);
+                return true;
             },
             getStatus: function (entity, server) {
                 var state = ensureState(entity);
-                var home = readHome(entity);
-                var mode = home && !isAtShrine(entity, home) ? ADVENTURE_MODE : SHRINE_MODE;
+                var mode = readStoredMode(entity);
                 var currentTick = server ? Number(server.getTickCount ? server.getTickCount() : server.tickCount) : 0;
                 var remaining = state.noPlayerSince < 0 ? -1
                     : Math.max(0, NO_PLAYER_GRACE_TICKS - (currentTick - state.noPlayerSince));
@@ -545,7 +629,7 @@
                     companionId: state.companionId || '',
                     movementLocked: !!state.movementLocked,
                     noPlayerReturnTicks: remaining,
-                    home: home
+                    home: readHome(entity)
                 };
             },
             reset: function (entity) {
@@ -554,10 +638,10 @@
                 setAdventureMovementLock(entity, state, false);
                 delete stateByReimu[id];
                 writeStoredMode(entity, SHRINE_MODE);
-                return { success: true, message: '已重置灵梦外层活动模式；下一次检查会按位置重新判定。' };
+                return { success: true, message: '已重置灵梦外层活动模式为 SHRINE 模式。' };
             }
         };
     }
 
-    log('loaded; shrine/adventure outer state machine registered');
+    log('loaded; explicit opt-in adventure mode registered');
 })();

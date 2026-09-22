@@ -466,6 +466,33 @@
         } catch (e) {}
     }
 
+    function setupSeatArmorStand(seat, x, y, z) {
+        if (!seat) return;
+        seat.setPos(x, y, z);
+        seat.setInvisible(true);
+        seat.setNoGravity(true);
+        seat.setInvulnerable(true);
+        try {
+            if (typeof seat.setMarker === 'function') seat.setMarker(true);
+            else if (typeof seat.m_7173_ === 'function') seat.m_7173_(true);
+        } catch (e1) {}
+        try {
+            if (typeof seat.setSmall === 'function') seat.setSmall(true);
+            else if (typeof seat.m_7169_ === 'function') seat.m_7169_(true);
+        } catch (e2) {}
+        try {
+            if (seat.nbt) {
+                seat.nbt.putBoolean('Marker', true);
+                seat.nbt.putBoolean('Small', true);
+                seat.nbt.putBoolean('Invisible', true);
+                seat.nbt.putBoolean('NoGravity', true);
+                seat.nbt.putBoolean('Invulnerable', true);
+            } else if (seat.mergeNbt) {
+                seat.mergeNbt('{Marker:1b,Small:1b,Invisible:1b,NoGravity:1b,Invulnerable:1b}');
+            }
+        } catch (eNbt) {}
+    }
+
     function mountSeat(entity, seat, label) {
         if (!entity || !seat) return false;
         try {
