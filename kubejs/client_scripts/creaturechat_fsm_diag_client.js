@@ -13,6 +13,7 @@
     var ColorBorderTexture = null;
     var GuiTextureGroup = null;
     var TextTexture = null;
+    var IUIHolder = null;
 
     function initLDLib() {
         if (ModularUI) return true;
@@ -27,6 +28,7 @@
             ColorBorderTexture = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.ColorBorderTexture');
             GuiTextureGroup = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup');
             TextTexture = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.TextTexture');
+            IUIHolder = Java.loadClass('com.lowdragmc.lowdraglib.gui.modular.IUIHolder');
             console.info('[CChatDiag] LDLib classes successfully initialized.');
             return true;
         } catch (e) {
@@ -48,7 +50,7 @@
             var height = 280;
 
             // 1. 创建 ModularUI 根容器，背景为暗灰毛玻璃带蓝灰细边框
-            var ui = new ModularUI(width, height, null, mc.player);
+            var ui = new ModularUI(width, height, IUIHolder.EMPTY, mc.player);
             var bgTexture = new GuiTextureGroup([
                 new ColorRectTexture(0xF0181A20),                      // 深色半透明底
                 new ColorBorderTexture(1, 0xFF3D4451)                  // 优雅蓝灰边框
@@ -143,6 +145,7 @@
 
             // 4. 打开 ModularUI（必须在渲染主线程调用）
             mc.setScreen(new ModularUIGuiContainer(ui, 0));
+            console.info('[CChatDiag] LDLib dashboard opened.');
         } catch (err) {
             console.error('[CChatDiag] Error opening dashboard UI: ' + err);
         }
@@ -152,16 +155,20 @@
     if (typeof NetworkEvents !== 'undefined' && NetworkEvents.dataReceived) {
         NetworkEvents.dataReceived('cchat:fsm_diag_data', function (event) {
             if (!event) return;
+            console.info('[CChatDiag] Received FSM diagnostic data.');
             try {
                 var raw = null;
-                if (event.data) {
-                    try { raw = event.data.getString('json'); } catch (ignored) {}
-                    if (!raw) raw = event.data.json;
+                var data = null;
+                try { data = event.getData(); } catch (ignoredData) {}
+                if (!data && event.data) data = event.data;
+                if (data) {
+                    try { raw = data.getString('json'); } catch (ignored) {}
+                    if (!raw) raw = data.json;
                 }
                 if (raw) {
                     cachedData = JSON.parse(String(raw));
-                } else if (event.data && event.data.tasks) {
-                    cachedData = event.data;
+                } else if (data && data.tasks) {
+                    cachedData = data;
                 }
             } catch (parseErr) {
                 console.warn('[CChatDiag] Failed to parse fsm_diag_data: ' + parseErr);
@@ -169,7 +176,7 @@
 
             var mc = Client.minecraft;
             if (mc) {
-                mc.tell(function () {
+                mc.execute(function () {
                     openMonitoringDashboard();
                 });
             }
@@ -181,7 +188,7 @@
         global.openFsmDashboard = function () {
             var mc = Client.minecraft;
             if (mc) {
-                mc.tell(function () {
+                mc.execute(function () {
                     openMonitoringDashboard();
                 });
             }

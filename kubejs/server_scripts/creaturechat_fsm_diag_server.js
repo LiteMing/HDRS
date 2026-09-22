@@ -109,18 +109,18 @@
     // 注册指令 /cchat status 与 /cchat diag
     if (typeof ServerEvents !== 'undefined' && ServerEvents.commandRegistry) {
         ServerEvents.commandRegistry(function (event) {
-            var Commands = event.commands;
+            var Commands = event.getCommands();
             event.register(Commands.literal('cchat')
                 .then(Commands.literal('status')
                     .executes(function (ctx) {
                         var player = null;
-                        try { player = ctx.source.player; } catch (e) {}
+                        try { player = ctx.source.getPlayer(); } catch (e) {}
                         var server = Utils.server;
                         var diag = collectDiagnostics(server);
 
                         if (player) {
                             player.sendData('cchat:fsm_diag_data', { json: JSON.stringify(diag) });
-                            player.tell(Component.green('[CChat] ').append(Component.white('已唤出状态机监测看板（监测到 ' + diag.tasks.length + ' 个状态机）。')));
+                            player.tell('[CChat] 已唤出状态机监测看板（监测到 ' + diag.tasks.length + ' 个状态机）。');
                         } else {
                             console.info('[CChatDiag] Server Tick ' + diag.serverTick + ' | Active Tasks: ' + diag.tasks.length);
                             diag.tasks.forEach(function (t) {
@@ -133,7 +133,7 @@
                 .then(Commands.literal('diag')
                     .executes(function (ctx) {
                         var player = null;
-                        try { player = ctx.source.player; } catch (e) {}
+                        try { player = ctx.source.getPlayer(); } catch (e) {}
                         var server = Utils.server;
                         var diag = collectDiagnostics(server);
                         if (player) {
