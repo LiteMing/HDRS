@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 116 个文件 / 391.9 MiB
+# 共 118 个文件 / 402.6 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 3565ddea132785a044ddfca670610a870c976e52d47a957d0a5f1db78563d046	1144128	mods/CreativeCore_FORGE_v2.12.39_mc1.20.1.jar
@@ -54,7 +54,8 @@ e761e801caaae56d11be5481b27fc6edf1007b4f7484855aca9161c04e1609a1	8925048	mods/ba
 5c947a15e037bf40240936f830c79ba44599545fdb0fe499ab41a5c05f16d018	8752193	mods/backup/creaturechat-2.0.0-16_SP+1.20.1.jar
 12160e374259d70c0bc94460928d624fa6d4c1f069137cfd5f8e1d10c860e021	8795419	mods/backup/creaturechat-2.0.0-18_SP+1.20.1.jar
 921d2f001987ecbf9948664c064bf955284439636ca066a209b0a6fe97b30ea8	10472267	mods/backup/creaturechat-forge-2.0.0-HCDRS-0.9.9pre2+1.20.1.jar
-a365bfd406b4226bafc3a632fe86ba2ba19eb8b74f03918e1388d646f116b3c8	10633133	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4+1.20.1.jar
+38747dd275dff11474ccdf6de2c5e2a59cda67a107d0b938e9b1afdbc51cce91	10633037	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4+1.20.1.jar
+38747dd275dff11474ccdf6de2c5e2a59cda67a107d0b938e9b1afdbc51cce91	10633037	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4-perf-bc3f31b7.jar
 b4a9817a19ca32d253d245a42a347f31d2123908b79ec86e988e494d48ffdeae	10721572	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1-backup-before-ui-fix.jar
 9ae23fde3eb1020cde206b8078fb1f2334a3a53e57b042e2e821cbd34d2110ed	10718138	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1-pre-automation-ux-20260922-r2.jar
 35ea4c9cba6fd81e210f0d0bbc85cad70b3c15d6b9b768b832b69b4192cb424e	10718219	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1-pre-automation-ux-20260922-r3.jar
@@ -64,6 +65,7 @@ b4a9817a19ca32d253d245a42a347f31d2123908b79ec86e988e494d48ffdeae	10721572	mods/b
 9a8d973b8b46534b38e27c50b0d8b20099e85a9c7014417703c8051b09de65db	10707979	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1-pre-perf-9a8d973b.jar
 34c8487c255436ae8636e38386ffbb9dd27c6c0962b7d02eaf9a8a94d8ab853b	10727520	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1.jar
 92b83295ef468dd9ea06e42953a169156f492f9e16704d33950ef30bedcb1e71	615542	mods/backup/dstage-forge-1.6.4-20260922-215241.jar
+492632d39f25ebe0c33d8fdd5e1ec1fee37345219c0e05458c5ed92a1e20e410	614871	mods/backup/dstage-forge-1.6.4-20260922-221453.jar
 277393ed2df9c0418ab0af23e7c4213bb08b71d139c022d38ca3ead93235ec35	207272	mods/backup/fabricskyboxes-0.7.3+mc1.20.1.jar.disabled
 353677c2c5fe80ba0bf6d1c5fcb0cbda93dcc5004d4fead170c0ea48ba290e4a	46855	mods/backup/freelook-1.1.3-specialized.jar.disabled
 16a8eb9de88d5c33d29cb076cc39dfb337b2c54348e1ef1efe9dd60cf85e5f72	129725	mods/backup/ftb-xmod-compat-forge-2.1.3.jar.disabled
@@ -84,10 +86,10 @@ cdf6c64a0591222ac8d63d4c9b9cef4b2aac62453783c6bc702408928ce71de7	8955906	mods/ba
 c26c74f3663fa5adfe8befb41177cbdc3031c49b8af29c6955280de1b57622f6	260466	mods/cmdcam-0.1.4.jar
 e645bae42e22a79c2b46e221327abb0faff60049c7471548f33d70f8682b3bee	32206	mods/command_structures_forge-4.1.0+1.20.1.jar
 11448808a42c17425cf2ea39701841008683d6ad6e2838a34eef0253251a870f	64187	mods/coroutil-forge-1.20.1-1.3.7.jar
-a365bfd406b4226bafc3a632fe86ba2ba19eb8b74f03918e1388d646f116b3c8	10633133	mods/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4+1.20.1.jar
+38747dd275dff11474ccdf6de2c5e2a59cda67a107d0b938e9b1afdbc51cce91	10633037	mods/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4+1.20.1.jar
 1e817919a35b37cf30524aaec73f0ca5130452f23f168f844854df282eb8e51f	398066	mods/curios-forge-5.14.1+1.20.1.jar
 71ffc54d3f1fbe9497cf7b398c79a2724c60f7b06809941e9ded0888587347af	625488	mods/do_a_barrel_roll-forge-3.5.6+1.20.1.jar
-492632d39f25ebe0c33d8fdd5e1ec1fee37345219c0e05458c5ed92a1e20e410	614871	mods/dstage-forge-1.6.4.jar
+da07553696698898b5ade907dee6bcee412bed916ca026e4e0e28826830b00af	614875	mods/dstage-forge-1.6.4.jar
 963601e78beec1b4a72820f8bfa671768ce9c4d00f9812a59485107b7e8c0281	467595	mods/e33chat-Forge-1.20.1-2.4.8.jar
 eed3d1325f2acc2fd4e69bb495e5ccb91d962126ac5330f0582ebc2a3daf47fb	1320675	mods/embeddium-0.3.31+mc1.20.1.jar
 3dd3f93c31122d928297220601f521e6a8a20356bafc7819bf4ddce4c2bb085d	3065833	mods/fabric-api-0.92.6+1.11.15+1.20.1.jar
