@@ -46,14 +46,32 @@
         try {
             var flag = GoalFlagClass.MOVE;
             var selector = entity.goalSelector;
-            if (locked) {
-                if (typeof selector.disableControlFlag === 'function') selector.disableControlFlag(flag);
-                else if (typeof selector.disableControl === 'function') selector.disableControl(flag);
-                else if (typeof selector.m_25355_ === 'function') selector.m_25355_(flag);
-            } else {
-                if (typeof selector.enableControlFlag === 'function') selector.enableControlFlag(flag);
-                else if (typeof selector.enableControl === 'function') selector.enableControl(flag);
-                else if (typeof selector.m_25374_ === 'function') selector.m_25374_(flag);
+            // 永远确保 MOVE flag 畅通，避免锁死 CChat 的 FollowPlayerGoal 与原版 MoveControl
+            if (typeof selector.enableControlFlag === 'function') selector.enableControlFlag(flag);
+            else if (typeof selector.enableControl === 'function') selector.enableControl(flag);
+            else if (typeof selector.m_25374_ === 'function') selector.m_25374_(flag);
+        } catch (ignored) {}
+    }
+
+    function suppressGroundStrollGoals(entity) {
+        if (!entity || !entity.goalSelector) return;
+        try {
+            var selector = entity.goalSelector;
+            var goals = null;
+            if (typeof selector.getAvailableGoals === 'function') goals = selector.getAvailableGoals();
+            else if (typeof selector.m_148105_ === 'function') goals = selector.m_148105_();
+            if (!goals) return;
+            var iter = goals.iterator();
+            while (iter.hasNext()) {
+                var wrapped = iter.next();
+                var g = typeof wrapped.getGoal === 'function' ? wrapped.getGoal()
+                    : (typeof wrapped.m_26015_ === 'function' ? wrapped.m_26015_() : wrapped.goal);
+                if (!g) continue;
+                var gName = String(g.getClass().getSimpleName() || '');
+                if (gName.indexOf('RandomStroll') !== -1 || gName.indexOf('WaterAvoiding') !== -1) {
+                    if (typeof wrapped.stop === 'function') wrapped.stop();
+                    else if (typeof wrapped.m_8041_ === 'function') wrapped.m_8041_();
+                }
             }
         } catch (ignored) {}
     }
@@ -438,8 +456,8 @@
         var dz = targetZ - curZ;
         var dist3D = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-        // 3. 压制一切可能抢占移动控制权的地面 Goal（如 WaterAvoidingRandomStrollGoal）
-        setAdventureMovementLock(entity, true);
+        // 3. 仅精准压制水面与地面闲逛 Goal，绝不锁死整个 MOVE flag
+        suppressGroundStrollGoals(entity);
 
         // 持续喂给 FlyingMoveControl 与 Navigation
         var speedModifier = dist3D > 10.0 ? 1.5 : (dist3D > 5.0 ? 1.25 : 1.0);
