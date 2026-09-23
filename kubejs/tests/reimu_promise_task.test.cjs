@@ -123,3 +123,14 @@ test('FTB Quests 是可选的显示桥接，本地 FSM 仍有超时和失败回�
     assert.match(source, /deliveryDeadline/);
     assert.match(source, /navigation start failed/);
 });
+
+
+test('按需配方检索 query_recipe 提供模糊匹配并签发合法的本轮候选令牌', () => {
+    assert.match(source, /registerResolver\(['"]cchat['"],\s*['"]query_recipe['"]/);
+    assert.match(source, /"cchat:query_recipe",\s*"ON_DEMAND"/);
+    assert.match(source, /function queryRecipeHandler\(/);
+    assert.match(source, /EMPTY_QUERY/);
+    assert.match(source, /itemDisplayName\(out\.id\)/);
+    assert.match(source, /token = issueTargetSet/);
+    assert.match(source, /requiredMaterials/);
+});

@@ -8,9 +8,9 @@
 - NPC 是 agent。模型负责理解玩家意图、决定是否承诺，并用角色化对白说明决定。
 - `cchat:commit_task` 是**结构化提案**，不是自然语言路由。执行层重新校验 NPC、玩家、
   causal root、候选集、数量、距离、期限和当前任务后才写世界。
-- Resolver 只读。`cchat:promise_target_catalog`（`craft_target_catalog` 是兼容别名）读取已加载的配方、NPC 礼物池、工作区附近容器
-  和玩家背包，返回有界候选及本轮 `candidateToken`；它不能创建任务、导航或奖励。候选是
-  `kind/key` 等协议值，模型不得把显示名翻译后再提交。
+- Resolver 只读。
+  - `cchat:promise_target_catalog`（`craft_target_catalog` 为别名）：首轮检索（FIRST_ROUND_INDEX），读取当前 NPC/工作区上下文的高频与附近候选目标。
+  - `cchat:query_recipe`：按需调用检索（ON_DEMAND），支持通过中文/英文或物品 ID 模糊与部分关键词匹配（Partial Match），返回对应配方材料构成、所需工坊（Processor），并在合法 NPC×玩家上下文同步签发带有 TTL 的 `candidateToken`，使 LLM 能直接连通 `commit_task`。
 - 任务 worker 是唯一的跨 tick owner。它保存 `taskId`/玩家 UUID/目标 kind/key/阶段/期限，
   每个终态只提交一次；不保存 Entity、World 或 callback 引用。
 - FTB Quests 只是可选的进度展示桥。它不可用时本地任务仍然完成；本地任务也不会把 FTB

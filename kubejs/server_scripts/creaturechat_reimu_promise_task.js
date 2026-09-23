@@ -1931,6 +1931,141 @@
         } catch (e) { return JSON.stringify({ success: false, code: 'INVALID_QUERY', candidates: [] }); }
     }
 
+
+    function queryRecipeHandler(inputJson) {
+        try {
+            var input = JSON.parse(text(inputJson || '{}'));
+            var context = input.context || {};
+            var entity = entityById(text(context.npcId));
+            var player = playerById(text(context.playerId));
+            var query = text(input.query || input.name || input.itemId || input.item || '').trim().toLowerCase();
+
+            if (!query) {
+                return JSON.stringify({ success: false, code: 'EMPTY_QUERY', message: 'Query cannot be empty', matches: [] });
+            }
+
+            var server = serverOf();
+            if (!server) {
+                return JSON.stringify({ success: false, code: 'SERVER_UNAVAILABLE', matches: [] });
+            }
+
+            var adapter = isPromiseEntity(entity) ? adapterFor(entity) : null;
+            var recipes = recipeList(server);
+            var matches = [];
+            var seen = {};
+
+            for (var holder of recipes) {
+                var recipe = recipeValue(holder);
+                if (!recipe || !recipe.getIngredients) continue;
+
+                var out = outputId(recipe, server);
+                if (!out.id) continue;
+
+                var outDisplayName = itemDisplayName(out.id).toLowerCase();
+                var outKey = text(out.id).toLowerCase();
+
+                // 模糊/部分命中判定 (Partial Match / Substring / Word Match)
+                var hit = outKey.indexOf(query) !== -1 || outDisplayName.indexOf(query) !== -1;
+                if (!hit) {
+                    var queryParts = query.split(/\s+/);
+                    if (queryParts.length > 1) {
+                        var allParts = true;
+                        for (var i = 0; i < queryParts.length; i++) {
+                            var part = queryParts[i];
+                            if (part && outKey.indexOf(part) === -1 && outDisplayName.indexOf(part) === -1) {
+                                allParts = false;
+                                break;
+                            }
+                        }
+                        if (allParts) hit = true;
+                    }
+                }
+
+                if (!hit) continue;
+
+                var recipeDedupKey = out.id + ':' + (recipe.getType ? recipe.getType().toString() : '');
+                if (seen[recipeDedupKey]) continue;
+                seen[recipeDedupKey] = true;
+
+                var processor = adapter ? recipeProcessor(recipe, adapter) : '';
+                var ingredients = [];
+                var containerItemId = '';
+                try {
+                    var container = recipe.getContainerItem();
+                    containerItemId = itemId(container);
+                } catch (e0) {}
+                if (!containerItemId) {
+                    try { containerItemId = itemId(recipe.getOutputContainer()); } catch (e1) {}
+                }
+                if (!containerItemId) {
+                    try { containerItemId = itemId(recipe.getContainer()); } catch (e2) {}
+                }
+
+                try {
+                    var ingList = collectionValues(recipe.getIngredients());
+                    for (var j = 0; j < ingList.length; j++) {
+                        var ingredient = ingList[j];
+                        var alternatives = ingredientAlternatives(ingredient);
+                        if (alternatives.length) {
+                            var altDisplay = [];
+                            for (var k = 0; k < alternatives.length && k < 3; k++) {
+                                var altId = alternatives[k];
+                                altDisplay.push(itemDisplayName(altId) + ' (' + altId + ')');
+                            }
+                            ingredients.push({
+                                count: 1,
+                                alternatives: alternatives,
+                                summary: altDisplay.join(' / '),
+                                isContainer: Boolean(containerItemId && alternatives.indexOf(containerItemId) !== -1)
+                            });
+                        }
+                    }
+                } catch (eIng) {}
+
+                matches.push({
+                    target: { kind: 'item', key: out.id },
+                    label: itemDisplayName(out.id),
+                    itemId: out.id,
+                    recipeType: recipe.getType ? text(recipe.getType().toString()) : 'crafting',
+                    executableHere: Boolean(processor),
+                    processor: processor,
+                    requiredMaterials: ingredients
+                });
+
+                if (matches.length >= 10) break;
+            }
+
+            var token = '';
+            if (matches.length > 0 && isPromiseEntity(entity) && player) {
+                var candidateList = [];
+                for (var m = 0; m < matches.length; m++) {
+                    var matchItem = matches[m];
+                    candidateList.push({
+                        kind: 'item',
+                        key: matchItem.itemId,
+                        itemId: matchItem.itemId,
+                        label: matchItem.label,
+                        source: 'query_recipe',
+                        processor: matchItem.processor,
+                        fulfillment: ['craft', 'obtain_or_craft']
+                    });
+                }
+                var causalRoot = text(context.causalRootRequestId || context.causalRoot || input.causalRoot || '');
+                token = issueTargetSet(entity, player, candidateList, causalRoot);
+            }
+
+            return JSON.stringify({
+                success: true,
+                query: query,
+                candidateToken: token,
+                matchCount: matches.length,
+                matches: matches
+            });
+        } catch (e) {
+            return JSON.stringify({ success: false, code: 'QUERY_ERROR', error: text(e), matches: [] });
+        }
+    }
+
     function registerResolver() {
         var api = null;
         try { if (typeof CreatureChatEvents !== 'undefined') api = CreatureChatEvents; } catch (e) {}
@@ -1980,6 +2115,13 @@
                 'Read a bounded protocol target catalog, then choose one verified kind/key for commit_task.',
                 'cchat:craft_target_catalog', 'FIRST_ROUND_INDEX', null);
         } catch (e2) { console.warn('[PromiseTask] craft_target_catalog resolver registration failed: ' + e2); }
+        try {
+            api.registerResolver("cchat", "query_recipe",
+                "{\"type\":\"object\"}", "{\"type\":\"object\"}", "NORMAL", 2000, 4096, 8192, 1,
+                queryRecipeHandler,
+                "Search recipes and item ingredients by name or ID. Returns ingredient breakdown, required workstation, and a candidateToken if eligible for commit_task.",
+                "cchat:query_recipe", "ON_DEMAND", null);
+        } catch (e3) { console.warn("[PromiseTask] query_recipe resolver registration failed: " + e3); }
     }
 
     ServerEvents.loaded(function (event) {
