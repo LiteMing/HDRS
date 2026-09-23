@@ -523,3 +523,177 @@ test('高保真真机协议：严格 BlockPos 传参、无每tick速度抹除、
     assert.equal(zeroVelocityCalls, 0, '地面行走模式下绝对不能每tick强制 setDeltaMovement(0,0,0) 阻碍原生寻路');
     assert.ok(groundNavTarget, '行走状态下 navigation.moveTo 必须持续为实体设定地面寻路路径');
 });
+
+test('姿态切换全链路诊断信息生成与边缘十字采样回归', () => {
+    const code = fs.readFileSync(scriptPath, 'utf8');
+
+    const blocksMap = new Map();
+    class MockBlockPos {
+        constructor(x, y, z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+    }
+    const setBlock = (x, y, z, id) => {
+        blocksMap.set(Math.floor(x) + "," + Math.floor(y) + "," + Math.floor(z), id);
+    };
+
+    const mockLevel = {
+        dimension: 'minecraft:overworld',
+        getEntities: () => [reimuEntity],
+        getBlock: function (pos) {
+            assert.ok(pos instanceof MockBlockPos, 'level.getBlock 必须接受 BlockPos 实例');
+            const key = pos.x + "," + pos.y + "," + pos.z;
+            const id = blocksMap.get(key) || 'minecraft:air';
+            return {
+                id: id,
+                air: id === 'minecraft:air',
+                liquid: false
+            };
+        }
+    };
+
+    let flightEnabled = false;
+    let actionBarMessage = '';
+    const reimuEntity = {
+        uuid: 'reimu-diag-1',
+        type: 'youkaishomecoming:shrine_maiden',
+        x: 200.0, y: 65.7, z: 200.0,
+        level: mockLevel,
+        persistentData: new Map(),
+        tags: new Set(['cchat_reimu_shrine']),
+        isLiving: () => true,
+        isAlive: () => true,
+        isRemoved: () => false,
+        isSpectator: () => false,
+        getX: function () { return this.x; },
+        getY: function () { return this.y; },
+        getZ: function () { return this.z; },
+        getYRot: () => 0,
+        setYRot: () => {},
+        setYHeadRot: () => {},
+        setYBodyRot: () => {},
+        setFlying: () => { flightEnabled = true; },
+        setWalking: () => { flightEnabled = false; },
+        setNoGravity: (ng) => {},
+        setDeltaMovement: () => {},
+        navigation: { moveTo: () => true, stop: () => {}, isDone: () => false },
+        moveControl: { getOperation: () => 'WAIT' }
+    };
+    reimuEntity.persistentData.contains = function (k) { return this.has(k); };
+    reimuEntity.persistentData.getString = function (k) { return this.get(k) || ''; };
+    reimuEntity.persistentData.putString = function (k, v) { this.set(k, v); };
+    reimuEntity.persistentData.putUUID = function (k, v) { this.set(k, v); };
+
+    const playerEntity = {
+        uuid: 'player-diag-1',
+        x: 201.0, y: 64.0, z: 200.0,
+        level: mockLevel,
+        persistentData: new Map(),
+        abilities: { flying: false },
+        isAlive: () => true,
+        isSpectator: () => false,
+        isFallFlying: () => false,
+        isSwimming: () => false,
+        isPassenger: () => false,
+        onGround: () => true,
+        getX: function () { return this.x; },
+        getY: function () { return this.y; },
+        getZ: function () { return this.z; },
+        getYRot: () => 0,
+        getDeltaMovement: () => ({ x: 0, y: 0, z: 0 }),
+        displayClientMessage: (msg, overlay) => {
+            actionBarMessage = typeof msg === 'string' ? msg : (msg.getString ? msg.getString() : String(msg));
+        }
+    };
+    playerEntity.persistentData.contains = function (k) { return this.has(k); };
+    playerEntity.persistentData.getString = function (k) { return this.get(k) || ''; };
+    playerEntity.persistentData.putString = function (k, v) { this.set(k, v); };
+    playerEntity.persistentData.putUUID = function (k, v) { this.set(k, v); };
+
+    let registeredTickListener = null;
+    const mockServer = {
+        tickCount: 1000,
+        getTickCount: function () { return this.tickCount; },
+        getAllLevels: () => [mockLevel],
+        getPlayerList: () => ({
+            getPlayers: () => [playerEntity],
+            getPlayer: () => playerEntity
+        })
+    };
+
+    const sandbox = {
+        global: {},
+        ServerEvents: {
+            tick: (fn) => { registeredTickListener = fn; },
+            loaded: () => {}
+        },
+        KubeJSEventHelper: { registerCustomInteraction: () => {} },
+        Utils: { server: mockServer },
+        UUID: { fromString: (s) => s },
+        Component: {
+            literal: (s) => ({ getString: () => s, toString: () => s })
+        },
+        Java: {
+            loadClass: (name) => {
+                if (name === 'net.minecraft.core.BlockPos') return MockBlockPos;
+                return null;
+            }
+        },
+        console: { info: console.log, warn: console.warn, error: console.error, log: console.log }
+    };
+
+    vm.createContext(sandbox);
+    vm.runInContext(code, sandbox);
+
+    const reimuMode = sandbox.global.reimuMode;
+
+    // 铺设地面实心方块
+    setBlock(200, 63, 200, 'minecraft:stone');
+    setBlock(201, 63, 200, 'minecraft:stone');
+
+    reimuMode.startAdventure(reimuEntity, playerEntity);
+
+    // 1. 连续 6 tick 稳定满足条件切换为 WALK
+    for (let t = 1; t <= 6; t++) {
+        mockServer.tickCount++;
+        registeredTickListener({ server: mockServer });
+    }
+
+    let status = reimuMode.getStatus(reimuEntity, mockServer);
+    assert.equal(status.locomotion, 'WALK');
+    assert.ok(status.lastTransition, '必须生成最近一次姿态切换诊断快照 lastTransition');
+    assert.equal(status.lastTransition.from, 'FLIGHT');
+    assert.equal(status.lastTransition.to, 'WALK');
+    assert.equal(status.lastTransition.reason, 'STABLE_GROUND_DETECTED');
+    assert.ok(status.lastTransition.details.walkTicks >= 6, '诊断详情中应包含 walkTicks');
+    assert.ok(actionBarMessage.includes('步行模式'), '应通过 ActionBar 向玩家展示姿态切换提醒');
+
+    // 2. 模拟玩家开启飞行
+    playerEntity.abilities.flying = true;
+    playerEntity.onGround = () => false;
+    mockServer.tickCount++;
+    registeredTickListener({ server: mockServer });
+
+    status = reimuMode.getStatus(reimuEntity, mockServer);
+    assert.equal(status.locomotion, 'FLIGHT');
+    assert.equal(status.lastTransition.to, 'FLIGHT');
+    assert.equal(status.lastTransition.reason, 'PLAYER_EXPLICIT_FLYING');
+    assert.ok(actionBarMessage.includes('飞行模式'), '切回飞行模式时也应向玩家展示 ActionBar 提醒');
+
+    // 3. 验证十字边缘采样：灵梦站在方块边缘 201.1 (中心点 Math.floor=201 是空气，但 x - 0.3 = 200.8 是实心方块 200)
+    playerEntity.abilities.flying = false;
+    playerEntity.onGround = () => true;
+    blocksMap.delete('201,63,200');
+    reimuEntity.x = 201.1;
+    reimuEntity.y = 65.5;
+    playerEntity.x = 200.5;
+
+    for (let t = 1; t <= 6; t++) {
+        mockServer.tickCount++;
+        registeredTickListener({ server: mockServer });
+    }
+    status = reimuMode.getStatus(reimuEntity, mockServer);
+    assert.equal(status.locomotion, 'WALK', '四向十字容差采样应确保边缘站立时能够识别脚下实心地面并成功降落');
+});

@@ -36,8 +36,9 @@
         return null;
     }
 
-    var Component = null;
-    try { Component = Java.loadClass('net.minecraft.network.chat.Component'); } catch (ignored) {}
+    var ComponentClass = null;
+    try { ComponentClass = Java.loadClass('net.minecraft.network.chat.Component'); } catch (ignored) {}
+    if (!ComponentClass && typeof Component !== 'undefined') ComponentClass = Component;
     var UUID = Java.loadClass('java.util.UUID');
     var Vec3Class = Java.loadClass('net.minecraft.world.phys.Vec3');
     var GoalFlagClass = null;
@@ -582,9 +583,23 @@
         var depth = (typeof maxDepth === "number" && maxDepth > 0) ? maxDepth : 3.0;
         var startY = Math.floor(ey - 0.08);
         var endY = Math.floor(ey - 0.08 - depth);
+
+        // 1. 中心垂直点扫描
         for (var by = startY; by >= endY; by--) {
             if (isSolidGroundBlock(entity.level, ex, by, ez)) {
                 return true;
+            }
+        }
+
+        // 2. 边缘容差十字采样（针对边缘站立、半砖、楼梯衔接）
+        var offsets = [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]];
+        for (var i = 0; i < offsets.length; i++) {
+            var ox = offsets[i][0];
+            var oz = offsets[i][1];
+            for (var by2 = startY; by2 >= endY; by2--) {
+                if (isSolidGroundBlock(entity.level, ex + ox, by2, ez + oz)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -794,11 +809,65 @@
      * 当判定脚下 2 格有方块且玩家在近距离步行时进入，防止树林与建筑物遮挡空中视线。
      * 调用原生地面导航 moveTo 沿真实地面网格避让障碍。
      */
-    function transitionToWalk(entity, state) {
+    function sendStanceActionBar(player, message) {
+        if (!player) return;
+        try {
+            var comp = null;
+            if (ComponentClass && typeof ComponentClass.literal === 'function') {
+                comp = ComponentClass.literal(message);
+            } else if (ComponentClass && typeof ComponentClass.nullToEmpty === 'function') {
+                comp = ComponentClass.nullToEmpty(message);
+            } else if (typeof Component !== 'undefined' && Component && Component.literal) {
+                comp = Component.literal(message);
+            } else if (typeof Text !== 'undefined' && Text && Text.of) {
+                comp = Text.of(message);
+            }
+            if (comp && typeof player.displayClientMessage === 'function') {
+                player.displayClientMessage(comp, true);
+                return;
+            }
+            if (typeof player.sendSystemMessage === 'function') {
+                if (comp) player.sendSystemMessage(comp);
+                else player.sendSystemMessage(message);
+            }
+        } catch (ignored) {}
+    }
+
+    function recordLocomotionTransition(entity, player, fromState, toState, reason, details) {
+        var detailsStr = '';
+        try { detailsStr = JSON.stringify(details || {}); } catch (e) { detailsStr = String(details); }
+        var logMsg = '[STANCE] 姿态切换: ' + fromState + ' -> ' + toState + ' | 原因: ' + reason + ' | 详情: ' + detailsStr;
+        log(logMsg);
+
+        var state = ensureState(entity);
+        state.lastTransition = {
+            from: fromState,
+            to: toState,
+            reason: reason,
+            details: details || {},
+            timestamp: Date.now(),
+            tick: (getServer() && getServer().getTickCount) ? Number(getServer().getTickCount()) : 0
+        };
+
+        if (player) {
+            var badge = toState === 'WALK' ? '\u00a7a[步行模式]' : '\u00a7b[飞行模式]';
+            var reasonBadge = '\u00a77(' + reason + ')';
+            sendStanceActionBar(player, '\u00a7d[灵梦伴飞] \u00a7f切换至 ' + badge + ' ' + reasonBadge);
+        }
+    }
+
+    /**
+     * 智能地面步行跟随模式（Walking Companion Stance）
+     * 当判定脚下 2 格有方块且玩家在近距离步行时进入，防止树林与建筑物遮挡空中视线。
+     * 调用原生地面导航 moveTo 沿真实地面网格避让障碍。
+     */
+    function transitionToWalk(entity, player, state, reason, details) {
+        var prev = state.locomotion || "FLIGHT";
         state.locomotion = "WALK";
-        state.walkLatchTicks = 30; // 启动 30 tick (1.5秒) 姿态闭锁保护期
+        state.walkLatchTicks = 40; // 启动 40 tick (2.0秒) 强保护姿态闭锁期
         state.walkCandidateTicks = 0;
         state.flightCandidateTicks = 0;
+        state.flightCandidateReason = '';
         state.stuckTicks = 0;
         disableFlight(entity);
         try {
@@ -813,15 +882,19 @@
             }
             entity.hasImpulse = true;
         } catch (eLand) {}
+        recordLocomotionTransition(entity, player, prev, "WALK", reason || 'GROUND_APPROACH', details);
     }
 
-    function transitionToFlight(entity, state) {
+    function transitionToFlight(entity, player, state, reason, details) {
+        var prev = state.locomotion || "FLIGHT";
         state.locomotion = "FLIGHT";
         state.walkLatchTicks = 0;
         state.flightCandidateTicks = 0;
+        state.flightCandidateReason = '';
         state.walkCandidateTicks = 0;
         state.stuckTicks = 0;
         enableFlight(entity);
+        recordLocomotionTransition(entity, player, prev, "FLIGHT", reason || 'AIRBORNE_REQUIRED', details);
     }
 
     function tickGroundCompanion(entity, player, state, currentTick) {
@@ -848,7 +921,7 @@
                 if (movedSq < 0.05 * 0.05) {
                     state.stuckTicks = (state.stuckTicks || 0) + 1;
                     if (state.stuckTicks > 40) {
-                        transitionToFlight(entity, state);
+                        transitionToFlight(entity, player, state, "STUCK_WATCHDOG", { stuckTicks: state.stuckTicks, dist2D: dist2D.toFixed(1) });
                         return;
                     }
                 } else {
@@ -877,12 +950,15 @@
     }
 
     /**
-     * 伴飞姿态总调度（步飞双模智能切换）
+     * 伴飞姿态总调度（步飞双模智能切换与全链路诊断）
      */
     function tickCompanionLocomotion(entity, player, state, currentTick) {
         if (hasCombatTarget(entity)) {
-            if (state.locomotion !== "FLIGHT") transitionToFlight(entity, state);
-            else enableFlight(entity);
+            if (state.locomotion !== "FLIGHT") {
+                transitionToFlight(entity, player, state, "COMBAT_ENGAGED", { target: String(entity.getTarget ? entity.getTarget() : '') });
+            } else {
+                enableFlight(entity);
+            }
             return;
         }
 
@@ -900,7 +976,7 @@
                 try {
                     if (typeof entity.teleportTo === "function") entity.teleportTo(catchX, catchY, catchZ);
                     else entity.setPos(catchX, catchY, catchZ);
-                    transitionToFlight(entity, state);
+                    transitionToFlight(entity, player, state, "TELEPORT_CATCHUP", { dist: Math.sqrt(distSq).toFixed(1) });
                 } catch (ignored) {}
             }
             return;
@@ -912,11 +988,11 @@
         var py = safeCoord(player, "y");
 
         // 2. 地面支撑与玩家状态判定
-        // 灵梦自身脚下 3.5 格有方块，或者（玩家脚下 2.5 格有方块 且 灵梦与玩家垂直距离 <= 3.2 格）
-        var entityGrounded = hasSolidGroundBelow(entity, 3.5);
+        // 智能降落准则：灵梦自身下方必须有实心地面支撑，且玩家也在地面稳定行走
+        var entityGrounded = hasSolidGroundBelow(entity, 3.8);
         var playerGrounded = hasSolidGroundBelow(player, 2.5);
         var dyPlayer = (ey !== null && py !== null) ? Math.abs(ey - py) : 0;
-        var grounded = entityGrounded || (playerGrounded && dyPlayer <= 3.2);
+        var grounded = entityGrounded && (playerGrounded || dyPlayer <= 2.5);
 
         var playerWalking = isPlayerWalkingGrounded(player);
         var inWalkRange = distSq <= 16.0 * 16.0;
@@ -926,7 +1002,7 @@
         if (!state.locomotion) state.locomotion = "FLIGHT";
 
         if (state.locomotion === "WALK") {
-            // 姿态闭锁期倒计时：每次刚切入 WALK 获得 30 tick 保护窗口
+            // 姿态闭锁期倒计时：每次刚切入 WALK 获得 40 tick (2.0秒) 强保护窗口
             if (typeof state.walkLatchTicks === "number" && state.walkLatchTicks > 0) {
                 state.walkLatchTicks--;
             }
@@ -937,31 +1013,54 @@
                 if (typeof player.isFallFlying === "function" && player.isFallFlying()) playerExplicitlyFlying = true;
             } catch (eFlying) {}
 
-            var severeOutOfRange = distSq > 22.0 * 22.0;
-            var cliffDrop = !hasSolidGroundBelow(entity, 4.5); // 真正的深渊/悬崖
+            var severeOutOfRange = distSq > 24.0 * 24.0;
+            var cliffDrop = !hasSolidGroundBelow(entity, 4.0); // 真正的深渊/悬崖（下方 4 格无方块）
             var softOutOfRange = distSq > 17.0 * 17.0;
             var lostGround = !grounded;
             var playerAirborne = !playerWalking;
 
-            // 1) 明确事件瞬发起飞：玩家主动开启飞行/鞘翅滑翔、距离骤拉至 22 格外、或脚下直接踩空悬崖
-            if (playerExplicitlyFlying || severeOutOfRange || cliffDrop) {
-                transitionToFlight(entity, state);
+            // 1) 明确事件瞬发起飞：玩家主动飞行、远距离脱离、或踩空悬崖/深渊
+            if (playerExplicitlyFlying) {
+                transitionToFlight(entity, player, state, "PLAYER_EXPLICIT_FLYING", {
+                    abilitiesFlying: !!(player.abilities && player.abilities.flying),
+                    isFallFlying: typeof player.isFallFlying === 'function' ? !!player.isFallFlying() : false
+                });
+            } else if (severeOutOfRange) {
+                transitionToFlight(entity, player, state, "SEVERE_OUT_OF_RANGE", { dist: Math.sqrt(distSq).toFixed(1) });
+            } else if (cliffDrop) {
+                transitionToFlight(entity, player, state, "CLIFF_DROP", { depth: 4.0, ey: ey });
             }
-            // 2) 地形起伏/离开地面：姿态闭锁期结束后，需要连续 12 tick (0.6s) 满足起飞条件才起飞，彻底杜绝下跳/走台阶颠簸回弹
+            // 2) 地形起伏与离开地面：姿态闭锁期结束后，需连续 12 tick (0.6s) 确认才起飞
             else if (state.walkLatchTicks <= 0 && (softOutOfRange || lostGround || playerAirborne)) {
+                var candidateReason = softOutOfRange ? 'SOFT_OUT_OF_RANGE'
+                    : (lostGround ? 'LOST_GROUND' : 'PLAYER_AIRBORNE');
                 state.flightCandidateTicks = (state.flightCandidateTicks || 0) + 1;
+                state.flightCandidateReason = candidateReason;
                 if (state.flightCandidateTicks >= 12) {
-                    transitionToFlight(entity, state);
+                    transitionToFlight(entity, player, state, candidateReason, {
+                        ticks: state.flightCandidateTicks,
+                        entityGrounded: entityGrounded,
+                        playerGrounded: playerGrounded,
+                        dy: dyPlayer.toFixed(1),
+                        dist: Math.sqrt(distSq).toFixed(1)
+                    });
                 }
             } else {
                 state.flightCandidateTicks = 0;
+                state.flightCandidateReason = '';
             }
         } else {
             // 飞行中：平滑降落防抖判定（连续 6 tick 稳定满足才降落步行）
             if (shouldWalk) {
                 state.walkCandidateTicks = (state.walkCandidateTicks || 0) + 1;
                 if (state.walkCandidateTicks >= 6) {
-                    transitionToWalk(entity, state);
+                    transitionToWalk(entity, player, state, "STABLE_GROUND_DETECTED", {
+                        walkTicks: state.walkCandidateTicks,
+                        entityGrounded: entityGrounded,
+                        playerGrounded: playerGrounded,
+                        dy: dyPlayer.toFixed(1),
+                        dist: Math.sqrt(distSq).toFixed(1)
+                    });
                 }
             } else {
                 state.walkCandidateTicks = 0;
@@ -977,9 +1076,6 @@
     }
 
 
-    /**
-     * 跨维度拉取灵梦跟随玩家（防范关卡卸载抹杀实体，确保进出关卡一齐传送）
-     */
     function crossDimensionFollow(player, entity) {
         if (!player || !entity || !isReimu(entity)) return false;
         try {
@@ -1519,6 +1615,10 @@
                     isFlying: typeof entity.isFlying === 'function' ? entity.isFlying() : (state.locomotion !== 'WALK'),
                     locomotion: state.locomotion || 'FLIGHT',
                     walkLatchTicks: state.walkLatchTicks || 0,
+                    walkCandidateTicks: state.walkCandidateTicks || 0,
+                    flightCandidateTicks: state.flightCandidateTicks || 0,
+                    flightCandidateReason: state.flightCandidateReason || '',
+                    lastTransition: state.lastTransition || null,
                     home: readHome(entity)
                 };
             },

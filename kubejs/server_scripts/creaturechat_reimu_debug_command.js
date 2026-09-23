@@ -228,8 +228,14 @@
 
         lines.push('§6========== [灵梦移动诊断] ==========');
         lines.push('§e模式: §f' + (mode.mode || 'unknown') + ' §7| companion=' + (mode.companionId || 'none') + ' §7| distToPlayer=' + distToPl);
-        lines.push('§e姿态模式: §f' + (mode.locomotion || 'FLIGHT') + ' §7(latch=' + (mode.walkLatchTicks || 0) + ') §7| isFlying=' + mode.isFlying + ' §7| noGravity=' + (reimu.isNoGravity ? reimu.isNoGravity() : 'unknown'));
-        lines.push('§eNavigation: §f' + nameOf(navigation) + ' §7| done=' + (navigation && navigation.isDone ? navigation.isDone() : 'unknown'));
+                var candInfo = 'candW=' + (mode.walkCandidateTicks || 0) + ', candF=' + (mode.flightCandidateTicks || 0);
+        if (mode.flightCandidateReason) candInfo += ' [' + mode.flightCandidateReason + ']';
+        lines.push('§e姿态模式: §f' + (mode.locomotion || 'FLIGHT') + ' §7(latch=' + (mode.walkLatchTicks || 0) + ', ' + candInfo + ') §7| isFlying=' + mode.isFlying + ' §7| noGravity=' + (reimu.isNoGravity ? reimu.isNoGravity() : 'unknown'));
+        if (mode.lastTransition) {
+            var lt = mode.lastTransition;
+            var dtStr = lt.timestamp ? (((Date.now() - lt.timestamp) / 1000).toFixed(1) + 's前') : 'tick ' + lt.tick;
+            lines.push('§e最近切换: §a' + lt.from + ' §7-> §b' + lt.to + ' §7| 原因: §f' + lt.reason + ' §7(' + dtStr + ') §8' + JSON.stringify(lt.details || {}));
+        }        lines.push('§eNavigation: §f' + nameOf(navigation) + ' §7| done=' + (navigation && navigation.isDone ? navigation.isDone() : 'unknown'));
         lines.push('§eMoveControl: §f' + nameOf(controller) + ' §7| operation=' + (controller && controller.getOperation ? controller.getOperation() : 'unknown'));
         lines.push('§e速度向量: §b(' + vx + ', ' + vy + ', ' + vz + ') §7| 总速=' + speed);
 

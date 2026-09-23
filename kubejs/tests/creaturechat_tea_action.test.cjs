@@ -168,7 +168,8 @@ function createHarness() {
             }
         },
         ServerEvents: {
-            loaded: (cb) => hooks.serverLoaded.push(cb)
+            loaded: (cb) => hooks.serverLoaded.push(cb),
+            tick: (cb) => {}
         },
         EntityEvents: {
             hurt: (cb) => hooks.entityHurt.push(cb)
