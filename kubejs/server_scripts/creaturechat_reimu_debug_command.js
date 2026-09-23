@@ -228,7 +228,7 @@
 
         lines.push('§6========== [灵梦移动诊断] ==========');
         lines.push('§e模式: §f' + (mode.mode || 'unknown') + ' §7| companion=' + (mode.companionId || 'none') + ' §7| distToPlayer=' + distToPl);
-        lines.push('§e飞行状态: §7isFlying=' + mode.isFlying + ' §7| noGravity=' + (reimu.isNoGravity ? reimu.isNoGravity() : 'unknown'));
+        lines.push('§e姿态模式: §f' + (mode.locomotion || 'FLIGHT') + ' §7(latch=' + (mode.walkLatchTicks || 0) + ') §7| isFlying=' + mode.isFlying + ' §7| noGravity=' + (reimu.isNoGravity ? reimu.isNoGravity() : 'unknown'));
         lines.push('§eNavigation: §f' + nameOf(navigation) + ' §7| done=' + (navigation && navigation.isDone ? navigation.isDone() : 'unknown'));
         lines.push('§eMoveControl: §f' + nameOf(controller) + ' §7| operation=' + (controller && controller.getOperation ? controller.getOperation() : 'unknown'));
         lines.push('§e速度向量: §b(' + vx + ', ' + vy + ', ' + vz + ') §7| 总速=' + speed);
