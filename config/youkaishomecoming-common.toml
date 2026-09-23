@@ -85,7 +85,7 @@
 	#Player item cooldown for using laser
 	#Range: 5 ~ 1000
 	playerLaserCooldown = 80
-	#Player item cooldown for using spellcard; advances after danmaku combat
+	#Player item cooldown for using spellcard
 	#Range: 5 ~ 1000
 	playerSpellCooldown = 40
 	#Player laser duration
@@ -119,48 +119,13 @@
 	#Initial power when you initiate a danmaku battle
 	#Range: 0 ~ 10
 	initialPower = 1
-	#Duration in ticks of the Beaten effect applied on danmaku defeat
-	#1500 ticks = 75 seconds
-	#Range: 1 ~ 1000000
-	beatenDurationTicks = 1500
-	#When true (default), players must enable STG combat manually (Shift+RMB spell card)
-	#and are not auto-entered by enemy danmaku. When false, restores legacy auto-entry behavior.
-	manualDanmakuCombat = true
 	#Buff duration (ticks) consumed per danmaku/laser shot when player has youkaified/fairy effect.
 	#Set to 0 to disable buff consumption. Hat bonus bypasses this cost.
 	#Range: 0 ~ 10000
 	danmakuBuffCostTicks = 40
-	#Bomb cost to cast a spellcard inside STG danmaku combat
-	#Range: 0 ~ 20
-	spellBombCost = 1
-	#XP levels cost to cast a spellcard outside STG danmaku combat
-	#Range: 0 ~ 100
-	spellXpCost = 5
-	#When a player outside danmaku combat is hit by boss danmaku, apply the Beaten effect
-	bossDanmakuDefeatOutsideCombat = true
-	#Allow the life payment provider (high-cost overload casting). Never deducted silently by default
-	lifePaymentEnabled = false
-	#Player STG spell circle starts fading below this life (2.8 default; disabled during certification)
-	#Range: 0.5 ~ 20.0
-	spellCirclePlayerFadeStartLife = 2.8
-	#Player STG spell circle global alpha floor when life is at 0
-	#Range: 0.0 ~ 1.0
-	spellCirclePlayerMinAlpha = 0.15
-	#Max resource sub-circle slots rendered on the player STG spell circle
-	#Range: 1 ~ 32
-	spellCircleMaxResourceSubCircles = 8
-	#Hit interval while an active spell health bar absorbs danmaku
-	#Range: 1 ~ 100
-	spellHealthInvulTime = 5
-	#Player STG spell circle fade reaches its minimum alpha at this life
-	#Range: 0.0 ~ 20.0
-	spellCirclePlayerFadeEndLife = 0.0
-	#Do not render the player STG spell circle below this global alpha
-	#Range: 0.0 ~ 1.0
-	spellCirclePlayerRenderAlphaCutoff = 0.01
-	#Default duration when adding a boss invulnerability action in the spell editor. Existing nodes keep their explicit duration.
-	#Range: > 0
-	spellDeclarationInvulnerabilityTicks = 100
+	#Danmaku invulnerability and disabled time when you use a bomb
+	#Range: 10 ~ 100
+	bombInvulTime = 30
 
 [rumia]
 	#If Rumia would spawn naturally around her nest if the first one goes too far. Does not affect structure spawn
@@ -217,8 +182,6 @@
 	#Small Fairy spellcard strength
 	#Range: 0 ~ 4
 	smallFairyStrength = 2
-	#Allow small fairies to enter the Beaten state instead of dying
-	smallFairyCanBeBeaten = false
 
 [exposure_compat]
 	#Cooldown (ticks) applied to camera after photographing danmaku
@@ -226,224 +189,20 @@
 	exposureCameraCooldown = 40
 	#Whether to exit viewfinder after photographing danmaku
 	exposureDeactivateAfterShot = true
-	#Captured danmaku needed to complete one replica film
-	#Range: 1 ~ 100000
-	spellReplicaRequiredDanmaku = 500
 
 [spell_migration]
 	#Fallback to legacy Java SpellCard classes instead of data-driven migrated versions.
 	#Read at startup — restart required to apply.
 	useLegacySpellCards = false
 
-[spell_market]
-	#Enable spell market browsing and server synchronization
-	enabled = true
-	#Spell market API URL. Automatic imports require HTTPS
-	url = "http://149.13.91.92/api/v1"
-	#Periodically synchronize configured exact tags
-	auto_sync_enabled = false
-	#Exact market tags synchronized by the dedicated server
-	auto_sync_tags = []
-	#Minimum interval between automatic synchronizations
-	#Range: 5 ~ 1440
-	poll_minutes = 30
-	#Maximum number of managed spells imported for one tag
-	#Range: 1 ~ 256
-	max_spells_per_tag = 64
-
-[auto_dodge]
-	#Autonomous dodge shared by preview, players and live youkai entities.
-	#Player movement is local-client authoritative; keep client values aligned on multiplayer.
-	#Master switch for player auto-dodge buff logic
-	enabled = true
-	#Preview pilot arena half-size in blocks
-	#Range: 2.0 ~ 64.0
-	previewArenaHalfSize = 12.0
-	#Server-side autonomous dodge for live YoukaiEntity instances.
-	#Enable the server-side pilot for youkai with the Auto Dodge effect
-	youkaiEnabled = true
-	#Ticks between full youkai threat scans; the last dodge velocity is held between scans
-	#Range: 1 ~ 20
-	youkaiTickInterval = 2
-	#Youkai threat scan radius in blocks
-	#Range: 4.0 ~ 48.0
-	youkaiScanRadius = 16.0
-	#Youkai pilot high speed
-	#Range: 0.05 ~ 2.0
-	youkaiHighSpeed = 0.3
-	#Youkai pilot low speed
-	#Range: 0.02 ~ 1.0
-	youkaiLowSpeed = 0.14
-	#Hard cap for pilot-applied youkai velocity
-	#Range: 0.05 ~ 2.0
-	youkaiMaxSpeed = 0.5
-	#Max threats retained per youkai scan
-	#Range: 4 ~ 128
-	youkaiThreatTopK = 32
-	#Youkai prediction horizon in ticks
-	#Range: 2 ~ 30
-	youkaiPredictHorizon = 8
-	#Youkai soft wall-clearance probe radius (0 = off)
-	#Range: 0.0 ~ 8.0
-	youkaiWallClearanceRadius = 1.5
-	#Youkai soft wall-repulsion gain
-	#Range: 0.0 ~ 10.0
-	youkaiWallClearanceGain = 0.75
-	#Youkai threat clearance below which wall bias is disabled
-	#Range: 0.05 ~ 8.0
-	youkaiWallClearanceDangerDist = 0.85
-	#Youkai threat clearance at which full wall bias is applied
-	#Range: 0.1 ~ 16.0
-	youkaiWallClearanceSafeDist = 2.5
-	#Maximum movement speed of Auto Dodge I
-	#Range: 0.05 ~ 2.0
-	baseSpeed = 0.3
-	#Movement speed added by each Auto Dodge level
-	#Range: 0.0 ~ 1.0
-	speedPerTier = 0.3
-	#Threat scan radius of Auto Dodge I
-	#Range: 4.0 ~ 48.0
-	baseScanRadius = 24.0
-	#Threat scan radius added by each Auto Dodge level
-	#Range: 0.0 ~ 24.0
-	scanRadiusPerTier = 4.0
-	#Weight of Control-assisted movement relative to automatic navigation and anchor return
-	#Range: 1.0 ~ 5.0
-	controlWeight = 2.5
-
-[certification]
-	#Master switch for the survival spell certification system
-	enabled = true
-	#PREPARE countdown ticks before ACTIVE begins
-	#Range: 20 ~ 600
-	countdownTicks = 100
-	#Max allowed player displacement per tick in blocks (illegal move / teleport protection)
-	#Range: 1.0 ~ 64.0
-	maxDisplacementPerTick = 8.0
-	#Enable server-authoritative bounded random waypoint movement for the certification enemy
-	enemyRandomMovementEnabled = true
-	#Minimum dwell ticks per waypoint
-	#Range: 5 ~ 600
-	enemyWaypointMinTicks = 40
-	#Maximum dwell ticks per waypoint
-	#Range: 10 ~ 1200
-	enemyWaypointMaxTicks = 120
-	#Certification enemy max speed in blocks/tick
-	#Range: 0.05 ~ 4.0
-	enemyMaxSpeed = 0.5
-	#Certification enemy acceleration lerp factor (0..1 per tick)
-	#Range: 0.01 ~ 1.0
-	enemyAcceleration = 0.05
-	#Waypoint safety margin from the arena walls in blocks
-	#Range: 0.0 ~ 16.0
-	enemyBoundaryMargin = 2.0
-	#Minimum distance between consecutive waypoints in blocks
-	#Range: 0.0 ~ 32.0
-	enemyMinimumTravelDistance = 6.0
-	#Server-wide maximum concurrent certification trials
-	#Range: 1 ~ 64
-	maxConcurrentTrials = 3
-	#Base certification start fee in abstract cost units
-	#Range: 0 ~ 1000000
-	startCostUnits = 100
-	#Refund ratio of the start fee for normal No-Hit failure and manual abort (SYSTEM_ERROR always refunds in full)
-	#Range: 0.0 ~ 1.0
-	refundOnFailure = 0.5
-	#Payment provider id for the certification start fee
-	startPaymentProvider = "youkaishomecoming:experience"
-	#Whether the certified spell issuance fee is deducted on success (otherwise free)
-	issueFeeEnabled = false
-	#Whether other players can spectate certification trials
-	publicRendering = true
-	#Ticks the reward item stays locked to the creator
-	#Range: 0 ~ 12000
-	rewardOwnerLockTicks = 600
-	#Certified spell reward items never despawn naturally
-	rewardNeverDespawn = true
-	#Fixed certification arena half size in blocks (always used, UI selection ignored)
-	#Range: 8.0 ~ 256.0
-	fixedArenaHalfSize = 64.0
-	#Ordinary action and hook nodes included without additional cast cost
-	#Range: 0 ~ 4096
-	draftFreeNodeCount = 5
-	#Additional cast-cost units per ordinary node above the card's free allowance
-	#Range: 0 ~ 1000000
-	draftExcessNodeCostUnits = 20
-	#Multiplier for all certification performance budgets (1.0 = spawn 100000/tick, peak 1000000, projectile-ticks 10000000000, hooks 10000000)
-	#Range: 0.05 ~ 100.0
-	budgetMultiplier = 1.0
-	#Multiplier for all new blank-card performance budgets (spawn/tick uses the tier and caster-power formula; 1.0 keeps peak 10000, projectile-ticks 100000000, hooks 1000000)
-	#Range: 0.05 ~ 100.0
-	draftBudgetMultiplier = 1.0
-	#Capability policy overrides, one entry per line as capability_id=allow|experimental|op_only|deny
-	capabilityPolicies = []
-	#Player-shared Last Spell cooldown in ticks
-	#Range: 0 ~ 72000
-	lastSpellCooldownTicks = 3600
-	#Timeout Spell Bomb-cost multiplier
-	#Range: 0.01 ~ 100.0
-	timeoutSpellBombCostMultiplier = 0.25
-	#Timeout Spell XP-cost multiplier
-	#Range: 0.01 ~ 100.0
-	timeoutSpellXpCostMultiplier = 1.0
-	#Default spell permissions: 1=base, Tier 6 or higher unlocks 2=hook, Tier 12 unlocks 3=experimental, operators default to 4; manual player overrides always take precedence
-	spellPermissionCardProgression = true
-
-[feedback]
-	#Server cap for one camera shake cue intensity
-	#Range: 0.0 ~ 10.0
-	maxCameraIntensity = 2.0
-	#Server cap for one camera shake cue duration
-	#Range: 1 ~ 100
-	maxCameraDurationTicks = 40
-	#Server cap for feedback cue radius in blocks
-	#Range: 1.0 ~ 128.0
-	maxRadius = 32.0
-	#Maximum feedback cues emitted by one action context
-	#Range: 1 ~ 256
-	maxCuesPerContext = 32
-	#Maximum merged feedback cues sent to one observer per server tick
-	#Range: 1 ~ 256
-	maxCuesPerObserverTick = 64
-	#Server cap for one spell sound cue volume
-	#Range: 0.0 ~ 32.0
-	maxSoundVolume = 4.0
-
-[model_presentation]
-	#Default duration of manual model animation/parameter requests, in ticks. Clamped to maxTicks.
-	#Range: > 1
-	defaultTicks = 100
-	#Maximum finite model presentation duration. An explicit duration of 0 lasts until explicitly cleared.
-	#Range: > 1
-	maxTicks = 72000
-	#Maximum simultaneous numeric parameter overrides per entity.
-	#Range: 1 ~ 128
-	maxParameters = 32
-	#Maximum absolute numeric model parameter value accepted by commands and scripts.
-	#Range: 1.0 ~ 1.0E9
-	maxParameterValue = 1000000.0
-	#Minimum horizontal blocks per tick for the model WALK signal; presentation only.
-	#Range: 0.0 ~ 1.0
-	walkSpeed = 0.05
-	#Default duration of the floating spell-card presentation, in ticks.
-	#Range: 1 ~ 1200
-	spellCardPresentationTicks = 40
-	#Maximum model profiles in the global game/server preset library.
-	#Range: 1 ~ 4096
-	maxProfiles = 256
-	#Maximum named presets per model profile.
-	#Range: 1 ~ 128
-	maxPresets = 64
-
-[spell_ai]
-	#Enable the editor AI spell generation button and server requests
-	enabled = true
-	#Optional administrator header/system prompt prepended to YH spell generation requests
-	headerPrompt = ""
-	#AI spell output token baseline; lower purpose limits are raised to this value, higher explicit LLM Core purpose limits are retained
-	#Range: 1 ~ 1000000
-	maxOutputTokens = 10000
-	#Maximum automatic JSON repair requests after the first draft; 0 delivers the first draft with checker feedback
-	#Range: 0 ~ 5
-	maxRevisions = 2
+[custom_spell]
+	#Max duration of custom spell allowed
+	#Range: 60 ~ 1000
+	customSpellMaxDuration = 60
+	#Ring Spell: Max number of bullet allowed per item cost
+	#Range: 1 ~ 1024
+	ringSpellDanmakuPerItemCost = 32
+	#Homing Spell: Max number of bullet allowed per item cost
+	#Range: 1 ~ 1024
+	homingSpellDanmakuPerItemCost = 8
 

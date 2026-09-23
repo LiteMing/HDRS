@@ -1,8 +1,5 @@
-#Whether laser rendering uses additive blending (brighter)
 laserRenderAdditive = true
-#Whether to invert the laser rendering blend mode
 laserRenderInverted = true
-#Transparency of laser rendering.
 #Range: 0.0 ~ 1.0
 laserTransparency = 0.5
 #Adapt giant sphere and cylinder laser mesh detail to projectile visual size.
@@ -16,40 +13,22 @@ giantSphereBaseRings = 8
 #Base side count for cylindrical laser rendering when adaptive mesh is enabled.
 #Range: 4 ~ 24
 laserCylinderBaseSegments = 4
-#Fade factor for distant danmaku.
 #Range: 0.0 ~ 1.0
 farDanmakuFading = 0.5
-#Fade factor for self danmaku.
 #Range: 0.0 ~ 1.0
 selfDanmakuFading = 0.5
-#Distance where distant danmaku fading begins.
 #Range: 0.0 ~ 128.0
 fadingStart = 8.0
-#Distance where distant danmaku fading completes.
 #Range: 0.0 ~ 128.0
 fadingEnd = 64.0
-#Horizontal anchor of the power info overlay.
 #Range: -1 ~ 1
 powerInfoXAnchor = 1
-#Horizontal offset of the power info overlay.
 #Range: -1000 ~ 1000
 powerInfoXOffset = -8
-#Vertical anchor of the power info overlay.
 #Range: -1 ~ 1
 powerInfoYAnchor = 0
-#Vertical offset of the power info overlay.
 #Range: -1000 ~ 1000
 powerInfoYOffset = 0
-#Play totem of undying activation animation when casting a spell card.
-spellCardTotemAnimation = true
-#Enable client-side camera shake for spell feedback and defeat visuals.
-feedbackCameraShakeEnabled = true
-#Client multiplier for all camera shake (0 disables it).
-#Range: 0.0 ~ 1.0
-feedbackCameraShakeScale = 1.0
-#Fraction of vanilla sprint speed while holding the focus key in classic controls.
-#Range: 0.0 ~ 1.0
-classicControlLowSpeedMultiplier = 0.5
 
 [exposure_compat]
 	#Opacity of the photo thumbnail overlay (0=invisible, 1=opaque)
@@ -65,117 +44,16 @@ classicControlLowSpeedMultiplier = 0.5
 	#Range: 20 ~ 600
 	photoOverlayDuration = 80
 
-[preview]
-	#Default preview block target bottom-center X position
-	#Range: -128.0 ~ 128.0
-	blockTargetX = 0.0
-	#Default preview block target bottom-center Y position
-	#Range: -128.0 ~ 128.0
-	blockTargetY = -25.0
-	#Default preview block target bottom-center Z position
-	#Range: -128.0 ~ 128.0
-	blockTargetZ = -16.0
-	#Default preview block target width
-	#Range: 0.05 ~ 128.0
-	blockTargetWidth = 50.0
-	#Default preview block target height
-	#Range: 0.05 ~ 128.0
-	blockTargetHeight = 50.0
-	#Default preview block target depth
-	#Range: 0.05 ~ 128.0
-	blockTargetDepth = 64.0
+[defeat_burst]
+	#Show Touhou-style scatter burst when a youkai is defeated in a danmaku battle
+	enabled = true
+	#Size multiplier for the defeat burst effect
+	#Range: 0.25 ~ 4.0
+	scale = 1.0
 
-[hud]
-
-	[hud.active_spell]
-		#Show active spell card names on the HUD.
-		enabled = true
-		#Horizontal anchor: -1 left, 0 center, 1 right.
-		#Range: -1 ~ 1
-		xAnchor = 1
-		#Horizontal pixel offset from the anchor.
-		#Range: -2000 ~ 2000
-		xOffset = -8
-		#Vertical anchor: -1 top, 0 center, 1 bottom.
-		#Range: -1 ~ 1
-		yAnchor = -1
-		#Vertical pixel offset from the anchor.
-		#Range: -2000 ~ 2000
-		yOffset = 8
-		#Font and panel scale.
-		#Range: 0.5 ~ 3.0
-		scale = 1.0
-
-	[hud.combat_status]
-		#Show Auto Dodge and control mode status on the HUD.
-		enabled = true
-		#Horizontal anchor: -1 left, 0 center, 1 right.
-		#Range: -1 ~ 1
-		xAnchor = -1
-		#Horizontal pixel offset from the anchor.
-		#Range: -2000 ~ 2000
-		xOffset = 8
-		#Vertical anchor: -1 top, 0 center, 1 bottom.
-		#Range: -1 ~ 1
-		yAnchor = 1
-		#Vertical pixel offset from the anchor.
-		#Range: -2000 ~ 2000
-		yOffset = -37
-		#Font and panel scale.
-		#Range: 0.5 ~ 3.0
-		scale = 1.0
-
-	[hud.spell_title]
-		#Spell title font scale during its introduction.
-		#Range: 0.5 ~ 3.0
-		scale = 1.6
-		#Fraction of show_spell_title duration when movement into the active spell HUD begins.
-		#Range: 0.2 ~ 0.9
-		dockStart = 0.68
-		#Default background image scale; spell presentation fields can override it.
-		#Range: 0.05 ~ 8.0
-		backgroundScale = 1.0
-		#Default background image horizontal offset in GUI pixels.
-		#Range: -4096.0 ~ 4096.0
-		backgroundX = 0.0
-		#Default background image vertical offset in GUI pixels.
-		#Range: -4096.0 ~ 4096.0
-		backgroundY = 0.0
-		#Default start color of the title background gradient (ARGB).
-		#Range: > -2147483648
-		gradientStart = -1071493226
-		#Default end color of the title background gradient (ARGB).
-		#Range: > -2147483648
-		gradientEnd = 2248598
-		#Direction from the start color to the end color; spell presentation fields can override it.
-		#Allowed Values: LEFT_TO_RIGHT, RIGHT_TO_LEFT, TOP_TO_BOTTOM, BOTTOM_TO_TOP
-		gradientDirection = "LEFT_TO_RIGHT"
-
-[keys]
-	#Serialized Minecraft keyboard key used for assisted Auto Dodge pilot control.
-	autoDodgePilotControlKey = "key.keyboard.left.alt"
-	#Serialized Minecraft keyboard key used to move forward in classic controls.
-	classicControlForwardKey = "key.keyboard.up"
-	#Serialized Minecraft keyboard key used to move backward in classic controls.
-	classicControlBackwardKey = "key.keyboard.down"
-	#Serialized Minecraft keyboard key used to move left in classic controls.
-	classicControlLeftKey = "key.keyboard.left"
-	#Serialized Minecraft keyboard key used to move right in classic controls.
-	classicControlRightKey = "key.keyboard.right"
-	#Serialized Minecraft keyboard key used to jump or ascend in classic controls.
-	classicControlAscendKey = "key.keyboard.right.shift"
-	#Serialized Minecraft keyboard key used to sneak or descend in classic controls.
-	classicControlDescendKey = "key.keyboard.right.control"
-	#Serialized Minecraft keyboard key used for focus and low-speed movement.
-	classicControlFocusKey = "key.keyboard.left.shift"
-	#Serialized Minecraft keyboard key combined with the focus key to toggle classic controls.
-	classicControlToggleKey = "key.keyboard.space"
-	#Serialized Minecraft keyboard key used to hold-fire a non-spell in classic controls.
-	classicControlNonSpellKey = "key.keyboard.z"
-	#Serialized Minecraft keyboard key used to cast the next spell in classic controls.
-	classicControlNextSpellKey = "key.keyboard.x"
-	#Serialized Minecraft keyboard key held with the combat toggle key to enter or leave manual danmaku combat.
-	danmakuCombatModifierKey = "key.keyboard.left.shift"
-	#Serialized Minecraft keyboard key pressed with the combat modifier key. Entering requires a cast-ready spell card in the hands, inventory, or Curios.
-	danmakuCombatToggleKey = "key.keyboard.f"
+[spell_market]
+	#Enable the spell card market feature
+	enabled = true
+	#Spell market server URL
+	url = "http://149.13.91.92/api/v1"
 
