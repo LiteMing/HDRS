@@ -481,25 +481,26 @@
         var curVz = safeVectorComponent(curMotion, 'z');
 
         var nextVx, nextVy, nextVz;
-        if (dist3D > 0.5) {
-            var targetSpeed = Math.min(0.48, Math.max(0.24, dist3D * 0.16));
+        if (dist3D > 1.2) {
+            // 距离较远时：赋予强劲推力，最高 0.85 追赶速度（比玩家跑跳更快），且以想要的速度为主导
+            var targetSpeed = Math.min(0.85, Math.max(0.32, dist3D * 0.18));
             var desiredVx = (dx / dist3D) * targetSpeed;
             var desiredVy = (dy / dist3D) * targetSpeed;
             var desiredVz = (dz / dist3D) * targetSpeed;
 
-            // Navigation is the primary steering source; the script gently boosts its velocity.
-            nextVx = curVx * 0.70 + desiredVx * 0.30;
-            nextVy = curVy * 0.70 + desiredVy * 0.30;
-            nextVz = curVz * 0.70 + desiredVz * 0.30;
+            // 70% 期望速度 + 30% 惯性保留，防止原地打滑
+            nextVx = curVx * 0.30 + desiredVx * 0.70;
+            nextVy = curVy * 0.30 + desiredVy * 0.70;
+            nextVz = curVz * 0.30 + desiredVz * 0.70;
 
             var nextSpeed = Math.sqrt(nextVx * nextVx + nextVy * nextVy + nextVz * nextVz);
-            if (nextSpeed > 0.48) {
-                nextVx *= 0.48 / nextSpeed;
-                nextVy *= 0.48 / nextSpeed;
-                nextVz *= 0.48 / nextSpeed;
+            if (nextSpeed > targetSpeed) {
+                nextVx *= targetSpeed / nextSpeed;
+                nextVy *= targetSpeed / nextSpeed;
+                nextVz *= targetSpeed / nextSpeed;
             }
 
-            // Face movement direction
+            // 飞行朝向玩家移动方向或自己飞行方向
             var moveYaw = -Math.atan2(nextVx, nextVz) * (180.0 / Math.PI);
             if (isFinite(moveYaw) && !isNaN(moveYaw)) {
                 entity.setYRot(moveYaw);
@@ -507,11 +508,11 @@
                 entity.setYBodyRot(moveYaw);
             }
         } else {
-            // Hovering idle: breathing bobbing
-            var bobbingVy = Math.sin(currentTick * 0.15) * 0.025;
-            nextVx = curVx * 0.50;
-            nextVy = curVy * 0.50 + bobbingVy;
-            nextVz = curVz * 0.50;
+            // 已经到达目标悬停点身边（1.2格以内）：自然悬停呼吸
+            var bobbingVy = Math.sin(currentTick * 0.15) * 0.02;
+            nextVx = curVx * 0.40;
+            nextVy = curVy * 0.40 + bobbingVy;
+            nextVz = curVz * 0.40;
             lookAtPlayer(entity, player);
         }
 
@@ -822,69 +823,75 @@
         currentServer = server;
         var currentTick = Number(server.getTickCount ? server.getTickCount() : server.tickCount);
 
-        var entities = null;
+        var levels = null;
         try {
-            entities = server.getEntities ? server.getEntities() : null;
+            levels = server.getAllLevels ? server.getAllLevels() : null;
         } catch (ignored) {}
 
-        if (entities) {
-            var size = listSize(entities);
-            for (var i = 0; i < size; i++) {
+        if (!levels) return;
+
+        for (var lvl of levels) {
+            var entities = null;
+            try {
+                entities = lvl.getEntities ? lvl.getEntities() : null;
+            } catch (eLvl) {}
+            if (!entities) continue;
+
+            for (var entity of entities) {
                 try {
-                    var entity = listGet(entities, i);
                     if (!isReimu(entity)) continue;
-                var mode = readStoredMode(entity);
-                var state = ensureState(entity);
+                    var mode = readStoredMode(entity);
+                    var state = ensureState(entity);
 
-                if (!hasFinitePosition(entity)) continue;
+                    if (!hasFinitePosition(entity)) continue;
 
-                if (mode !== ADVENTURE_MODE) {
-                    if (state.active) {
-                        leaveAdventure(entity, state, server);
-                    }
-                    continue;
-                }
-
-                state.active = true;
-                var home = readHome(entity);
-                var playerContext = nearestActivePlayer(server, entity, state);
-                var player = playerContext.player;
-                if (player) {
-                    var nextCompanionId = entityId(player);
-                    state.companionId = nextCompanionId;
-                    state.noPlayerSince = -1;
-                    tickFlightCompanion(entity, player, state, currentTick);
-                    continue;
-                }
-
-                // 附近暂无活跃玩家：悬浮等待
-                if (hasCombatTarget(entity)) {
-                    enableFlight(entity);
-                } else {
-                    enableFlight(entity);
-                    try {
-                        if (typeof entity.setDeltaMovement === 'function') {
-                            var curM = entity.getDeltaMovement ? entity.getDeltaMovement() : { x: 0, y: 0, z: 0 };
-                            var bobVy = Math.sin(currentTick * 0.15) * 0.02;
-                            var curMx = safeVectorComponent(curM, 'x');
-                            var curMy = safeVectorComponent(curM, 'y');
-                            var curMz = safeVectorComponent(curM, 'z');
-                            if (Vec3Class) {
-                                entity.setDeltaMovement(new Vec3Class(curMx * 0.6, curMy * 0.6 + bobVy, curMz * 0.6));
-                            } else {
-                                entity.setDeltaMovement(curMx * 0.6, curMy * 0.6 + bobVy, curMz * 0.6);
-                            }
-                            entity.hasImpulse = true;
+                    if (mode !== ADVENTURE_MODE) {
+                        if (state.active) {
+                            leaveAdventure(entity, state, server);
                         }
-                    } catch (ignored3) {}
-                }
-                if (state.noPlayerSince < 0) {
-                    state.noPlayerSince = currentTick;
-                }
-                // Grace period: allow 20 seconds of absence, and never trigger within first 5 seconds of world startup
-                if (currentTick > 100 && (currentTick - state.noPlayerSince >= NO_PLAYER_GRACE_TICKS)) {
-                    returnToShrine(entity, home, server, state, currentTick);
-                }
+                        continue;
+                    }
+
+                    state.active = true;
+                    var home = readHome(entity);
+                    var playerContext = nearestActivePlayer(server, entity, state);
+                    var player = playerContext.player;
+                    if (player) {
+                        var nextCompanionId = entityId(player);
+                        state.companionId = nextCompanionId;
+                        state.noPlayerSince = -1;
+                        tickFlightCompanion(entity, player, state, currentTick);
+                        continue;
+                    }
+
+                    // 附近暂无活跃玩家：悬浮等待
+                    if (hasCombatTarget(entity)) {
+                        enableFlight(entity);
+                    } else {
+                        enableFlight(entity);
+                        try {
+                            if (typeof entity.setDeltaMovement === 'function') {
+                                var curM = entity.getDeltaMovement ? entity.getDeltaMovement() : { x: 0, y: 0, z: 0 };
+                                var bobVy = Math.sin(currentTick * 0.15) * 0.02;
+                                var curMx = safeVectorComponent(curM, 'x');
+                                var curMy = safeVectorComponent(curM, 'y');
+                                var curMz = safeVectorComponent(curM, 'z');
+                                if (Vec3Class) {
+                                    entity.setDeltaMovement(new Vec3Class(curMx * 0.6, curMy * 0.6 + bobVy, curMz * 0.6));
+                                } else {
+                                    entity.setDeltaMovement(curMx * 0.6, curMy * 0.6 + bobVy, curMz * 0.6);
+                                }
+                                entity.hasImpulse = true;
+                            }
+                        } catch (ignored3) {}
+                    }
+                    if (state.noPlayerSince < 0) {
+                        state.noPlayerSince = currentTick;
+                    }
+                    // Grace period: allow 20 seconds of absence, and never trigger within first 5 seconds of world startup
+                    if (currentTick > 100 && (currentTick - state.noPlayerSince >= NO_PLAYER_GRACE_TICKS)) {
+                        returnToShrine(entity, home, server, state, currentTick);
+                    }
                 } catch (eEntity) {}
             }
         }
