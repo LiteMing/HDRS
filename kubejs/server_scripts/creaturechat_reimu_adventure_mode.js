@@ -38,6 +38,26 @@
     try { Component = Java.loadClass('net.minecraft.network.chat.Component'); } catch (ignored) {}
     var UUID = Java.loadClass('java.util.UUID');
     var Vec3Class = Java.loadClass('net.minecraft.world.phys.Vec3');
+    var GoalFlagClass = null;
+    try { GoalFlagClass = Java.loadClass('net.minecraft.world.entity.ai.goal.Goal$Flag'); } catch (ignored) {}
+
+    function setAdventureMovementLock(entity, locked) {
+        if (!entity || !entity.goalSelector || !GoalFlagClass) return;
+        try {
+            var flag = GoalFlagClass.MOVE;
+            var selector = entity.goalSelector;
+            if (locked) {
+                if (typeof selector.disableControlFlag === 'function') selector.disableControlFlag(flag);
+                else if (typeof selector.disableControl === 'function') selector.disableControl(flag);
+                else if (typeof selector.m_25355_ === 'function') selector.m_25355_(flag);
+            } else {
+                if (typeof selector.enableControlFlag === 'function') selector.enableControlFlag(flag);
+                else if (typeof selector.enableControl === 'function') selector.enableControl(flag);
+                else if (typeof selector.m_25374_ === 'function') selector.m_25374_(flag);
+            }
+        } catch (ignored) {}
+    }
+
     var KubeJSEventHelper = (typeof Java !== 'undefined' && typeof Java.loadClass === 'function')
         ? Java.loadClass('com.owlmaddie.events.KubeJSEventHelper')
         : (typeof com !== 'undefined' && com.owlmaddie && com.owlmaddie.events && com.owlmaddie.events.KubeJSEventHelper);
@@ -188,6 +208,7 @@
     }
 
     function disableFlight(entity) {
+        setAdventureMovementLock(entity, false);
         try {
             if (typeof entity.setWalking === 'function') {
                 entity.setWalking();
@@ -202,6 +223,7 @@
     function enterAdventure(entity, state, companionPlayer) {
         clearShrineActivities(entity);
         enableFlight(entity);
+        setAdventureMovementLock(entity, true);
         state.active = true;
         state.companionId = companionPlayer ? entityId(companionPlayer) : '';
         state.noPlayerSince = -1;
@@ -416,8 +438,18 @@
         var dz = targetZ - curZ;
         var dist3D = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-        // 3. Feed the flying path navigation continuously; the move controller owns propulsion.
+        // 3. 压制一切可能抢占移动控制权的地面 Goal（如 WaterAvoidingRandomStrollGoal）
+        setAdventureMovementLock(entity, true);
+
+        // 持续喂给 FlyingMoveControl 与 Navigation
         var speedModifier = dist3D > 10.0 ? 1.5 : (dist3D > 5.0 ? 1.25 : 1.0);
+        try {
+            var ctrl = entity.getMoveControl ? entity.getMoveControl() : entity.moveControl;
+            if (ctrl && typeof ctrl.setWantedPosition === 'function') {
+                ctrl.setWantedPosition(targetX, targetY, targetZ, speedModifier);
+            }
+        } catch (eCtrl) {}
+
         try {
             if (dist3D > 0.75 && entity.navigation) {
                 entity.navigation.moveTo(targetX, targetY, targetZ, speedModifier);
@@ -478,6 +510,45 @@
                 entity.hasImpulse = true;
             }
         } catch (eMotion) {}
+    }
+
+
+    /**
+     * 跨维度拉取灵梦跟随玩家（防范关卡卸载抹杀实体）
+     */
+    function crossDimensionFollow(player, entity) {
+        if (!player || !entity || !isReimu(entity)) return false;
+        try {
+            var pLevel = player.level;
+            var eLevel = entity.level;
+            if (!pLevel || !eLevel) return false;
+            var pDim = dimensionId(pLevel);
+            var eDim = dimensionId(eLevel);
+            if (pDim === eDim) return false;
+
+            var px = safeCoord(player, 'x');
+            var py = safeCoord(player, 'y');
+            var pz = safeCoord(player, 'z');
+            if (px === null || py === null || pz === null) return false;
+
+            var server = player.getServer ? player.getServer() : Utils.server;
+            if (!server) return false;
+
+            var command = 'execute in ' + pDim + ' run tp ' + entityId(entity)
+                + ' ' + (px + 1.5) + ' ' + (py + 1.0) + ' ' + (pz + 1.5);
+            var res = 0;
+            if (typeof server.runCommandSilent === 'function') {
+                res = Number(server.runCommandSilent(command));
+            } else {
+                res = Number(server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command));
+            }
+            log('Cross-dimension follow teleported Reimu from ' + eDim + ' to ' + pDim + ' (result=' + res + ')');
+            enableFlight(entity);
+            return res > 0;
+        } catch (eCross) {
+            warn('crossDimensionFollow failed: ' + eCross);
+            return false;
+        }
     }
 
     function teleportHome(entity, home, server) {
@@ -824,6 +895,9 @@
                 if (home) returnToShrine(entity, home, server, state, 0);
                 else leaveAdventure(entity, state, server);
                 return true;
+            },
+            crossDimensionFollow: function (player, entity) {
+                return crossDimensionFollow(player, entity);
             },
             getStatus: function (entity, server) {
                 var state = ensureState(entity);
