@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 120 个文件 / 403.8 MiB
+# 共 120 个文件 / 401.9 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 3565ddea132785a044ddfca670610a870c976e52d47a957d0a5f1db78563d046	1144128	mods/CreativeCore_FORGE_v2.12.39_mc1.20.1.jar
@@ -123,5 +123,5 @@ a824178bdb3bf8a4b27a0615760d7059817ad92172c13227238948e40cf94180	79425	mods/view
 9fae2317646a27a928e8a16b23d0fb29aedc02c58e0533867d9d7e630e67fc4a	12602943	mods/voxy-0.2.14-alpha-HDRS-0.0.8-dd562d53.jar
 19a7291187e1074dac0ade56f95cdb84936e8563c55afdc0b86c90ea7cd80a9e	435496	mods/watut-forge-1.20.1-1.2.3.jar.disabled
 bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/yet_another_config_lib_v3-3.6.6+1.20.1-forge.jar
-c65255e4fa77d486d78624a146f9c62f84c7944362239f3528e57011469e0cda	9563628	mods/youkaishomecoming-2.7.0+HCDRS_0.30.9.jar
+892f7835a6190575bf79b11234cba1b9fda2c0fe030477425e828e187242f759	7573803	mods/youkaishomecoming-2.8.0+HCDRS_0.31.0.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar

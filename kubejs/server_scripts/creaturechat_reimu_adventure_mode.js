@@ -142,12 +142,24 @@
         }
     }
 
-    function writeStoredMode(entity, mode) {
+    function writeStoredMode(entity, mode, companionPlayer) {
         try { entity.persistentData.putString(MODE_KEY, mode); } catch (ignored) {}
         try {
+            if (companionPlayer && typeof companionPlayer.getUuid === 'function') {
+                entity.persistentData.putUUID('cchat_companion_player', companionPlayer.getUuid());
+            } else if (mode !== ADVENTURE_MODE) {
+                entity.persistentData.remove('cchat_companion_player');
+            }
+        } catch (ignoredUuid) {}
+        try {
             if (!entity.tags) return;
-            if (mode === ADVENTURE_MODE) entity.tags.add(ADVENTURE_TAG);
-            else entity.tags.remove(ADVENTURE_TAG);
+            if (mode === ADVENTURE_MODE) {
+                entity.tags.add(ADVENTURE_TAG);
+                entity.tags.add('cchat_flight_companion');
+            } else {
+                entity.tags.remove(ADVENTURE_TAG);
+                entity.tags.remove('cchat_flight_companion');
+            }
         } catch (ignored2) {}
     }
 
@@ -246,7 +258,7 @@
         state.companionId = companionPlayer ? entityId(companionPlayer) : '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
-        writeStoredMode(entity, ADVENTURE_MODE);
+        writeStoredMode(entity, ADVENTURE_MODE, companionPlayer);
         log('Reimu ' + entityId(entity) + ' entered ADVENTURE mode (3D flight activated, companion=' + state.companionId + ')');
     }
 
@@ -418,6 +430,14 @@
             return;
         }
         enableFlight(entity);
+        try {
+            if (typeof player.getUuid === 'function') {
+                entity.persistentData.putUUID('cchat_companion_player', player.getUuid());
+            }
+            if (entity.tags && !entity.tags.contains('cchat_flight_companion')) {
+                entity.tags.add('cchat_flight_companion');
+            }
+        } catch (eTag) {}
 
         var distSq = playerDistanceSq(player, entity);
 
@@ -860,6 +880,11 @@
                         var nextCompanionId = entityId(player);
                         state.companionId = nextCompanionId;
                         state.noPlayerSince = -1;
+                        try {
+                            if (typeof player.getUuid === 'function' && !entity.persistentData.contains('cchat_companion_player')) {
+                                entity.persistentData.putUUID('cchat_companion_player', player.getUuid());
+                            }
+                        } catch(eP) {}
                         tickFlightCompanion(entity, player, state, currentTick);
                         continue;
                     }
