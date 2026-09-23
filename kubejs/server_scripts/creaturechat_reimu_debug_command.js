@@ -489,29 +489,15 @@
                 return executeDebug(ctx, null, null);
             });
         buildBranch(commands, args, event, reimuNode);
-        reimuNode.then(commands.literal('motion')
-            .executes(function (ctx) {
-                var source = ctx.getSource();
-                var reimu = findTargetReimu(source, null);
-                if (!reimu) {
-                    tell(source, '§c[ReimuDebug] 未在附近 64 格内找到博丽灵梦实体！');
-                    return 0;
-                }
-                try {
-                    motionReport(reimu).forEach(function (line) { tell(source, line); });
-                    return 1;
-                } catch (error) {
-                    tell(source, '§c[ReimuDebug] motion 诊断失败: ' + error);
-                    return 0;
-                }
-            })
-            .then(commands.argument('uuid', args.STRING.create(event))
+        
+        // 独立快捷指令 /reimumotion [uuid]，无任何参数树冲突
+        event.register(
+            commands.literal('reimumotion')
                 .executes(function (ctx) {
                     var source = ctx.getSource();
-                    var uuid = readStringArg(ctx, 'uuid');
-                    var reimu = findTargetReimu(source, uuid);
+                    var reimu = findTargetReimu(source, null);
                     if (!reimu) {
-                        tell(source, '§c[ReimuDebug] 指定 UUID 的博丽灵梦未加载或不在当前维度！');
+                        tell(source, '§c[ReimuDebug] 未在附近 64 格内找到博丽灵梦实体！');
                         return 0;
                     }
                     try {
@@ -522,7 +508,24 @@
                         return 0;
                     }
                 })
-            )
+                .then(commands.argument('uuid', args.STRING.create(event))
+                    .executes(function (ctx) {
+                        var source = ctx.getSource();
+                        var uuid = readStringArg(ctx, 'uuid');
+                        var reimu = findTargetReimu(source, uuid);
+                        if (!reimu) {
+                            tell(source, '§c[ReimuDebug] 指定 UUID 的博丽灵梦未加载或不在当前维度！');
+                            return 0;
+                        }
+                        try {
+                            motionReport(reimu).forEach(function (line) { tell(source, line); });
+                            return 1;
+                        } catch (error) {
+                            tell(source, '§c[ReimuDebug] motion 诊断失败: ' + error);
+                            return 0;
+                        }
+                    })
+                )
         );
 
         event.register(
