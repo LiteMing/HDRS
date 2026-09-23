@@ -517,18 +517,18 @@
         }
 
         try {
-            if (typeof entity.setDeltaMovement === 'function') {
-                nextVx = finiteOrZero(nextVx);
-                nextVy = finiteOrZero(nextVy);
-                nextVz = finiteOrZero(nextVz);
-                if (Vec3Class) {
-                    entity.setDeltaMovement(new Vec3Class(nextVx, nextVy, nextVz));
-                } else {
-                    entity.setDeltaMovement(nextVx, nextVy, nextVz);
-                }
-                entity.hasImpulse = true;
+            nextVx = finiteOrZero(nextVx);
+            nextVy = finiteOrZero(nextVy);
+            nextVz = finiteOrZero(nextVz);
+            if (Vec3Class) {
+                entity.setDeltaMovement(new Vec3Class(nextVx, nextVy, nextVz));
+            } else if (typeof entity.setDeltaMovement === 'function') {
+                entity.setDeltaMovement(nextVx, nextVy, nextVz);
             }
-        } catch (eMotion) {}
+            entity.hasImpulse = true;
+        } catch (eMotion) {
+            console.error('[cchat-reimu-flight] setDeltaMovement failed: ' + eMotion);
+        }
     }
 
 
