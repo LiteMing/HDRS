@@ -236,21 +236,41 @@
     function safeCoord(entity, axis) {
         if (!entity) return 0.0;
         try {
-            if (axis === 'x') return entity.getX ? (entity.getX() * 1.0) : (parseFloat(entity.x) || 0.0);
-            if (axis === 'y') return entity.getY ? (entity.getY() * 1.0) : (parseFloat(entity.y) || 0.0);
-            if (axis === 'z') return entity.getZ ? (entity.getZ() * 1.0) : (parseFloat(entity.z) || 0.0);
+            var getter = axis === 'x' ? entity.getX
+                : (axis === 'y' ? entity.getY : entity.getZ);
+            if (typeof getter !== 'function') return null;
+            var value = getter.call(entity);
+            var number = parseFloat(value);
+            return isFinite(number) && !isNaN(number) ? number : null;
         } catch (ignored) {}
-        return 0.0;
+        return null;
     }
 
     function safeYaw(entity) {
         if (!entity) return 0.0;
         try {
-            var y = entity.getYRot ? entity.getYRot() : entity.yRot;
+            var y = entity.getYRot();
             var num = parseFloat(y);
             return (isFinite(num) && !isNaN(num)) ? num : 0.0;
         } catch (ignored) {}
         return 0.0;
+    }
+
+    function safeVectorComponent(vector, axis) {
+        if (!vector) return 0.0;
+        try {
+            var value = vector[axis];
+            if (typeof value === 'function') value = value.call(vector);
+            var number = parseFloat(value);
+            return isFinite(number) && !isNaN(number) ? number : 0.0;
+        } catch (ignored) {
+            return 0.0;
+        }
+    }
+
+    function finiteOrZero(value) {
+        var number = parseFloat(value);
+        return isFinite(number) && !isNaN(number) ? number : 0.0;
     }
 
     function playerDistanceSq(player, entity) {
@@ -258,6 +278,12 @@
         var dy = safeCoord(player, 'y') - safeCoord(entity, 'y');
         var dz = safeCoord(player, 'z') - safeCoord(entity, 'z');
         return dx * dx + dy * dy + dz * dz;
+    }
+
+    function hasFinitePosition(entity) {
+        return safeCoord(entity, 'x') !== null
+            && safeCoord(entity, 'y') !== null
+            && safeCoord(entity, 'z') !== null;
     }
 
     function liveFollowOwners(entity) {
@@ -328,13 +354,6 @@
 
     function lookAtPlayer(entity, player) {
         try {
-            var Anchor = Java.loadClass('net.minecraft.commands.arguments.EntityAnchorArgument$Anchor');
-            if (typeof entity.lookAt === 'function') {
-                entity.lookAt(Anchor.EYES, player.position().add(0, 1.2, 0));
-                return;
-            }
-        } catch (ignored) {}
-        try {
             var toPlayerDx = safeCoord(player, 'x') - safeCoord(entity, 'x');
             var toPlayerDz = safeCoord(player, 'z') - safeCoord(entity, 'z');
             if (Math.abs(toPlayerDx) > 0.001 || Math.abs(toPlayerDz) > 0.001) {
@@ -370,6 +389,8 @@
         var curY = safeCoord(entity, 'y');
         var curZ = safeCoord(entity, 'z');
 
+        if (px === null || py === null || pz === null || curX === null || curY === null || curZ === null) return;
+
         if (distSq > TELEPORT_CATCHUP_DISTANCE_SQ) {
             var catchX = px + 1.8;
             var catchY = py + 1.8;
@@ -395,48 +416,46 @@
         var dz = targetZ - curZ;
         var dist3D = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-        // 3. MoveControl & Flying Navigation feeding
+        // 3. Feed the flying path navigation continuously; the move controller owns propulsion.
         var speedModifier = dist3D > 10.0 ? 1.5 : (dist3D > 5.0 ? 1.25 : 1.0);
         try {
-            if (entity.moveControl && typeof entity.moveControl.setWantedPosition === 'function') {
-                entity.moveControl.setWantedPosition(targetX, targetY, targetZ, speedModifier);
+            if (dist3D > 0.75 && entity.navigation) {
+                entity.navigation.moveTo(targetX, targetY, targetZ, speedModifier);
             }
-        } catch (eMove) {}
+        } catch (eNav) {}
 
-        if (currentTick - (state.lastNavTick || 0) >= 5) {
-            state.lastNavTick = currentTick;
-            try {
-                if (dist3D > 2.5 && entity.navigation) {
-                    entity.navigation.moveTo(targetX, targetY, targetZ, speedModifier);
-                } else if (entity.navigation) {
-                    entity.navigation.stop();
-                }
-            } catch (eNav) {}
-        }
-
-        // 4. 3D physical steering momentum to ensure zero ground friction / zero getting stuck
+        // Keep direct velocity as a limited assist so navigation can still steer around obstacles.
         var curMotion = entity.getDeltaMovement ? entity.getDeltaMovement() : { x: 0, y: 0, z: 0 };
-        var curVx = Number(curMotion.x || 0);
-        var curVy = Number(curMotion.y || 0);
-        var curVz = Number(curMotion.z || 0);
+        var curVx = safeVectorComponent(curMotion, 'x');
+        var curVy = safeVectorComponent(curMotion, 'y');
+        var curVz = safeVectorComponent(curMotion, 'z');
 
         var nextVx, nextVy, nextVz;
         if (dist3D > 0.5) {
-            var targetSpeed = Math.min(0.75, Math.max(0.20, dist3D * 0.15));
+            var targetSpeed = Math.min(0.48, Math.max(0.24, dist3D * 0.16));
             var desiredVx = (dx / dist3D) * targetSpeed;
             var desiredVy = (dy / dist3D) * targetSpeed;
             var desiredVz = (dz / dist3D) * targetSpeed;
 
-            // 65% momentum + 35% steering force
-            nextVx = curVx * 0.65 + desiredVx * 0.35;
-            nextVy = curVy * 0.65 + desiredVy * 0.35;
-            nextVz = curVz * 0.65 + desiredVz * 0.35;
+            // Navigation is the primary steering source; the script gently boosts its velocity.
+            nextVx = curVx * 0.70 + desiredVx * 0.30;
+            nextVy = curVy * 0.70 + desiredVy * 0.30;
+            nextVz = curVz * 0.70 + desiredVz * 0.30;
+
+            var nextSpeed = Math.sqrt(nextVx * nextVx + nextVy * nextVy + nextVz * nextVz);
+            if (nextSpeed > 0.48) {
+                nextVx *= 0.48 / nextSpeed;
+                nextVy *= 0.48 / nextSpeed;
+                nextVz *= 0.48 / nextSpeed;
+            }
 
             // Face movement direction
             var moveYaw = -Math.atan2(nextVx, nextVz) * (180.0 / Math.PI);
-            entity.setYRot(moveYaw);
-            entity.setYHeadRot(moveYaw);
-            entity.setYBodyRot(moveYaw);
+            if (isFinite(moveYaw) && !isNaN(moveYaw)) {
+                entity.setYRot(moveYaw);
+                entity.setYHeadRot(moveYaw);
+                entity.setYBodyRot(moveYaw);
+            }
         } else {
             // Hovering idle: breathing bobbing
             var bobbingVy = Math.sin(currentTick * 0.15) * 0.025;
@@ -448,6 +467,9 @@
 
         try {
             if (typeof entity.setDeltaMovement === 'function') {
+                nextVx = finiteOrZero(nextVx);
+                nextVy = finiteOrZero(nextVy);
+                nextVz = finiteOrZero(nextVz);
                 if (Vec3Class) {
                     entity.setDeltaMovement(new Vec3Class(nextVx, nextVy, nextVz));
                 } else {
@@ -725,6 +747,8 @@
                 var mode = readStoredMode(entity);
                 var state = ensureState(entity);
 
+                if (!hasFinitePosition(entity)) continue;
+
                 if (mode !== ADVENTURE_MODE) {
                     if (state.active) {
                         leaveAdventure(entity, state, server);
@@ -753,10 +777,13 @@
                         if (typeof entity.setDeltaMovement === 'function') {
                             var curM = entity.getDeltaMovement ? entity.getDeltaMovement() : { x: 0, y: 0, z: 0 };
                             var bobVy = Math.sin(currentTick * 0.15) * 0.02;
+                            var curMx = safeVectorComponent(curM, 'x');
+                            var curMy = safeVectorComponent(curM, 'y');
+                            var curMz = safeVectorComponent(curM, 'z');
                             if (Vec3Class) {
-                                entity.setDeltaMovement(new Vec3Class(curM.x * 0.6, curM.y * 0.6 + bobVy, curM.z * 0.6));
+                                entity.setDeltaMovement(new Vec3Class(curMx * 0.6, curMy * 0.6 + bobVy, curMz * 0.6));
                             } else {
-                                entity.setDeltaMovement(curM.x * 0.6, curM.y * 0.6 + bobVy, curM.z * 0.6);
+                                entity.setDeltaMovement(curMx * 0.6, curMy * 0.6 + bobVy, curMz * 0.6);
                             }
                             entity.hasImpulse = true;
                         }

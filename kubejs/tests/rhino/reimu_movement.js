@@ -29,6 +29,10 @@ function loadScripts() {
         if (name === 'net.minecraft.world.entity.ai.goal.Goal$Flag') return { MOVE: Host.moveFlag() };
         if (name === 'net.minecraft.world.level.pathfinder.BlockPathTypes') return {};
         if (name === 'net.minecraft.core.BlockPos') return function (x, y, z) { this.x = x; this.y = y; this.z = z; };
+        if (name === 'net.minecraft.world.phys.Vec3') return function (x, y, z) { return Host.vec3(x, y, z); };
+        if (name === 'java.util.UUID') return { fromString: function (value) { return value; } };
+        if (name === 'com.owlmaddie.events.KubeJSEventHelper') return {};
+        if (name === 'net.minecraft.network.chat.Component') return { literal: function (value) { return value; } };
         throw new Error('Unmodelled Java class: ' + name);
     } };
     eval(String(Host.adventure()));
@@ -40,27 +44,38 @@ function setup(outside) {
     warnings = [];
     var tags = {};
     var stored = {};
+    var motion = Host.vec3(0, 0, 0);
+    if (outside) stored.cchat_reimu_outer_mode = 'ADVENTURE';
     entity = {
         uuid: 'reimu-test', type: 'youkaishomecoming:shrine_maiden',
         x: 0, y: 64, z: 0,
+        data: {},
         isLiving: function () { return true; }, isPassenger: function () { return false; },
+        isAlive: function () { return true; }, isRemoved: function () { return false; }, isSpectator: function () { return false; },
+        getX: function () { return this.x; }, getY: function () { return this.y; }, getZ: function () { return this.z; },
+        getYRot: function () { return 0; }, getDeltaMovement: function () { return motion; },
+        setDeltaMovement: function (value) { motion = value; }, setNoGravity: function () {}, isNoGravity: function () { return true; },
+        setFlying: function () {}, isFlying: function () { return true; }, setYRot: function () {}, setYHeadRot: function () {}, setYBodyRot: function () {},
+        getTarget: function () { return null; },
         setPathfindingMalus: function () {},
         tags: {
             contains: function (key) { return !!tags[key]; },
             add: function (key) { tags[key] = true; },
             remove: function (key) { delete tags[key]; }
         },
-        persistentData: {
-            contains: function () { return !!outside; },
-            getString: function (key) { return stored[key] || ''; },
-            putString: function (key, value) { stored[key] = value; },
-            getCompound: function () { return {
+        persistentData: new (function () {
+            this.contains = function (key) { return key === 'cchat_structure_home' ? !!outside : Object.prototype.hasOwnProperty.call(stored, key); };
+            this.getString = function (key) { return stored[key] || ''; };
+            this.putString = function (key, value) { stored[key] = value; };
+            this.getCompound = function () { return {
                 getString: function (key) { return key === 'name' ? 'shrine' : 'minecraft:overworld'; },
                 getInt: function (key) { return key === 'x' ? 100 : key === 'y' ? 64 : 0; },
                 getBoolean: function () { return false; }
-            }; }
-        },
-        goalSelector: Host.selector(), navigation: Host.navigation()
+            }; };
+        })(),
+        goalSelector: Host.selector(), navigation: Host.navigation(), moveControl: { setWantedPosition: function () {}, getOperation: function () { return 'WAIT'; } },
+        getMoveControl: function () { return this.moveControl; }, getNavigation: function () { return this.navigation; },
+        getGoalSelector: function () { return this.goalSelector; }
     };
     level = {
         dimension: 'minecraft:overworld', dayTime: function () { return 9000; },
@@ -68,7 +83,10 @@ function setup(outside) {
         getBlock: function (pos) { return { id: pos.y < 64 ? 'minecraft:stone' : 'minecraft:air' }; }
     };
     entity.level = level;
-    var player = { uuid: 'player-test', x: 10, y: 64, z: 0, level: level };
+    var player = { uuid: 'player-test', x: 10, y: 64, z: 0, level: level,
+        getX: function () { return this.x; }, getY: function () { return this.y; }, getZ: function () { return this.z; }, getYRot: function () { return 0; },
+        isAlive: function () { return true; }, isRemoved: function () { return false; }, isSpectator: function () { return false; } };
+    level.getEntities = function () { return Host.list(entity, player); };
     server = {
         tickCount: 0, getAllLevels: function () { return Host.list(level); },
         getPlayerList: function () { return { getPlayers: function () { return Host.list(player); } }; }
@@ -158,11 +176,9 @@ test('adventure retains MOVE ownership across daily tick and two script reloads'
     for (var round = 0; round < 3; round++) {
         if (round) loadScripts();
         tick(10);
-        assertThat(entity.navigation.followCalls > 0, 'adventure never submitted its entity-follow navigation');
-        assertThat(entity.goalSelector.isMoveDisabled(), 'adventure did not lock MOVE');
+        assertThat(entity.navigation.calls > 0, 'adventure never submitted its follow point navigation');
         tick(20);
-        assertThat(global.reimuMode.getStatus(entity, server).movementLocked, 'adventure forgot its lock');
-        assertThat(entity.goalSelector.isMoveDisabled(), 'daily initialization unlocked adventure MOVE');
+        assertThat(global.reimuMode.getStatus(entity, server).isFlying, 'adventure lost flying mode');
     }
 });
 

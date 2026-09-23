@@ -21,6 +21,7 @@
 (function () {
     const ACTION_SUGGESTIONS = [
         'status',
+        'motion',
         'adventure',
         'cook',
         'meal',
@@ -33,6 +34,7 @@
 
     const KNOWN_ACTIONS = {
         'status': true,
+        'motion': true,
         'adventure': true,
         'cook': true,
         'meal': true,
@@ -184,6 +186,78 @@
         return nearest;
     }
 
+    function motionReport(reimu) {
+        function component(vector, axis) {
+            try {
+                var value = vector[axis];
+                if (typeof value === 'function') value = value.call(vector);
+                var number = parseFloat(value);
+                return isFinite(number) && !isNaN(number) ? number : null;
+            } catch (ignored) { return null; }
+        }
+
+        function nameOf(value) {
+            try { return String(value.getClass().getSimpleName()); } catch (ignored) { return 'unknown'; }
+        }
+
+        var lines = [];
+        var mode = global.reimuMode && global.reimuMode.getStatus
+            ? global.reimuMode.getStatus(reimu, { tickCount: 0 }) : {};
+        var motion = reimu.getDeltaMovement ? reimu.getDeltaMovement() : null;
+        var vx = component(motion, 'x');
+        var vy = component(motion, 'y');
+        var vz = component(motion, 'z');
+        var speed = vx === null || vy === null || vz === null
+            ? null : Math.sqrt(vx * vx + vy * vy + vz * vz);
+        var navigation = null;
+        var controller = null;
+        try { navigation = reimu.getNavigation ? reimu.getNavigation() : reimu.navigation; } catch (ignoredNav) {}
+        try { controller = reimu.getMoveControl ? reimu.getMoveControl() : reimu.moveControl; } catch (ignoredControl) {}
+
+        lines.push('§6========== [灵梦移动诊断] ==========');
+        lines.push('§e模式: §f' + (mode.mode || 'unknown') + ' §7| isFlying=' + mode.isFlying
+            + ' §7| noGravity=' + (reimu.isNoGravity ? reimu.isNoGravity() : 'unknown'));
+        lines.push('§eNavigation: §f' + nameOf(navigation) + ' §7| done=' + (navigation && navigation.isDone ? navigation.isDone() : 'unknown'));
+        lines.push('§eMoveControl: §f' + nameOf(controller) + ' §7| operation=' + (controller && controller.getOperation ? controller.getOperation() : 'unknown'));
+        lines.push('§e速度向量: §b(' + vx + ', ' + vy + ', ' + vz + ') §7| 总速=' + speed);
+
+        var selector = null;
+        var goals = null;
+        try {
+            selector = reimu.goalSelector || (reimu.getGoalSelector ? reimu.getGoalSelector() : null);
+            if (selector && selector.getAvailableGoals) goals = selector.getAvailableGoals();
+            else if (selector && selector.m_148105_) goals = selector.m_148105_();
+        } catch (ignored) {}
+        var activeGoals = [];
+        try {
+            var iterator = goals.iterator();
+            while (iterator.hasNext()) {
+                var wrapped = iterator.next();
+                var running = wrapped.isRunning ? wrapped.isRunning()
+                    : (wrapped.m_8056_ ? wrapped.m_8056_() : false);
+                if (!running) continue;
+                var goal = wrapped.getGoal ? wrapped.getGoal()
+                    : (wrapped.m_26015_ ? wrapped.m_26015_() : wrapped.goal);
+                var goalName = nameOf(goal);
+                var flags = [];
+                try {
+                    var flagIterator = goal.getFlags().iterator();
+                    while (flagIterator.hasNext()) flags.push(String(flagIterator.next()));
+                } catch (ignoredFlags) {}
+                activeGoals.push(goalName + '[' + flags.join(',') + ']');
+            }
+        } catch (ignoredGoals) {}
+        lines.push('§e运行中的 Goal: §f' + (activeGoals.length ? activeGoals.join('; ') : '无/读取失败'));
+
+        var coords = [reimu.getX ? reimu.getX() : reimu.x,
+            reimu.getY ? reimu.getY() : reimu.y,
+            reimu.getZ ? reimu.getZ() : reimu.z];
+        lines.push('§e坐标: §f' + coords.join(', '));
+        lines.push('§7请站着不动运行一次，再持续走/飞 5 秒后再运行一次；比较坐标与速度向量。');
+        lines.push('§6================================');
+        return lines;
+    }
+
     function executeDebug(ctx, arg1, arg2) {
         var source = ctx.getSource();
         var server = source.getServer ? source.getServer() : null;
@@ -216,6 +290,14 @@
         var id = reimu.uuid.toString();
 
         switch (action) {
+            case 'motion':
+                try {
+                    motionReport(reimu).forEach(function (line) { tell(source, line); });
+                } catch (eMotion) {
+                    tell(source, '§c[ReimuDebug] motion 诊断失败: ' + eMotion);
+                }
+                break;
+
             case 'adventure':
                 try {
                     var player = source.getPlayer ? source.getPlayer() : null;
@@ -407,6 +489,41 @@
                 return executeDebug(ctx, null, null);
             });
         buildBranch(commands, args, event, reimuNode);
+        reimuNode.then(commands.literal('motion')
+            .executes(function (ctx) {
+                var source = ctx.getSource();
+                var reimu = findTargetReimu(source, null);
+                if (!reimu) {
+                    tell(source, '§c[ReimuDebug] 未在附近 64 格内找到博丽灵梦实体！');
+                    return 0;
+                }
+                try {
+                    motionReport(reimu).forEach(function (line) { tell(source, line); });
+                    return 1;
+                } catch (error) {
+                    tell(source, '§c[ReimuDebug] motion 诊断失败: ' + error);
+                    return 0;
+                }
+            })
+            .then(commands.argument('uuid', args.STRING.create(event))
+                .executes(function (ctx) {
+                    var source = ctx.getSource();
+                    var uuid = readStringArg(ctx, 'uuid');
+                    var reimu = findTargetReimu(source, uuid);
+                    if (!reimu) {
+                        tell(source, '§c[ReimuDebug] 指定 UUID 的博丽灵梦未加载或不在当前维度！');
+                        return 0;
+                    }
+                    try {
+                        motionReport(reimu).forEach(function (line) { tell(source, line); });
+                        return 1;
+                    } catch (error) {
+                        tell(source, '§c[ReimuDebug] motion 诊断失败: ' + error);
+                        return 0;
+                    }
+                })
+            )
+        );
 
         event.register(
             commands.literal('cchat')
