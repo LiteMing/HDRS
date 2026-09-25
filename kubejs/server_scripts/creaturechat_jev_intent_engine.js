@@ -471,19 +471,21 @@
         if (typeof helper.onPlayerSendMessage === 'function') {
             helper.onPlayerSendMessage(function (event) {
                 if (!JEV_CONFIG.enabled) return;
-                var rawMessage = String(event.message || '').trim();
-                var entity = getEntityByUuid(String(event.entityId || ''));
-                var player = getPlayerByUuid(String(event.playerId || ''));
+                var rawMessage = String(event.getMessage ? event.getMessage() : (event.message || '')).trim();
+                var entityId = String(event.getEntityId ? event.getEntityId() : (event.entityId || ''));
+                var entity = getEntityByUuid(entityId);
+                var player = event.getPlayer ? event.getPlayer() : getPlayerByUuid(String(event.playerId || ''));
                 if (rawMessage && entity) {
                     handlePreReflex(entity, player, rawMessage);
                 }
             });
         }
 
-        if (typeof helper.onReceiveMessage === 'function') {
-            helper.onReceiveMessage(function (event) {
-                var rawReply = String(event.message || '');
-                var entity = getEntityByUuid(String(event.entityId || ''));
+        if (typeof helper.onPlayerReceiveMessage === 'function') {
+            helper.onPlayerReceiveMessage(function (event) {
+                var rawReply = String(event.getMessage ? event.getMessage() : (event.message || ''));
+                var entityId = String(event.getEntityId ? event.getEntityId() : (event.entityId || ''));
+                var entity = event.getEntity ? event.getEntity() : getEntityByUuid(entityId);
                 var player = getPlayerByUuid(String(event.playerId || ''));
 
                 if (JEV_CONFIG.enabled && entity) {
@@ -491,7 +493,8 @@
                 }
 
                 if (rawReply.indexOf('%%action%%') >= 0) {
-                    event.message = cleanActionTags(rawReply);
+                    var cleaned = cleanActionTags(rawReply);
+                    if (typeof event.setMessage === 'function') { event.setMessage(cleaned); } else { event.message = cleaned; }
                 }
             });
         }
