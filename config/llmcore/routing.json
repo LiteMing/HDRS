@@ -34,7 +34,13 @@
       "route": "deepseek/deepseek-v4-flash"
     },
     "ACTION_DECISION": {
-      "route": "LMstudio/text-embedding-nomic-embed-text-v1.5"
+      "route": "LMstudio/gemma-4-e4b-it > LMstudio/qwen3.5-0.8b > deepseek/deepseek-v4-flash",
+      "temperature": 0.0,
+      "maxOutputTokens": 16,
+      "timeoutSeconds": 2
+    },
+    "reimu_chat": {
+      "route": "deepseek/deepseek-v4-flash"
     },
     "DEBUG_TEST": {
       "route": "deepseek/deepseek-v4-flash",
