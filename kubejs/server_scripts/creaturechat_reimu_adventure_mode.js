@@ -64,6 +64,123 @@
         } catch (ignored) {}
     }
 
+    /**
+     * 压制跟随飞行 Goal (YoukaiFlyCompanionGoal)
+     * 【关键规则】：仅在进入走路状态机 (WALK) 时候压制，飞行状态下绝不压制！
+     */
+    function suppressCompanionFlightGoal(entity, state) {
+        if (!entity || !entity.goalSelector) return;
+        if (!state) state = ensureState(entity);
+        try {
+            if (entity.tags) {
+                if (typeof entity.tags.remove === 'function') entity.tags.remove('cchat_flight_companion');
+                else if (typeof entity.tags.delete === 'function') entity.tags.delete('cchat_flight_companion');
+            }
+        } catch (eTag) {}
+
+        try {
+            var selector = entity.goalSelector;
+            var goals = null;
+            if (typeof selector.getAvailableGoals === 'function') goals = selector.getAvailableGoals();
+            else if (typeof selector.m_148105_ === 'function') goals = selector.m_148105_();
+            if (!goals) return;
+            var toRemove = [];
+            var iter = goals.iterator ? goals.iterator() : (goals[Symbol.iterator] ? goals[Symbol.iterator]() : null);
+            if (!iter) return;
+            while (iter.hasNext ? iter.hasNext() : true) {
+                var wrapped = iter.next ? (iter.hasNext ? iter.next() : iter.next().value) : null;
+                if (!wrapped) break;
+                var g = typeof wrapped.getGoal === 'function' ? wrapped.getGoal()
+                    : (typeof wrapped.m_26015_ === 'function' ? wrapped.m_26015_() : wrapped.goal);
+                if (!g) continue;
+                var gName = '';
+                try {
+                    gName = g.getClass ? String(g.getClass().getSimpleName() || '') : (g.name || '');
+                } catch (eClass) {}
+                if (gName.indexOf('YoukaiFlyCompanionGoal') !== -1 || gName.indexOf('FlyCompanion') !== -1) {
+                    if (typeof wrapped.stop === 'function') wrapped.stop();
+                    else if (typeof wrapped.m_8041_ === 'function') wrapped.m_8041_();
+                    toRemove.push(g);
+                    state._suppressedFlyGoal = g;
+                }
+            }
+            for (var r = 0; r < toRemove.length; r++) {
+                var targetGoal = toRemove[r];
+                if (typeof selector.removeGoal === 'function') {
+                    selector.removeGoal(targetGoal);
+                } else if (typeof selector.m_25363_ === 'function') {
+                    selector.m_25363_(targetGoal);
+                }
+            }
+        } catch (ignoredPurge) {}
+    }
+
+    /**
+     * 恢复跟随飞行 Goal (YoukaiFlyCompanionGoal)
+     * 在离开走路状态机切回飞行 (FLIGHT)、或完全退出伴飞模式时调用，使跟随飞行完整生效
+     */
+    function restoreCompanionFlightGoal(entity, state) {
+        if (!entity) return;
+        if (!state) state = ensureState(entity);
+        try {
+            if (entity.tags) {
+                var hasCompTag = typeof entity.tags.contains === 'function' ? entity.tags.contains('cchat_flight_companion') : entity.tags.has('cchat_flight_companion');
+                if (!hasCompTag && typeof entity.tags.add === 'function') {
+                    entity.tags.add('cchat_flight_companion');
+                }
+            }
+        } catch (eTag) {}
+
+        if (!entity.goalSelector) return;
+        try {
+            var selector = entity.goalSelector;
+            var savedGoal = state._suppressedFlyGoal;
+            var goals = null;
+            if (typeof selector.getAvailableGoals === 'function') goals = selector.getAvailableGoals();
+            else if (typeof selector.m_148105_ === 'function') goals = selector.m_148105_();
+
+            var alreadyHasFlyGoal = false;
+            if (goals) {
+                var iter = goals.iterator ? goals.iterator() : (goals[Symbol.iterator] ? goals[Symbol.iterator]() : null);
+                if (iter) {
+                    while (iter.hasNext ? iter.hasNext() : true) {
+                        var wrapped = iter.next ? (iter.hasNext ? iter.next() : iter.next().value) : null;
+                        if (!wrapped) break;
+                        var g = typeof wrapped.getGoal === 'function' ? wrapped.getGoal()
+                            : (typeof wrapped.m_26015_ === 'function' ? wrapped.m_26015_() : wrapped.goal);
+                        if (!g) continue;
+                        var gName = '';
+                        try {
+                            gName = g.getClass ? String(g.getClass().getSimpleName() || '') : (g.name || '');
+                        } catch (eClass) {}
+                        if (gName.indexOf('YoukaiFlyCompanionGoal') !== -1 || gName.indexOf('FlyCompanion') !== -1) {
+                            alreadyHasFlyGoal = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!alreadyHasFlyGoal) {
+                var targetGoalToAdd = savedGoal;
+                if (!targetGoalToAdd) {
+                    try {
+                        var FlyGoalCls = Java.loadClass('dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal');
+                        if (FlyGoalCls) targetGoalToAdd = new FlyGoalCls(entity);
+                    } catch (eCls) {}
+                }
+                if (targetGoalToAdd) {
+                    if (typeof selector.addGoal === 'function') {
+                        selector.addGoal(5, targetGoalToAdd);
+                    } else if (typeof selector.m_25352_ === 'function') {
+                        selector.m_25352_(5, targetGoalToAdd);
+                    }
+                }
+            }
+            state._suppressedFlyGoal = null;
+        } catch (ignoredRestore) {}
+    }
+
     function suppressGroundStrollGoals(entity, currentTick) {
         if (!entity || !entity.goalSelector) return;
         var state = ensureState(entity);
@@ -335,6 +452,17 @@
         } catch (e) {}
         try {
             entity.setNoGravity(true);
+        } catch (ignored) {}
+    }
+
+    function enableWalk(entity) {
+        try {
+            if (typeof entity.setWalking === 'function') {
+                entity.setWalking();
+            }
+        } catch (e) {}
+        try {
+            entity.setNoGravity(false);
         } catch (ignored) {}
     }
 
@@ -717,8 +845,11 @@
                     player.persistentData.putUUID('cchat_reimu_companion', entity.getUuid());
                 }
             }
-            if (entity.tags && !entity.tags.contains('cchat_flight_companion')) {
-                entity.tags.add('cchat_flight_companion');
+            if (entity.tags) {
+                var hasCompTag = typeof entity.tags.contains === 'function' ? entity.tags.contains('cchat_flight_companion') : entity.tags.has('cchat_flight_companion');
+                if (!hasCompTag && typeof entity.tags.add === 'function') {
+                    entity.tags.add('cchat_flight_companion');
+                }
             }
         } catch (eTag) {}
 
@@ -885,9 +1016,10 @@
         };
 
         if (player) {
-            var badge = toState === 'WALK' ? '\u00a7a[步行模式]' : '\u00a7b[飞行模式]';
-            var reasonBadge = '\u00a77(' + reason + ')';
-            sendStanceActionBar(player, '\u00a7d[灵梦伴飞] \u00a7f切换至 ' + badge + ' ' + reasonBadge);
+            // 状态机平稳切换，注释掉 actionbar 提示避免刷屏
+            // var badge = toState === 'WALK' ? '\u00a7a[步行模式]' : '\u00a7b[飞行模式]';
+            // var reasonBadge = '\u00a77(' + reason + ')';
+            // sendStanceActionBar(player, '\u00a7d[灵梦伴飞] \u00a7f切换至 ' + badge + ' ' + reasonBadge);
         }
     }
 
@@ -904,6 +1036,7 @@
         state.flightCandidateTicks = 0;
         state.flightCandidateReason = '';
         state.stuckTicks = 0;
+        suppressCompanionFlightGoal(entity, state);
         disableFlight(entity);
         try {
             // 平滑向下的降落初速度，协助灵梦快速平稳着陆
@@ -928,13 +1061,14 @@
         state.flightCandidateReason = '';
         state.walkCandidateTicks = 0;
         state.stuckTicks = 0;
+        restoreCompanionFlightGoal(entity, state);
         enableFlight(entity);
         recordLocomotionTransition(entity, player, prev, "FLIGHT", reason || 'AIRBORNE_REQUIRED', details);
     }
 
     function tickGroundCompanion(entity, player, state, currentTick) {
         try { entity.setNoGravity(false); } catch (e) {}
-        suppressGroundStrollGoals(entity);
+        suppressGroundStrollGoals(entity, currentTick);
 
         var px = safeCoord(player, "x");
         var py = safeCoord(player, "y");
@@ -989,12 +1123,26 @@
      */
     function tickCompanionLocomotion(entity, player, state, currentTick) {
         if (hasCombatTarget(entity)) {
-            if (state.locomotion !== "FLIGHT") {
-                transitionToFlight(entity, player, state, "COMBAT_ENGAGED", { target: String(entity.getTarget ? entity.getTarget() : '') });
+            state.inCombatTicks = (state.inCombatTicks || 0) + 1;
+            var entityGrounded = hasSolidGroundBelow(entity, 2.5);
+            var playerWalking = isPlayerWalkingGrounded(player);
+            if (!entityGrounded || !playerWalking || state.locomotion === "FLIGHT") {
+                if (state.locomotion !== "FLIGHT") {
+                    transitionToFlight(entity, player, state, "COMBAT_ENGAGED", { target: String(entity.getTarget ? entity.getTarget() : '') });
+                } else {
+                    enableFlight(entity);
+                }
             } else {
-                enableFlight(entity);
+                enableWalk(entity);
             }
             return;
+        } else if (state.inCombatTicks && state.inCombatTicks > 0) {
+            state.inCombatTicks = 0;
+            // 刚脱离战斗，YH 的 YoukaiAttackGoal.stop() 刚刚执行过 setWalking()
+            // 若灵梦处于飞行姿态或脚下悬空，立即恢复飞行，防止落差下坠
+            if (state.locomotion === "FLIGHT" || !hasSolidGroundBelow(entity, 2.5)) {
+                enableFlight(entity);
+            }
         }
 
         var distSq = playerDistanceSq(player, entity);
@@ -1266,13 +1414,21 @@
         }
     }
 
-    function broadcastMessage(server, id, message, label, companionId) {
+    function broadcastMessage(server, id, message, label, companionId, force) {
+        // If not forced and NPC is currently speaking/thinking in LLM or player is nearby for LLM, drop routine banter
+        if (!force && typeof global !== 'undefined') {
+            if (global.canLlmConductNow && global.canLlmConductNow(id)) return;
+            if (global.isNpcSpeakingSafe && global.isNpcSpeakingSafe(id)) return;
+        }
         try {
             if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.publishNpcMessage) {
                 var options = {
                     audience: companionId ? 'PLAYERS' : 'NEARBY',
                     radius: 24.0,
-                    label: label || '巫女'
+                    label: label || '巫女',
+                    queuePolicy: force ? 'FORCE' : 'DROP_IF_BUSY',
+                    typewriter: true,
+                    typewriterSpeedMs: 40
                 };
                 if (companionId) {
                     options.recipients = [companionId];
@@ -1318,6 +1474,7 @@
     function returnToShrine(entity, home, server, state, currentTick) {
         if (state.nextReturnAttempt > currentTick) return;
         state.nextReturnAttempt = currentTick + RETURN_RETRY_TICKS;
+        restoreCompanionFlightGoal(entity, state);
         disableFlight(entity);
         clearShrineActivities(entity);
         try { if (entity.setTarget) entity.setTarget(null); } catch (ignored) {}
@@ -1338,6 +1495,7 @@
     }
 
     function leaveAdventure(entity, state, server) {
+        restoreCompanionFlightGoal(entity, state);
         disableFlight(entity);
         var oldCompanionId = state.companionId;
         if (!oldCompanionId && entity.persistentData && entity.persistentData.contains('cchat_companion_player')) {

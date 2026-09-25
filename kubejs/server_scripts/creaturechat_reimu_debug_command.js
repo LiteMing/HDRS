@@ -45,20 +45,36 @@
         'reset': true
     };
 
-    function tell(source, message) {
+    function tellConsole(source, message) {
+        var Component = Java.loadClass('net.minecraft.network.chat.Component');
+        source.sendSuccess(function () { return Component.literal(message); }, false);
+    }
+
+    // Buffer one complete command result; never infer report boundaries from
+    // packet timing, and never retain a target UUID between players/commands.
+    function executeDebug(ctx, arg1, arg2) {
+        var source = ctx.getSource();
+        var report = { lines: [], uuid: '', view: 'status' };
+        var result = 0;
         try {
-            var player = source.getPlayer ? source.getPlayer() : null;
-            if (player && typeof player.tell === 'function') {
-                player.tell(message);
-                return;
+            result = runDebug(source, arg1, arg2, report);
+        } catch (error) {
+            report.lines.push('§c[ReimuDebug] 诊断失败: ' + error);
+            console.error('[ReimuDebug] ' + error);
+        }
+        var player = source.getPlayer ? source.getPlayer() : null;
+        if (player) {
+            if (global.cchatDiag && typeof global.cchatDiag.sendPanel === 'function') {
+                global.cchatDiag.sendPanel(player, null,
+                    report.view === 'motion' ? '灵梦移动诊断' : '灵梦状态与调试',
+                    report.lines, report.uuid, report.view);
+            } else {
+                report.lines.forEach(function (line) { player.tell(line); });
             }
-        } catch (e) {}
-        try {
-            var Component = Java.loadClass('net.minecraft.network.chat.Component');
-            if (Component) {
-                source.sendSuccess(() => Component.literal(message), false);
-            }
-        } catch (e2) {}
+        } else {
+            report.lines.forEach(function (line) { tellConsole(source, line); });
+        }
+        return result;
     }
 
     function getNearbyReimuUuids(source) {
@@ -214,20 +230,8 @@
         try { navigation = reimu.getNavigation ? reimu.getNavigation() : reimu.navigation; } catch (ignoredNav) {}
         try { controller = reimu.getMoveControl ? reimu.getMoveControl() : reimu.moveControl; } catch (ignoredControl) {}
 
-        var nearestPlayer = null;
-        var distToPl = 'none';
-        try {
-            var pl = reimu.level.players;
-            if (pl) {
-                var it = pl.iterator ? pl.iterator() : null;
-                if (it && it.hasNext()) nearestPlayer = it.next();
-                else if (pl[0]) nearestPlayer = pl[0];
-            }
-            if (nearestPlayer) distToPl = Math.sqrt(reimu.distanceToSqr(nearestPlayer)).toFixed(2);
-        } catch (ePl) {}
-
         lines.push('§6========== [灵梦移动诊断] ==========');
-        lines.push('§e模式: §f' + (mode.mode || 'unknown') + ' §7| companion=' + (mode.companionId || 'none') + ' §7| distToPlayer=' + distToPl);
+        lines.push('§e模式: §f' + (mode.mode || 'unknown') + ' §7| companion=' + (mode.companionId || 'none'));
                 var candInfo = 'candW=' + (mode.walkCandidateTicks || 0) + ', candF=' + (mode.flightCandidateTicks || 0);
         if (mode.flightCandidateReason) candInfo += ' [' + mode.flightCandidateReason + ']';
         lines.push('§e姿态模式: §f' + (mode.locomotion || 'FLIGHT') + ' §7(latch=' + (mode.walkLatchTicks || 0) + ', ' + candInfo + ') §7| isFlying=' + mode.isFlying + ' §7| noGravity=' + (reimu.isNoGravity ? reimu.isNoGravity() : 'unknown'));
@@ -276,8 +280,8 @@
         return lines;
     }
 
-    function executeDebug(ctx, arg1, arg2) {
-        var source = ctx.getSource();
+    function runDebug(source, arg1, arg2, report) {
+        function tell(unusedSource, message) { report.lines.push(String(message)); }
         var server = source.getServer ? source.getServer() : null;
         if (!server && source.server) server = source.server;
 
@@ -299,6 +303,8 @@
             if (a2) action = a2;
         }
 
+        report.uuid = targetUuid || '';
+        report.view = action === 'motion' ? 'motion' : 'status';
         var reimu = findTargetReimu(source, targetUuid);
         if (!reimu) {
             tell(source, '§c[ReimuDebug] 未在附近 64 格内找到博丽灵梦实体（youkaishomecoming:shrine_maiden）！');
@@ -306,6 +312,7 @@
         }
 
         var id = reimu.uuid.toString();
+        report.uuid = id;
 
         switch (action) {
             case 'motion':
@@ -325,7 +332,7 @@
                     }
                     if (global.reimuMode) {
                         var isAdv = global.reimuMode.isAdventureMode(reimu);
-                        if (isAdv && (arg2 === 'stop' || !arg2)) {
+                        if (isAdv) {
                             global.reimuMode.stopAdventure(reimu, server);
                             tell(source, '§a[ReimuDebug] 已让博丽灵梦退出外出冒险，返回神社常态！');
                         } else {
@@ -508,42 +515,13 @@
             });
         buildBranch(commands, args, event, reimuNode);
         
-        // 独立快捷指令 /reimumotion [uuid]，无任何参数树冲突
         event.register(
             commands.literal('reimumotion')
-                .executes(function (ctx) {
-                    var source = ctx.getSource();
-                    var reimu = findTargetReimu(source, null);
-                    if (!reimu) {
-                        tell(source, '§c[ReimuDebug] 未在附近 64 格内找到博丽灵梦实体！');
-                        return 0;
-                    }
-                    try {
-                        motionReport(reimu).forEach(function (line) { tell(source, line); });
-                        return 1;
-                    } catch (error) {
-                        tell(source, '§c[ReimuDebug] motion 诊断失败: ' + error);
-                        return 0;
-                    }
-                })
+                .executes(function (ctx) { return executeDebug(ctx, 'motion', null); })
                 .then(commands.argument('uuid', args.STRING.create(event))
                     .executes(function (ctx) {
-                        var source = ctx.getSource();
-                        var uuid = readStringArg(ctx, 'uuid');
-                        var reimu = findTargetReimu(source, uuid);
-                        if (!reimu) {
-                            tell(source, '§c[ReimuDebug] 指定 UUID 的博丽灵梦未加载或不在当前维度！');
-                            return 0;
-                        }
-                        try {
-                            motionReport(reimu).forEach(function (line) { tell(source, line); });
-                            return 1;
-                        } catch (error) {
-                            tell(source, '§c[ReimuDebug] motion 诊断失败: ' + error);
-                            return 0;
-                        }
-                    })
-                )
+                        return executeDebug(ctx, 'motion', readStringArg(ctx, 'uuid'));
+                    }))
         );
 
         event.register(
@@ -554,6 +532,26 @@
         );
 
     });
+
+    function openDebug(player, action, uuid) {
+        return executeDebug({ getSource: function () { return player.createCommandSourceStack(); } }, action, uuid);
+    }
+
+    global.reimuDebug = {
+        openReport: function (player, view, uuid) {
+            return openDebug(player, view === 'motion' ? 'motion' : 'status', uuid);
+        }
+    };
+
+    if (typeof NetworkEvents !== 'undefined' && NetworkEvents.dataReceived) {
+        NetworkEvents.dataReceived('cchat:reimu_debug_action', function (event) {
+            var data = event.getData();
+            var action = String(data.getString('action'));
+            var uuid = String(data.getString('uuid'));
+            if (!event.player || !uuid || ACTION_SUGGESTIONS.indexOf(action) < 0) return;
+            openDebug(event.player, action, uuid);
+        });
+    }
 
     function syncCommandsToPlayers(server) {
         try {

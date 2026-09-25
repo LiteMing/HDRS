@@ -330,7 +330,7 @@ test('sit_down transitions cchat_waiting and cchat_seating_nav tags correctly wi
     assert.ok(h.mob.tags.contains('cchat_seating_nav'), 'cchat_seating_nav should be set during navigation');
 });
 
-test('fallback armor stand seats use the small passenger offset', () => {
+test('fallback armor stand seats use normal scale with -1.75 downward displacement', () => {
     const h = createHarness();
     const sitAction = h.extensionActions.get('cchat:sit_down');
     sitAction.handler({
@@ -340,7 +340,7 @@ test('fallback armor stand seats use the small passenger offset', () => {
     assert.ok(h.navListeners.arrival.length > 0, 'arrival listener should be registered');
     h.navListeners.arrival[0]({ entityId: () => h.mob.uuid });
     assert.ok(h.seatSmallFlags.length > 0, 'fallback seat should configure armor stand size');
-    assert.ok(h.seatSmallFlags.every(Boolean), 'fallback seats must all be small');
+    assert.ok(h.seatSmallFlags.every(val => val === false), 'fallback seats must use normal scale for -1.75 offset');
 });
 
 test('rejected armor stand mounts roll back waiting and navigation state', () => {

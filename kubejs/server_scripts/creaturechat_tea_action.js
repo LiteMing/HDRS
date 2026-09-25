@@ -325,8 +325,8 @@
 
                     let id = block.id.toLowerCase();
                     // 脚本层进行 ID 语义判定！识别各类椅子/长凳/坐凳/沙发/原版楼梯
-                    let isSeat = id.includes('chair') || id.includes('seat') || id.includes('bench') || id.includes('stool') || id.includes('sofa')
-                        || block.hasTag('minecraft:stairs');
+                    // 排除原版楼梯，防止误判为座椅路径导致穿墙爬了屋顶
+                    let isSeat = id.includes('chair') || id.includes('seat') || id.includes('bench') || id.includes('stool') || id.includes('sofa');
 
                     if (isSeat) {
                         let targetX = pos.x + 0.5;
@@ -499,8 +499,16 @@
             // KubeJS may expose spawn() as void. The passenger relation after
             // startRiding is the authoritative success signal.
             seat.spawn();
+            try { if (entity.navigation) entity.navigation.stop(); } catch (navE) {}
             entity.startRiding(seat, true);
-            if (isEntityRiding(entity)) return true;
+            if (isEntityRiding(entity)) {
+                try {
+                    let w = entity.level || entity.world;
+                    let t = w ? (typeof w.getGameTime === 'function' ? w.getGameTime() : (typeof w.getTime === 'function' ? w.getTime() : 0)) : 0;
+                    entity.persistentData.putLong('cchat_seat_mount_time', t);
+                } catch (pe) {}
+                return true;
+            }
             try { if (seat.discard) seat.discard(); } catch (discardError) {}
             console.warn('[CreatureChat-Seat] ' + (label || 'seat') + ' mount rejected by entity');
             return false;
@@ -519,18 +527,21 @@
             if (seat) {
                 // Keep the small stand on the supporting block's top surface;
                 // a below-floor stand is rejected by some Forge entity types.
-                seat.setPos(entity.x, entity.y, entity.z);
+                // 盔甲架向下挪移 1.75 格，利用正常尺寸盔甲架约 1.75 格的骑乘偏移，让角色脚底贴地就座不浮空
+                seat.setPos(entity.x, entity.y - 1.75, entity.z);
                 seat.setInvisible(true);
                 // A normal armor stand is ~2 blocks tall; as a vehicle it
                 // lifts the NPC roughly one block above the intended seat.
                 // The small variant keeps the passenger offset at chair height.
+                // 不使用 Small: true（Small 仅有 0.74 偏移，向下挪移 1.75 会陷入地底导致碰撞推挤脱离）
+                // 使用标准尺寸（Small: false），利用 1.75 骑乘偏移刚好抵消 -1.75 挪移，让实体脚底与地面齐平
                 try {
                     if (typeof seat.setSmall === 'function') {
-                        seat.setSmall(true);
+                        seat.setSmall(false);
                     } else if (seat.nbt) {
-                        seat.nbt.putBoolean('Small', true);
+                        seat.nbt.putBoolean('Small', false);
                     } else if (seat.mergeNbt) {
-                        seat.mergeNbt('{Small:1b}');
+                        seat.mergeNbt('{Small:0b}');
                     }
                 } catch (ignoredSmall) {}
                 seat.setNoGravity(true);
@@ -579,17 +590,18 @@
             if (!sat && !isEntityRiding(entity)) {
                 let seat = entity.block.createEntity('minecraft:armor_stand');
                 if (seat) {
-                    seat.setPos(tx + 0.5, ty + 0.15, tz + 0.5);
+                    // 椅面约在 ty + 0.5，向下挪移 1.75 格：(ty + 0.5) - 1.75 = ty - 1.25
+                    seat.setPos(tx + 0.5, ty - 1.25, tz + 0.5);
                     seat.setInvisible(true);
                     try {
-                    if (typeof seat.setSmall === 'function') {
-                        seat.setSmall(true);
-                    } else if (seat.nbt) {
-                        seat.nbt.putBoolean('Small', true);
-                    } else if (seat.mergeNbt) {
-                        seat.mergeNbt('{Small:1b}');
-                    }
-                } catch (ignoredSmall) {}
+                        if (typeof seat.setSmall === 'function') {
+                            seat.setSmall(false);
+                        } else if (seat.nbt) {
+                            seat.nbt.putBoolean('Small', false);
+                        } else if (seat.mergeNbt) {
+                            seat.mergeNbt('{Small:0b}');
+                        }
+                    } catch (ignoredSmall) {}
                     seat.setNoGravity(true);
                     seat.setInvulnerable(true);
                     seat.tags.add('cchat_seat');
@@ -754,9 +766,9 @@
     }
 
 
-    // 动态行为看门狗：当任何就座/骑乘中的NPC被赋予寻路、跟随或攻击目标时，自动起身脱困
-    ServerEvents.tick(event => {
-        if (event.server.tickCount % 10 !== 0) return;
+    // 动态行为看门狗：当任何就座/骑乘中的NPC被赋予显式外部寻路、跟随或近距战斗攻击时，自动起身脱困
+        ServerEvents.tick(event => {
+        if (event.server.tickCount % 40 !== 0) return; // 宽松轮询：每 2 秒一次，避免高频干扰
         try {
             let ActiveIndex = Java.loadClass('com.owlmaddie.tracker.ActiveChatEntityIndex');
             let server = event.server;
@@ -774,21 +786,46 @@
                 for (let mob of npcs) {
                     if (!mob || mob.isRemoved()) continue;
                     if (isEntityRiding(mob)) {
-                        let isNav = false;
-                        try {
-                            if (mob.navigation && mob.navigation.isInProgress()) isNav = true;
-                            if (KubeJSEventHelper && KubeJSEventHelper.isNavigating && KubeJSEventHelper.isNavigating(String(mob.uuid))) isNav = true;
-                        } catch (eNav) {}
-                        let hasTgt = false;
-                        try {
-                            if (mob.getTarget && mob.getTarget() != null) hasTgt = true;
-                            else if (mob.target != null) hasTgt = true;
-                        } catch (eTgt) {}
+                        let vehicle = mob.getVehicle ? mob.getVehicle() : mob.vehicle;
+                        let isCchatSeat = vehicle && (
+                            (vehicle.tags && vehicle.tags.contains('cchat_seat')) ||
+                            String(vehicle.type).includes('armor_stand')
+                        );
+                        if (!isCchatSeat) continue;
 
-                        if (isNav || hasTgt) {
-                            console.info('[CreatureChat-Seat] 骑乘实体正在寻路或攻击，自动起身脱困 uuid=' + mob.uuid);
+                        let mountTime = 0;
+                        try {
+                            mountTime = mob.persistentData.getLong('cchat_seat_mount_time');
+                        } catch (eM) {}
+                        let w = mob.level || mob.world;
+                        let curTime = w ? (typeof w.getGameTime === 'function' ? w.getGameTime() : (typeof w.getTime === 'function' ? w.getTime() : 0)) : 0;
+                        let inProtectionWindow = mountTime > 0 && (curTime - mountTime < 100);
+
+                        // 刚入座 100 tick (5秒) 保护窗口，坚决不拔起，也不调用 navigation.stop()
+                        if (inProtectionWindow) {
+                            continue;
+                        }
+
+                        // 如果正在寻路入座中，不拔起
+                        if (mob.tags && mob.tags.contains('cchat_seating_nav')) {
+                            continue;
+                        }
+
+                        // 只有当明确收到来自 CreatureChat 系统的外部寻路指令时（如玩家点选了去哪里、或 LLM 发起 gotoPosition），才协助脱困
+                        let isExplicitNav = false;
+                        try {
+                            if (KubeJSEventHelper && KubeJSEventHelper.isNavigating && KubeJSEventHelper.isNavigating(String(mob.uuid))) {
+                                isExplicitNav = true;
+                            } else if (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.isNavigating && CreatureChatEvents.isNavigating(String(mob.uuid))) {
+                                isExplicitNav = true;
+                            }
+                        } catch (eNav) {}
+
+                        if (isExplicitNav) {
+                            console.info('[CreatureChat-Seat] 骑乘实体被赋予外部寻路任务，协助自动起身脱困 uuid=' + mob.uuid);
                             makeStandUp(mob);
                         }
+                        // 极其宽松：不检测 combat target（战斗受创由 LivingHurtEvent 专门处理），不调用 mob.navigation.stop()，让实体安心就座
                     }
                 }
             }

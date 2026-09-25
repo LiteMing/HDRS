@@ -324,7 +324,13 @@ function applyPresetAction(context) {
                 "The preset is not available for the NPC's current model.");
         }
         try {
-            if (target && !RESTRICTED_STATE_MACHINE_PRESETS[presetId]) {
+            var isSitting = false;
+            try {
+                if (typeof target.isPassenger === 'function') isSitting = target.isPassenger();
+                else if (target.isPassenger) isSitting = !!target.isPassenger;
+                else if (target.vehicle) isSitting = true;
+            } catch (eSit) {}
+            if (target && !RESTRICTED_STATE_MACHINE_PRESETS[presetId] && !isSitting) {
                 ensureStandUp(target);
             }
             // The profile supplies the saved duration. Re-read and validate
@@ -351,7 +357,12 @@ function applyPresetAction(context) {
     // 严谨动作门控：仅对当前实际存在且由物理状态机独占的特定 preset 进行精确屏蔽，避免模糊匹配误伤
     var RESTRICTED_STATE_MACHINE_PRESETS = {
         sit: true,
-        sleep: true
+        sleep: true,
+        tea: true,
+        drink_tea: true,
+        drink_tea_leisure: true,
+        eat: true,
+        food: true
     };
 
     function presetIds(profile) {

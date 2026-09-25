@@ -15,7 +15,9 @@
     var TextTexture = null;
     var IUIHolder = null;
     var Minecraft = null;
-    var Component = null;
+    var TextBoxWidget = null;
+    var ArrayList = null;
+    var ldlibReady = false;
 
     function argb(value) {
         var unsigned = value >>> 0;
@@ -23,7 +25,7 @@
     }
 
     function initLDLib() {
-        if (ModularUI) return true;
+        if (ldlibReady) return true;
         try {
             ModularUI = Java.loadClass('com.lowdragmc.lowdraglib.gui.modular.ModularUI');
             ModularUIGuiContainer = Java.loadClass('com.lowdragmc.lowdraglib.gui.modular.ModularUIGuiContainer');
@@ -37,7 +39,9 @@
             TextTexture = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.TextTexture');
             IUIHolder = Java.loadClass('com.lowdragmc.lowdraglib.gui.modular.IUIHolder');
             Minecraft = Java.loadClass('net.minecraft.client.Minecraft');
-            Component = Java.loadClass('net.minecraft.network.chat.Component');
+            TextBoxWidget = Java.loadClass('com.lowdragmc.lowdraglib.gui.widget.TextBoxWidget');
+            ArrayList = Java.loadClass('java.util.ArrayList');
+            ldlibReady = true;
             console.info('[CChatDiag] LDLib classes successfully initialized.');
             return true;
         } catch (e) {
@@ -46,8 +50,12 @@
         }
     }
 
-    var cachedData = { serverTick: 0, tasks: [] };
+
+    var cachedData = { serverTick: 0, tasks: [], lines: [], view: 'overview', uuid: '' };
     var dashboardPending = false;
+    var dashboardScreen = null;
+    var distanceLabels = [];
+    var pendingRequest = null;
 
     function label(x, y, text) {
         var widget = new LabelWidget();
@@ -56,166 +64,324 @@
         return widget;
     }
 
-    function openMonitoringDashboard() {
-        if (!initLDLib()) return;
-
-        var mc = Minecraft.getInstance();
-        if (!mc || !mc.player) return;
-
-        try {
-            var width = 440;
-            var height = 280;
-
-            // 1. 创建 ModularUI 根容器，背景为暗灰毛玻璃带蓝灰细边框
-            var ui = new ModularUI(width, height, IUIHolder.EMPTY, mc.player);
-            var bgTexture = new GuiTextureGroup([
-                new ColorRectTexture(argb(0xF0181A20)),                // 深色半透明底
-                new ColorBorderTexture(1, argb(0xFF3D4451))            // 优雅蓝灰边框
-            ]);
-            ui.background(bgTexture);
-
-            var main = ui.mainGroup;
-
-            // 2. 顶部标题栏
-            var titleLabel = label(12, 10, '§l§6CChat §f状态机与实体监测看板');
-            titleLabel.setDropShadow(true);
-            main.addWidget(titleLabel);
-
-            var countText = '活动状态机: §e' + cachedData.tasks.length + '§r | 游戏Tick: §7' + cachedData.serverTick;
-            var subLabel = label(12, 24, countText);
-            main.addWidget(subLabel);
-
-            // 刷新按钮 (Refresh Button)
-            var refreshBtn = new ButtonWidget(width - 78, 10, 66, 20, function (clickData) {
-                if (Client.player) {
-                    Client.player.sendData('cchat:request_fsm_diag', {});
-                }
-            });
-            refreshBtn.setButtonTexture(new GuiTextureGroup([
-                new ColorRectTexture(argb(0xFF2B303C)),
-                new ColorBorderTexture(1, argb(0xFF4F5B66)),
-                new TextTexture('§f⟳ 刷新', argb(0xFFFFFFFF))
-            ]));
-            refreshBtn.setHoverTexture(new GuiTextureGroup([
-                new ColorRectTexture(argb(0xFF3E4452)),
-                new ColorBorderTexture(1, argb(0xFF61AFEF)),
-                new TextTexture('§b⟳ 刷新', argb(0xFFFFFFFF))
-            ]));
-            main.addWidget(refreshBtn);
-
-            // 3. 状态机卡片滚动容器 (Scrollable list)
-            var listHeight = height - 52;
-            var scrollGroup = new DraggableScrollableWidgetGroup(10, 42, width - 20, listHeight);
-            scrollGroup.setBackground(new ColorRectTexture(argb(0x400F1117)));
-            scrollGroup.setScrollable(true);
-            scrollGroup.setDraggable(true);
-
-            var tasks = cachedData.tasks || [];
-            if (tasks.length === 0) {
-                var emptyLabel = label(130, Math.floor(listHeight / 2) - 10, '§7当前范围内无运行中的 NPC 状态机。');
-                scrollGroup.addWidget(emptyLabel);
-            } else {
-                var cardY = 4;
-                var cardWidth = width - 36;
-                var cardHeight = 56;
-
-                for (var i = 0; i < tasks.length; i++) {
-                    var task = tasks[i];
-                    var isFailed = task.error && task.error !== 'NONE';
-                    var isRunning = task.phase && task.phase !== 'idle' && !isFailed;
-                    var isStuck = !!task.stuck;
-
-                    var card = new WidgetGroup(4, cardY, cardWidth, cardHeight);
-                    var borderColor = isFailed ? argb(0xFFE06C75) : (isStuck ? argb(0xFFE5C07B) : (isRunning ? argb(0xFF98C379) : argb(0xFF5C6370)));
-
-                    card.setBackground(new GuiTextureGroup([
-                        new ColorRectTexture(argb(0x9021252B)),
-                        new ColorBorderTexture(1, borderColor)
-                    ]));
-
-                    // 状态徽章
-                    var badge = isFailed ? '§c[故障]' : (isStuck ? '§6[卡滞]' : (isRunning ? '§a[运行中]' : '§7[就绪]'));
-                    var title = badge + ' §f' + task.name + ' §7- §b' + task.domain;
-                    var lTitle = label(6, 6, title);
-                    lTitle.setDropShadow(true);
-                    card.addWidget(lTitle);
-
-                    // 详情行 1
-                    var line1 = '阶段: §e' + task.phase + '§r (§7' + task.label + '§r) | 手持: §f' + task.held + '§r | 目标: §f' + task.target;
-                    card.addWidget(label(6, 22, line1));
-
-                    // 详情行 2
-                    var line2 = '入座: ' + (task.seated ? '§a是' : '§7否') +
-                                ' | 兜底: ' + (task.fallback ? '§6启用' : '§7否') +
-                                ' | 倒计时: §f' + task.tickLeft + 't';
-                    if (isFailed) {
-                        line2 += ' | §c错误: ' + task.error;
-                    }
-                    card.addWidget(label(6, 38, line2));
-
-                    scrollGroup.addWidget(card);
-                    cardY += cardHeight + 4;
-                }
-            }
-
-            main.addWidget(scrollGroup);
-
-            // 4. 绑定 GUI 上下文并初始化整个控件树，再交给 Minecraft 显示。
-            // Without this, widgets keep a null ModularUI reference and LDLib
-            // crashes on the first mouse drag/click.
-            ui.initWidgets();
-            mc.setScreen(new ModularUIGuiContainer(ui, 0));
-            console.info('[CChatDiag] LDLib dashboard opened.');
-        } catch (err) {
-            console.error('[CChatDiag] Error opening dashboard UI: ' + err);
-        }
+    function textBox(x, y, width, lines) {
+        var content = new ArrayList();
+        for (var i = 0; i < lines.length; i++) content.add(String(lines[i]));
+        var widget = new TextBoxWidget();
+        widget.setClientSideWidget();
+        widget.setSelfPosition(x, y);
+        widget.setSize(width, 0);
+        widget.setFontColor(argb(0xFFFFFFFF));
+        widget.setSpace(3);
+        widget.setContent(content);
+        return widget;
     }
 
-    // 接收服务端诊断数据包
-    if (typeof NetworkEvents !== 'undefined' && NetworkEvents.dataReceived) {
-        NetworkEvents.dataReceived('cchat:fsm_diag_data', function (event) {
-            if (!event) return;
-            console.info('[CChatDiag] Received FSM diagnostic data.');
-            try {
-                var raw = null;
-                var data = null;
-                try { data = event.getData(); } catch (ignoredData) {}
-                if (!data && event.data) data = event.data;
-                if (data) {
-                    try { raw = data.getString('json'); } catch (ignored) {}
-                    if (!raw) raw = data.json;
-                }
-                if (raw) {
-                    cachedData = JSON.parse(String(raw));
-                } else if (data && data.tasks) {
-                    cachedData = data;
-                }
-            } catch (parseErr) {
-                console.warn('[CChatDiag] Failed to parse fsm_diag_data: ' + parseErr);
-            }
-
-            if (Client.player) {
-                dashboardPending = true;
-                console.info('[CChatDiag] Dashboard queued for client tick.');
-            }
-        });
+    function button(x, y, width, text, callback, tone) {
+        var widget = new ButtonWidget(x, y, width, 18, callback);
+        var normal = tone === 'danger' ? 0xFF4A252B : (tone === 'force' ? 0xFF3B3030 : 0xFF2B303C);
+        var hover = tone === 'danger' ? 0xFF6A3038 : (tone === 'force' ? 0xFF594238 : 0xFF3E4452);
+        var border = tone === 'danger' ? 0xFFE06C75 : (tone === 'force' ? 0xFFE5C07B : 0xFF4F5B66);
+        var hoverBorder = tone === 'danger' ? 0xFFFF8A93 : (tone === 'force' ? 0xFFFFD28A : 0xFF61AFEF);
+        var textColor = tone === 'danger' ? '§c' + text : (tone === 'force' ? '§e' + text : '§f' + text);
+        // This screen has no server-side LDLib container. Only our KubeJS
+        // request is sent; suppress LDLib's default container click packet.
+        widget.setClientSideWidget();
+        widget.setButtonTexture(new GuiTextureGroup([
+            new ColorRectTexture(argb(normal)),
+            new ColorBorderTexture(1, argb(border)),
+            new TextTexture(textColor, argb(0xFFFFFFFF))
+        ]));
+        widget.setHoverTexture(new GuiTextureGroup([
+            new ColorRectTexture(argb(hover)),
+            new ColorBorderTexture(1, argb(hoverBorder)),
+            new TextTexture(textColor, argb(0xFFFFFFFF))
+        ]));
+        return widget;
     }
 
-    ClientEvents.tick(function (event) {
-        if (!dashboardPending) return;
-        var player = event && event.player ? event.player : Client.player;
-        if (!player) return;
-        dashboardPending = false;
-        console.info('[CChatDiag] Opening dashboard from client tick.');
-        openMonitoringDashboard();
-    });
+    function requestReport(view, uuid) {
+        pendingRequest = { channel: 'cchat:request_fsm_diag', data: { view: view, uuid: uuid || '' } };
+    }
 
-    // 导出到全局供调试
-    if (typeof global !== 'undefined') {
-        global.openFsmDashboard = function () {
-            if (Client.player) {
-                dashboardPending = true;
+    function requestYhsmAction(action, uuid, model, preset) {
+        pendingRequest = {
+            channel: 'cchat:yhsm_action',
+            data: {
+                action: action,
+                uuid: uuid || '',
+                model: model || '',
+                preset: preset || ''
             }
         };
     }
+
+    function addDistance(group, x, y, uuid, prefix) {
+        var widget = label(x, y, prefix + '§7未加载');
+        group.addWidget(widget);
+        distanceLabels.push({ widget: widget, uuid: String(uuid), prefix: prefix, last: '' });
+    }
+
+    function actionButton(x, y, width, action, text, uuid, tone) {
+        return button(x, y, width, text, function () {
+            if (action === 'feed' || action === 'status' || action === 'motion') {
+                requestReport(action, uuid);
+            } else {
+                pendingRequest = { channel: 'cchat:reimu_debug_action', data: { action: action, uuid: uuid } };
+            }
+        }, tone);
+    }
+
+    function addActionGrid(group, y, cardWidth, actions, uuid, tone) {
+        var columns = Math.max(1, Math.floor(cardWidth / 74));
+        var cellWidth = Math.floor(cardWidth / columns);
+        for (var i = 0; i < actions.length; i++) {
+            group.addWidget(actionButton(
+                4 + (i % columns) * cellWidth,
+                y + Math.floor(i / columns) * 22,
+                cellWidth - 4,
+                actions[i][0], actions[i][1], uuid, actions[i][2] || tone
+            ));
+        }
+        return y + Math.ceil(actions.length / columns) * 22;
+    }
+
+    function openMonitoringDashboard() {
+        if (!initLDLib()) return;
+        var mc = Minecraft.getInstance();
+        if (!mc || !mc.player) return;
+        try {
+            var width = Math.min(480, mc.getWindow().getGuiScaledWidth() - 16);
+            var height = Math.min(320, mc.getWindow().getGuiScaledHeight() - 16);
+            var ui = new ModularUI(width, height, IUIHolder.EMPTY, mc.player);
+            ui.background(new GuiTextureGroup([
+                new ColorRectTexture(argb(0xF0181A20)),
+                new ColorBorderTexture(1, argb(0xFF3D4451))
+            ]));
+            var main = ui.mainGroup;
+            var data = cachedData;
+            data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
+            distanceLabels = [];
+            main.addWidget(label(12, 10, '§6CChat §f' + (data.title || '状态机监测')));
+            main.addWidget(label(12, 24, '状态机: §e' + data.tasks.length + '§r | 采样 Tick: §7' + data.serverTick));
+            if (data.uuid) {
+                addDistance(main, 12, 38, data.uuid, '博丽灵梦 · 客户端距离: §b');
+            } else {
+                main.addWidget(label(12, 38, '§7距离每客户端 tick 更新 · 状态请点刷新'));
+            }
+            main.addWidget(button(width - 78, 10, 66, '⟳ 刷新', function () {
+                requestReport(data.view || 'overview', data.uuid);
+            }));
+
+            var scroll = new DraggableScrollableWidgetGroup(10, 54, width - 20, height - 64);
+            scroll.setBackground(new ColorRectTexture(argb(0x400F1117)));
+            scroll.setScrollable(true);
+            scroll.setDraggable(false);
+            scroll.setYScrollBarWidth(4);
+            var cardWidth = width - 36;
+            var y = 4;
+
+            if (data.uuid) {
+                scroll.addWidget(label(6, y, '§b查询状态'));
+                y += 16;
+                y = addActionGrid(scroll, y, cardWidth, [
+                    ['feed', '作息与投喂'], ['status', '详细状态'], ['motion', '移动诊断'],
+                ], data.uuid, 'query') + 8;
+                scroll.addWidget(label(6, y, '§e强制状态机'));
+                y += 16;
+                y = addActionGrid(scroll, y, cardWidth, [
+                    ['cook', '触发下厨'], ['meal', '触发用餐'], ['sweep', '触发打扫'],
+                    ['rest', '触发休息'], ['stroll', '恢复漫步'], ['adventure', '外出/归来']
+                ], data.uuid, 'force') + 8;
+                scroll.addWidget(label(6, y, '§c控制与清除'));
+                y += 16;
+                y = addActionGrid(scroll, y, cardWidth, [
+                    ['stop', '原地站定', 'force'], ['reset', '重置状态机', 'danger']
+                ], data.uuid, 'danger') + 6;
+
+                scroll.addWidget(label(6, y, '§dYH 模型表现'));
+                y += 16;
+                var ysm = data.ysm;
+                if (!ysm.available) {
+                    scroll.addWidget(label(6, y, '§7YH 表现不可用: §f' + (ysm.reason || 'unknown')));
+                    y += 18;
+                } else {
+                    var animationText = ysm.animation ? ysm.animation : '无显式动画';
+                    var remainingText = ysm.animationTicksRemaining === -1 ? '持续' : (ysm.animationTicksRemaining + 't');
+                    var parameterLines = [];
+                    for (var pi = 0; pi < (ysm.parameters || []).length; pi++) {
+                        var param = ysm.parameters[pi];
+                        parameterLines.push('§7' + param.name + '§f = ' + param.value + ' §8(' + (param.remaining === -1 ? '持续' : param.remaining + 't') + ')');
+                    }
+                    var ysmLines = [
+                        '模型: §b' + (ysm.modelId || '未知'),
+                        '动画: §e' + animationText + ' §7| 剩余: §f' + remainingText,
+                        '参数: §f' + ((ysm.parameters || []).length || 0)
+                    ];
+                    for (var pli = 0; pli < parameterLines.length && pli < 8; pli++) ysmLines.push(parameterLines[pli]);
+                    var ysmInfo = textBox(6, y, cardWidth - 12, ysmLines);
+                    scroll.addWidget(ysmInfo);
+                    y += ysmInfo.getSize().height + 6;
+                    var presetButtonRows = [];
+                    for (var pidx = 0; pidx < (ysm.presets || []).length; pidx++) {
+                        var presetEntry = ysm.presets[pidx];
+                        presetButtonRows.push([presetEntry.id, presetEntry]);
+                    }
+                    if (presetButtonRows.length) {
+                        scroll.addWidget(label(6, y, '§d可用 preset（点击应用）'));
+                        y += 16;
+                        var presetColumns = Math.max(1, Math.floor(cardWidth / 120));
+                        var presetWidth = Math.floor(cardWidth / presetColumns);
+                        for (var pbi = 0; pbi < presetButtonRows.length; pbi++) {
+                            (function (entry, entryIndex) {
+                                var displayId = String(entry.id);
+                                if (displayId.length > 18) displayId = displayId.substring(0, 17) + '…';
+                                var description = entry.description ? ' §7' + entry.description : '';
+                                var labelText = displayId + (entry.ticks ? ' §8' + entry.ticks + 't' : '');
+                                var presetButton = button(
+                                    4 + (entryIndex % presetColumns) * presetWidth,
+                                    y + Math.floor(entryIndex / presetColumns) * 22,
+                                    presetWidth - 4,
+                                    labelText,
+                                    function () { requestYhsmAction('apply', data.uuid, ysm.modelId, entry.id); },
+                                    'query'
+                                );
+                                scroll.addWidget(presetButton);
+                            })(presetButtonRows[pbi][1], pbi);
+                        }
+                        y += Math.ceil(presetButtonRows.length / presetColumns) * 22 + 4;
+                    } else {
+                        scroll.addWidget(label(6, y, '§7当前模型没有已注册 preset。'));
+                        y += 18;
+                    }
+                    scroll.addWidget(button(6, y, Math.min(150, cardWidth - 8), '清除 YH 表现', function () {
+                        requestYhsmAction('clear', data.uuid, ysm.modelId, '');
+                    }, 'danger'));
+                    y += 24;
+                }
+            }
+
+            if (data.lines.length) {
+                var report = textBox(10, y + 4, cardWidth - 12, data.lines);
+                scroll.addWidget(report);
+                y += report.getSize().height + 12;
+            }
+
+            for (var i = 0; i < data.tasks.length; i++) {
+                var task = data.tasks[i];
+                var failed = task.error && task.error !== 'NONE';
+                var running = task.phase && task.phase !== 'idle';
+                var badge = failed ? '§c[故障]' : (task.stuck ? '§6[卡滞]' : (running ? '§a[运行中]' : '§7[就绪]'));
+                var details = textBox(6, 22, cardWidth - 12, [
+                    '阶段: §e' + task.phase + '§r (' + task.label + ') | 手持: ' + task.held + ' | 目标: ' + task.target,
+                    '入座: ' + (task.seated ? '是' : '否') + ' | 兜底: ' + (task.fallback ? '启用' : '否') +
+                        ' | 倒计时: ' + task.tickLeft + 't' + (failed ? ' | §c错误: ' + task.error : '')
+                ]);
+                var cardHeight = 42 + details.getSize().height;
+                var card = new WidgetGroup(4, y, cardWidth, cardHeight);
+                card.setBackground(new GuiTextureGroup([
+                    new ColorRectTexture(argb(0x9021252B)),
+                    new ColorBorderTexture(1, argb(failed ? 0xFFE06C75 : 0xFF5C6370))
+                ]));
+                card.addWidget(label(6, 6, badge + ' §f' + task.name + ' §7- ' + task.domain));
+                card.addWidget(details);
+                addDistance(card, 6, cardHeight - 14, task.uuid, '客户端距离: §b');
+                scroll.addWidget(card);
+                y += cardHeight + 4;
+            }
+            if (!data.tasks.length && !data.lines.length) {
+                scroll.addWidget(label(10, y + 12, '§7当前没有运行中的 NPC 状态机。'));
+            }
+            main.addWidget(scroll);
+            // Attach GUI context before any mouse event can reach a widget.
+            ui.initWidgets();
+            dashboardScreen = new ModularUIGuiContainer(ui, 0);
+            mc.setScreen(dashboardScreen);
+        } catch (error) {
+            dashboardScreen = null;
+            distanceLabels = [];
+            console.error('[CChatDiag] Error opening dashboard UI: ' + error);
+        }
+    }
+
+    NetworkEvents.dataReceived('cchat:fsm_diag_data', function (event) {
+        try {
+            var data = JSON.parse(String(event.getData().getString('json')));
+            data.tasks = data.tasks || [];
+            data.lines = data.lines || [];
+            data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
+            cachedData = data;
+            dashboardPending = true;
+        } catch (error) {
+            console.warn('[CChatDiag] Failed to parse diagnostic data: ' + error);
+        }
+    });
+
+    function updateDistances(mc) {
+        var wanted = {};
+        var distances = {};
+        for (var i = 0; i < distanceLabels.length; i++) wanted[distanceLabels[i].uuid] = true;
+        // One scan for all cards. Never retain entities after unload/world change.
+        var iterator = mc.level.entitiesForRendering().iterator();
+        while (iterator.hasNext()) {
+            var entity = iterator.next();
+            var uuid = '';
+            try {
+                if (typeof entity.getUUID === 'function') uuid = String(entity.getUUID());
+                else if (typeof entity.m_20148_ === 'function') uuid = String(entity.m_20148_());
+                else if (entity.uuid) uuid = String(entity.uuid);
+                else if (typeof entity.getStringUUID === 'function') uuid = String(entity.getStringUUID());
+            } catch (eUuid) {}
+            if (!wanted[uuid]) continue;
+            var dx = Number(entity.getX()) - Number(mc.player.getX());
+            var dy = Number(entity.getY()) - Number(mc.player.getY());
+            var dz = Number(entity.getZ()) - Number(mc.player.getZ());
+            distances[uuid] = Math.sqrt(dx * dx + dy * dy + dz * dz).toFixed(1) + ' m';
+        }
+        for (var j = 0; j < distanceLabels.length; j++) {
+            var entry = distanceLabels[j];
+            var value = distances[entry.uuid] || '未加载/不同维度';
+            if (entry.last !== value) {
+                entry.widget.setText(entry.prefix + value);
+                entry.last = value;
+            }
+        }
+    }
+
+    ClientEvents.tick(function () {
+        if (!Client.player) {
+            dashboardPending = false;
+            dashboardScreen = null;
+            distanceLabels = [];
+            pendingRequest = null;
+            return;
+        }
+        // Send/open after mouse callbacks finish, never replace the screen
+        // while LDLib is traversing the previous widget tree.
+        if (pendingRequest) {
+            var request = pendingRequest;
+            pendingRequest = null;
+            Client.player.sendData(request.channel, request.data);
+        }
+        if (dashboardPending) {
+            dashboardPending = false;
+            openMonitoringDashboard();
+        }
+        if (!dashboardScreen || !Minecraft) return;
+        var mc = Minecraft.getInstance();
+        if (!mc.screen || !mc.screen.equals(dashboardScreen) || !mc.level) {
+            dashboardScreen = null;
+            distanceLabels = [];
+            return;
+        }
+        try { updateDistances(mc); } catch (error) {
+            // Avoid flooding the client log every tick if a mapping changes.
+            distanceLabels = [];
+            console.warn('[CChatDiag] 客户端距离更新失败: ' + error);
+        }
+    });
+
+    global.openFsmDashboard = function () {
+        if (Client.player) dashboardPending = true;
+    };
 })();

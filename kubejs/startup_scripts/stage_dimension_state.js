@@ -116,6 +116,15 @@
    try { from = event.getFrom(); } catch (e) {}
    try { to = event.getTo(); } catch (e) {}
 
+   // 伴飞随从（博丽灵梦等）跨维度跟随传送
+   try {
+     if (typeof global !== 'undefined' && global.reimuMode && typeof global.reimuMode.onPlayerChangeDimension === 'function') {
+       global.reimuMode.onPlayerChangeDimension(player, from, to);
+     }
+   } catch (eCompanion) {
+     console.log(`[StageDim] companion dimension follow error: ${eCompanion}`);
+   }
+
    const toStage = stageDimStateIsStage(to);
    const fromStage = stageDimStateIsStage(from);
 

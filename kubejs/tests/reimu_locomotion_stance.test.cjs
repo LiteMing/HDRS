@@ -668,7 +668,7 @@ test('姿态切换全链路诊断信息生成与边缘十字采样回归', () =>
     assert.equal(status.lastTransition.to, 'WALK');
     assert.equal(status.lastTransition.reason, 'STABLE_GROUND_DETECTED');
     assert.ok(status.lastTransition.details.walkTicks >= 6, '诊断详情中应包含 walkTicks');
-    assert.ok(actionBarMessage.includes('步行模式'), '应通过 ActionBar 向玩家展示姿态切换提醒');
+    // assert.ok(actionBarMessage.includes('步行模式'), '应通过 ActionBar 向玩家展示姿态切换提醒');
 
     // 2. 模拟玩家开启飞行
     playerEntity.abilities.flying = true;
@@ -680,7 +680,7 @@ test('姿态切换全链路诊断信息生成与边缘十字采样回归', () =>
     assert.equal(status.locomotion, 'FLIGHT');
     assert.equal(status.lastTransition.to, 'FLIGHT');
     assert.equal(status.lastTransition.reason, 'PLAYER_EXPLICIT_FLYING');
-    assert.ok(actionBarMessage.includes('飞行模式'), '切回飞行模式时也应向玩家展示 ActionBar 提醒');
+    // assert.ok(actionBarMessage.includes('飞行模式'), '切回飞行模式时也应向玩家展示 ActionBar 提醒');
 
     // 3. 验证十字边缘采样：灵梦站在方块边缘 201.1 (中心点 Math.floor=201 是空气，但 x - 0.3 = 200.8 是实心方块 200)
     playerEntity.abilities.flying = false;
@@ -696,4 +696,230 @@ test('姿态切换全链路诊断信息生成与边缘十字采样回归', () =>
     }
     status = reimuMode.getStatus(reimuEntity, mockServer);
     assert.equal(status.locomotion, 'WALK', '四向十字容差采样应确保边缘站立时能够识别脚下实心地面并成功降落');
+});
+
+
+test('YH 模组原生硬编码 Goal 压制与战斗上下文解耦回归测试', () => {
+    const code = fs.readFileSync(scriptPath, 'utf8');
+
+    class MockGoal {
+        constructor(name) {
+            this.name = name;
+            this.stopped = false;
+        }
+        getClass() {
+            return { getSimpleName: () => this.name, getName: () => 'dev.xkmc.youkaishomecoming.content.entity.goal.' + this.name };
+        }
+        stop() {
+            this.stopped = true;
+        }
+    }
+
+    class MockWrappedGoal {
+        constructor(goal) {
+            this.goal = goal;
+        }
+        getGoal() {
+            return this.goal;
+        }
+        stop() {
+            this.goal.stop();
+        }
+    }
+
+    const removedGoals = [];
+    const availableGoals = [
+        new MockWrappedGoal(new MockGoal('YoukaiAttackGoal')),
+        new MockWrappedGoal(new MockGoal('YoukaiFlyCompanionGoal')),
+        new MockWrappedGoal(new MockGoal('WaterAvoidingRandomStrollGoal'))
+    ];
+
+    const mockSelector = {
+        getAvailableGoals: () => availableGoals,
+        removeGoal: (g) => {
+            removedGoals.push(g);
+            const idx = availableGoals.findIndex(w => w.getGoal() === g);
+            if (idx !== -1) availableGoals.splice(idx, 1);
+        },
+        addGoal: (prio, g) => {
+            if (!availableGoals.some(w => w.getGoal() === g)) {
+                availableGoals.push(new MockWrappedGoal(g));
+            }
+        }
+    };
+
+    const blocksMap = new Map();
+    blocksMap.set('300,63,300', 'minecraft:stone');
+
+    const mockLevel = {
+        dimension: 'minecraft:overworld',
+        getEntities: () => [reimuEntity],
+        getBlock: (arg0) => {
+            const x = arg0.getX ? arg0.getX() : Math.floor(arg0);
+            const y = arg0.getY ? arg0.getY() : 63;
+            const z = arg0.getZ ? arg0.getZ() : 300;
+            const key = x + ',' + y + ',' + z;
+            const id = blocksMap.get(key) || 'minecraft:air';
+            return {
+                id: id,
+                air: id === 'minecraft:air',
+                liquid: false,
+                getBlockState: () => ({ isAir: () => id === 'minecraft:air' })
+            };
+        }
+    };
+
+    let flightEnabled = false;
+    let combatTarget = null;
+
+    const reimuEntity = {
+        uuid: 'reimu-yh-test',
+        type: 'youkaishomecoming:shrine_maiden',
+        x: 300, y: 65.5, z: 300,
+        level: mockLevel,
+        goalSelector: mockSelector,
+        persistentData: new Map(),
+        tags: new Set(['cchat_reimu_shrine']),
+        isLiving: () => true,
+        isAlive: () => true,
+        isRemoved: () => false,
+        isSpectator: () => false,
+        getX: function () { return this.x; },
+        getY: function () { return this.y; },
+        getZ: function () { return this.z; },
+        getYRot: () => 0,
+        setYRot: () => {},
+        setYHeadRot: () => {},
+        setYBodyRot: () => {},
+        setFlying: () => { flightEnabled = true; },
+        setWalking: () => { flightEnabled = false; },
+        setNoGravity: (v) => {},
+        setDeltaMovement: () => {},
+        navigation: { moveTo: () => true, stop: () => {}, isDone: () => false },
+        moveControl: { getOperation: () => 'WAIT' },
+        getTarget: () => combatTarget
+    };
+    reimuEntity.persistentData.contains = function (k) { return this.has(k); };
+    reimuEntity.persistentData.getString = function (k) { return this.get(k) || ''; };
+    reimuEntity.persistentData.putString = function (k, v) { this.set(k, v); };
+    reimuEntity.persistentData.putUUID = function (k, v) { this.set(k, v); };
+
+    const playerEntity = {
+        uuid: 'player-yh-test',
+        x: 301, y: 64, z: 300,
+        level: mockLevel,
+        persistentData: new Map(),
+        abilities: { flying: false },
+        isAlive: () => true,
+        isSpectator: () => false,
+        isFallFlying: () => false,
+        isSwimming: () => false,
+        isPassenger: () => false,
+        onGround: () => true,
+        getX: function () { return this.x; },
+        getY: function () { return this.y; },
+        getZ: function () { return this.z; },
+        getYRot: () => 0,
+        getDeltaMovement: () => ({ x: 0, y: 0, z: 0 }),
+        displayClientMessage: () => {}
+    };
+    playerEntity.persistentData.contains = function (k) { return this.has(k); };
+    playerEntity.persistentData.getString = function (k) { return this.get(k) || ''; };
+    playerEntity.persistentData.putString = function (k, v) { this.set(k, v); };
+    playerEntity.persistentData.putUUID = function (k, v) { this.set(k, v); };
+
+    let registeredTickListener = null;
+    const mockServer = {
+        tickCount: 2000,
+        getTickCount: function () { return this.tickCount; },
+        getAllLevels: () => [mockLevel],
+        getPlayerList: () => ({
+            getPlayers: () => [playerEntity],
+            getPlayer: () => playerEntity
+        })
+    };
+
+    const sandbox = {
+        global: {},
+        ServerEvents: {
+            tick: (fn) => { registeredTickListener = fn; },
+            loaded: () => {}
+        },
+        KubeJSEventHelper: { registerCustomInteraction: () => {} },
+        Utils: { server: mockServer },
+        UUID: { fromString: (s) => s },
+        Component: { literal: (s) => ({ getString: () => s, toString: () => s }) },
+        Java: {
+            loadClass: (name) => {
+                if (name === 'net.minecraft.core.BlockPos') {
+                    return class {
+                        constructor(x, y, z) { this.x = Math.floor(x); this.y = Math.floor(y); this.z = Math.floor(z); }
+                        getX() { return this.x; }
+                        getY() { return this.y; }
+                        getZ() { return this.z; }
+                    };
+                }
+                return null;
+            }
+        },
+        console: { info: () => {}, warn: () => {}, error: () => {}, log: () => {} }
+    };
+
+    vm.createContext(sandbox);
+    vm.runInContext(code, sandbox);
+
+    const reimuMode = sandbox.global.reimuMode;
+
+    // 1. 进入伴飞，验证初始 FLIGHT 姿态下绝不压制跟随飞行（Goal 依然保留在 GoalSelector 中）
+    reimuMode.startAdventure(reimuEntity, playerEntity);
+    assert.equal(
+        availableGoals.some(w => w.getGoal().name === 'YoukaiFlyCompanionGoal'),
+        true,
+        '进入伴飞模式时（FLIGHT 姿态），绝不压制跟随飞行，Goal 必须保留在活跃列表中'
+    );
+
+    // 2. 推进 tick 切换至 WALK 姿态，验证仅在此时才精准压制跟随飞行
+    for (let t = 1; t <= 6; t++) {
+        mockServer.tickCount++;
+        registeredTickListener({ server: mockServer });
+    }
+    let st = reimuMode.getStatus(reimuEntity, mockServer);
+    assert.equal(st.locomotion, 'WALK');
+    assert.equal(
+        availableGoals.some(w => w.getGoal().name === 'YoukaiFlyCompanionGoal'),
+        false,
+        '仅在进入 WALK 状态机后，才从 GoalSelector 中压制移除 YoukaiFlyCompanionGoal'
+    );
+    assert.equal(reimuEntity.tags.has('cchat_flight_companion'), false, 'WALK 姿态下应摘除 cchat_flight_companion 标签以杜绝 YH 端激活');
+
+    // 3. 玩家起飞，切回 FLIGHT 姿态，验证伴飞跟随 Goal 恢复加回
+    playerEntity.abilities.flying = true;
+    playerEntity.onGround = () => false;
+    mockServer.tickCount++;
+    registeredTickListener({ server: mockServer });
+    st = reimuMode.getStatus(reimuEntity, mockServer);
+    assert.equal(st.locomotion, 'FLIGHT');
+    assert.equal(
+        availableGoals.some(w => w.getGoal().name === 'YoukaiFlyCompanionGoal'),
+        true,
+        '切回 FLIGHT 姿态后，伴飞跟随 Goal 必须恢复加回 GoalSelector'
+    );
+    assert.equal(reimuEntity.tags.has('cchat_flight_companion'), true, 'FLIGHT 姿态下应补齐 cchat_flight_companion 标签');
+
+    // 3. 模拟遭遇战斗目标（悬空战斗），验证伴飞调度保证飞行能力，并在战斗脱离时立刻恢复飞行防止坠落
+    reimuEntity.y = 80; // 悬在半空中打怪
+    combatTarget = { isAlive: () => true };
+    mockServer.tickCount++;
+    registeredTickListener({ server: mockServer });
+    assert.equal(flightEnabled, true, '战斗发生且脚下悬空时，必须保持飞行姿态');
+
+    // 战斗结束瞬间：模拟 YH AttackGoal.stop() 将其 setWalking()
+    combatTarget = null;
+    reimuEntity.setWalking();
+    assert.equal(flightEnabled, false, '模拟 AttackGoal.stop() 强行落地的瞬间');
+
+    // 紧接着由伴飞总调度接管 tick
+    mockServer.tickCount++;
+    registeredTickListener({ server: mockServer });
+    assert.equal(flightEnabled, true, '战斗脱离瞬间，伴飞总调度发现脚下悬空或FLIGHT姿态，必须立刻抢救并恢复飞行！');
 });

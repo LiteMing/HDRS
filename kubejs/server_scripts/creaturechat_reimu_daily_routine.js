@@ -106,13 +106,18 @@
         return false;
     }
 
-    function broadcastSay(entity, message, label) {
+    function broadcastSay(entity, message, label, force) {
         if (!entity || !message) return;
+        // LLM 互斥门控：当 LLM 对话可以进行（近距离有玩家）或正在进行（正在思考/展示气泡）时，绝不产生脚本对话
+        if (!force && typeof global !== 'undefined') {
+            if (global.canLlmConductNow && global.canLlmConductNow(entity)) return;
+            if (global.isNpcSpeakingSafe && global.isNpcSpeakingSafe(entity)) return;
+        }
         // The shared wrapper validates the public API options and applies the
         // nearby/mid-range LOD. It also records OperationResult failures.
         try {
             if (typeof global !== 'undefined' && global.publishNpcMessageSafe) {
-                global.publishNpcMessageSafe(entity, message, label || '日常', 24.0, 96.0);
+                global.publishNpcMessageSafe(entity, message, label || '日常', 24.0, 96.0, force ? 'FORCE' : 'DROP_IF_BUSY', { typewriter: true, typewriterSpeedMs: 40 });
                 return;
             }
         } catch (error) {
@@ -204,33 +209,35 @@
             if (entity.block) {
                 var stand = entity.block.createEntity('minecraft:armor_stand');
                 if (stand) {
-                    stand.setPos(entity.x, entity.y - 0.25, entity.z);
+                    stand.setPos(entity.x, entity.y - 1.75, entity.z);
                     stand.setInvisible(true);
                     stand.setNoGravity(true);
                     stand.setInvulnerable(true);
+                    // 不使用 Small: true（Small 仅有 0.74 偏移，向下挪移 1.75 会陷入地底导致碰撞推挤脱离）
+                    // 使用标准尺寸（Small: false），利用 1.75 骑乘偏移刚好抵消 -1.75 挪移，让实体脚底与地面齐平
                     try {
-                        if (typeof stand.setMarker === 'function') stand.setMarker(true);
-                        else if (typeof stand.m_7173_ === 'function') stand.m_7173_(true);
-                    } catch (e1) {}
-                    try {
-                        if (typeof stand.setSmall === 'function') stand.setSmall(true);
-                        else if (typeof stand.m_7169_ === 'function') stand.m_7169_(true);
+                        if (typeof stand.setSmall === 'function') stand.setSmall(false);
+                        else if (typeof stand.m_7169_ === 'function') stand.m_7169_(false);
                     } catch (e2) {}
                     try {
                         if (stand.nbt) {
-                            stand.nbt.putBoolean('Marker', true);
-                            stand.nbt.putBoolean('Small', true);
+                            stand.nbt.putBoolean('Small', false);
                             stand.nbt.putBoolean('Invisible', true);
                             stand.nbt.putBoolean('NoGravity', true);
                             stand.nbt.putBoolean('Invulnerable', true);
                         } else if (stand.mergeNbt) {
-                            stand.mergeNbt('{Marker:1b,Small:1b,Invisible:1b,NoGravity:1b,Invulnerable:1b}');
+                            stand.mergeNbt('{Small:0b,Invisible:1b,NoGravity:1b,Invulnerable:1b}');
                         }
                     } catch (eNbt) {}
                     stand.tags.add('cchat_seat');
                     stand.tags.add('cchat_routine_seat');
                     stand.spawn();
                     entity.startRiding(stand, true);
+                    try {
+                        var w = entity.level || entity.world;
+                        var t = w ? (typeof w.getGameTime === 'function' ? w.getGameTime() : (typeof w.getTime === 'function' ? w.getTime() : 0)) : 0;
+                        entity.persistentData.putLong('cchat_seat_mount_time', t);
+                    } catch (pe) {}
                     return true;
                 }
             }
@@ -806,9 +813,14 @@
     ItemEvents.entityInteracted(function (event) {
         var target = event.target;
         if (!isReimu(target)) return;
+        if (String(event.hand) !== 'MAIN_HAND') return; // 防止主副手双击触发两次
         // Empty-hand sneak interaction is the silent status query in feed_quest.
         if (event.player && event.player.isShiftKeyDown() && event.item && event.item.isEmpty()) return;
         if (target.tags && target.tags.contains('cchat_reimu_resting')) {
+            // 当 LLM 请求可以进行或正在进行时，不产生死板脚本对话，把表现力留给 LLM
+            if (typeof global !== 'undefined' && global.canLlmConductNow && global.canLlmConductNow(target)) {
+                return;
+            }
             var id = String(target.uuid);
             var now = target.level.dayTime();
             if (!lastInteractBarkTick[id] || Math.abs(now - lastInteractBarkTick[id]) >= 100) {

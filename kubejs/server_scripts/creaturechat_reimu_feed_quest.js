@@ -890,8 +890,12 @@ const HUNGRY_EMPTY_QUOTES = [
         try {
             let entityId = entityUuidString(reimu);
             if (!entityId) return;
+            // LLM 互斥门控：当 LLM 对话可以进行（近距离有玩家）或正在进行（思考/展示气泡）时，绝不产生死板脚本对话
+            if (typeof global !== 'undefined' && global.canLlmConductNow && global.canLlmConductNow(reimu)) {
+                return;
+            }
             if (typeof global !== 'undefined' && global.publishNpcMessageSafe) {
-                global.publishNpcMessageSafe(reimu, message, label || '品尝', 24.0, 96.0);
+                global.publishNpcMessageSafe(reimu, message, label || '品尝', 24.0, 96.0, 'DROP_IF_BUSY', { typewriter: true, typewriterSpeedMs: 40 });
                 return;
             }
         } catch (e) {
@@ -3141,7 +3145,9 @@ const HUNGRY_EMPTY_QUOTES = [
         let level = player.level;
         if (level && (typeof level.isClientSide === 'function' ? level.isClientSide() : level.isClientSide)) return;
         try {
-            player.tell(buildStatusMessage(event.server, player, target));
+            global.cchatDiag.sendPanel(player, null, '灵梦状态信息',
+                buildStatusMessage(event.server, player, target).split('\n'),
+                entityUuidString(target), 'feed');
         } catch (error) {
             console.error('[ReimuFeed] Shift+右键状态查询失败: ' + error);
             player.tell('§c灵梦状态查询失败，请查看 KubeJS 服务端日志。');
@@ -3155,6 +3161,9 @@ const HUNGRY_EMPTY_QUOTES = [
     if (typeof global !== 'undefined') {
         global.reimuFeedQuest = global.reimuFeedQuest || {};
         global.reimuFeedQuest.heldFoodCallback = queueManualHeldFood;
+        global.reimuFeedQuest.statusLines = function (server, player, reimu) {
+            return buildStatusMessage(server, player, reimu).split('\n');
+        };
         global.reimuFeedQuest.isBusy = function (entityId) {
             return !!reimuFeedTasks[entityId];
         };

@@ -80,11 +80,116 @@
         return false;
     }
 
+    /**
+     * 检查指定 NPC 是否正在进行 LLM 推理思考或当前气泡处于显示对白状态
+     */
+    function isNpcSpeakingSafe(entityOrId) {
+        var entityId = typeof entityOrId === 'string' ? entityOrId : (entityOrId && entityOrId.uuid ? String(entityOrId.uuid) : '');
+        if (!entityId) return false;
+        try {
+            var helper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper');
+            return helper.isNpcSpeaking(entityId);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * 检查指定 NPC 是否占用对话轮次（排队中或处理中）
+     */
+    function isNpcBusySafe(entityOrId) {
+        var entityId = typeof entityOrId === 'string' ? entityOrId : (entityOrId && entityOrId.uuid ? String(entityOrId.uuid) : '');
+        if (!entityId) return false;
+        try {
+            var helper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper');
+            return helper.isNpcBusy(entityId);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * 检查当前环境是否可以进行或正在进行 LLM 对话交互：
+     * 1. NPC 正在进行 LLM 思考、排队、或当前有气泡处于展示 hold 期间 (isNpcSpeakingSafe || isNpcBusySafe)
+     * 2. NPC 具有 LLM 角色设定 (hasCharacterSheet)，且近距离（16格对话/感知范围内）存在活着的非旁观玩家
+     * 当满足任一条件时，意味着 LLM 交互随时可发生或正在发生，此时脚本对话应完全让位静默。
+     */
+    function canLlmConductNow(entityOrId) {
+        var entityId = typeof entityOrId === 'string' ? entityOrId : (entityOrId && entityOrId.uuid ? String(entityOrId.uuid) : '');
+        if (!entityId) return false;
+
+        // 1. NPC 正在进行 LLM 推理思考、排队、或正在气泡展示中
+        if (isNpcSpeakingSafe(entityId) || isNpcBusySafe(entityId)) {
+            return true;
+        }
+
+        // 2. 检查是否为具备 LLM 角色设定 (Character Sheet) 的智能 NPC
+        var hasPersona = false;
+        try {
+            var helper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper');
+            hasPersona = helper.hasCharacterSheet(entityId);
+        } catch (eH) {}
+
+        if (!hasPersona) return false;
+
+        // 3. 检查是否有玩家在近距离（16格对话/感知范围内）
+        var hasNearbyPlayer = false;
+        try {
+            var entity = (typeof entityOrId === 'object' && entityOrId && entityOrId.level) ? entityOrId : null;
+            if (!entity) {
+                var server = null;
+                try {
+                    server = Java.loadClass('com.owlmaddie.workspace.CreatureChatServerContext').currentServer();
+                } catch (eS) {}
+                if (server) {
+                    try {
+                        var UUIDClass = Java.loadClass('java.util.UUID');
+                        var u = UUIDClass.fromString(entityId);
+                        for (var w of server.getAllLevels()) {
+                            var e = w.getEntity(u);
+                            if (e) { entity = e; break; }
+                        }
+                    } catch (eU) {}
+                }
+            }
+            if (entity) {
+                var level = entity.level || entity.world;
+                if (level && level.players) {
+                    forEachSafe(level.players, function (p) {
+                        if (p && (!p.isSpectator || !p.isSpectator()) && entity.distanceToSqr(p) <= 256.0) { // 16格内
+                            hasNearbyPlayer = true;
+                        }
+                    });
+                }
+            }
+        } catch (eP) {}
+
+        return hasNearbyPlayer;
+    }
+
     // Script presentation has a deliberate LOD: nearby chatbar, then a bounded
-    // same-dimension chatbar audience. The API has no showBubble option; bubble
-    // rendering belongs to the normal NPC reply path.
-    function publishNpcMessageSafe(entity, message, label, nearRadius, farRadius) {
+    // same-dimension chatbar audience.
+    // Enhanced in 1.0.0-rc5: supports queuePolicy (default DROP_IF_BUSY) to prevent
+    // eruptive overlapping messages when NPC is speaking or generating an LLM turn.
+    function publishNpcMessageSafe(entity, message, label, nearRadius, farRadius, queuePolicy, extraOptions) {
         if (!entity || !message) return false;
+        var policy = queuePolicy || 'DROP_IF_BUSY';
+
+        var entityId = '';
+        try { entityId = String(entity.uuid); } catch (ignoredId) {}
+        if (!entityId) return false;
+
+        // Fast-path mutual exclusion: if NPC is actively speaking or in an LLM turn, drop routine chatter
+        if (policy === 'DROP_IF_BUSY' && isNpcSpeakingSafe(entityId)) {
+            return false;
+        }
+
+        // LLM 优先互斥门控：当 LLM 请求正在进行或近距离可以进行时，绝不产生死板脚本对话
+        var bypass = extraOptions && extraOptions.bypassLlmGate === true;
+        if (!bypass && canLlmConductNow(entity)) {
+            return false;
+        }
+
         var near = Number(nearRadius || 24.0);
         var far = Number(farRadius || 96.0);
         var players = [];
@@ -100,7 +205,18 @@
         } catch (ignored2) {}
         if (!players.length) return false;
 
-        var options = { audience: 'NEARBY', radius: near, label: label || '日常' };
+        var options = {
+            audience: 'NEARBY',
+            radius: near,
+            label: label || '日常',
+            queuePolicy: policy,
+            typewriter: true,
+            typewriterSpeedMs: 40
+        };
+        if (extraOptions && typeof extraOptions === 'object') {
+            if (typeof extraOptions.typewriter === 'boolean') options.typewriter = extraOptions.typewriter;
+            if (typeof extraOptions.typewriterSpeedMs === 'number') options.typewriterSpeedMs = Math.round(extraOptions.typewriterSpeedMs);
+        }
         var nearby = false;
         for (var i = 0; i < players.length; i++) {
             try {
@@ -108,15 +224,24 @@
             } catch (ignored3) {}
         }
         if (!nearby) {
-            options = { audience: 'PLAYERS', recipients: [] , label: label || '日常' };
+            options = {
+                audience: 'PLAYERS',
+                recipients: [],
+                label: label || '日常',
+                queuePolicy: policy,
+                typewriter: true,
+                typewriterSpeedMs: 40
+            };
+            if (extraOptions && typeof extraOptions === 'object') {
+                if (typeof extraOptions.typewriter === 'boolean') options.typewriter = extraOptions.typewriter;
+                if (typeof extraOptions.typewriterSpeedMs === 'number') options.typewriterSpeedMs = Math.round(extraOptions.typewriterSpeedMs);
+            }
             for (var p = 0; p < players.length; p++) {
                 try { options.recipients.push(String(players[p].uuid)); } catch (ignored4) {}
             }
             if (!options.recipients.length) return false;
         }
 
-        var entityId = '';
-        try { entityId = String(entity.uuid); } catch (ignored5) {}
         var firstFailure = '';
         try {
             var api = (typeof CreatureChatEvents !== 'undefined') ? CreatureChatEvents : null;
@@ -132,8 +257,11 @@
             var helper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper');
             var fallback = helper.publishNpcMessage(entityId, message, JSON.stringify(options));
             if (fallback && fallback.isSuccess && fallback.isSuccess()) return true;
-            llmLogError('PRESENTATION', 'publishNpcMessage failed npc=' + entityId
-                + ' (' + (resultDetail(fallback) || firstFailure || 'no result') + ')');
+            var detail = resultDetail(fallback) || firstFailure || 'no result';
+            // CONFLICT is the expected outcome when DROP_IF_BUSY drops the speech; do not treat as an error
+            if (detail.indexOf('CONFLICT') === -1 && detail.indexOf('REJECTED_BUSY') === -1) {
+                llmLogError('PRESENTATION', 'publishNpcMessage failed npc=' + entityId + ' (' + detail + ')');
+            }
         } catch (error2) {
             llmLogError('PRESENTATION', 'publishNpcMessage failed npc=' + entityId
                 + ' (' + (firstFailure || 'no facade result') + ')', error2);
@@ -218,6 +346,9 @@
         global.llmLogError = llmLogError;
         global.cchatLog = { error: llmLogError, result: reportResult };
         global.publishNpcMessageSafe = publishNpcMessageSafe;
+        global.isNpcSpeakingSafe = isNpcSpeakingSafe;
+        global.canLlmConductNow = canLlmConductNow;
+        global.isNpcBusySafe = isNpcBusySafe;
         global.forEachSafe = forEachSafe;
         global.getNearbyPlayersSafe = getNearbyPlayersSafe;
     }

@@ -367,6 +367,8 @@
 
     function diningBlockKind(blockId) {
         var id = String(blockId || '').toLowerCase();
+        // 显式排除楼梯，防止屋顶楼梯被误识别为餐桌/椅子
+        if (id.indexOf('stairs') >= 0) return '';
         if (id.indexOf('table') >= 0) {
             if (id.indexOf('crafting') < 0 && id.indexOf('enchanting') < 0 && id.indexOf('smithing') < 0
                 && id.indexOf('cartography') < 0 && id.indexOf('fletching') < 0 && id.indexOf('loot_table') < 0) {
@@ -846,6 +848,9 @@
             donationRecordedByNpc[id] = key;
             log('registered ' + DONATION_LOCATION_NAME + ' for ' + id
                 + ' at ' + donation.x + ',' + donation.y + ',' + donation.z);
+            if (typeof global !== 'undefined' && global.shrineBarrier && typeof global.shrineBarrier.register === 'function') {
+                global.shrineBarrier.register(dimension, donation.x, donation.y, donation.z, null, 'donation_box');
+            }
         }
     }
 
@@ -1507,6 +1512,9 @@
             var placeName = rememberStructure(id, dimension, entry, anchor);
             maybeAutoBindHome(entity, id, entry, anchor, dimension, placeName);
             if (entry.id === SHRINE_STRUCTURE_ID) {
+                if (typeof global !== 'undefined' && global.shrineBarrier && typeof global.shrineBarrier.register === 'function') {
+                    global.shrineBarrier.register(dimension, anchor.x, anchor.y, anchor.z, anchor, 'shrine_structure');
+                }
                 var structureKey = structureAnchorKey(dimension, anchor);
                 var enteringShrine = previousInside === undefined
                     || previousInside.entryId !== entry.id
