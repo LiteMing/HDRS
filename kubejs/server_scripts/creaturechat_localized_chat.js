@@ -143,15 +143,25 @@ ServerEvents.commandRegistry(event => {
                         return 0;
                     }
 
-                    // 调用 ChatDataManager 发送私聊
+                    // 调用 KubeJSEventHelper 发送千里传音私聊
                     try {
-                        let ChatDataManager = Java.loadClass('com.owlmaddie.chat.ChatDataManager');
+                        let KubeJSEventHelper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper');
                         let ServerPackets = Java.loadClass('com.owlmaddie.network.ServerPackets');
+                        let ChatDataManager = Java.loadClass('com.owlmaddie.chat.ChatDataManager');
                         let chatDataManager = ChatDataManager.getServerInstance();
                         let chatData = chatDataManager.getOrCreateChatData(foundReimu.uuid.toString());
                         let lang = ServerPackets.resolvePlayerLanguage(player, chatData);
-                        chatData.generateMessage(lang, player, msg, false, null, "remote_tell", null, null, null, null);
-                        player.sendSystemMessage(Component.literal("§7[提示] 传音已送达，灵梦正在聆听..."));
+                        
+                        let ok = KubeJSEventHelper.fakePlayerSendMessage(player, foundReimu.uuid.toString(), msg, lang, function(reply) {
+                            if (reply) {
+                                player.sendSystemMessage(Component.literal("§d[博丽灵梦 -> 千里回音] §f" + reply));
+                            }
+                        });
+                        if (ok) {
+                            player.sendSystemMessage(Component.literal("§7[提示] 传音已送达，灵梦正在感应..."));
+                        } else {
+                            player.sendSystemMessage(Component.literal("§c[提示] 传音未被接收（实体状态不符或已被阻断）"));
+                        }
                     } catch (e) {
                         player.sendSystemMessage(Component.literal("§c[错误] 传音投递失败: " + e.message));
                     }
