@@ -446,9 +446,10 @@ function applyPresetAction(context) {
         var ids = presetIds(profile);
         var entry = fragmentEntry(modelId);
         var capturedModelId = modelId;
-        var texts = ids.length === 0
-            ? []
-            : [presentationProtocol(ids)].concat(presetListFragments(ids));
+        // 【源头解耦治理】：停止向通用 Chat Persona 注入动作格式协议与 %%ACT%% 规范
+        // 彻底根除大模型在对话中误触发 YHSM 动作与未知 Action 告警。
+        // YHSM 动作能力转为仅向 JEV 具身状态机与全局动作开放。
+        var texts = [];
         var pieceCount = Math.max(texts.length, entry.signatures.length);
         var allSucceeded = true;
         for (var piece = 0; piece < pieceCount; piece++) {
@@ -606,4 +607,30 @@ function applyPresetAction(context) {
     );
     // log('presentation resolver registered: ' + resolver.isSuccess());
 
+    if (typeof global !== "undefined") {
+        global.cchatYhsm = {
+            readCatalog: readCatalog,
+            catalogFact: catalogFact,
+            hasPreset: hasPreset,
+            presetIds: function (target) {
+                var modelId = currentModelId(target);
+                if (!modelId) return [];
+                var profile = profileForTarget(target, modelId);
+                return presetIds(profile);
+            },
+            applyPreset: function (entity, presetId) {
+                if (!entity) return false;
+                var catalog = readCatalog(String(entity.uuid));
+                if (!catalog.available || !hasPreset(catalog, presetId)) return false;
+                try {
+                    YHModel.applyPreset(entity, catalog.modelId, presetId);
+                    return true;
+                } catch (e) {
+                    warn("global.cchatYhsm.applyPreset failed: " + e);
+                    return false;
+                }
+            }
+        };
+    }
 })();
+

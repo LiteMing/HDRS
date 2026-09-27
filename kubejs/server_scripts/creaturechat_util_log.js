@@ -73,7 +73,8 @@
             if (result && result.isSuccess && result.isSuccess()) return true;
         } catch (ignored) {}
         var detail = resultDetail(result);
-        if (detail.indexOf('no online audience within hearing range') !== -1) {
+        if (detail.indexOf('no online audience within hearing range') !== -1
+                || detail.indexOf('already registered in this script round') !== -1) {
             return false;
         }
         llmLogError(tag, (context || 'operation') + ' failed (' + detail + ')');

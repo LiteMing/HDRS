@@ -54,8 +54,22 @@
     var cachedData = { serverTick: 0, tasks: [], lines: [], view: 'overview', uuid: '' };
     var dashboardPending = false;
     var dashboardScreen = null;
+    var dashboardScrollWidget = null;
+    var dashboardScrollOffset = 0;
+    var dashboardFrozen = false;
+    var dashboardFrozenData = null;
+    var dashboardNextRefreshAt = 0;
     var distanceLabels = [];
     var pendingRequest = null;
+
+    function cloneData(data) {
+        try { return JSON.parse(JSON.stringify(data)); }
+        catch (error) { return data; }
+    }
+
+    function dashboardData() {
+        return dashboardFrozen && dashboardFrozenData ? dashboardFrozenData : cachedData;
+    }
 
     function label(x, y, text) {
         var widget = new LabelWidget();
@@ -159,18 +173,31 @@
                 new ColorBorderTexture(1, argb(0xFF3D4451))
             ]));
             var main = ui.mainGroup;
-            var data = cachedData;
+            var restoreScroll = dashboardScrollOffset;
+            if (dashboardScrollWidget) {
+                try { restoreScroll = dashboardScrollWidget.getScrollYOffset(); }
+                catch (error) {}
+            }
+            var data = dashboardData();
             data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
             distanceLabels = [];
             main.addWidget(label(12, 10, '§6CChat §f' + (data.title || '状态机监测')));
-            main.addWidget(label(12, 24, '状态机: §e' + data.tasks.length + '§r | 采样 Tick: §7' + data.serverTick));
+            main.addWidget(label(12, 24, '状态机: §e' + data.tasks.length + '§r | 采样 Tick: §7' + data.serverTick + (dashboardFrozen ? ' §c[已冻结]' : '')));
             if (data.uuid) {
                 addDistance(main, 12, 38, data.uuid, '博丽灵梦 · 客户端距离: §b');
             } else {
-                main.addWidget(label(12, 38, '§7距离每客户端 tick 更新 · 状态请点刷新'));
+                main.addWidget(label(12, 38, dashboardFrozen ? '§7距离仍实时更新 · 当前内容为冻结快照' : '§7距离每客户端 tick 更新 · 状态每秒自动刷新'));
             }
-            main.addWidget(button(width - 78, 10, 66, '⟳ 刷新', function () {
-                requestReport(data.view || 'overview', data.uuid);
+            main.addWidget(button(width - 96, 10, 84, dashboardFrozen ? '解冻' : '冻结', function () {
+                if (dashboardFrozen) {
+                    dashboardFrozen = false;
+                    dashboardFrozenData = null;
+                    requestReport(cachedData.view || data.view || 'overview', cachedData.uuid || data.uuid);
+                } else {
+                    dashboardFrozen = true;
+                    dashboardFrozenData = cloneData(data);
+                }
+                dashboardPending = true;
             }));
 
             var scroll = new DraggableScrollableWidgetGroup(10, 54, width - 20, height - 64);
@@ -178,6 +205,7 @@
             scroll.setScrollable(true);
             scroll.setDraggable(false);
             scroll.setYScrollBarWidth(4);
+            dashboardScrollWidget = scroll;
             var cardWidth = width - 36;
             var y = 4;
 
@@ -292,13 +320,22 @@
             if (!data.tasks.length && !data.lines.length) {
                 scroll.addWidget(label(10, y + 12, '§7当前没有运行中的 NPC 状态机。'));
             }
+            if (restoreScroll > 0) {
+                try {
+                    scroll.computeMax();
+                    scroll.setScrollYOffset(restoreScroll);
+                } catch (error) {}
+            }
+            dashboardScrollOffset = restoreScroll;
             main.addWidget(scroll);
             // Attach GUI context before any mouse event can reach a widget.
             ui.initWidgets();
             dashboardScreen = new ModularUIGuiContainer(ui, 0);
             mc.setScreen(dashboardScreen);
+            dashboardNextRefreshAt = Date.now() + 1000;
         } catch (error) {
             dashboardScreen = null;
+            dashboardScrollWidget = null;
             distanceLabels = [];
             console.error('[CChatDiag] Error opening dashboard UI: ' + error);
         }
@@ -311,7 +348,11 @@
             data.lines = data.lines || [];
             data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
             cachedData = data;
-            dashboardPending = true;
+            // A live dashboard is rebuilt from the newest packet. A frozen
+            // dashboard keeps its captured snapshot while it is open, but a
+            // new packet may still be the user's request to reopen that
+            // frozen snapshot after closing the screen.
+            if (!dashboardFrozen || !dashboardScreen) dashboardPending = true;
         } catch (error) {
             console.warn('[CChatDiag] Failed to parse diagnostic data: ' + error);
         }
@@ -352,6 +393,10 @@
         if (!Client.player) {
             dashboardPending = false;
             dashboardScreen = null;
+            dashboardScrollWidget = null;
+            dashboardScrollOffset = 0;
+            dashboardFrozen = false;
+            dashboardFrozenData = null;
             distanceLabels = [];
             pendingRequest = null;
             return;
@@ -370,9 +415,18 @@
         if (!dashboardScreen || !Minecraft) return;
         var mc = Minecraft.getInstance();
         if (!mc.screen || !mc.screen.equals(dashboardScreen) || !mc.level) {
+            if (dashboardScrollWidget) {
+                try { dashboardScrollOffset = dashboardScrollWidget.getScrollYOffset(); }
+                catch (error) {}
+            }
             dashboardScreen = null;
             distanceLabels = [];
             return;
+        }
+        if (!dashboardFrozen && Date.now() >= dashboardNextRefreshAt && !pendingRequest) {
+            var live = dashboardData();
+            requestReport(live.view || 'overview', live.uuid);
+            dashboardNextRefreshAt = Date.now() + 1000;
         }
         try { updateDistances(mc); } catch (error) {
             // Avoid flooding the client log every tick if a mapping changes.

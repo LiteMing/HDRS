@@ -16,7 +16,7 @@
             "raw_json",
             "spell_title_preview"
           ],
-          "active": 1
+          "active": 0
         },
         "second": {
           "type": "split",

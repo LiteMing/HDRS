@@ -194,17 +194,38 @@
     // persistent pool may contain null holes or repeated records from
     // chest-style slot edits. Resolve the visible ordinal to its real pool
     // index before mutating it.
+    function getRecordItemKey(rec) {
+        if (!rec) return 'unknown';
+        let rawId = rec.itemId ? String(rec.itemId) : 'unknown';
+        let enchantDesc = '';
+        try {
+            let stack = GiftPoolManager.giftRecordToStack(rec);
+            if (stack && !stack.isEmpty()) {
+                let ItemStackCompat = Java.loadClass('com.owlmaddie.items.ItemStackCompat');
+                let enchList = ItemStackCompat.getEnchantments(stack);
+                if (enchList && !enchList.isEmpty()) {
+                    let enchParts = [];
+                    for (let ei = 0; ei < enchList.size(); ei++) {
+                        enchParts.push(String(enchList.get(ei)));
+                    }
+                    enchantDesc = ' [' + enchParts.join(', ') + ']';
+                }
+            }
+        } catch (e) {}
+        return rawId + enchantDesc;
+    }
+
     function findVisiblePoolItem(pool, visibleSlot) {
         if (!pool || visibleSlot < 1) return null;
         let visible = 0;
-        let seenItemIds = {};
+        let seenItemKeys = {};
         let poolSize = getPoolSize(pool);
         for (let i = 0; i < poolSize; i++) {
             let rec = getPoolItem(pool, i);
             if (!rec) continue;
-            let itemKey = rec.itemId ? String(rec.itemId) : 'unknown';
-            if (seenItemIds[itemKey]) continue;
-            seenItemIds[itemKey] = true;
+            let itemKey = getRecordItemKey(rec);
+            if (seenItemKeys[itemKey]) continue;
+            seenItemKeys[itemKey] = true;
             visible++;
             if (visible === visibleSlot) {
                 return { index: i, record: rec };
@@ -314,314 +335,194 @@
         return false;
     }
 
-    const register = (typeof CreatureChatEvents !== 'undefined' && CreatureChatEvents.registerExtensionAction)
-        ? CreatureChatEvents.registerExtensionAction
-        : (KubeJSEventHelper ? KubeJSEventHelper.registerExtensionAction : null);
-
-    if (!register) {
-        console.warn('[CreatureChat-Backpack] 无法获取 registerExtensionAction 注册方法，跳过动作注册。');
-        return;
-    }
-
+    // 【架构解耦治理】：完全停止向通用 Chat Persona 暴露任何 cchat:hold_item / cchat:stow_item / cchat:drop_item Extension Actions！
+    // 根除大模型在对谈中看到这些动作选项从而产生幻觉或自作主张输出 %%ACT%% 信封的弊病。
+    // 所有的手持管理、拿取、收纳动作，100% 转移收归至 JEV 具身意图状态机与直接方法。
+    // 底层能力仍通过 global.cchatBackpack 暴露给 Jev 决策引擎调用。
     /**
-     * 动作 1: cchat:hold_item
-     * 意图: 从 NPC 的礼物背包中取出指定物品拿在手上（主手），若手上已有物品则先自动收回背包
+     * 互动面板自定义按钮: 收起手持物
      */
-    register(
-        ACTION_NAMESPACE,
-        'hold_item',
-        'STRING',
-        'Take items from your backpack and hold in your main hand. Specify the 1-based visible item-kind number (empty slots ignored) and optional count (argument: e.g. "3" for one, or "3 5" for item 3, count 5). If backpack items or item numbers are unknown, you MUST call cchat:self_inventory first.',
-        context => {
-            try {
-                let entityId = context.entityId();
-                let entity = getEntityByUuid(entityId);
-                if (!entity) return result(false, 'entity not found', '未找到实体目标');
+    // 具身直接操作能力导出：供状态机与 JEV 零延迟直接落盘调用
+    function executeDirectHoldItem(entity, itemIdentifier, requestedCount, player) {
+        if (!entity) return { success: false, reason: "entity not found" };
+        try {
+            let entityId = String(entity.uuid);
+            let manager = GiftPoolManager.getInstance();
+            let pool = getPoolSafe(manager, entityId);
+            if (isPoolEmpty(pool)) {
+                return { success: false, reason: "backpack empty" };
+            }
+            let poolSize = getPoolSize(pool);
+            let targetIndex = -1;
+            let targetRecord = null;
+            let reqCnt = (typeof requestedCount === "number" && requestedCount > 0) ? requestedCount : 1;
 
-                let rawArg = '';
-                try {
-                    if (typeof context.stringArgument === 'function') {
-                        rawArg = String(context.stringArgument() || '');
-                    } else if (context.stringArgument) {
-                        rawArg = String(context.stringArgument);
-                    } else if (context.argument) {
-                        rawArg = typeof context.argument === 'function' ? String(context.argument() || '') : String(context.argument);
+            // 支持直接指定底层 poolIndex 对象 { poolIndex: i }，或者数字格位
+            if (itemIdentifier && typeof itemIdentifier === "object" && itemIdentifier.poolIndex !== undefined) {
+                let pIdx = parseInt(itemIdentifier.poolIndex, 10);
+                if (pIdx >= 0 && pIdx < poolSize) {
+                    targetIndex = pIdx;
+                    targetRecord = getPoolItem(pool, pIdx);
+                }
+            } else if (typeof itemIdentifier === "number") {
+                let slotNum = itemIdentifier;
+                if (slotNum >= 1) {
+                    let visibleMatch = findVisiblePoolItem(pool, slotNum);
+                    if (visibleMatch) {
+                        targetIndex = visibleMatch.index;
+                        targetRecord = visibleMatch.record;
                     }
-                } catch (e) {
-                    rawArg = '';
                 }
-
-                rawArg = rawArg.trim();
-                // 去除可能的外层双引号
-                if (rawArg.startsWith('"') && rawArg.endsWith('"') && rawArg.length >= 2) {
-                    rawArg = rawArg.substring(1, rawArg.length - 1).trim();
+                // 兼容：若按 visibleSlot 未找到，尝试作为 poolIndex
+                if (!targetRecord && slotNum >= 0 && slotNum < poolSize) {
+                    targetIndex = slotNum;
+                    targetRecord = getPoolItem(pool, slotNum);
                 }
-
-                if (!rawArg) {
-                    return result(false, 'missing argument', '请指定要从背包拿出的可见物品序号与数量 (例如 "3" 或 "3 5")');
-                }
-
-                let manager = GiftPoolManager.getInstance();
-                let pool = getPoolSafe(manager, entityId);
-                if (isPoolEmpty(pool)) {
-                    return result(false, 'backpack empty', '背包为空，没有任何物品');
-                }
-
-                let targetRecord = null;
-                let targetIndex = -1;
-                let poolSize = getPoolSize(pool);
-                let requestedCount = 1;
-
-                // 解析数字参数：第一个数字为 self_inventory 显示的唯一物品种类序号，
-                // 第二个数字（若有）为数量。显示序号不是底层 List 下标。
-                let numbers = rawArg.match(/\d+/g);
+            } else if (typeof itemIdentifier === "string" && itemIdentifier.trim()) {
+                let raw = itemIdentifier.trim();
+                let numbers = raw.match(/\\d+/g);
                 if (numbers && numbers.length > 0) {
                     let slotNum = parseInt(numbers[0], 10);
-                    if (numbers.length > 1) {
-                        let parsedCnt = parseInt(numbers[1], 10);
-                        if (parsedCnt > 0) requestedCount = parsedCnt;
-                    }
                     if (slotNum >= 1) {
                         let visibleMatch = findVisiblePoolItem(pool, slotNum);
                         if (visibleMatch) {
                             targetIndex = visibleMatch.index;
                             targetRecord = visibleMatch.record;
                         }
-                    } else if (slotNum === 0 && poolSize > 0) {
-                        // 0-based 容错：0 仍表示第一个非空物品。
-                        let firstVisible = findVisiblePoolItem(pool, 1);
-                        if (firstVisible) {
-                            targetIndex = firstVisible.index;
-                            targetRecord = firstVisible.record;
-                        }
                     }
                 }
-
-                // 次级兜底：若数字未命中槽位，按物品名/关键词精确查找
                 if (!targetRecord) {
-                    let kwLower = rawArg.toLowerCase();
+                    let kwLower = raw.toLowerCase();
                     for (let i = 0; i < poolSize; i++) {
                         let rec = getPoolItem(pool, i);
                         if (!rec) continue;
-                        let dName = rec.displayName ? String(rec.displayName).toLowerCase() : '';
-                        let iId = rec.itemId ? String(rec.itemId).toLowerCase() : '';
+                        let dName = rec.displayName ? String(rec.displayName).toLowerCase() : "";
+                        let iId = rec.itemId ? String(rec.itemId).toLowerCase() : "";
                         if (dName.indexOf(kwLower) !== -1 || iId.indexOf(kwLower) !== -1) {
                             targetIndex = i;
                             targetRecord = rec;
-                            // 如果关键词携带了数量（例如 numbers 包含数量）
-                            if (numbers && numbers.length > 0) {
-                                let parsedCnt = parseInt(numbers[0], 10);
-                                if (parsedCnt > 0) requestedCount = parsedCnt;
-                            }
                             break;
                         }
                     }
                 }
-
-                if (!targetRecord || targetIndex < 0) {
-                    return result(false, 'item not found in backpack: ' + rawArg, '背包里没有找到序号或物品【' + rawArg + '】');
-                }
-
-                // 决定实际拿出的数量（不能超过背包记录拥有数量）
-                let maxPossible = targetRecord.count || 1;
-                let takeCount = Math.min(requestedCount, maxPossible);
-                if (takeCount <= 0) takeCount = 1;
-
-                let recordToHold = null;
-                let now = Date.now();
-                if (targetRecord.count > takeCount) {
-                    targetRecord.count = targetRecord.count - takeCount;
-                    targetRecord.lastModifiedAt = now;
-                    let sourcePlayer = targetRecord.sourcePlayer || targetRecord.givenByPlayerUuid || '';
-                    recordToHold = new GiftRecordClass(
-                        targetRecord.itemId,
-                        takeCount,
-                        targetRecord.displayName,
-                        targetRecord.snbt,
-                        sourcePlayer,
-                        now
-                    );
-                } else {
-                    recordToHold = removePoolItem(pool, targetIndex);
-                }
-
-                // 转换出对应的 ItemStack
-                let stackToHold = GiftPoolManager.giftRecordToStack(recordToHold);
-                if (isStackEmpty(stackToHold)) {
-                    return result(false, 'failed to instantiate item stack', '物品生成失败');
-                }
-                try {
-                    if (typeof stackToHold.setCount === 'function') {
-                        stackToHold.setCount(takeCount);
-                    } else if (stackToHold.count !== undefined) {
-                        stackToHold.count = takeCount;
-                    }
-                } catch (e) {}
-
-                // 检查当前手持物品，若已有物品则先存入背包
-                let currentHand = getMainHandItem(entity);
-                let stowedNotice = '';
-                if (!isStackEmpty(currentHand)) {
-                    let stowedRecord = GiftPoolManager.stackToGiftRecord(currentHand, 'self_hand');
-                    if (stowedRecord) {
-                        addPoolItem(pool, stowedRecord);
-                        let oldName = getStackDisplayName(currentHand);
-                        stowedNotice = '已将手上的【' + (oldName || '原有物品') + '】收回背包，';
-                    }
-                }
-
-                // 装备新物品到主手
-                setMainHandItem(entity, stackToHold);
-
-                // Reimu's feed quest consumes this handoff and starts its
-                // server-side waiting/eating state machine for eligible YH food.
-                try {
-                    let quest = typeof global !== 'undefined' ? global.reimuFeedQuest : null;
-                    if (quest && typeof quest.heldFoodCallback === 'function') {
-                        let handoffSource = targetRecord.sourcePlayer || targetRecord.givenByPlayerUuid || '';
-                        // Items placed through the CreatureChat backpack GUI can
-                        // carry the marker "ui" instead of the actual donor.
-                        // The action context still knows who is speaking, so
-                        // use that player as the attribution fallback.
-                        if (!handoffSource || handoffSource === 'ui' || handoffSource === 'self_hand') {
-                            try {
-                                let contextPlayer = '';
-                                if (typeof context.playerId === 'function') contextPlayer = String(context.playerId() || '');
-                                else if (context.playerId) contextPlayer = String(context.playerId);
-                                if (contextPlayer) handoffSource = contextPlayer;
-                            } catch (sourceErr) {}
-                        }
-                        quest.heldFoodCallback(entity, stackToHold, {
-                            itemId: targetRecord.itemId,
-                            count: takeCount,
-                            displayName: targetRecord.displayName || '',
-                            snbt: targetRecord.snbt || '',
-                            sourcePlayer: handoffSource
-                        });
-                    }
-                } catch (feedErr) {
-                    console.warn('[CreatureChat-Backpack] 灵梦投喂状态机连接失败: ' + feedErr);
-                }
-
-                // 保存背包状态
-                let server = getServer();
-                if (server) manager.save(server);
-
-                let heldName = getStackDisplayName(stackToHold) || targetRecord.displayName || rawArg;
-                let countStr = takeCount > 1 ? (takeCount + 'x ') : '';
-                console.info('[CreatureChat-Backpack] NPC ' + entityId + ' 从背包拿出了物品: ' + countStr + heldName);
-                return result(true, 'holding ' + countStr + heldName, stowedNotice + '从背包拿出了 ' + countStr + '【' + heldName + '】拿在手上');
-            } catch (err) {
-                console.error('[CreatureChat-Backpack] hold_item 动作执行异常: ' + err);
-                return result(false, 'error: ' + err, '从背包拿取物品时发生错误');
             }
-        }
-    );
 
-    /**
-     * 动作 2: cchat:stow_item
-     * 意图: 把 NPC 当前主手持有的物品收回礼物背包，使手保持空手
-     */
-    register(
-        ACTION_NAMESPACE,
-        'stow_item',
-        'NONE',
-        'Put the item currently held in your main hand back into your backpack/stored gifts, leaving your main hand empty.',
-        context => {
+            if (!targetRecord || targetIndex < 0) {
+                return { success: false, reason: "item not found" };
+            }
+
+            let maxPossible = targetRecord.count || 1;
+            let takeCount = Math.min(reqCnt, maxPossible);
+            if (takeCount <= 0) takeCount = 1;
+
+            let recordToHold = null;
+            let now = Date.now();
+            if (targetRecord.count > takeCount) {
+                targetRecord.count = targetRecord.count - takeCount;
+                targetRecord.lastModifiedAt = now;
+                let sourcePlayer = targetRecord.sourcePlayer || targetRecord.givenByPlayerUuid || "";
+                recordToHold = new GiftRecordClass(
+                    targetRecord.itemId,
+                    takeCount,
+                    targetRecord.displayName,
+                    targetRecord.snbt,
+                    sourcePlayer,
+                    now
+                );
+            } else {
+                recordToHold = removePoolItem(pool, targetIndex);
+            }
+
+            let stackToHold = GiftPoolManager.giftRecordToStack(recordToHold);
+            if (isStackEmpty(stackToHold)) {
+                return { success: false, reason: "failed to create stack" };
+            }
             try {
-                let entityId = context.entityId();
-                let entity = getEntityByUuid(entityId);
-                if (!entity) return result(false, 'entity not found', '未找到实体目标');
-
-                let currentHand = getMainHandItem(entity);
-                if (isStackEmpty(currentHand)) {
-                    return result(false, 'main hand already empty', '手上当前没有拿着任何物品');
+                if (typeof stackToHold.setCount === "function") {
+                    stackToHold.setCount(takeCount);
+                } else if (stackToHold.count !== undefined) {
+                    stackToHold.count = takeCount;
                 }
+            } catch (eC) {}
 
-                let manager = GiftPoolManager.getInstance();
-                let pool = getPoolSafe(manager, entityId);
-                let stowedName = getStackDisplayName(currentHand) || '物品';
-
-                if (getPoolSize(pool) >= GiftPoolManager.MAX_POOL_SIZE) {
-                    return result(false, 'backpack full', '背包已满，无法收回物品');
+            let currentHand = getMainHandItem(entity);
+            if (!isStackEmpty(currentHand)) {
+                let stowedRecord = GiftPoolManager.stackToGiftRecord(currentHand, "self_hand");
+                if (stowedRecord) {
+                    addPoolItem(pool, stowedRecord);
                 }
-
-                let stowedRecord = GiftPoolManager.stackToGiftRecord(currentHand, 'self_hand');
-                if (!stowedRecord) {
-                    return result(false, 'failed to record item', '手持物品序列化失败');
-                }
-                addPoolItem(pool, stowedRecord);
-
-                // 清空主手
-                setMainHandItem(entity, getEmptyStack());
-
-                // 保存背包
-                let server = getServer();
-                if (server) manager.save(server);
-
-                console.info('[CreatureChat-Backpack] NPC ' + entityId + ' 将手持物品收回背包: ' + stowedName);
-                return result(true, 'stowed ' + stowedName, '把手上的【' + stowedName + '】收回了背包');
-            } catch (err) {
-                console.error('[CreatureChat-Backpack] stow_item 动作执行异常: ' + err);
-                return result(false, 'error: ' + err, '收起物品时发生错误');
             }
-        }
-    );
 
-    /**
-     * 动作 3: cchat:drop_item
-     * 意图: 把 NPC 当前主手持有的物品以原版丢弃形式抛向对话玩家
-     */
-    register(
-        ACTION_NAMESPACE,
-        'drop_item',
-        'NONE',
-        'Drop the item currently held in your main hand into the world, throwing it towards the player you are talking to (like a player drops an item). Your main hand will become empty.',
-        context => {
+            setMainHandItem(entity, stackToHold);
+
             try {
-                let entityId = context.entityId();
-                let entity = getEntityByUuid(entityId);
-                if (!entity) return result(false, 'entity not found', '未找到实体目标');
-
-                let currentHand = getMainHandItem(entity);
-                if (isStackEmpty(currentHand)) {
-                    return result(false, 'main hand already empty', '手上当前没有拿着任何物品，无法丢出');
+                let quest = typeof global !== "undefined" ? global.reimuFeedQuest : null;
+                if (quest && typeof quest.heldFoodCallback === "function") {
+                    let handoffSource = targetRecord.sourcePlayer || targetRecord.givenByPlayerUuid || "";
+                    if (!handoffSource || handoffSource === "ui" || handoffSource === "self_hand") {
+                        if (player) handoffSource = String(player.uuid || "");
+                    }
+                    quest.heldFoodCallback(entity, stackToHold, {
+                        itemId: targetRecord.itemId,
+                        count: takeCount,
+                        displayName: targetRecord.displayName || "",
+                        snbt: targetRecord.snbt || "",
+                        sourcePlayer: handoffSource
+                    });
                 }
+            } catch (feedErr) {}
 
-                let droppedName = getStackDisplayName(currentHand) || '物品';
-                let count = 1;
-                try {
-                    if (typeof currentHand.getCount === 'function') count = currentHand.getCount();
-                    else if (currentHand.count !== undefined) count = currentHand.count;
-                } catch (e) {}
+            let server = getServer();
+            if (server) manager.save(server);
 
-                // 清空主手
-                setMainHandItem(entity, getEmptyStack());
-
-                // 获取对话目标玩家
-                let playerId = '';
-                try {
-                    if (typeof context.playerId === 'function') playerId = String(context.playerId() || '');
-                    else if (context.playerId) playerId = String(context.playerId);
-                } catch (e) {}
-                let targetPlayer = getPlayerByUuid(playerId);
-
-                // 类似原版玩家丢出物品
-                dropItemTowards(entity, currentHand, targetPlayer);
-
-                let countStr = count > 1 ? (count + 'x ') : '';
-                console.info('[CreatureChat-Backpack] NPC ' + entityId + ' 丢出了手中的物品: ' + countStr + droppedName);
-                return result(true, 'dropped ' + countStr + droppedName, '把手中的 ' + countStr + '【' + droppedName + '】扔给了你');
-            } catch (err) {
-                console.error('[CreatureChat-Backpack] drop_item 动作执行异常: ' + err);
-                return result(false, 'error: ' + err, '丢出物品时发生错误');
-            }
+            let heldName = getStackDisplayName(stackToHold) || targetRecord.displayName || "item";
+            console.info("[CreatureChat-Backpack] (Direct) NPC " + entityId + " 拿出物品拿在手上: " + heldName);
+            return { success: true, item: heldName, count: takeCount };
+        } catch (err) {
+            console.error("[CreatureChat-Backpack] executeDirectHoldItem error: " + err);
+            return { success: false, reason: String(err) };
         }
-    );
+    }
 
-    /**
-     * 互动面板自定义按钮: 收起手持物
-     */
+    function executeDirectStowItem(entity) {
+        if (!entity) return { success: false, reason: 'entity not found' };
+        try {
+            let entityId = String(entity.uuid);
+            let currentHand = getMainHandItem(entity);
+            if (isStackEmpty(currentHand)) {
+                return { success: false, reason: 'main hand empty' };
+            }
+            let manager = GiftPoolManager.getInstance();
+            let pool = getPoolSafe(manager, entityId);
+            let stowedName = getStackDisplayName(currentHand) || '物品';
+            if (getPoolSize(pool) >= GiftPoolManager.MAX_POOL_SIZE) {
+                return { success: false, reason: 'backpack full' };
+            }
+            let stowedRecord = GiftPoolManager.stackToGiftRecord(currentHand, 'self_hand');
+            if (!stowedRecord) {
+                return { success: false, reason: 'serialization failed' };
+            }
+            addPoolItem(pool, stowedRecord);
+            setMainHandItem(entity, getEmptyStack());
+            let server = getServer();
+            if (server) manager.save(server);
+            console.info('[CreatureChat-Backpack] (Direct) NPC ' + entityId + ' 将手持物品收回背包: ' + stowedName);
+            return { success: true, item: stowedName };
+        } catch (err) {
+            console.error('[CreatureChat-Backpack] executeDirectStowItem error: ' + err);
+            return { success: false, reason: String(err) };
+        }
+    }
+
+    if (typeof global !== 'undefined') {
+        global.cchatBackpack = global.cchatBackpack || {};
+        global.cchatBackpack.stowItem = executeDirectStowItem;
+        global.cchatBackpack.holdItem = executeDirectHoldItem;
+        global.cchatBackpack.getMainHandItem = getMainHandItem;
+        global.cchatBackpack.setMainHandItem = setMainHandItem;
+        global.cchatBackpack.getEmptyStack = getEmptyStack;
+    }
+
     if (KubeJSEventHelper && KubeJSEventHelper.registerCustomInteraction) {
         KubeJSEventHelper.registerCustomInteraction(
             'cchat:stow_hand_btn',

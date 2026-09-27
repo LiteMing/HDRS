@@ -1,7 +1,7 @@
 {
   "schemaVersion": 4,
   "default": {
-    "route": "mimo/mimo-v2.5 > longcat/LongCat-2.0 > deepseek/deepseek-v4-flash > gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash"
+    "route": "mimo/mimo-v2.5 \u003e longcat/LongCat-2.0 \u003e deepseek/deepseek-v4-flash \u003e gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash"
   },
   "purposes": {
     "VISION": {
@@ -17,7 +17,7 @@
       "route": "deepseek/deepseek-v4-flash"
     },
     "DIALOGUE_DISPATCH": {
-      "route": "gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash > deepseek/deepseek-v4-flash > longcat/LongCat-2.0"
+      "route": "gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash \u003e deepseek/deepseek-v4-flash \u003e longcat/LongCat-2.0"
     },
     "CHARACTER_GENERATION": {
       "route": "deepseek/deepseek-v4-flash",
@@ -34,7 +34,7 @@
       "route": "deepseek/deepseek-v4-flash"
     },
     "ACTION_DECISION": {
-      "route": "LMstudio/gemma-4-e4b-it > LMstudio/qwen3.5-0.8b > deepseek/deepseek-v4-flash",
+      "route": "LMstudio/gemma-4-e4b-it \u003e deepseek/deepseek-v4-flash",
       "temperature": 0.0,
       "maxOutputTokens": 16,
       "timeoutSeconds": 2
