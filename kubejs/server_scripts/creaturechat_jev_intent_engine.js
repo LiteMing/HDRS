@@ -4,7 +4,7 @@
 // 架构遵循 docs/ARCHITECTURE.md 北极星原则与 1.1.0 具身认知管线：
 // 1. 彻底解耦业务硬编码：动态参数化模板，支持做饭、扫地、看书等任意状态机注册；
 // 2. 主 LLM 零参数负担契约：主模型仅在需要动作时输出 %%action%%，由 Jev 结合台词终审派发具体动作；
-// 3. 原生对齐 LLMCore ACTION_DECISION Purpose 路由并支持回退本地 HTTP。
+// 3. 原生对齐 LLMCore ACTION_DECISION Purpose 路由。
 
 (function () {
     'use strict';
@@ -49,6 +49,84 @@
         return null;
     }
 
+    function shouldTeleportCatchup(entity, player, thresholdDist) {
+        if (!entity || !player) return false;
+        if (!entity.level || !player.level) return false;
+        if (entity.level !== player.level) return true;
+        try {
+            var dx = entity.x - player.x;
+            var dy = entity.y - player.y;
+            var dz = entity.z - player.z;
+            return (dx * dx + dy * dy + dz * dz) > (thresholdDist * thresholdDist);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    
+    function resolveEntityDimension(entity, player) {
+        try {
+            var lvl = (player && player.level) ? player.level : (entity ? entity.level : null);
+            if (lvl && lvl.dimension) {
+                return (lvl.dimension.location ? String(lvl.dimension.location()) : String(lvl.dimension));
+            }
+        } catch (e) {}
+        return "minecraft:overworld";
+    }
+
+    function teleportEntityToPlayer(entity, player) {
+        if (!entity || !player) return false;
+        try {
+            var pLevel = player.level;
+            var pX = player.x;
+            var pY = player.y;
+            var pZ = player.z;
+            var pYaw = (typeof player.yaw === 'number') ? player.yaw : 0.0;
+
+            // 站在玩家身后 1.5 格
+            var yawRad = (pYaw + 180) * Math.PI / 180;
+            var destX = pX + Math.sin(yawRad) * 1.5;
+            var destY = pY;
+            var destZ = pZ - Math.cos(yawRad) * 1.5;
+
+            var server = getServer();
+            if (entity.level !== pLevel) {
+                // 跨维度传送
+                var dimLoc = pLevel.dimension;
+                var dimStr = (dimLoc && dimLoc.location) ? String(dimLoc.location()) : String(dimLoc);
+                if (typeof entity.teleportTo === 'function') {
+                    try {
+                        entity.teleportTo(dimLoc, destX, destY, destZ, pYaw, 0.0);
+                    } catch (e1) {
+                        if (server) {
+                            server.runCommandSilent("execute in " + dimStr + " run tp " + entity.uuid + " " + destX.toFixed(2) + " " + destY.toFixed(2) + " " + destZ.toFixed(2));
+                        }
+                    }
+                } else if (server) {
+                    server.runCommandSilent("execute in " + dimStr + " run tp " + entity.uuid + " " + destX.toFixed(2) + " " + destY.toFixed(2) + " " + destZ.toFixed(2));
+                }
+            } else {
+                // 同维度传送
+                if (typeof entity.teleportTo === 'function') {
+                    entity.teleportTo(destX, destY, destZ);
+                } else {
+                    entity.setPos(destX, destY, destZ);
+                }
+            }
+
+            // 破空符咒/传送粒子与音效
+            try {
+                pLevel.spawnParticles('minecraft:portal', true, destX, destY + 1.0, destZ, 25, 0.4, 0.8, 0.4, 0.08);
+                pLevel.playSound(null, destX, destY, destZ, 'minecraft:entity.enderman.teleport', 'neutral', 1.0, 1.2);
+            } catch (eFx) {}
+            return true;
+        } catch (eTele) {
+            console.warn('[JevEngine] teleportEntityToPlayer failed: ' + eTele);
+            return false;
+        }
+    }
+
+
     // =========================================================================
     // 1. 全局配置
     // =========================================================================
@@ -69,8 +147,6 @@
     var JEV_CONFIG = {
         enabled: true, // 是否启用 Jev 外挂
         purpose: 'ACTION_DECISION', // 首选 LLMCore Purpose 路由
-        fallbackEndpoint: 'http://127.0.0.1:1234/v1/chat/completions',
-        fallbackModel: 'gemma-4-e4b-it',
         timeoutMs: 8000,
         debug: true
     };
@@ -168,6 +244,8 @@
         name: '厨房烹饪料理',
         desc: '灵梦正在厨房炉灶旁炒菜或煮饭',
         transitions: {
+            'exit:PROTECT': '察觉玩家遇险呼救，丢下炊具瞬移前往救人迎敌',
+            'exit:FOLLOW': '先别做饭了，跟玩家一起出去探险',
             'exit:REQUEST_GIFT': '停止做饭并索要/接受正常食物（如便当/烤肉/苹果/寿司）',
             'exit:SIT_DOWN': '停止做饭并入座休息喝茶',
             'exit:none': '纯停止做饭立正待命，如"先别忙了"、"站住"'
@@ -185,6 +263,7 @@
         name: '正殿就座休息',
         desc: '灵梦正坐在椅子或垫子上喝茶休息',
         transitions: {
+            'exit:PROTECT': '听到求救警戒，立刻从椅子站起拔出御币支援迎敌',
             'exit:FOLLOW': '站起身来跟随玩家出门冒险',
             'exit:REQUEST_GIFT': '接受玩家送上的茶点或食物',
             'exit:none': '站起身来立正待命'
@@ -196,7 +275,7 @@
         }
     });
 
-// 默认内置注册：全局通用动作处理
+    // 默认内置注册：全局通用动作处理
     cchatFSM.registerGlobalAction("REQUEST_GIFT", "向玩家索要/接受礼物与食物", function (entity, player) {
         var npcId = String(entity.uuid);
         if (player && entity.lookControl) {
@@ -246,8 +325,125 @@
     });
 
     cchatFSM.registerGlobalAction("FOLLOW", "跟随玩家一起探险", function (entity, player) {
-        if (global.reimuAdventure && typeof global.reimuAdventure.startFollowing === "function") {
-            global.reimuAdventure.startFollowing(entity, player);
+        try {
+            if (shouldTeleportCatchup(entity, player, 24.0)) {
+                teleportEntityToPlayer(entity, player);
+            }
+            if (typeof global !== 'undefined' && global.reimuMode && typeof global.reimuMode.startAdventure === 'function') {
+                global.reimuMode.startAdventure(entity, player);
+            }
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "FOLLOW", null);
+            }
+        } catch (eFol) {
+            console.warn("[cchatFSM] FOLLOW action failed: " + eFol);
+        }
+    });
+
+    cchatFSM.registerGlobalAction("UNFOLLOW", "停止跟随玩家，原地恢复自由行动或待命", function (entity, player) {
+        try {
+            if (typeof global !== 'undefined' && global.reimuMode && typeof global.reimuMode.stopAdventure === 'function') {
+                global.reimuMode.stopAdventure(entity, entity.server);
+            }
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNFOLLOW", null);
+            }
+        } catch (eUnfol) {
+            console.warn("[cchatFSM] UNFOLLOW action failed: " + eUnfol);
+        }
+    });
+
+    cchatFSM.registerGlobalAction("PROTECT", "紧急赶往/传送至玩家身边保护并援救玩家，迎击敌对目标", function (entity, player) {
+        var npcId = String(entity.uuid);
+        try {
+            if (shouldTeleportCatchup(entity, player, 16.0)) {
+                teleportEntityToPlayer(entity, player);
+            }
+            if (player && entity.lookControl) {
+                entity.lookControl.setLookAt(player, 30.0, 30.0);
+            }
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, npcId, "PROTECT", null);
+            }
+            // 若玩家最近受到生物攻击，立即锁定仇恨反击
+            try {
+                var recentAttacker = null;
+                if (typeof player.getLastAttacker === 'function') recentAttacker = player.getLastAttacker();
+                if (!recentAttacker && typeof player.getLastHurtByMob === 'function') recentAttacker = player.getLastHurtByMob();
+                if (!recentAttacker) recentAttacker = player.lastHurtByMob || player.lastAttacker;
+                if (recentAttacker && recentAttacker.isAlive() && recentAttacker !== entity) {
+                    if (typeof entity.setTarget === 'function') {
+                        entity.setTarget(recentAttacker);
+                    }
+                }
+            } catch (eTgt) {}
+            // 若是灵梦，进入伴随战斗模式
+            if (typeof global !== 'undefined' && global.reimuMode && typeof global.reimuMode.startAdventure === 'function') {
+                global.reimuMode.startAdventure(entity, player);
+            }
+        } catch (eProt) {
+            console.warn("[cchatFSM] PROTECT action failed: " + eProt);
+        }
+    });
+
+    cchatFSM.registerGlobalAction("UNPROTECT", "解除对玩家的保护警戒状态，停止战斗", function (entity, player) {
+        try {
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNPROTECT", null);
+            }
+        } catch (eUnprot) {
+            console.warn("[cchatFSM] UNPROTECT action failed: " + eUnprot);
+        }
+    });
+
+    cchatFSM.registerGlobalAction("SPAR", "与玩家展开友好切磋比试", function (entity, player) {
+        try {
+            if (shouldTeleportCatchup(entity, player, 20.0)) {
+                teleportEntityToPlayer(entity, player);
+            }
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "SPAR", null);
+            }
+        } catch (eSpar) {
+            console.warn("[cchatFSM] SPAR action failed: " + eSpar);
+        }
+    });
+
+    cchatFSM.registerGlobalAction("UNSPAR", "结束/认输切磋比试，收招停手", function (entity, player) {
+        try {
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNSPAR", null);
+            }
+        } catch (eUnspar) {
+            console.warn("[cchatFSM] UNSPAR action failed: " + eUnspar);
+        }
+    });
+
+    cchatFSM.registerGlobalAction("FLEE", "惊恐避让/远离当前危险与玩家", function (entity, player) {
+        try {
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "FLEE", null);
+            }
+        } catch (eFlee) {
+            console.warn("[cchatFSM] FLEE action failed: " + eFlee);
+        }
+    });
+
+    cchatFSM.registerGlobalAction("UNFLEE", "停止逃跑，恢复冷静", function (entity, player) {
+        try {
+            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
+            if (KubeJSEventHelperClass && player) {
+                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNFLEE", null);
+            }
+        } catch (eUnflee) {
+            console.warn("[cchatFSM] UNFLEE action failed: " + eUnflee);
         }
     });
 
@@ -300,14 +496,12 @@
                 var TimeUnit = Java.loadClass('java.util.concurrent.TimeUnit');
 
                 var messages = new ArrayList();
-                var TextPart = Java.loadClass('vibe.liteming.llmcore.LlmMessage$TextPart');
-                var sysParts = new ArrayList();
-                sysParts.add(new TextPart(String(systemPrompt)));
-                var usrParts = new ArrayList();
-                usrParts.add(new TextPart(String(userPrompt)));
-
-                messages.add(new LlmMessage("system", sysParts));
-                messages.add(new LlmMessage("user", usrParts));
+                // Rhino cannot disambiguate the String/List Java overload when an
+                // ArrayList is passed here.  The ambiguous call used to throw and
+                // silently send Jev through the direct HTTP fallback, bypassing
+                // purpose routing and the llmcore Console logger.
+                messages.add(new LlmMessage("system", String(systemPrompt)));
+                messages.add(new LlmMessage("user", String(userPrompt)));
 
                 // 构造带 ACTION_DECISION Purpose 的上下文
                 var reqContext = new LlmRequestContext(
@@ -334,35 +528,9 @@
             log('LLMCore Purpose query bypass/fallback: ' + eCore);
         }
 
-        // 回退路径 B：使用直接 HTTP 发送给本地 LM Studio / 兼容端点
-        try {
-            var HttpService = Java.loadClass('vibe.liteming.llmjs.http.HttpService');
-            var Collections = Java.loadClass('java.util.Collections');
-            var TimeUnit2 = Java.loadClass('java.util.concurrent.TimeUnit');
-
-            var payload = JSON.stringify({
-                model: JEV_CONFIG.fallbackModel,
-                messages: [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: userPrompt }
-                ],
-                temperature: 0.0,
-                max_tokens: 16
-            });
-
-            var headers = Collections.singletonMap('Content-Type', 'application/json');
-            var futureHttp = HttpService.INSTANCE.postAsync(JEV_CONFIG.fallbackEndpoint, payload, headers, JEV_CONFIG.timeoutMs);
-            var result = futureHttp.get(JEV_CONFIG.timeoutMs, TimeUnit2.MILLISECONDS);
-
-            if (result && result.isSuccess()) {
-                var json = JSON.parse(result.body());
-                if (json && json.choices && json.choices[0] && json.choices[0].message) {
-                    return String(json.choices[0].message.content || '').trim();
-                }
-            }
-        } catch (eHttp) {
-            console.warn('[JevEngine] Jev query failed: ' + eHttp);
-        }
+        // Provider fallback is configured by llmcore's ACTION_DECISION route.
+        // Keeping a second direct HTTP path here would bypass routing, budgets,
+        // accounting, and the Console again.
         return null;
     }
 
@@ -588,13 +756,52 @@
             }
         }
 
+        // 动态地点记忆候选项 (Remembered Locations)
+        try {
+            var ChatDataManagerClass = Java.loadClass("com.owlmaddie.chat.ChatDataManager");
+            var LocationServiceClass = Java.loadClass("com.owlmaddie.service.CreatureChatLocationService");
+            var cData = ChatDataManagerClass.getServerInstance().getOrCreateChatData(npcId);
+            if (cData && LocationServiceClass) {
+                var locList = LocationServiceClass.listLocationNames(cData);
+                if (locList && !locList.isEmpty()) {
+                    for (var li = 0; li < locList.size(); li++) {
+                        var locName = String(locList.get(li));
+                        (function (ln) {
+                            var optNo = currIdx;
+                            optionMap[optNo] = {
+                                id: optNo,
+                                type: "action",
+                                actionId: "GOTO_POSITION",
+                                arg: ln,
+                                label: "自主寻路前往已命名的地点【" + ln + "】",
+                                apply: function (ent, ply) {
+                                    if (helper && ply) {
+                                        helper.executeBehavior(ply, String(ent.uuid), "GOTO_POSITION", ln);
+                                    }
+                                }
+                            };
+                            optionLines.push("[" + optNo + "] 前往已记忆地点【" + ln + "】");
+                            currIdx++;
+                        })(locName);
+                    }
+                }
+            }
+        } catch (eLoc) {}
+
         // 全局通用动作候选项
         var globalCandidates = [
+            { id: "PROTECT", desc: "紧急赶往/传送至玩家身边保护并援救玩家，迎击敌对目标" },
+            { id: "UNPROTECT", desc: "解除对玩家的保护警戒状态，停止战斗" },
+            { id: "FOLLOW", desc: "跟随玩家一起行动探险" },
+            { id: "UNFOLLOW", desc: "停止跟随玩家，原地恢复自由行动或待命" },
+            { id: "SPAR", desc: "与玩家展开友好切磋比试" },
+            { id: "UNSPAR", desc: "结束/认输切磋比试，收招停手" },
             { id: "SIT_DOWN", desc: "在附近椅子就座休息或原地就座" },
             { id: "STAND_UP", desc: "站起身恢复自由行动" },
-            { id: "FOLLOW", desc: "跟随玩家一起行动探险" },
             { id: "STAND_STILL", desc: "原地驻留待命，停止闲逛走动" },
-            { id: "REQUEST_GIFT", desc: "索要/接受玩家手中的礼物或食物" }
+            { id: "REQUEST_GIFT", desc: "索要/接受玩家手中的礼物或食物" },
+            { id: "FLEE", desc: "惊恐避让/远离当前危险与玩家" },
+            { id: "UNFLEE", desc: "停止逃跑，恢复冷静" }
         ];
 
         for (var g = 0; g < globalCandidates.length; g++) {
@@ -606,7 +813,8 @@
                     actionId: gc.id,
                     label: gc.desc,
                     apply: function (ent, ply) {
-                        cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: false, enter_action: gc.id });
+                        var shouldExit = (gc.id === "PROTECT" || gc.id === "FOLLOW" || gc.id === "SPAR" || gc.id === "FLEE" || gc.id === "STAND_UP" || gc.id === "SIT_DOWN");
+                        cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: shouldExit, enter_action: gc.id });
                     }
                 };
                 optionLines.push("[" + optNo + "] " + gc.desc);
@@ -819,7 +1027,7 @@
                     playerId: playerId,
                     observedAt: Date.now(),
                     expiresAt: Date.now() + 20000,
-                    dimension: "minecraft:overworld",
+                    dimension: resolveEntityDimension(entity, player),
                     authority: "P1_LOCAL_ENHANCED",
                     confidence: 1.0,
                     summary: comprehensiveFact
@@ -881,7 +1089,7 @@
                         playerId: String(player ? player.uuid : ""),
                         observedAt: Date.now(),
                         expiresAt: Date.now() + 15000,
-                        dimension: "minecraft:overworld",
+                        dimension: resolveEntityDimension(entity, player),
                         authority: "P1_LOCAL_ENHANCED",
                         confidence: 1.0,
                         summary: "[先验事实：面对玩家的话，你第一时间并没有产生下意识的身体动作（保持待命/原地不动）。请据此与玩家进行自然的口头对话交流。]"
@@ -917,7 +1125,7 @@
                     playerId: String(player ? player.uuid : ""),
                     observedAt: Date.now(),
                     expiresAt: Date.now() + 15000,
-                    dimension: "minecraft:overworld",
+                    dimension: resolveEntityDimension(entity, player),
                     authority: "P1_LOCAL_ENHANCED",
                     confidence: 1.0,
                     summary: "[先验事实：听到玩家的话，你下意识做出了身体动作并转过身：" + chosenOption.label + "。该动作已在现实中自然发生，请完全根据该事实与玩家进行自然的口头对话回复。]"

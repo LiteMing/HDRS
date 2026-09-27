@@ -58,7 +58,7 @@
     var dashboardScrollOffset = 0;
     var dashboardFrozen = false;
     var dashboardFrozenData = null;
-    var dashboardNextRefreshAt = 0;
+    var dashboardRefreshTicks = 0;
     var distanceLabels = [];
     var pendingRequest = null;
 
@@ -115,6 +115,10 @@
     }
 
     function requestReport(view, uuid) {
+        // Manual queries and automatic samples share the same 20 client-tick
+        // cadence. Resetting here prevents a manual query from being followed
+        // immediately by an automatic one while its response is arriving.
+        dashboardRefreshTicks = 0;
         pendingRequest = { channel: 'cchat:request_fsm_diag', data: { view: view, uuid: uuid || '' } };
     }
 
@@ -332,7 +336,6 @@
             ui.initWidgets();
             dashboardScreen = new ModularUIGuiContainer(ui, 0);
             mc.setScreen(dashboardScreen);
-            dashboardNextRefreshAt = Date.now() + 1000;
         } catch (error) {
             dashboardScreen = null;
             dashboardScrollWidget = null;
@@ -395,6 +398,7 @@
             dashboardScreen = null;
             dashboardScrollWidget = null;
             dashboardScrollOffset = 0;
+            dashboardRefreshTicks = 0;
             dashboardFrozen = false;
             dashboardFrozenData = null;
             distanceLabels = [];
@@ -423,10 +427,10 @@
             distanceLabels = [];
             return;
         }
-        if (!dashboardFrozen && Date.now() >= dashboardNextRefreshAt && !pendingRequest) {
+        if (!dashboardFrozen) dashboardRefreshTicks++;
+        if (!dashboardFrozen && dashboardRefreshTicks >= 20 && !pendingRequest) {
             var live = dashboardData();
             requestReport(live.view || 'overview', live.uuid);
-            dashboardNextRefreshAt = Date.now() + 1000;
         }
         try { updateDistances(mc); } catch (error) {
             // Avoid flooding the client log every tick if a mapping changes.
