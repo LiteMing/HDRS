@@ -9,7 +9,7 @@
  * 2. 全服大喇叭 /shout <message> 与远程私聊 /tell_reimu <message>
  */
 
-ServerEvents.chat(event => {
+PlayerEvents.chat(event => {
     let player = event.player;
     if (!player) return;
     let message = String(event.message || "").trim();
