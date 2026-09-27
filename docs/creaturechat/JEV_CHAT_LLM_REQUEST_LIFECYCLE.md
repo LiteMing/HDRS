@@ -156,3 +156,19 @@ Jev 裁决完成后的动作与状态结果，通过 `KubeJSEventHelper.emitPerc
 3. **模型思考完全自愈**：从大模型日志（ENTRY 25）中可见，DeepSeek 等具备良好常识推理的模型在观察到该感知事实后，其内部思维链（Chain of Thought）自然得出：
    > *“The prior action already happened: I took out 附魔书 [loyalty 2]. So I should respond naturally. Should I emit an action? The item is already in hand per the fixture. No new action needed really... So reply only, no ACT envelope.”*
    从而输出纯粹、自然且富有灵气角色个性的台词回复，完全不需要任何负面指令干预！
+
+
+---
+
+## 7. 公共喊话/点名公聊（Public Addressed）与私聊事件统一基底 (1.0.0-rc6)
+
+### 7.1 架构断点与修复
+在 1.0.0-rc5 之前，系统对两种玩家交互采用了割裂的双轨事件模型：
+- **直接私聊（DIRECT_CHAT）**：调用 `addMessage()` 同步落盘至 `previousMessages` 主轨，并在落盘过程中抛出 `PlayerSendMessageEvent`；
+- **公屏喊话点名（PUBLIC_ADDRESSED）**：为避免公聊废话污染 NPC 对话主轨，采取“回复成功后原子落盘（`appendCompletedPublicExchange`）”策略。然而，由于将 `PlayerSendMessageEvent` 与 `addMessage()` 强耦合，导致公屏点名直接跳过了该事件，Jev 体系完全无法感知到公聊点名。
+
+### 7.2 统一抽象基底（1.0.0-rc6 改进）
+在 1.0.0-rc6 中，解耦了**输入意图事件**与**存储落盘**：
+1. **统一入口抽象**：无论直接私聊还是公屏点名喊话（`generationType == PromptGenerationType.PUBLIC_ADDRESSED`），在进入 LLM 生成前均统一触发 `PlayerSendMessageEvent`；
+2. **渠道元数据对称性**：在 `PlayerSendMessageEvent` 中新增 `isPublicSpeech()` 与 `isDirectChat()` 方法，与 `PlayerReceiveMessageEvent` 形成对称的渠道识别 API；
+3. **零副作用与即时感知**：公屏点名保持原子落盘特性的同时，赋予了 Jev 完整的 0.01ms 即时物理感知、感官快照（`getSensorySnapshot()`）及先验事实夹具（`cchat:jev_pipeline`）注入能力。
