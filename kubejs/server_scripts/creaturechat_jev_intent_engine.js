@@ -480,9 +480,15 @@
     });
 
     // =========================================================================
-    // 3. Jev 模型通信路由 (LLMCore SharedLlmRuntime 优先，HttpService 回退)
+    // 3. Jev 模型通信路由。
+    //
+    // 这个事件运行在 Minecraft 服务端线程。绝不能在这里 future.get()：
+    // 即使 HTTP 本身是异步的，等待 completion 仍会冻结整个 tick 循环。
+    // 请求完成后由服务端 tick 轮询并继续执行动作管线。
     // =========================================================================
-    function queryJevModel(systemPrompt, userPrompt) {
+    function queryJevModelAsync(systemPrompt, userPrompt, onResult) {
+        var server = getServer();
+        if (!server || typeof onResult !== "function") return;
         // 优先路径 A：通过 LLMCore SharedLlmRuntime 发起带 ACTION_DECISION Purpose 的路由请求
         try {
             var SharedLlmRuntime = Java.loadClass('vibe.liteming.llmcore.SharedLlmRuntime');
@@ -517,21 +523,49 @@
 
                 var req = LlmRequest.routed(messages, reqContext);
                 var future = orchestrator.send(req);
-                var response = future.get(JEV_CONFIG.timeoutMs, TimeUnit.MILLISECONDS);
-                if (response && response.text()) {
-                    var out = String(response.text()).trim();
-                    log('Query via LLMCore Purpose [' + JEV_CONFIG.purpose + ']: ' + out);
-                    return out;
-                }
+                var startedAt = Date.now();
+                var finished = false;
+                var finish = function (value) {
+                    if (finished) return;
+                    finished = true;
+                    try { onResult(value == null ? null : String(value).trim()); }
+                    catch (callbackError) { console.error('[JevEngine] async callback failed: ' + callbackError); }
+                };
+                var poll = function () {
+                    try {
+                        if (!future.isDone()) {
+                            if (Date.now() - startedAt >= JEV_CONFIG.timeoutMs) {
+                                try { future.cancel(true); } catch (cancelError) {}
+                                finish(null);
+                            } else {
+                                server.scheduleInTicks(1, poll);
+                            }
+                            return;
+                        }
+                        // isDone() guarantees get() will not block. It is now
+                        // safe to read the result on the server tick thread.
+                        var response = future.get();
+                        if (response && response.success && response.success()) {
+                            var content = response.content ? response.content() : '';
+                            var out = content == null ? '' : String(content).trim();
+                            log('Query via LLMCore Purpose [' + JEV_CONFIG.purpose + ']: ' + out);
+                            finish(out);
+                        } else {
+                            finish(null);
+                        }
+                    } catch (pollError) {
+                        log('LLMCore async query failed: ' + pollError);
+                        finish(null);
+                    }
+                };
+                server.scheduleInTicks(1, poll);
+                return;
             }
         } catch (eCore) {
-            log('LLMCore Purpose query bypass/fallback: ' + eCore);
+            log('LLMCore Purpose query could not start: ' + eCore);
         }
 
-        // Provider fallback is configured by llmcore's ACTION_DECISION route.
-        // Keeping a second direct HTTP path here would bypass routing, budgets,
-        // accounting, and the Console again.
-        return null;
+        onResult(null);
     }
 
     // =========================================================================
@@ -868,7 +902,7 @@
         }
         resolverPrompt += "\n严格要求：仅输出数字序号(如 0 或 1)，禁止任何多余解释：";
 
-        var rawResolverChoice = queryJevModel(resolverPrompt, "玩家：\"" + message + "\"\n选择序号：");
+        queryJevModelAsync(resolverPrompt, "玩家：\"" + message + "\"\n选择序号：", function (rawResolverChoice) {
         var selectedResolverIdx = 0;
         var rMatch = rawResolverChoice ? rawResolverChoice.match(/\d+/) : null;
         if (rMatch) {
@@ -988,7 +1022,7 @@
             + jev2OptionLines.join("\n") + "\n\n"
             + "严格要求：仅输出一个最匹配的数字序号(如 0, 1, 2...)，禁止任何额外文字：";
 
-        var rawJev2Decision = queryJevModel(jev2Prompt, "裁决序号：");
+        queryJevModelAsync(jev2Prompt, "裁决序号：", function (rawJev2Decision) {
         var selectedJev2Num = 0;
         var j2Match = rawJev2Decision ? rawJev2Decision.match(/\d+/) : null;
         if (j2Match) {
@@ -1038,6 +1072,8 @@
         } catch (eFix) {
             console.warn("[JevEngine] emit comprehensive fixture error: " + eFix);
         }
+        });
+        });
     }
 
     function handlePreReflex(entity, player, message) {
@@ -1050,34 +1086,34 @@
         var optionMap = menu.optionMap;
 
         var t0 = Date.now();
-        var rawDecision = queryJevModel(prompt, "玩家说：\"" + message + "\"\n选择序号：");
-        var elapsed = Date.now() - t0;
-        log("Pre-Reflex (" + elapsed + "ms): \"" + message + "\" -> " + rawDecision);
+        queryJevModelAsync(prompt, "玩家说：\"" + message + "\"\n选择序号：", function (rawDecision) {
+            var elapsed = Date.now() - t0;
+            log("Pre-Reflex (" + elapsed + "ms): \"" + message + "\" -> " + rawDecision);
 
-        if (!rawDecision) return;
+            if (!rawDecision) return;
 
         // 解析模型输出的数字选项
-        var selectedNum = -1;
-        var numMatch = rawDecision.match(/\d+/);
-        if (numMatch) {
-            selectedNum = parseInt(numMatch[0], 10);
-        } else {
+            var selectedNum = -1;
+            var numMatch = rawDecision.match(/\d+/);
+            if (numMatch) {
+                selectedNum = parseInt(numMatch[0], 10);
+            } else {
             // 兼容性回退检查语义标识
             if (rawDecision.indexOf("keep") >= 0) selectedNum = 0;
             else if (rawDecision.indexOf("defer") >= 0) selectedNum = 1;
-        }
+            }
 
-        if (selectedNum < 0 || !optionMap[selectedNum]) {
-            log("No valid option matched for \"" + rawDecision + "\", defaulting to keep [0].");
-            return;
-        }
+            if (selectedNum < 0 || !optionMap[selectedNum]) {
+                log("No valid option matched for \"" + rawDecision + "\", defaulting to keep [0].");
+                return;
+            }
 
-        var chosenOption = optionMap[selectedNum];
-        log("Chosen Option [" + selectedNum + "]: " + chosenOption.label);
+            var chosenOption = optionMap[selectedNum];
+            log("Chosen Option [" + selectedNum + "]: " + chosenOption.label);
 
         // [0] keep 或 [1] defer：未产生下意识反射动作，向感知层注入“第一时间未行动”的事实提醒，
         // 允许后续 Chat 对话模型在此基础上再次判断并自主选用 %%ACT%% 动作
-        if (chosenOption.type === "keep" || chosenOption.type === "defer") {
+            if (chosenOption.type === "keep" || chosenOption.type === "defer") {
             log("Decision: [" + chosenOption.type + "]. Delegating to native chat with fallback reminder.");
             try {
                 if (helper && typeof helper.emitPerceptionFixture === "function") {
@@ -1099,19 +1135,19 @@
             } catch (eFk) {
                 console.warn("[JevEngine] fallback fixture error: " + eFk);
             }
-            return;
-        }
+                return;
+            }
 
         // [2] 深度调查分支 (Jev1.5 -> DeepTurn Resolver -> Jev2 终审)
-        if (chosenOption.type === "investigate") {
+            if (chosenOption.type === "investigate") {
             log("Decision: [investigate]. Entering Jev1.5 Resolver Selection and DeepTurn Grounding.");
             handleInvestigatePipeline(entity, player, message, activeState);
-            return;
-        }
+                return;
+            }
 
 
         // 实体动作执行
-        try {
+            try {
             log("Applying chosenOption [" + selectedNum + "]: " + chosenOption.label);
             chosenOption.apply(entity, player);
 
@@ -1135,9 +1171,10 @@
                     log("Emitted Pre-Reflex Fixture result: success=" + fRes.isSuccess() + " detail=" + fRes.getMessage());
                 }
             }
-        } catch (eApply) {
-            console.error("[JevEngine] apply option [" + selectedNum + "] failed: " + eApply);
-        }
+            } catch (eApply) {
+                console.error("[JevEngine] apply option [" + selectedNum + "] failed: " + eApply);
+            }
+        });
     }
 
     // =========================================================================
@@ -1188,7 +1225,7 @@
             + "[1] 反悔收回 (NPC 台词体现拒绝、警惕、舍不得、嘲讽、嫌弃或反悔不想给)\n\n"
             + "严格要求：仅输出数字 0 或 1，禁止任何额外文字：";
 
-        var rawChoice = queryJevModel(jev3Prompt, "台词：\"" + spokenMessage + "\"\n裁决：");
+        queryJevModelAsync(jev3Prompt, "台词：\"" + spokenMessage + "\"\n裁决：", function (rawChoice) {
         var decision = 0;
         var m = rawChoice ? rawChoice.match(/\d+/) : null;
         if (m) {
@@ -1210,6 +1247,7 @@
                 console.error("[JevEngine] Jev3 stow execution error: " + eStow);
             }
         }
+        });
     }
 
     // =========================================================================
