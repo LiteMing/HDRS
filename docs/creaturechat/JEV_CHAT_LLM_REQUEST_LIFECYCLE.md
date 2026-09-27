@@ -100,9 +100,7 @@ Jev 裁决完成后的动作与状态结果，通过 `KubeJSEventHelper.emitPerc
    [先验事实：听到玩家的话，你下意识做出了动作：{chosenOption.label}，请在此基础上自然对话回复。]
    ```
 2. **保持/推迟分支（Keep / Defer）**：
-   ```text
-   [先验事实：面对玩家的话，你第一时间并没有产生下意识的身体动作（保持待命/原地不动）。但你现在可以根据具体情境再次判断是否需要行动；若有需要，可在对话结尾使用对应的 %%ACT%% 动作信封。]
-   ```
+   在 Jev1 判定为闲聊保持 `[0] keep` 或意图推迟 `[1] defer` 时，**完全不发射任何先验事实夹具，亦不干预通用 Chat 提示词**。通用 Chat 保持原汁原味的角色扮演对话通道。
 
 ### 3.3 状态机正交生命周期 (Orthogonal FSM Lifecycle)
 在 `cchatFSM` 中，实体状态与动作完全解耦为两步原子操作：
@@ -130,3 +128,31 @@ Jev 裁决完成后的动作与状态结果，通过 `KubeJSEventHelper.emitPerc
 2. **脚本端（KubeJS）**：
    - `creaturechat_jev_intent_engine.js` 统一接管所有的前置意图探测；
    - 业务脚本（做饭 `creaturechat_reimu_feed_quest.js`、喝茶 `creaturechat_reimu_daily_routine.js`、背包 `creaturechat_backpack_action.js`）只负责通过 `cchatFSM.registerActiveState` 与 `cchatFSM.registerGlobalAction` 声明自己的能力，严禁私自拦截全局聊天消息产生时序冲突。
+
+
+---
+
+## 6. Prompt KV-Cache 稳定性与反向提示词（粉色大象）治理准则
+
+### 6.1 KV-Cache 命中率与静态前缀设计
+现代云端与本地大模型推理服务（如 DeepSeek、vLLM、Ollama 等）普遍深度依赖 **Prompt KV-Cache（上下文前缀缓存）**。
+- **系统提示词稳定性**：
+  模组原生注册的 `Available actions for this reply:` 与 `%%ACT%%` 规范等属于高度固化的系统静态前缀。随意根据即时交互动态增删或修改提示词（如频繁注销/注册系统级 Action 模板）会直接击穿大模型推理引擎的前缀缓存树，大幅增加 TTFT（首字延迟）并成倍增加云端算力账单。
+- **动态事实注入点**：
+  所有与当前即时物理世界相关的动态变化，**只能且必须**注入在提示词末尾的 `[Perception fixtures]`（感知事实夹具，如 `cchat:jev_pipeline`、`cchat:self_state`）。大模型在注意力机制的最后几层完成对事实的语义绑定，既保证了前缀 100% 缓存命中，又彻底遵循物理事实。
+
+### 6.2 根绝“粉色大象”反向提示词
+在早期的 Prompt 设计中，曾尝试在 `cchat:jev_pipeline` 中注入如下反向约束：
+> ❌ *“...你只需进行自然口头台词回复，绝对禁止在 %%ACT%% 中重复调用任何 hold_item 或其他物理动作信封！”*
+
+这种方式在大语言模型注意力机制中会引发经典的**“粉色大象悖论（Don't think of a pink elephant）”**：
+1. 提示词中一旦显式提及 `hold_item` 和 `%%ACT%%`，模型的注意力权重反而会被强行聚焦在“动作信封”和“hold_item”相关 Token 上；
+2. 导致 Chat 模型在处理长文本或复杂语境时产生强烈幻觉，进而频繁重复调用 `%%ACT%%` 动作信封造成手持冲突。
+
+**正确解法（当前架构标准）**：
+1. **完全解耦物理动作信封**：在通用 Chat 模式下，脚本层注销掉背包物理操作（如 `cchat:hold_item`），Chat 模式不再向模型暴露背包动作选项；
+2. **纯粹客观感知事实夹具**：`cchat:jev_pipeline` 仅以第三人称/既成事实描述客观现实：
+   > ✔ *“[先验事实：听到玩家的话，你下意识做出了身体动作并转过身：从背包拿出【附魔书 [minecraft:loyalty 2 (忠诚 II)]】拿在手上展示。该动作已在现实中自然发生，请完全根据该事实与玩家进行自然的口头对话回复。]”*
+3. **模型思考完全自愈**：从大模型日志（ENTRY 25）中可见，DeepSeek 等具备良好常识推理的模型在观察到该感知事实后，其内部思维链（Chain of Thought）自然得出：
+   > *“The prior action already happened: I took out 附魔书 [loyalty 2]. So I should respond naturally. Should I emit an action? The item is already in hand per the fixture. No new action needed really... So reply only, no ACT envelope.”*
+   从而输出纯粹、自然且富有灵气角色个性的台词回复，完全不需要任何负面指令干预！
