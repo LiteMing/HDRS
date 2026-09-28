@@ -621,6 +621,33 @@
                 }
 
                 // 1. 清晨洒扫巡查 (3500 ~ 5500)
+                // 白昼自愈校验：在非夜间休息时段（localTime < REST_START || localTime >= REST_END），严禁残留 resting 标签或遗留 phase
+                var isRestTime = (localTime >= REST_START && localTime < REST_END);
+                if (!isRestTime) {
+                    if (state.phase === 'resting' || state.phase === 'traveling_rest') {
+                        standUp(entity);
+                        stopYsmPreset(entity);
+                        state.phase = 'idle';
+                        state.target = null;
+                        state.restDoneDay = dayKey;
+                        if (entity.tags) {
+                            entity.tags.remove('cchat_reimu_resting');
+                            entity.tags.remove('cchat_waiting');
+                        }
+                        if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.clear) {
+                            global.reimuActivity.clear(id);
+                        }
+                        log('Reimu ' + id + ' daytime self-healing: exited stale ' + state.phase + ' phase');
+                    } else if (entity.tags && entity.tags.contains('cchat_reimu_resting')) {
+                        entity.tags.remove('cchat_reimu_resting');
+                        entity.tags.remove('cchat_waiting');
+                        if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.clear) {
+                            global.reimuActivity.clear(id);
+                        }
+                        log('Reimu ' + id + ' daytime self-healing: stripped stale cchat_reimu_resting tag');
+                    }
+                }
+
                 if (localTime >= CHORE_START && localTime < CHORE_END) {
                     if (state.choreDoneDay !== dayKey && state.phase === 'idle' && !isOccupied) {
                         var target = getDonationTarget(entity, id);
@@ -724,7 +751,7 @@
                         }
                     }
                     // 若天亮破晓，自然醒来
-                    if (localTime >= REST_END || localTime < 1000) {
+                    if (localTime >= REST_END || localTime < REST_START) {
                         standUp(entity);
                         if (entity.tags) {
                             entity.tags.remove('cchat_reimu_resting');
@@ -816,6 +843,22 @@
         if (String(event.hand) !== 'MAIN_HAND') return; // 防止主副手双击触发两次
         // Empty-hand sneak interaction is the silent status query in feed_quest.
         if (event.player && event.player.isShiftKeyDown() && event.item && event.item.isEmpty()) return;
+
+        var level = target.level || target.world;
+        var localTime = level ? (level.dayTime() % 24000) : 0;
+        var isNightRestTime = (localTime >= REST_START && localTime < REST_END);
+        var id = String(target.uuid);
+        var state = routineState[id];
+
+        // 非夜间休息期，或者状态并非 resting，清理残留 tag 并正常交互
+        if (!isNightRestTime || !state || state.phase !== 'resting') {
+            if (target.tags && target.tags.contains('cchat_reimu_resting')) {
+                target.tags.remove('cchat_reimu_resting');
+                target.tags.remove('cchat_waiting');
+            }
+            return;
+        }
+
         if (target.tags && target.tags.contains('cchat_reimu_resting')) {
             // 当 LLM 请求可以进行或正在进行时，不产生死板脚本对话，把表现力留给 LLM
             if (typeof global !== 'undefined' && global.canLlmConductNow && global.canLlmConductNow(target)) {
@@ -836,19 +879,34 @@
     EntityEvents.hurt(function (event) {
         var victim = event.entity;
         if (!isReimu(victim)) return;
+        var id = String(victim.uuid);
+        var state = routineState[id];
+
+        var level = victim.level || victim.world;
+        var localTime = level ? (level.dayTime() % 24000) : 0;
+        var isNightRestTime = (localTime >= REST_START && localTime < REST_END);
+
+        // 如果并非处于夜间休息时间段，或者状态机根本不是 resting，即使身上残留了 tag 也是脏数据，立即清理并退出！
+        if (!isNightRestTime || !state || state.phase !== 'resting') {
+            if (victim.tags && victim.tags.contains('cchat_reimu_resting')) {
+                victim.tags.remove('cchat_reimu_resting');
+                victim.tags.remove('cchat_waiting');
+            }
+            return;
+        }
+
         if (victim.tags && victim.tags.contains('cchat_reimu_resting')) {
             standUp(victim);
             victim.tags.remove('cchat_reimu_resting');
-            victim.tags.remove('cchat_waiting'); // 惊醒起立反击，释放 standstill
+            victim.tags.remove('cchat_waiting'); // 释放 standstill
             stopYsmPreset(victim);
-            var id = String(victim.uuid);
             if (routineState[id]) {
                 routineState[id].phase = 'idle';
             }
             broadcastSay(victim, randomPick(ANGRY_WAKEUP_BARKS));
             notifyActivity(victim, '灵梦夜间休息时受到攻击，惊醒后明显生气。', 'rest-interrupted');
             playSound(victim, 'minecraft:entity.lightning_bolt.thunder', 0.8);
-            log('Reimu ' + id + ' was rudely awakened by damage!');
+            log('Reimu ' + id + ' was rudely awakened by damage during night rest (localTime=' + localTime + ')');
         }
     });
 

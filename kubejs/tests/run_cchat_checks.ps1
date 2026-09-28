@@ -42,6 +42,22 @@ $javaArgs = @('-Dfile.encoding=UTF-8', '--class-path', $classpath,
 & java @javaArgs
 if ($LASTEXITCODE -ne 0) { throw "CChat checks failed (exit $LASTEXITCODE)." }
 
+$logScript = Join-Path $ScriptsRoot 'server_scripts/creaturechat_util_log.js'
+if ($packLayout -and (Test-Path -LiteralPath $logScript)) {
+    & java '-Dfile.encoding=UTF-8' --class-path $classpath `
+        (Join-Path $PSScriptRoot 'rhino/LlmLogRhinoCheck.java') $logScript
+    if ($LASTEXITCODE -ne 0) { throw "LLM log Rhino regression failed (exit $LASTEXITCODE)." }
+}
+
+$llmcoreJars = @(Get-ChildItem -LiteralPath (Join-Path $PackRoot 'mods') -Filter 'llmcore-*.jar')
+if ($packLayout -and $llmcoreJars.Count -eq 1) {
+    $jevClasspath = (@($rhinoJars[0].FullName) + @($llmcoreJars[0].FullName) + @($dependencies)) -join [IO.Path]::PathSeparator
+    & java '-Dfile.encoding=UTF-8' --class-path $jevClasspath `
+        (Join-Path $PSScriptRoot 'rhino/JevRhinoCheck.java') `
+        (Join-Path $ScriptsRoot 'server_scripts/creaturechat_jev_intent_engine.js')
+    if ($LASTEXITCODE -ne 0) { throw "JEV llmcore integration check failed (exit $LASTEXITCODE)." }
+}
+
 $llmLogTest = Join-Path $PSScriptRoot 'llm_error_reload.test.cjs'
 & node --test $llmLogTest
 if ($LASTEXITCODE -ne 0) { throw "LLM error log check failed (exit $LASTEXITCODE)." }

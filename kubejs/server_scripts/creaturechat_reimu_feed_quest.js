@@ -1123,6 +1123,11 @@ const HUNGRY_EMPTY_QUOTES = [
     }
 
     function startMealEating(entity, state, currentTick) {
+        let id = entityUuidString(entity);
+        if (id && PublishHelper && PublishHelper.stopGoto) {
+            try { PublishHelper.stopGoto(id); } catch (eStop) {}
+        }
+        state.navigationId = null;
         state.phase = 'eating';
         state.nextActionTick = currentTick;
         state.seated = true;
@@ -1135,6 +1140,11 @@ const HUNGRY_EMPTY_QUOTES = [
 
     function useFallbackMeal(entity, state, currentTick, reason) {
         if (state.phase === 'fallback_seating') return;
+        let id = entityUuidString(entity);
+        if (id && PublishHelper && PublishHelper.stopGoto) {
+            try { PublishHelper.stopGoto(id); } catch (eStop) {}
+        }
+        state.navigationId = null;
         state.fallback = true;
         state.maxItems = FALLBACK_ITEM_LIMIT;
         state.phase = 'fallback_seating';
@@ -1234,6 +1244,26 @@ const HUNGRY_EMPTY_QUOTES = [
             delete recentActivityPerceptions[npcId];
             return false;
         }
+
+        // 白昼失效校验：如果事件属于夜间休息（如 rest-interrupted, sleepy-interact, rest-start），
+        // 但当前世界已是白昼（tick 0~14000 或 >= 22500），强制使感知失效，防止历史残留污染白天的对话或切磋
+        if (perc.eventKey && (perc.eventKey === 'rest-interrupted' || perc.eventKey === 'sleepy-interact' || perc.eventKey === 'rest-start')) {
+            try {
+                let srv = getServer();
+                if (srv) {
+                    for (let level of srv.getAllLevels()) {
+                        let localTime = level.dayTime() % 24000;
+                        let isNight = (localTime >= 14000 && localTime < 22500);
+                        if (!isNight) {
+                            delete recentActivityPerceptions[npcId];
+                            delete activityReactionIssued[npcId];
+                            return false;
+                        }
+                        break;
+                    }
+                }
+            } catch (ignoredTime) {}
+        }
         let fixtureObj = {
             fixtureId: 'activity_' + npcId,
             producer: 'cchat:reimu_activity',
@@ -1305,7 +1335,16 @@ const HUNGRY_EMPTY_QUOTES = [
                 setActivityPerception(npcId, summary, ttlMs || 180000, eventKey);
                 return true;
             },
-            sync: function (npcId) { return syncActivityPerceptionFixture(npcId, false); }
+            sync: function (npcId) { return syncActivityPerceptionFixture(npcId, false); },
+            clear: function (npcId) {
+                let id = typeof npcId === 'string' ? npcId : entityUuidString(npcId);
+                if (id && recentActivityPerceptions[id]) {
+                    delete recentActivityPerceptions[id];
+                    delete activityReactionIssued[id];
+                    return true;
+                }
+                return false;
+            }
         };
     }
 
@@ -1330,32 +1369,52 @@ const HUNGRY_EMPTY_QUOTES = [
         // 仅在就座后的 holding 或 eating 阶段检测
         if (state.phase !== 'holding' && state.phase !== 'eating') return false;
 
+        // 如果是就地用餐兜底，本身就没有椅子方块，不触发拆椅/抢座异常检测
+        if (state.fallback) return false;
+
         let level = entity.level;
         if (!level) return false;
 
         // 1. 检查灵梦是否突然脱离了坐姿（!entityIsRiding）
         if (!entityIsRiding(entity)) {
-            let seatPos = state.seatPos || (state.targetPos ? { x: state.targetPos.x, y: state.targetPos.y, z: state.targetPos.z } : null);
-            let BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
-            let isChairBlockPresent = false;
-            if (seatPos) {
+            // 只有此前确实就座在具体座椅方块上时，才检测座椅是否被破坏
+            let seatPos = state.seatPos;
+            if (!seatPos) {
                 try {
-                    let b = level.getBlock(new BlockPos(seatPos.x, seatPos.y, seatPos.z));
-                    let bId = b ? String(b.id || '') : '';
-                    if (bId.indexOf('chair') !== -1 || bId.indexOf('seat') !== -1 || bId.indexOf('bench') !== -1) {
-                        isChairBlockPresent = true;
+                    if (entity.persistentData && entity.persistentData.contains('cchat_seat_x')) {
+                        seatPos = {
+                            x: entity.persistentData.getInt('cchat_seat_x'),
+                            y: entity.persistentData.getInt('cchat_seat_y'),
+                            z: entity.persistentData.getInt('cchat_seat_z')
+                        };
                     }
-                } catch (e) {}
+                } catch (eP) {}
             }
 
-            // 检查周围 2 格内是否有玩家坐在载具上（抢座）
+            if (!seatPos) {
+                // 无座椅方块记录（如原地垫坐或普通起立），不触发拆椅恶作剧对白
+                state.seated = false;
+                return false;
+            }
+
+            let BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
+            let isChairBlockPresent = false;
+            try {
+                let b = level.getBlock(new BlockPos(seatPos.x, seatPos.y, seatPos.z));
+                let bId = b ? String(b.id || '').toLowerCase() : '';
+                if (bId.includes('chair') || bId.includes('seat') || bId.includes('bench') || bId.includes('stool') || bId.includes('sofa')) {
+                    isChairBlockPresent = true;
+                }
+            } catch (e) {}
+
+            // 检查周围是否有玩家抢座（玩家坐在该座椅或极近距离载具上）
             let thievingPlayer = null;
             try {
                 let players = level.players ? level.players : [];
                 for (let p of players) {
                     if (entityIsRiding(p)) {
-                        let dist = Math.hypot(p.x - entity.x, p.z - entity.z);
-                        if (dist < 2.5) {
+                        let dist = Math.hypot(p.x - (seatPos.x + 0.5), p.z - (seatPos.z + 0.5));
+                        if (dist < 1.5) {
                             thievingPlayer = p;
                             break;
                         }
@@ -1368,7 +1427,7 @@ const HUNGRY_EMPTY_QUOTES = [
                 setActivityPerception(state.reimuUuid, '刚才正在餐桌坐着吃饭，突然被玩家 ' + pName + ' 强行抢走座位挤了下来，正在生气并质问对方。', 180000);
                 mealSpeech(entity, randomChoice(SEAT_STOLEN_QUOTES).replace('{player}', pName), '愤怒');
                 state.seated = false;
-                // 降级：席地而坐吃完手上的这一口，不再抢回
+                state.fallback = true;
                 try {
                     if (entity.tags) entity.tags.add('cchat_waiting');
                     if (entity.navigation) entity.navigation.stop();
@@ -1376,23 +1435,32 @@ const HUNGRY_EMPTY_QUOTES = [
                 return true;
             }
 
+            // 只有座椅方块真的被拆除了，才触发恶作剧/拆椅文案
             if (!isChairBlockPresent) {
                 setActivityPerception(state.reimuUuid, '刚才吃饭时椅子突然被拆掉，差点摔了个大跟头，正在气恼地抱怨谁搞恶作剧。', 180000);
                 mealSpeech(entity, randomChoice(CHAIR_BROKEN_QUOTES), '吃惊');
                 state.seated = false;
+                state.fallback = true;
                 try {
                     if (entity.tags) entity.tags.add('cchat_waiting');
                     if (entity.navigation) entity.navigation.stop();
                 } catch (e) {}
                 return true;
             }
-        }
 
+            // 座椅方块完好且无抢座，不误判恶作剧
+            state.seated = false;
+            return false;
+        }
         return false;
     }
 
     function abortMealToStroll(entity, state, server, reason) {
         if (!state) return;
+        let id = entityUuidString(entity);
+        if (id && PublishHelper && PublishHelper.stopGoto) {
+            try { PublishHelper.stopGoto(id); } catch (eStop) {}
+        }
         let pending = state.pending;
         if (pending) {
             let held = null;
@@ -2429,6 +2497,9 @@ const HUNGRY_EMPTY_QUOTES = [
     function abortCookingTraveling(entity, state, reason) {
         if (!state) return;
         let id = state.reimuUuid;
+        if (id && PublishHelper && PublishHelper.stopGoto) {
+            try { PublishHelper.stopGoto(id); } catch (eStop) {}
+        }
         console.warn('[ReimuFeed] 无法到达厨房锅炉: ' + reason + '，放弃做饭');
         try {
             if (entity && entity.tags) {
@@ -2641,7 +2712,15 @@ const HUNGRY_EMPTY_QUOTES = [
 
         let dining = readDiningLocation(entity);
         if (!dining) {
-            useFallbackMeal(entity, state, currentTick, '饭桌地点不存在');
+            // 无旧就餐地点时，尝试动态以厨房为基准扫描绑定离厨房最近的餐桌
+            try {
+                if (typeof global !== 'undefined' && global.reimuLocationHelper && typeof global.reimuLocationHelper.refreshDiningLocation === 'function') {
+                    dining = global.reimuLocationHelper.refreshDiningLocation(entity);
+                }
+            } catch (eRef) {}
+        }
+        if (!dining) {
+            useFallbackMeal(entity, state, currentTick, '就餐地点不存在');
             return;
         }
 
@@ -2654,8 +2733,15 @@ const HUNGRY_EMPTY_QUOTES = [
             return;
         }
         if (distanceSq <= 2.25) {
-            if (sitAtMealLocation(entity)) startMealEating(entity, state, currentTick);
-            else useFallbackMeal(entity, state, currentTick, '饭桌附近没有可用座位');
+            let seatRes = sitAtMealLocation(entity);
+            if (seatRes) {
+                if (typeof seatRes === 'object' && seatRes.pos) {
+                    state.seatPos = seatRes.pos;
+                }
+                startMealEating(entity, state, currentTick);
+            } else {
+                useFallbackMeal(entity, state, currentTick, '饭桌附近没有可用座位');
+            }
             return;
         }
 
@@ -2665,6 +2751,10 @@ const HUNGRY_EMPTY_QUOTES = [
             if (PublishHelper && PublishHelper.gotoPosition) {
                 nav = PublishHelper.gotoPosition(id, dining.x + 0.5, dining.y, dining.z + 0.5,
                     1.0, 1.2, MEAL_TRAVEL_TIMEOUT);
+                if (nav && nav.isSuccess && nav.isSuccess()) {
+                    let navData = typeof nav.data === 'function' ? nav.data() : nav.data;
+                    state.navigationId = navData ? String(navData) : null;
+                }
             }
         } catch (e) {
             console.warn('[ReimuFeed] 前往饭桌失败: ' + e);
@@ -2686,8 +2776,15 @@ const HUNGRY_EMPTY_QUOTES = [
             return;
         }
         if (!state.meal || state.phase !== 'traveling') return;
-        if (sitAtMealLocation(entity)) startMealEating(entity, state, currentTick);
-        else useFallbackMeal(entity, state, currentTick, '到达饭桌但没有成功就座');
+        let seatRes = sitAtMealLocation(entity);
+        if (seatRes) {
+            if (typeof seatRes === 'object' && seatRes.pos) {
+                state.seatPos = seatRes.pos;
+            }
+            startMealEating(entity, state, currentTick);
+        } else {
+            useFallbackMeal(entity, state, currentTick, '到达饭桌后没有成功入座');
+        }
     }
 
     try {
@@ -2712,6 +2809,15 @@ const HUNGRY_EMPTY_QUOTES = [
             PublishHelper.onNavigationFailed(event => {
                 try {
                     let id = typeof event.entityId === 'function' ? event.entityId() : String(event.entityId || '');
+                    let res = typeof event.result === 'function' ? event.result() : event.result;
+                    let resStr = res ? String(res) : '';
+                    if (resStr === 'REPLACED') {
+                        // 忽略因新寻路发起导致的旧任务替换事件
+                        return;
+                    }
+                    let navId = typeof event.navigationId === 'function' ? event.navigationId() : event.navigationId;
+                    let navIdStr = navId ? String(navId) : '';
+
                     let server = getServer();
                     let entity = null;
                     if (server && id) {
@@ -2723,10 +2829,15 @@ const HUNGRY_EMPTY_QUOTES = [
                     }
                     if (entity && isReimuEntity(entity)) {
                         let state = reimuFeedTasks[id];
-                        if (state && state.cooking && state.phase === 'traveling_kitchen') {
-                            abortCookingTraveling(entity, state, '底层 gotoPosition 寻路失败或超时: ' + (event.result || 'TIMEOUT'));
-                        } else if (state && state.meal && state.phase === 'traveling') {
-                            useFallbackMeal(entity, state, server.getTickCount(), '底层 gotoPosition 饭桌寻路失败: ' + (event.result || 'TIMEOUT'));
+                        if (state) {
+                            if (navIdStr && state.navigationId && navIdStr !== state.navigationId) {
+                                return;
+                            }
+                            if (state.cooking && state.phase === 'traveling_kitchen') {
+                                abortCookingTraveling(entity, state, '底层 gotoPosition 寻路失败或超时: ' + (resStr || 'TIMEOUT'));
+                            } else if (state.meal && state.phase === 'traveling') {
+                                useFallbackMeal(entity, state, server.getTickCount(), '底层 gotoPosition 饭桌寻路失败: ' + (resStr || 'TIMEOUT'));
+                            }
                         }
                     }
                 } catch (e) { console.warn('[ReimuFeed] 导航失败回调异常: ' + e); }

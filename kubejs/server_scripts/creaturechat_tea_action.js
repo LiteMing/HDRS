@@ -303,10 +303,40 @@
         if (cleanId.includes('dining_chair')) return '\u9910\u6905'; // 餐椅
         if (cleanId.includes('chair')) return '\u6905\u5B50'; // 椅子
         if (cleanId.includes('bench')) return '\u957F\u51F3'; // 长凳
-        if (cleanId.includes('stool')) return '\u677F\u51F3'; // 板凳
+        if (cleanId.includes('stool')) return '\u77EE\u51F3'; // 矮凳
         if (cleanId.includes('sofa')) return '\u6C99\u53D1'; // 沙发
-        if (cleanId.includes('stairs')) return '\u53F0\u9636'; // 台阶
+        if (cleanId.includes('cushion')) return '\u5750\u57AB'; // 坐垫
+        if (cleanId.includes('tatami')) return '\u69BB\u69BB\u7C73'; // 榻榻米
+        if (cleanId.includes('futon')) return '\u84B2\u56E2'; // 蒲团
+        if (cleanId.includes('mat')) return '\u5750\u5E2D'; // 席垫
+        if (cleanId.includes('stairs')) return '\u697C\u68AF\u5EA7\u6905'; // 楼梯座椅
         return cleanId || '\u5EA7\u4F4D'; // 座位
+    }
+
+    function getSeatKindAndPriority(block, id, level, pos) {
+        // 优先级 1（最高）：chair 正规座椅
+        if (id.includes('chair') || id.includes('seat') || id.includes('bench') || id.includes('stool') || id.includes('sofa') || id.includes('cushion')) {
+            return { kind: 'chair', priority: 1 };
+        }
+        // 优先级 2：榻榻米、蒲团、席垫
+        if (id.includes('tatami') || id.includes('futon') || id.includes('_mat')) {
+            return { kind: 'tatami', priority: 2 };
+        }
+        // 优先级 3（最低）：楼梯座椅（必须排除倒置楼梯与上方受阻方块）
+        if (id.includes('stairs')) {
+            try {
+                if (block.properties && String(block.properties.half) === 'top') return null;
+                let above = level.getBlock(pos.above());
+                let aboveId = String(above && above.id || '');
+                if (aboveId !== 'minecraft:air' && !aboveId.includes('air')) {
+                    if (above.collisionShape && !above.collisionShape.isEmpty()) return null;
+                }
+                return { kind: 'stairs', priority: 3 };
+            } catch (e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     function searchSeatCandidates(entity, radius) {
@@ -324,11 +354,8 @@
                     if (block.id === 'minecraft:air') continue;
 
                     let id = block.id.toLowerCase();
-                    // 脚本层进行 ID 语义判定！识别各类椅子/长凳/坐凳/沙发/原版楼梯
-                    // 排除原版楼梯，防止误判为座椅路径导致穿墙爬了屋顶
-                    let isSeat = id.includes('chair') || id.includes('seat') || id.includes('bench') || id.includes('stool') || id.includes('sofa');
-
-                    if (isSeat) {
+                    let seatInfo = getSeatKindAndPriority(block, id, level, pos);
+                    if (seatInfo) {
                         let targetX = pos.x + 0.5;
                         let targetZ = pos.z + 0.5;
                         let realDx = targetX - entity.x;
@@ -351,12 +378,13 @@
                             } catch (e) {}
                             let displayName = simplifySeatName(name, id);
                             let dir = getDirectionZh(realDx, realDz);
-                            // console.info('[CreatureChat-Seat] 座位候选: ' + displayName + ' (' + id + ') 偏移: dx=' + realDx.toFixed(2) + ' dz=' + realDz.toFixed(2) + ' -> 方向: ' + dir + ' 距离: ' + dist + '格');
                             results.push({
                                 x: pos.x,
                                 y: pos.y,
                                 z: pos.z,
                                 blockId: id,
+                                kind: seatInfo.kind,
+                                priority: seatInfo.priority,
                                 name: displayName,
                                 dir: dir,
                                 dx: realDx,
@@ -370,7 +398,13 @@
                 }
             }
         }
-        results.sort((a, b) => a.distance - b.distance);
+        // 严格优先级排序：最高优先 chair (1)，次之 tatami (2)，最后 stairs (3)；同优先级按距离最近排序
+        results.sort((a, b) => {
+            if (a.priority !== b.priority) {
+                return a.priority - b.priority;
+            }
+            return a.distance - b.distance;
+        });
         return results;
     }
 

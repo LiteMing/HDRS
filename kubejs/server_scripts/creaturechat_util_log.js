@@ -38,19 +38,22 @@
             var root = null;
             try { root = JsonIO.readJson(logPath); } catch (readError) {}
             if (!root || !root.isJsonObject()) root = new JsonObject();
-            var entries = root.has('entries') && root.get('entries').isJsonArray()
+            var previousEntries = root.has('entries') && root.get('entries').isJsonArray()
                 ? root.getAsJsonArray('entries') : new JsonArray();
+            var entries = new JsonArray();
+            var previousCount = previousEntries.size();
+            // KubeJS converts numbers to JsonElement: remove(0) selects removal
+            // by value, returns false, and a size-based while loop never ends.
+            // Copy at most 255 old records, then append the new one.
+            for (var i = Math.max(0, previousCount - 255); i < previousCount; i++) {
+                entries['add(com.google.gson.JsonElement)'](previousEntries.get(i));
+            }
             var item = new JsonObject();
             item.addProperty('timestamp', entry.timestamp);
             item.addProperty('tag', entry.tag);
             item.addProperty('message', entry.message);
             item.addProperty('error', entry.error);
-            try {
-                entries['add(com.google.gson.JsonElement)'](item);
-            } catch (addErr) {
-                try { entries.add(item.toString()); } catch (addErr2) {}
-            }
-            while (entries.size() > 256) entries.remove(0);
+            entries['add(com.google.gson.JsonElement)'](item);
             root.addProperty('schemaVersion', '1');
             root.add('entries', entries);
             JsonIO.write(logPath, root);
@@ -85,7 +88,7 @@
      * 检查指定 NPC 是否正在进行 LLM 推理思考或当前气泡处于显示对白状态
      */
     function isNpcSpeakingSafe(entityOrId) {
-        var entityId = typeof entityOrId === 'string' ? entityOrId : (entityOrId && entityOrId.uuid ? String(entityOrId.uuid) : '');
+        var entityId = safeEntityId(entityOrId);
         if (!entityId) return false;
         try {
             var helper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper');
@@ -99,7 +102,7 @@
      * 检查指定 NPC 是否占用对话轮次（排队中或处理中）
      */
     function isNpcBusySafe(entityOrId) {
-        var entityId = typeof entityOrId === 'string' ? entityOrId : (entityOrId && entityOrId.uuid ? String(entityOrId.uuid) : '');
+        var entityId = safeEntityId(entityOrId);
         if (!entityId) return false;
         try {
             var helper = Java.loadClass('com.owlmaddie.events.KubeJSEventHelper');
@@ -116,7 +119,7 @@
      * 当满足任一条件时，意味着 LLM 交互随时可发生或正在发生，此时脚本对话应完全让位静默。
      */
     function canLlmConductNow(entityOrId) {
-        var entityId = typeof entityOrId === 'string' ? entityOrId : (entityOrId && entityOrId.uuid ? String(entityOrId.uuid) : '');
+        var entityId = safeEntityId(entityOrId);
         if (!entityId) return false;
 
         // 1. NPC 正在进行 LLM 推理思考、排队、或正在气泡展示中
@@ -136,7 +139,7 @@
         // 3. 检查是否有玩家在近距离（16格对话/感知范围内）
         var hasNearbyPlayer = false;
         try {
-            var entity = (typeof entityOrId === 'object' && entityOrId && entityOrId.level) ? entityOrId : null;
+            var entity = entityOrId && entityOrId.level ? entityOrId : null;
             if (!entity) {
                 var server = null;
                 try {
@@ -166,6 +169,19 @@
         } catch (eP) {}
 
         return hasNearbyPlayer;
+    }
+
+    // Rhino's `typeof` on a wrapped Minecraft entity can throw before any
+    // event handler catches it. Prefer the UUID projection and only stringify
+    // primitive fallbacks inside a guarded boundary.
+    function safeEntityId(entityOrId) {
+        try {
+            if (entityOrId && entityOrId.uuid) return String(entityOrId.uuid);
+            if (entityOrId == null) return '';
+            return String(entityOrId);
+        } catch (ignored) {
+            return '';
+        }
     }
 
     // Script presentation has a deliberate LOD: nearby chatbar, then a bounded

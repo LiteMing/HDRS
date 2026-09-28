@@ -1,7 +1,7 @@
 {
   "schemaVersion": 4,
   "default": {
-    "route": "mimo/mimo-v2.5 \u003e longcat/LongCat-2.0 \u003e deepseek/deepseek-v4-flash \u003e gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash"
+    "route": "deepseek/deepseek-v4-flash \u003e gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.7-flash"
   },
   "purposes": {
     "VISION": {

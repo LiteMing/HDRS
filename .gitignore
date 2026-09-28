@@ -179,3 +179,5 @@ avatar_previews/
 # 临时解压类目录
 /com/
 /dev/
+
+debug/

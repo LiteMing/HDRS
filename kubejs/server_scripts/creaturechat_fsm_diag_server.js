@@ -4,6 +4,8 @@
 
 (function () {
     var UUIDClass = Java.loadClass('java.util.UUID');
+    var ArrayListClass = Java.loadClass('java.util.ArrayList');
+    var LinkedHashMapClass = Java.loadClass('java.util.LinkedHashMap');
 
     function text(value) {
         return value === null || value === undefined ? '' : String(value);
@@ -100,13 +102,15 @@
             try {
                 var state = typeof entity.getYsmPresentation === 'function' ? entity.getYsmPresentation() : null;
                 var values = state && state.parameters ? state.parameters() : null;
-                if (values && values.entrySet) {
-                    var entries = values.entrySet().iterator();
+                if (values) {
+                    // Rhino cannot invoke some private JDK collection classes
+                    // on Java 17+. Iterate public concrete copies instead.
+                    var parameterMap = new LinkedHashMapClass(values);
+                    var names = new ArrayListClass(parameterMap.keySet());
                     var now = typeof entity.getYsmPresentationTime === 'function' ? Number(entity.getYsmPresentationTime()) : 0;
-                    while (entries.hasNext()) {
-                        var entry = entries.next();
-                        var name = text(entry.getKey());
-                        var value = entry.getValue();
+                    for (var ni = 0; ni < names.size(); ni++) {
+                        var name = text(names.get(ni));
+                        var value = parameterMap.get(name);
                         var remaining = 0;
                         try {
                             var end = Number(value.expiresAt());
@@ -161,6 +165,98 @@
     function sendYhsmResult(player, uuid, message) {
         var diag = collectDiagnostics(Utils.server);
         sendPanel(player, diag, '灵梦状态与 YH 表现', [message], uuid, 'yhsm');
+    }
+
+    var placeRegistry = null;
+    function places() {
+        if (!placeRegistry) placeRegistry = Java.loadClass('com.owlmaddie.place.PlaceRegistryService').INSTANCE;
+        return placeRegistry;
+    }
+
+    function panelTarget(player, uuid) {
+        var target = findEntityByUuid(Utils.server, uuid);
+        return target && sameDimension(target, player) && withinPanelRange(target, player)
+            && String(target.type) === 'youkaishomecoming:shrine_maiden' ? target : null;
+    }
+
+    function knownPlaces(player, uuid) {
+        var viewer = text(player.uuid).trim();
+        // A blank viewer is the registry's privileged internal context.
+        if (!viewer) throw new Error('无法读取查询玩家的 UUID');
+        var result = [];
+        var records = new ArrayListClass(places().listKnownToNpc(uuid, viewer));
+        for (var ri = 0; ri < records.size(); ri++) result.push(records.get(ri));
+        return result;
+    }
+
+    function unbindBlocked(record, uuid) {
+        if (text(record.ownerNpcId()) !== uuid) return '';
+        if (text(record.scope()) !== 'NPC_PRIVATE' || places().grantCount(record.id()) > 1) {
+            return '此地点有共享归属，请先在地点管理中调整';
+        }
+        return '';
+    }
+
+    function collectLocations(player, entity, uuid) {
+        var result = { available: false, entries: [], disabled: [], home: null, reason: '' };
+        try {
+            var helper = global.reimuLocationHelper;
+            if (!entity || !helper || !helper.getHome || !helper.getDisabledAutoLocations) {
+                result.reason = '目标不在附近，或位置脚本尚未就绪';
+                return result;
+            }
+            result.home = helper.getHome(entity);
+            result.disabled = helper.getDisabledAutoLocations(entity);
+            var records = knownPlaces(player, uuid);
+            for (var i = 0; i < records.length; i++) {
+                var record = records[i];
+                result.entries.push({
+                    id: text(record.placeIdString()), name: text(record.displayName()),
+                    dimension: text(record.dimension()), x: Number(record.x()), y: Number(record.y()), z: Number(record.z()),
+                    blocked: unbindBlocked(record, uuid)
+                });
+            }
+            result.entries.sort(function (a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
+            result.available = true;
+        } catch (error) {
+            result.reason = '位置读取失败，请查看服务端日志';
+            console.warn('[CChatDiag] Location read failed: ' + error);
+        }
+        return result;
+    }
+
+    function unbindPlace(player, target, uuid, placeId) {
+        var records = knownPlaces(player, uuid);
+        var record = null;
+        for (var i = 0; i < records.length; i++) {
+            if (text(records[i].placeIdString()) === placeId) record = records[i];
+        }
+        if (!record) throw new Error('绑定已变化，请查看最新列表');
+        var blocked = unbindBlocked(record, uuid);
+        if (blocked) throw new Error(blocked);
+        if (text(record.ownerNpcId()) === uuid) {
+            // An owner implicitly knows the place even without a grant. Only
+            // remove private records; retain a complete snapshot until every
+            // grant is verified so another NPC's binding cannot be deleted.
+            var removed = places().takePlace(record.id());
+            if (!removed.isPresent()) throw new Error('地点已不存在');
+            var snapshot = removed.get();
+            try {
+                var grants = new ArrayListClass(snapshot.knowledge());
+                for (var gi = 0; gi < grants.size(); gi++) {
+                    if (text(grants.get(gi).npcId()) !== uuid) {
+                        throw new Error('其他 NPC 仍绑定此地点，已保留原记录');
+                    }
+                }
+            } catch (error) {
+                if (!places().restorePlace(snapshot)) throw new Error('共享地点恢复失败，请查看地点管理');
+                throw error;
+            }
+        } else if (!places().revokeFromNpc(record.id(), uuid)) {
+            throw new Error('绑定已变化，请查看最新列表');
+        }
+        global.reimuLocationHelper.pauseAutoLocation(target, text(record.displayName()));
+        return '§a已解除：§f' + text(record.displayName()) + ' §7（自动绑定已暂停）';
     }
 
     function collectDiagnostics(server) {
@@ -285,6 +381,7 @@
             lines: lines || [],
             uuid: uuid ? String(uuid) : '',
             view: view || 'overview',
+            locations: uuid ? collectLocations(player, panelTarget(player, String(uuid)), String(uuid)) : null,
             ysm: ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] }
         };
         player.sendData('cchat:fsm_diag_data', { json: JSON.stringify(payload) });
@@ -350,6 +447,10 @@
                 }
                 return;
             }
+            if (view === 'locations') {
+                sendPanel(player, null, '灵梦位置绑定', [], uuid, view);
+                return;
+            }
             if (view === 'yhsm') {
                 var yhsmTarget = findEntityByUuid(Utils.server, uuid);
                 if (!yhsmTarget || !sameDimension(yhsmTarget, player) || !withinPanelRange(yhsmTarget, player)
@@ -374,6 +475,39 @@
                 console.error('[CChatDiag] 刷新灵梦信息失败: ' + error);
                 sendPanel(player, null, '灵梦状态信息', ['§c刷新失败，请查看服务端日志。'], uuid, view);
             }
+        });
+
+        NetworkEvents.dataReceived('cchat:location_action', function (event) {
+            if (!event || !event.player) return;
+            var player = event.player;
+            var data = event.getData();
+            var uuid = text(data.getString('uuid')).trim();
+            var target = panelTarget(player, uuid);
+            var message;
+            try {
+                if (!target) throw new Error('目标灵梦未加载、距离超过 64 格或不在当前维度');
+                var helper = global.reimuLocationHelper;
+                if (!helper || !helper.pauseAutoLocation || !helper.resumeAutoLocation) throw new Error('位置脚本尚未就绪');
+                var action = text(data.getString('action'));
+                var name = text(data.getString('name'));
+                if (action === 'unbind') {
+                    message = unbindPlace(player, target, uuid, text(data.getString('id')));
+                } else if (action === 'unbind_home') {
+                    var home = helper.getHome(target);
+                    if (!home || home.name !== name) throw new Error('家的绑定已变化，请查看最新列表');
+                    helper.pauseAutoLocation(target, home.name);
+                    message = '§a已解除家的绑定并暂停自动认家；地点记录仍保留。';
+                } else if (action === 'resume') {
+                    if (helper.getDisabledAutoLocations(target).indexOf(name) < 0) throw new Error('此地点未暂停自动绑定');
+                    helper.resumeAutoLocation(target, name);
+                    message = '§a已恢复自动发现：§f' + name + ' §7（满足扫描条件时重新绑定）';
+                } else {
+                    throw new Error('未知位置操作');
+                }
+            } catch (error) {
+                message = '§c位置操作失败：' + text(error).substring(0, 220);
+            }
+            sendPanel(player, null, '灵梦位置绑定', [message], uuid, 'locations');
         });
 
         NetworkEvents.dataReceived('cchat:yhsm_action', function (event) {

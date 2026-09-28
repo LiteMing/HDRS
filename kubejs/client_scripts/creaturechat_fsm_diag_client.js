@@ -55,7 +55,10 @@
     var dashboardPending = false;
     var dashboardScreen = null;
     var dashboardScrollWidget = null;
-    var dashboardScrollOffset = 0;
+    var folderOffsets = {};
+    var renderedFolderKey = '';
+    var activeFolder = 'status';
+    var selectedReportView = 'feed';
     var dashboardFrozen = false;
     var dashboardFrozenData = null;
     var dashboardRefreshTicks = 0;
@@ -115,6 +118,7 @@
     }
 
     function requestReport(view, uuid) {
+        if (view === 'feed' || view === 'status' || view === 'motion') selectedReportView = view;
         // Manual queries and automatic samples share the same 20 client-tick
         // cadence. Resetting here prevents a manual query from being followed
         // immediately by an automatic one while its response is arriving.
@@ -123,6 +127,7 @@
     }
 
     function requestYhsmAction(action, uuid, model, preset) {
+        if (dashboardFrozen) return;
         pendingRequest = {
             channel: 'cchat:yhsm_action',
             data: {
@@ -134,6 +139,32 @@
         };
     }
 
+    function folderView(data) {
+        if (!data.uuid) return 'overview';
+        return activeFolder === 'status' ? selectedReportView : activeFolder;
+    }
+
+    function rememberScroll() {
+        if (!dashboardScrollWidget || !renderedFolderKey) return;
+        try { folderOffsets[renderedFolderKey] = dashboardScrollWidget.getScrollYOffset(); }
+        catch (error) {}
+    }
+
+    function selectFolder(folder) {
+        rememberScroll();
+        activeFolder = folder;
+        dashboardPending = true;
+        if (!dashboardFrozen) requestReport(folderView(dashboardData()), dashboardData().uuid);
+    }
+
+    function requestLocationAction(action, data, id, name) {
+        if (dashboardFrozen) return;
+        pendingRequest = {
+            channel: 'cchat:location_action',
+            data: { action: action, uuid: data.uuid, id: id || '', name: name || '' }
+        };
+    }
+
     function addDistance(group, x, y, uuid, prefix) {
         var widget = label(x, y, prefix + '§7未加载');
         group.addWidget(widget);
@@ -142,6 +173,7 @@
 
     function actionButton(x, y, width, action, text, uuid, tone) {
         return button(x, y, width, text, function () {
+            if (dashboardFrozen) return;
             if (action === 'feed' || action === 'status' || action === 'motion') {
                 requestReport(action, uuid);
             } else {
@@ -164,6 +196,125 @@
         return y + Math.ceil(actions.length / columns) * 22;
     }
 
+    function renderYhsm(scroll, y, cardWidth, data) {
+        scroll.addWidget(label(6, y, '§dYH 模型表现'));
+        y += 16;
+        var ysm = data.ysm;
+        if (!ysm.available) {
+            scroll.addWidget(label(6, y, '§7YH 表现不可用: §f' + (ysm.reason || 'unknown')));
+            y += 18;
+        } else {
+            var animationText = ysm.animation ? ysm.animation : '无显式动画';
+            var remainingText = ysm.animationTicksRemaining === -1 ? '持续' : (ysm.animationTicksRemaining + 't');
+            var parameterLines = [];
+            for (var pi = 0; pi < (ysm.parameters || []).length; pi++) {
+                var param = ysm.parameters[pi];
+                parameterLines.push('§7' + param.name + '§f = ' + param.value + ' §8(' + (param.remaining === -1 ? '持续' : param.remaining + 't') + ')');
+            }
+            var ysmLines = [
+                '模型: §b' + (ysm.modelId || '未知'),
+                '动画: §e' + animationText + ' §7| 剩余: §f' + remainingText,
+                '参数: §f' + ((ysm.parameters || []).length || 0)
+            ];
+            for (var pli = 0; pli < parameterLines.length && pli < 8; pli++) ysmLines.push(parameterLines[pli]);
+            var ysmInfo = textBox(6, y, cardWidth - 12, ysmLines);
+            scroll.addWidget(ysmInfo);
+            y += ysmInfo.getSize().height + 6;
+            var presetButtonRows = [];
+            for (var pidx = 0; pidx < (ysm.presets || []).length; pidx++) {
+                var presetEntry = ysm.presets[pidx];
+                presetButtonRows.push([presetEntry.id, presetEntry]);
+            }
+            if (presetButtonRows.length) {
+                scroll.addWidget(label(6, y, '§d可用 preset（点击应用）'));
+                y += 16;
+                var presetColumns = Math.max(1, Math.floor(cardWidth / 120));
+                var presetWidth = Math.floor(cardWidth / presetColumns);
+                for (var pbi = 0; pbi < presetButtonRows.length; pbi++) {
+                    (function (entry, entryIndex) {
+                        var displayId = String(entry.id);
+                        if (displayId.length > 18) displayId = displayId.substring(0, 17) + '…';
+                        var description = entry.description ? ' §7' + entry.description : '';
+                        var labelText = displayId + (entry.ticks ? ' §8' + entry.ticks + 't' : '');
+                        var presetButton = button(
+                            4 + (entryIndex % presetColumns) * presetWidth,
+                            y + Math.floor(entryIndex / presetColumns) * 22,
+                            presetWidth - 4,
+                            labelText,
+                            function () { requestYhsmAction('apply', data.uuid, ysm.modelId, entry.id); },
+                            'query'
+                        );
+                        scroll.addWidget(presetButton);
+                    })(presetButtonRows[pbi][1], pbi);
+                }
+                y += Math.ceil(presetButtonRows.length / presetColumns) * 22 + 4;
+            } else {
+                scroll.addWidget(label(6, y, '§7当前模型没有已注册 preset。'));
+                y += 18;
+            }
+            scroll.addWidget(button(6, y, Math.min(150, cardWidth - 8), '清除 YH 表现', function () {
+                requestYhsmAction('clear', data.uuid, ysm.modelId, '');
+            }, 'danger'));
+            y += 24;
+        }
+        return y;
+    }
+
+    function renderLocations(scroll, y, cardWidth, data) {
+        var locations = data.locations;
+        if (!data.uuid || !locations || !locations.available) {
+            var hint = textBox(6, y, cardWidth - 12, [data.uuid
+                ? '§7' + (locations && locations.reason || '位置数据尚未就绪，请稍候或重新打开面板。')
+                : '§7请先在“状态与控制”页选择灵梦，或 Shift + 右键灵梦。']);
+            scroll.addWidget(hint);
+            return y + hint.getSize().height + 8;
+        }
+        var intro = textBox(6, y, cardWidth - 12, [
+            '§b当前地点绑定 §7(' + locations.entries.length + ')',
+            '§7解除后暂停该地点的自动绑定；下方可恢复自动发现。'
+        ]);
+        scroll.addWidget(intro);
+        y += intro.getSize().height + 8;
+
+        function row(lines, caption, callback, tone) {
+            var info = textBox(6, y, cardWidth - (callback ? 96 : 12), lines);
+            scroll.addWidget(info);
+            if (callback) scroll.addWidget(button(cardWidth - 80, y, 76, caption, callback, tone));
+            y += Math.max(18, info.getSize().height) + 12;
+        }
+        function position(place) {
+            return '§7' + place.dimension + ' §f' + Math.floor(place.x) + ', ' + Math.floor(place.y) + ', ' + Math.floor(place.z);
+        }
+        if (locations.home) {
+            row(['§6家：§f' + locations.home.name, position(locations.home)], '解除家绑定', function () {
+                requestLocationAction('unbind_home', data, '', locations.home.name);
+            }, 'danger');
+        } else {
+            row(['§7家：未绑定']);
+        }
+        for (var i = 0; i < locations.entries.length; i++) {
+            (function (entry) {
+                var lines = ['§f' + entry.name, position(entry)];
+                if (entry.blocked) lines.push('§7' + entry.blocked);
+                row(lines, '解除绑定', entry.blocked ? null : function () {
+                    requestLocationAction('unbind', data, entry.id, entry.name);
+                }, 'danger');
+            })(locations.entries[i]);
+        }
+        if (locations.disabled.length) {
+            scroll.addWidget(label(6, y, '§e已暂停自动绑定'));
+            y += 18;
+            for (var di = 0; di < locations.disabled.length; di++) {
+                (function (name) {
+                    row(['§7' + name], '恢复自动发现', function () {
+                        requestLocationAction('resume', data, '', name);
+                    }, 'query');
+                })(locations.disabled[di]);
+            }
+        }
+        return y;
+    }
+
     function openMonitoringDashboard() {
         if (!initLDLib()) return;
         var mc = Minecraft.getInstance();
@@ -177,15 +328,13 @@
                 new ColorBorderTexture(1, argb(0xFF3D4451))
             ]));
             var main = ui.mainGroup;
-            var restoreScroll = dashboardScrollOffset;
-            if (dashboardScrollWidget) {
-                try { restoreScroll = dashboardScrollWidget.getScrollYOffset(); }
-                catch (error) {}
-            }
+            rememberScroll();
             var data = dashboardData();
+            renderedFolderKey = (data.uuid || 'overview') + '|' + activeFolder;
+            var restoreScroll = folderOffsets[renderedFolderKey] || 0;
             data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
             distanceLabels = [];
-            main.addWidget(label(12, 10, '§6CChat §f' + (data.title || '状态机监测')));
+            main.addWidget(label(12, 10, '§6CChat §f' + (data.uuid ? '灵梦 · ' + (activeFolder === 'locations' ? '位置绑定' : activeFolder === 'yhsm' ? 'YH 表现' : '状态与控制') : '状态机监测')));
             main.addWidget(label(12, 24, '状态机: §e' + data.tasks.length + '§r | 采样 Tick: §7' + data.serverTick + (dashboardFrozen ? ' §c[已冻结]' : '')));
             if (data.uuid) {
                 addDistance(main, 12, 38, data.uuid, '博丽灵梦 · 客户端距离: §b');
@@ -196,7 +345,7 @@
                 if (dashboardFrozen) {
                     dashboardFrozen = false;
                     dashboardFrozenData = null;
-                    requestReport(cachedData.view || data.view || 'overview', cachedData.uuid || data.uuid);
+                    requestReport(folderView(data), data.uuid);
                 } else {
                     dashboardFrozen = true;
                     dashboardFrozenData = cloneData(data);
@@ -204,7 +353,16 @@
                 dashboardPending = true;
             }));
 
-            var scroll = new DraggableScrollableWidgetGroup(10, 54, width - 20, height - 64);
+            var folders = [['status', '状态与控制'], ['locations', '位置绑定'], ['yhsm', 'YH 表现']];
+            var folderWidth = Math.floor((width - 24) / folders.length);
+            for (var fi = 0; fi < folders.length; fi++) {
+                (function (entry, index) {
+                    main.addWidget(button(12 + index * folderWidth, 54, folderWidth - 4,
+                        (activeFolder === entry[0] ? '▸ ' : '') + entry[1],
+                        function () { selectFolder(entry[0]); }, activeFolder === entry[0] ? 'force' : 'query'));
+                })(folders[fi], fi);
+            }
+            var scroll = new DraggableScrollableWidgetGroup(10, 78, width - 20, height - 88);
             scroll.setBackground(new ColorRectTexture(argb(0x400F1117)));
             scroll.setScrollable(true);
             scroll.setDraggable(false);
@@ -212,13 +370,12 @@
             dashboardScrollWidget = scroll;
             var cardWidth = width - 36;
             var y = 4;
+            if (dashboardFrozen) {
+                scroll.addWidget(label(6, y, '§7冻结快照 · 解冻后可查询和操作'));
+                y += 18;
+            }
 
-            if (data.uuid) {
-                scroll.addWidget(label(6, y, '§b查询状态'));
-                y += 16;
-                y = addActionGrid(scroll, y, cardWidth, [
-                    ['feed', '作息与投喂'], ['status', '详细状态'], ['motion', '移动诊断'],
-                ], data.uuid, 'query') + 8;
+            if (activeFolder === 'status' && data.uuid) {
                 scroll.addWidget(label(6, y, '§e强制状态机'));
                 y += 16;
                 y = addActionGrid(scroll, y, cardWidth, [
@@ -231,75 +388,25 @@
                     ['stop', '原地站定', 'force'], ['reset', '重置状态机', 'danger']
                 ], data.uuid, 'danger') + 6;
 
-                scroll.addWidget(label(6, y, '§dYH 模型表现'));
+                scroll.addWidget(label(6, y, '§b查询状态'));
                 y += 16;
-                var ysm = data.ysm;
-                if (!ysm.available) {
-                    scroll.addWidget(label(6, y, '§7YH 表现不可用: §f' + (ysm.reason || 'unknown')));
-                    y += 18;
-                } else {
-                    var animationText = ysm.animation ? ysm.animation : '无显式动画';
-                    var remainingText = ysm.animationTicksRemaining === -1 ? '持续' : (ysm.animationTicksRemaining + 't');
-                    var parameterLines = [];
-                    for (var pi = 0; pi < (ysm.parameters || []).length; pi++) {
-                        var param = ysm.parameters[pi];
-                        parameterLines.push('§7' + param.name + '§f = ' + param.value + ' §8(' + (param.remaining === -1 ? '持续' : param.remaining + 't') + ')');
-                    }
-                    var ysmLines = [
-                        '模型: §b' + (ysm.modelId || '未知'),
-                        '动画: §e' + animationText + ' §7| 剩余: §f' + remainingText,
-                        '参数: §f' + ((ysm.parameters || []).length || 0)
-                    ];
-                    for (var pli = 0; pli < parameterLines.length && pli < 8; pli++) ysmLines.push(parameterLines[pli]);
-                    var ysmInfo = textBox(6, y, cardWidth - 12, ysmLines);
-                    scroll.addWidget(ysmInfo);
-                    y += ysmInfo.getSize().height + 6;
-                    var presetButtonRows = [];
-                    for (var pidx = 0; pidx < (ysm.presets || []).length; pidx++) {
-                        var presetEntry = ysm.presets[pidx];
-                        presetButtonRows.push([presetEntry.id, presetEntry]);
-                    }
-                    if (presetButtonRows.length) {
-                        scroll.addWidget(label(6, y, '§d可用 preset（点击应用）'));
-                        y += 16;
-                        var presetColumns = Math.max(1, Math.floor(cardWidth / 120));
-                        var presetWidth = Math.floor(cardWidth / presetColumns);
-                        for (var pbi = 0; pbi < presetButtonRows.length; pbi++) {
-                            (function (entry, entryIndex) {
-                                var displayId = String(entry.id);
-                                if (displayId.length > 18) displayId = displayId.substring(0, 17) + '…';
-                                var description = entry.description ? ' §7' + entry.description : '';
-                                var labelText = displayId + (entry.ticks ? ' §8' + entry.ticks + 't' : '');
-                                var presetButton = button(
-                                    4 + (entryIndex % presetColumns) * presetWidth,
-                                    y + Math.floor(entryIndex / presetColumns) * 22,
-                                    presetWidth - 4,
-                                    labelText,
-                                    function () { requestYhsmAction('apply', data.uuid, ysm.modelId, entry.id); },
-                                    'query'
-                                );
-                                scroll.addWidget(presetButton);
-                            })(presetButtonRows[pbi][1], pbi);
-                        }
-                        y += Math.ceil(presetButtonRows.length / presetColumns) * 22 + 4;
-                    } else {
-                        scroll.addWidget(label(6, y, '§7当前模型没有已注册 preset。'));
-                        y += 18;
-                    }
-                    scroll.addWidget(button(6, y, Math.min(150, cardWidth - 8), '清除 YH 表现', function () {
-                        requestYhsmAction('clear', data.uuid, ysm.modelId, '');
-                    }, 'danger'));
-                    y += 24;
-                }
+                y = addActionGrid(scroll, y, cardWidth, [
+                    ['feed', '作息与投喂'], ['status', '详细状态'], ['motion', '移动诊断'],
+                ], data.uuid, 'query') + 8;
             }
 
-            if (data.lines.length) {
+            if (activeFolder === 'yhsm') y = renderYhsm(scroll, y, cardWidth, data);
+            if (activeFolder === 'locations') y = renderLocations(scroll, y, cardWidth, data);
+
+            var reportMatches = activeFolder === 'status'
+                ? data.view !== 'yhsm' && data.view !== 'locations' : data.view === activeFolder;
+            if (reportMatches && data.lines.length) {
                 var report = textBox(10, y + 4, cardWidth - 12, data.lines);
                 scroll.addWidget(report);
                 y += report.getSize().height + 12;
             }
 
-            for (var i = 0; i < data.tasks.length; i++) {
+            for (var i = 0; activeFolder === 'status' && i < data.tasks.length; i++) {
                 var task = data.tasks[i];
                 var failed = task.error && task.error !== 'NONE';
                 var running = task.phase && task.phase !== 'idle';
@@ -318,19 +425,23 @@
                 card.addWidget(label(6, 6, badge + ' §f' + task.name + ' §7- ' + task.domain));
                 card.addWidget(details);
                 addDistance(card, 6, cardHeight - 14, task.uuid, '客户端距离: §b');
+                if (!data.uuid) {
+                    (function (uuid) {
+                        card.addWidget(button(cardWidth - 76, cardHeight - 20, 70, '查看 / 操作', function () {
+                            if (dashboardFrozen) return;
+                            activeFolder = 'status';
+                            requestReport('feed', uuid);
+                        }));
+                    })(task.uuid);
+                }
                 scroll.addWidget(card);
                 y += cardHeight + 4;
             }
-            if (!data.tasks.length && !data.lines.length) {
+            if (activeFolder === 'status' && !data.tasks.length && !data.lines.length) {
                 scroll.addWidget(label(10, y + 12, '§7当前没有运行中的 NPC 状态机。'));
             }
-            if (restoreScroll > 0) {
-                try {
-                    scroll.computeMax();
-                    scroll.setScrollYOffset(restoreScroll);
-                } catch (error) {}
-            }
-            dashboardScrollOffset = restoreScroll;
+            scroll.computeMax();
+            scroll.setScrollYOffset(restoreScroll);
             main.addWidget(scroll);
             // Attach GUI context before any mouse event can reach a widget.
             ui.initWidgets();
@@ -350,6 +461,10 @@
             data.tasks = data.tasks || [];
             data.lines = data.lines || [];
             data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
+            if (!dashboardScreen && !dashboardFrozen) {
+                activeFolder = data.view === 'yhsm' ? 'yhsm' : data.view === 'locations' ? 'locations' : 'status';
+                if (data.view === 'feed' || data.view === 'status' || data.view === 'motion') selectedReportView = data.view;
+            }
             cachedData = data;
             // A live dashboard is rebuilt from the newest packet. A frozen
             // dashboard keeps its captured snapshot while it is open, but a
@@ -397,7 +512,10 @@
             dashboardPending = false;
             dashboardScreen = null;
             dashboardScrollWidget = null;
-            dashboardScrollOffset = 0;
+            folderOffsets = {};
+            renderedFolderKey = '';
+            activeFolder = 'status';
+            selectedReportView = 'feed';
             dashboardRefreshTicks = 0;
             dashboardFrozen = false;
             dashboardFrozenData = null;
@@ -419,10 +537,7 @@
         if (!dashboardScreen || !Minecraft) return;
         var mc = Minecraft.getInstance();
         if (!mc.screen || !mc.screen.equals(dashboardScreen) || !mc.level) {
-            if (dashboardScrollWidget) {
-                try { dashboardScrollOffset = dashboardScrollWidget.getScrollYOffset(); }
-                catch (error) {}
-            }
+            rememberScroll();
             dashboardScreen = null;
             distanceLabels = [];
             return;
@@ -430,7 +545,7 @@
         if (!dashboardFrozen) dashboardRefreshTicks++;
         if (!dashboardFrozen && dashboardRefreshTicks >= 20 && !pendingRequest) {
             var live = dashboardData();
-            requestReport(live.view || 'overview', live.uuid);
+            requestReport(folderView(live), live.uuid);
         }
         try { updateDistances(mc); } catch (error) {
             // Avoid flooding the client log every tick if a mapping changes.

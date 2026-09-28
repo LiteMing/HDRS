@@ -145,3 +145,34 @@ test('沙箱时钟推进仿真测试：全天 24000 Tick 作息生命周期断�
     assert.equal(tags.has('cchat_reimu_resting'), false, '苏醒后 cchat_reimu_resting 必须被清除');
     assert.equal(tags.has('cchat_waiting'), false, '苏醒后 cchat_waiting 必须被清除，恢复自由行动');
 });
+
+test('昼夜时钟守卫与受击退场校验：白天受击/切磋严禁触发夜间惊醒残留', (t) => {
+    const routineCode = fs.readFileSync(routineScriptPath, 'utf8');
+    const feedCode = fs.readFileSync(feedScriptPath, 'utf8');
+
+    // 1. tick 循环具备白昼自愈校验，防止跨天/跳过时间/加载导致 resting 标签持久残留
+    assert.ok(
+        routineCode.includes('var isRestTime = (localTime >= REST_START && localTime < REST_END);'),
+        '必须基于 localTime >= REST_START && localTime < REST_END 严格界定夜间休息时间'
+    );
+    assert.ok(
+        routineCode.includes('daytime self-healing: stripped stale cchat_reimu_resting tag'),
+        '白天非休息时段必须自动清理残留的 cchat_reimu_resting 标签'
+    );
+
+    // 2. EntityEvents.hurt 必须同时校验夜间时间段与状态机 phase
+    const hurtMatch = routineCode.match(/EntityEvents\.hurt\(function \(event\) \{[\s\S]*?log\('Reimu ' \+ id \+ ' was rudely awakened by damage during night rest/);
+    assert.ok(hurtMatch, 'EntityEvents.hurt 必须包含夜间休息受击校验完整逻辑');
+    const hurtCode = hurtMatch[0];
+    assert.ok(hurtCode.includes("!isNightRestTime || !state || state.phase !== 'resting'"), '非夜间休息时段受击必须直接清理标签并 return，严禁触发惊醒');
+
+    // 3. 活动感知夹具同步必须对白天的夜间事件进行过期自愈
+    assert.ok(
+        feedCode.includes("perc.eventKey === 'rest-interrupted'"),
+        'feed_quest 中 syncActivityPerceptionFixture 必须对 rest-interrupted 具备失效校验'
+    );
+    assert.ok(
+        feedCode.includes('delete recentActivityPerceptions[npcId];'),
+        '白天检测到夜间残留感知时必须将其从感知池中彻底剔除'
+    );
+});

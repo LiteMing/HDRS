@@ -72,6 +72,8 @@
     var CEILING_PROBE_HEIGHT = 16;
 
     var HOME_TAG = 'cchat_structure_home';
+    var DISABLED_LOCATIONS_TAG = 'cchat_disabled_auto_locations';
+    var DISABLED_HOME_TAG = 'cchat_disabled_auto_home';
     var SUB_SEPARATOR = '/';
     // Sub-location name for a hand-placed home point.  Setting a home by hand
     // creates a REAL place under this name rather than a hidden coordinate, so
@@ -365,28 +367,56 @@
         }
     }
 
-    function diningBlockKind(blockId) {
+    function diningBlockKind(blockId, block, level, x, y, z) {
         var id = String(blockId || '').toLowerCase();
-        // 显式排除楼梯，防止屋顶楼梯被误识别为餐桌/椅子
-        if (id.indexOf('stairs') >= 0) return '';
+        // 优先级 1：chair 正式椅子/长凳/沙发/矮凳/坐垫
+        if (id.indexOf('chair') >= 0 || id.indexOf('seat') >= 0 || id.indexOf('bench') >= 0
+            || id.indexOf('stool') >= 0 || id.indexOf('cushion') >= 0 || id.indexOf('sofa') >= 0) {
+            return 'chair';
+        }
+        // 优先级 2：榻榻米、蒲团、坐席
+        if (id.indexOf('tatami') >= 0 || id.indexOf('futon') >= 0 || id.indexOf('_mat') >= 0) {
+            return 'tatami';
+        }
+        // 优先级 3：楼梯座椅（仅非倒置且上方通畅）
+        if (id.indexOf('stairs') >= 0) {
+            if (block && level && x !== undefined && y !== undefined && z !== undefined) {
+                try {
+                    if (block.properties && String(block.properties.half) === 'top') return '';
+                    var above = level.getBlock(new BlockPos(x, y + 1, z));
+                    var aboveId = String(above && above.id || '');
+                    if (aboveId !== 'minecraft:air' && aboveId.indexOf('air') < 0) {
+                        if (above.collisionShape && !above.collisionShape.isEmpty()) return '';
+                    }
+                    return 'stairs';
+                } catch (e) {
+                    return '';
+                }
+            }
+            return 'stairs';
+        }
+        // 优先级 4：餐桌（若没有椅子，以餐桌方块作为兜底目的地）
         if (id.indexOf('table') >= 0) {
             if (id.indexOf('crafting') < 0 && id.indexOf('enchanting') < 0 && id.indexOf('smithing') < 0
                 && id.indexOf('cartography') < 0 && id.indexOf('fletching') < 0 && id.indexOf('loot_table') < 0) {
                 return 'table';
             }
         }
-        if (id.indexOf('chair') >= 0 || id.indexOf('seat') >= 0 || id.indexOf('bench') >= 0
-            || id.indexOf('stool') >= 0 || id.indexOf('cushion') >= 0 || id.indexOf('tatami') >= 0
-            || id.indexOf('sofa') >= 0) {
-            return 'chair';
-        }
         return '';
+    }
+
+    function diningPriority(kind) {
+        if (kind === 'chair') return 1;
+        if (kind === 'tatami') return 2;
+        if (kind === 'stairs') return 3;
+        if (kind === 'table') return 4;
+        return 99;
     }
 
     function isDiningFurnitureAt(level, x, y, z) {
         try {
             var block = level.getBlock(new BlockPos(x, y, z));
-            return diningBlockKind(String(block && block.id || '')) !== '';
+            return diningBlockKind(String(block && block.id || ''), block, level, x, y, z) !== '';
         } catch (ignored) {
             return false;
         }
@@ -420,18 +450,20 @@
         }
     }
 
-    // Search a fixed local box around a known shrine/NPC point.  Never scan
-    // the full structure bounding box and never force an unloaded chunk.
-    // Prefer a chair as the destination; the seat bridge then handles riding.
-    function findDiningLocation(level, dimension, center, radius, scanKey) {
+    // Search a fixed local box around a known shrine/NPC point.
+    // 严格类型优先级：最高优先 chair (1)，次之 tatami (2)，再次 stairs (3)，最后 table (4)
+    // 且当有参考原点（如做完饭后的厨房锅炉）时，优先以厨房原点挑选最近的方块。
+    function findDiningLocation(level, dimension, center, radius, scanKey, refOrigin) {
         if (!level || !center) return null;
         var r = Math.max(1, Math.floor(radius || DINING_SCAN_RADIUS_NEAR));
         var vertical = Math.max(1, Math.floor(DINING_SCAN_VERTICAL));
         var minX = Math.floor(center.x - r), maxX = Math.floor(center.x + r);
         var minY = Math.floor(center.y - vertical), maxY = Math.floor(center.y + vertical);
         var minZ = Math.floor(center.z - r), maxZ = Math.floor(center.z + r);
+        var origin = refOrigin || center;
         var key = dimension + '|' + SHRINE_STRUCTURE_ID + '|' + String(scanKey || 'local')
-            + '|' + minX + ',' + minY + ',' + minZ + '|' + maxX + ',' + maxY + ',' + maxZ;
+            + '|' + minX + ',' + minY + ',' + minZ + '|' + maxX + ',' + maxY + ',' + maxZ
+            + '|ref=' + Math.floor(origin.x) + ',' + Math.floor(origin.z);
         if (diningCache[key] !== undefined) {
             var cached = diningCache[key];
             if (!cached || isDiningFurnitureAt(level, cached.x, cached.y, cached.z)) {
@@ -440,8 +472,7 @@
             delete diningCache[key];
         }
 
-        var tables = [];
-        var chairs = [];
+        var candidates = [];
         try {
             for (var x = minX; x <= maxX; x++) {
                 for (var y = minY; y <= maxY; y++) {
@@ -451,11 +482,9 @@
                         var block = level.getBlock(new BlockPos(x, y, z));
                         var id = '';
                         try { id = String(block.id || ''); } catch (ignoredId) {}
-                        var kind = diningBlockKind(id);
+                        var kind = diningBlockKind(id, block, level, x, y, z);
                         if (kind === '') continue;
-                        var found = { x: x, y: y, z: z, blockId: id, kind: kind };
-                        if (kind === 'table') tables.push(found);
-                        else chairs.push(found);
+                        candidates.push({ x: x, y: y, z: z, blockId: id, kind: kind });
                     }
                 }
             }
@@ -465,61 +494,76 @@
             return null;
         }
 
-        // A chair is the safest navigation target: the table itself has a
-        // collision box and can make a path goal stop one block short.  Keep
-        // the table as a fallback for structures that only expose a table.
-        var candidates = chairs.length > 0 ? chairs : tables;
         if (candidates.length === 0) {
             diningCache[key] = null;
             return null;
         }
+        // 严格类型优先级：最高优先 chair (1)，次之 tatami (2)，再次 stairs (3)，最后 table (4)
+        // 同等最高优先级中，优先选择距离参考点（厨房锅炉/基准点）最近的方块！
         candidates.sort(function (a, b) {
-            var adx = a.x - center.x, adz = a.z - center.z;
-            var bdx = b.x - center.x, bdz = b.z - center.z;
+            var pA = diningPriority(a.kind);
+            var pB = diningPriority(b.kind);
+            if (pA !== pB) return pA - pB;
+            var adx = a.x - origin.x, adz = a.z - origin.z;
+            var bdx = b.x - origin.x, bdz = b.z - origin.z;
             return (adx * adx + adz * adz) - (bdx * bdx + bdz * bdz);
         });
         diningCache[key] = candidates[0];
         log('found shrine dining furniture ' + candidates[0].blockId
-            + ' at ' + candidates[0].x + ',' + candidates[0].y + ',' + candidates[0].z);
+            + ' at ' + candidates[0].x + ',' + candidates[0].y + ',' + candidates[0].z
+            + ' (kind=' + candidates[0].kind + ', distToRef=' + Math.sqrt(Math.pow(candidates[0].x - origin.x, 2) + Math.pow(candidates[0].z - origin.z, 2)).toFixed(1) + ')');
         return candidates[0];
     }
 
     function ensureReimuDiningLocation(entity, id, dimension, center, radius, scanKey) {
+        if (autoLocationDisabled(entity, DINING_LOCATION_NAME)) return;
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
-        var dining = findDiningLocation(entity.level, dimension, center, radius, scanKey);
         var existing = null;
         try { existing = CreatureChatEvents.getLocation(id, DINING_LOCATION_NAME); } catch (e) {}
 
-        if (dining === null) {
-            if (existing !== null && existing !== undefined && existing.length >= 3) {
-                var ex = Math.floor(Number(existing[0]));
-                var ey = Math.floor(Number(existing[1]));
-                var ez = Math.floor(Number(existing[2]));
-                if (!isDiningFurnitureAt(entity.level, ex, ey, ez)) {
-                    try {
-                        CreatureChatEvents.removeLocation(id, DINING_LOCATION_NAME);
-                        delete diningRecordedByNpc[id];
-                        log('dining furniture removed at ' + ex + ',' + ey + ',' + ez + '; auto-removed ' + DINING_LOCATION_NAME + ' for ' + id);
-                    } catch (e) {}
+        // 核心契约：已有旧地点且该地点仍存在有效的就餐方块（且在同一维度），则直接保持，绝不随意跳动覆盖！
+        if (existing !== null && existing !== undefined && existing.length >= 3) {
+            var ex = Math.floor(Number(existing[0]));
+            var ey = Math.floor(Number(existing[1]));
+            var ez = Math.floor(Number(existing[2]));
+            var existingDim = '';
+            try { existingDim = String(CreatureChatEvents.getLocationDimension(id, DINING_LOCATION_NAME)); } catch (eD) {}
+            if ((!existingDim || existingDim === dimension) && isDiningFurnitureAt(entity.level, ex, ey, ez)) {
+                var existingKey = dimension + '|' + ex + ',' + ey + ',' + ez;
+                diningRecordedByNpc[id] = existingKey;
+                return;
+            } else {
+                try {
+                    CreatureChatEvents.removeLocation(id, DINING_LOCATION_NAME);
+                    delete diningRecordedByNpc[id];
+                    log('dining furniture removed at ' + ex + ',' + ey + ',' + ez + '; auto-removed ' + DINING_LOCATION_NAME + ' for ' + id);
+                } catch (e) {}
+            }
+        }
+
+        // 只有无旧地点（或旧地点被拆除）时才执行扫描发现
+        // 参考基准点：优先以厨房做饭处（cchat_kitchen_pot_x/y/z 或 KITCHEN_LOCATION_NAME）为原点，这样餐桌和厨房最近才合理！
+        var refOrigin = null;
+        try {
+            if (entity.persistentData && entity.persistentData.contains('cchat_kitchen_pot_x')) {
+                refOrigin = {
+                    x: entity.persistentData.getInt('cchat_kitchen_pot_x'),
+                    y: entity.persistentData.getInt('cchat_kitchen_pot_y'),
+                    z: entity.persistentData.getInt('cchat_kitchen_pot_z')
+                };
+            } else {
+                var kLoc = CreatureChatEvents.getLocation(id, KITCHEN_LOCATION_NAME);
+                if (kLoc && kLoc.length >= 3) {
+                    refOrigin = { x: Number(kLoc[0]), y: Number(kLoc[1]), z: Number(kLoc[2]) };
                 }
             }
-            return;
-        }
+        } catch (eK) {}
+        if (!refOrigin) refOrigin = center;
+
+        var dining = findDiningLocation(entity.level, dimension, center, radius, scanKey, refOrigin);
+        if (dining === null) return;
 
         var key = dimension + '|' + dining.x + ',' + dining.y + ',' + dining.z;
-        if (diningRecordedByNpc[id] === key) return;
-
-        if (existing !== null && existing !== undefined && existing.length >= 3) {
-            var same = Math.abs(Number(existing[0]) - dining.x) < 0.01
-                    && Math.abs(Number(existing[1]) - dining.y) < 0.01
-                    && Math.abs(Number(existing[2]) - dining.z) < 0.01;
-            if (same) {
-                diningRecordedByNpc[id] = key;
-                return;
-            }
-            try { CreatureChatEvents.removeLocation(id, DINING_LOCATION_NAME); } catch (e) {}
-        }
-
         if (CreatureChatEvents.rememberLocation(
                 id, DINING_LOCATION_NAME, dimension, dining.x, dining.y, dining.z)) {
             diningRecordedByNpc[id] = key;
@@ -527,10 +571,13 @@
                 + ' at ' + dining.x + ',' + dining.y + ',' + dining.z);
         }
     }
+
     function bedroomBlockKind(blockId) {
         var id = String(blockId || '').toLowerCase();
-        if (id.indexOf('_bed') >= 0 || id === 'minecraft:bed') return 'bed';
-        if (id.indexOf('tatami') >= 0) return 'tatami';
+        // 优先级 1：原版床与东方被褥蒲团
+        if (id.indexOf('_bed') >= 0 || id === 'minecraft:bed' || id.indexOf('futon') >= 0) return 'bed';
+        // 优先级 2：榻榻米、席垫
+        if (id.indexOf('tatami') >= 0 || id.indexOf('mat') >= 0) return 'tatami';
         return '';
     }
 
@@ -742,41 +789,35 @@
     }
 
     function ensureReimuBedroomLocation(entity, id, dimension, center, radius, scanKey) {
+        if (autoLocationDisabled(entity, BEDROOM_LOCATION_NAME)) return;
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
-        var bedroom = findBedroomLocation(entity.level, dimension, center, radius, scanKey);
         var existing = null;
         try { existing = CreatureChatEvents.getLocation(id, BEDROOM_LOCATION_NAME); } catch (e) {}
 
-        if (bedroom === null) {
-            if (existing !== null && existing !== undefined && existing.length >= 3) {
-                var ex = Math.floor(Number(existing[0]));
-                var ey = Math.floor(Number(existing[1]));
-                var ez = Math.floor(Number(existing[2]));
-                if (!isBedroomFurnitureAt(entity.level, ex, ey, ez)) {
-                    try {
-                        CreatureChatEvents.removeLocation(id, BEDROOM_LOCATION_NAME);
-                        delete bedroomRecordedByNpc[id];
-                        log('bedroom furniture removed at ' + ex + ',' + ey + ',' + ez + '; auto-removed ' + BEDROOM_LOCATION_NAME + ' for ' + id);
-                    } catch (e) {}
-                }
+        // 核心契约：已有旧地点且该地点仍存在有效的床位方块（且在同一维度），直接保持，避免床位不断飘动！
+        if (existing !== null && existing !== undefined && existing.length >= 3) {
+            var ex = Math.floor(Number(existing[0]));
+            var ey = Math.floor(Number(existing[1]));
+            var ez = Math.floor(Number(existing[2]));
+            var existingDim = '';
+            try { existingDim = String(CreatureChatEvents.getLocationDimension(id, BEDROOM_LOCATION_NAME)); } catch (eD) {}
+            if ((!existingDim || existingDim === dimension) && isBedroomFurnitureAt(entity.level, ex, ey, ez)) {
+                var existingKey = dimension + '|' + ex + ',' + ey + ',' + ez;
+                bedroomRecordedByNpc[id] = existingKey;
+                return;
+            } else {
+                try {
+                    CreatureChatEvents.removeLocation(id, BEDROOM_LOCATION_NAME);
+                    delete bedroomRecordedByNpc[id];
+                    log('bedroom furniture removed at ' + ex + ',' + ey + ',' + ez + '; auto-removed ' + BEDROOM_LOCATION_NAME + ' for ' + id);
+                } catch (e) {}
             }
-            return;
         }
+
+        var bedroom = findBedroomLocation(entity.level, dimension, center, radius, scanKey);
+        if (bedroom === null) return;
 
         var key = dimension + '|' + bedroom.x + ',' + bedroom.y + ',' + bedroom.z;
-        if (bedroomRecordedByNpc[id] === key) return;
-
-        if (existing !== null && existing !== undefined && existing.length >= 3) {
-            var same = Math.abs(Number(existing[0]) - bedroom.x) < 0.01
-                    && Math.abs(Number(existing[1]) - bedroom.y) < 0.01
-                    && Math.abs(Number(existing[2]) - bedroom.z) < 0.01;
-            if (same) {
-                bedroomRecordedByNpc[id] = key;
-                return;
-            }
-            try { CreatureChatEvents.removeLocation(id, BEDROOM_LOCATION_NAME); } catch (e) {}
-        }
-
         if (CreatureChatEvents.rememberLocation(
                 id, BEDROOM_LOCATION_NAME, dimension, bedroom.x, bedroom.y, bedroom.z)) {
             bedroomRecordedByNpc[id] = key;
@@ -786,6 +827,7 @@
     }
 
     function ensureReimuDonationLocation(entity, id, dimension, center, radius, scanKey) {
+        if (autoLocationDisabled(entity, DONATION_LOCATION_NAME)) return;
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         var donation = findDonationLocation(entity.level, dimension, center, radius, scanKey);
         if (donation === null) return;
@@ -952,6 +994,7 @@
     }
 
     function ensureReimuKitchenLocation(entity, id, dimension, center, radius, scanKey) {
+        if (autoLocationDisabled(entity, KITCHEN_LOCATION_NAME)) return;
         if (entityType(entity) !== REIMU_ENTITY_ID || !center) return;
         var kitchen = findKitchenLocation(entity.level, dimension, center, radius, scanKey);
         var existing = null;
@@ -1210,11 +1253,12 @@
 
     // Records the structure and returns the place name it ended up under, or
     // '' when nothing could be written.
-    function rememberStructure(id, dimension, entry, anchor) {
+    function rememberStructure(entity, id, dimension, entry, anchor) {
         if (id === '' || dimension === '') return '';
 
         var plainName = String(entry.displayName);
         var exactName = plainName + coordinateSuffix(anchor);
+        if (autoLocationDisabled(entity, plainName) || autoLocationDisabled(entity, exactName)) return '';
         var names = namesForNpc(id);
         var hasPlain = false;
         var hasAnyCoordinateName = false;
@@ -1263,6 +1307,7 @@
     // A home set by hand is never overwritten automatically; a home recovered
     // without bounds is upgraded once the NPC is actually seen inside.
     function maybeAutoBindHome(entity, id, entry, anchor, dimension, placeName) {
+        if (String(entity.persistentData.getString(DISABLED_HOME_TAG))) return;
         if (placeName === '') return;
         if (HOME_STRUCTURE_BY_TYPE[entityType(entity)] !== entry.id) return;
         var home = readHome(entity);
@@ -1282,6 +1327,7 @@
     // structure bounds stay unknown until it does, so the radius fallback
     // applies in the meantime.
     function recoverHomeFromPlaces(entity, id, dimension) {
+        if (String(entity.persistentData.getString(DISABLED_HOME_TAG))) return;
         var structureId = HOME_STRUCTURE_BY_TYPE[entityType(entity)];
         if (!structureId) return;
         var displayName = '';
@@ -1509,7 +1555,7 @@
             if (!validConfig(entry)) continue;
             var anchor = findStructureAnchor(entity, entry);
             if (anchor === null) continue;
-            var placeName = rememberStructure(id, dimension, entry, anchor);
+            var placeName = rememberStructure(entity, id, dimension, entry, anchor);
             maybeAutoBindHome(entity, id, entry, anchor, dimension, placeName);
             if (entry.id === SHRINE_STRUCTURE_ID) {
                 if (typeof global !== 'undefined' && global.shrineBarrier && typeof global.shrineBarrier.register === 'function') {
@@ -1625,6 +1671,8 @@
         }
         log('home set by hand: ' + placeName + ' at ' + anchor.x + ',' + anchor.y + ',' + anchor.z
             + ' for ' + id);
+        resumeAutoLocation(entity, placeName);
+        entity.persistentData.remove(DISABLED_HOME_TAG);
         return '好，' + placeName + '就是我回家的地方了。';
     }
 
@@ -1656,6 +1704,7 @@
             return '记不住这里，出了点问题。';
         }
         log('sub-location ' + name + ' at ' + x + ',' + y + ',' + z + ' for ' + id);
+        resumeAutoLocation(entity, name);
         return '记住了,这里是' + name + '。';
     }
 
@@ -1722,9 +1771,79 @@
         });
     }
 
+    // The place registry remains authoritative. Persist only the user's opt-out
+    // from this script's auto-discovery, not a second set of place coordinates.
+    function autoLocationDisabled(entity, name) {
+        return entity.persistentData.getCompound(DISABLED_LOCATIONS_TAG).contains(String(name).trim().toLowerCase());
+    }
+
+    function disabledAutoLocations(entity) {
+        var result = [];
+        var keys = entity.persistentData.getCompound(DISABLED_LOCATIONS_TAG).getAllKeys().iterator();
+        while (keys.hasNext()) result.push(String(keys.next()));
+        return result.sort();
+    }
+
+    function pauseAutoLocation(entity, name) {
+        name = String(name).trim().toLowerCase();
+        var root = entity.persistentData;
+        var disabled = root.getCompound(DISABLED_LOCATIONS_TAG);
+        disabled.putBoolean(name, true);
+        root.put(DISABLED_LOCATIONS_TAG, disabled);
+        var home = readHome(entity);
+        var id = entityId(entity);
+        if (home && String(home.name).trim().toLowerCase() === name) {
+            root.putString(DISABLED_HOME_TAG, name);
+            root.remove(HOME_TAG);
+            releaseNavigation(id, nightState[id]);
+            delete nightState[id];
+        }
+        if (name === KITCHEN_LOCATION_NAME) {
+            root.remove('cchat_kitchen_pot_x');
+            root.remove('cchat_kitchen_pot_y');
+            root.remove('cchat_kitchen_pot_z');
+        }
+    }
+
+    function resumeAutoLocation(entity, name) {
+        name = String(name).trim().toLowerCase();
+        var root = entity.persistentData;
+        var disabled = root.getCompound(DISABLED_LOCATIONS_TAG);
+        disabled.remove(name);
+        root.put(DISABLED_LOCATIONS_TAG, disabled);
+        if (String(root.getString(DISABLED_HOME_TAG)) === name) root.remove(DISABLED_HOME_TAG);
+        var id = entityId(entity);
+        delete diningRecordedByNpc[id];
+        delete bedroomRecordedByNpc[id];
+        delete donationRecordedByNpc[id];
+        delete kitchenRecordedByNpc[id];
+        delete diningInitialScanByNpc[id];
+        delete diningMealScanByNpc[id];
+    }
+
     if (typeof global !== 'undefined') {
         global.reimuLocationHelper = {
+            getHome: readHome,
+            getDisabledAutoLocations: disabledAutoLocations,
+            pauseAutoLocation: pauseAutoLocation,
+            resumeAutoLocation: resumeAutoLocation,
             isBedroomFurnitureAt: isBedroomFurnitureAt,
+            isDiningFurnitureAt: isDiningFurnitureAt,
+            refreshDiningLocation: function(entity) {
+                if (!entity) return null;
+                var id = entityId(entity);
+                var dim = dimensionId(entity.level);
+                var center = diningHomeCenter(entity, dim);
+                diningCache = {};
+                delete diningRecordedByNpc[id];
+                try { CreatureChatEvents.removeLocation(id, DINING_LOCATION_NAME); } catch (e) {}
+                ensureReimuDiningLocation(entity, id, dim, center, DINING_SCAN_RADIUS_WIDE, 'rebind|' + Date.now());
+                try {
+                    var loc = CreatureChatEvents.getLocation(id, DINING_LOCATION_NAME);
+                    if (loc && loc.length >= 3) return { x: loc[0], y: loc[1], z: loc[2] };
+                } catch (e2) {}
+                return null;
+            },
             refreshBedroomLocation: function(entity) {
                 if (!entity) return null;
                 var id = entityId(entity);

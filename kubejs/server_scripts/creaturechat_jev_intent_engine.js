@@ -14,7 +14,7 @@
         : (typeof com !== 'undefined' && com.owlmaddie ? com.owlmaddie.events.KubeJSEventHelper : null);
 
     function log(msg) {
-        if (JEV_CONFIG.debug) {
+        if (typeof JEV_CONFIG !== 'undefined' && JEV_CONFIG.debug) {
             console.info('[JevEngine] ' + msg);
         }
     }
@@ -150,6 +150,11 @@
         timeoutMs: 8000,
         debug: true
     };
+
+    // The request id is also the correlation key shown by llmcore's console.
+    // Date.now() alone can collide when two NPCs answer during the same tick,
+    // so keep a small process-local sequence suffix as well.
+    var jevRequestSequence = 0;
 
     // =========================================================================
     // 2. 动态状态机与动作注册中心 (Dynamic State & Action Registry)
@@ -482,7 +487,7 @@
     // =========================================================================
     // 3. Jev 模型通信路由。
     //
-    // 这个事件运行在 Minecraft 服务端线程。绝不能在这里 future.get()：
+    // 这个事件运行在 Minecraft 服务端线程。绝不能在这里同步等待 Future：
     // 即使 HTTP 本身是异步的，等待 completion 仍会冻结整个 tick 循环。
     // 请求完成后由服务端 tick 轮询并继续执行动作管线。
     // =========================================================================
@@ -498,20 +503,32 @@
                 var LlmRequest = Java.loadClass('vibe.liteming.llmcore.LlmRequest');
                 var LlmRequestContext = Java.loadClass('vibe.liteming.llmcore.LlmRequestContext');
                 var LlmMessage = Java.loadClass('vibe.liteming.llmcore.LlmMessage');
+                var LlmTextPart = Java.loadClass('vibe.liteming.llmcore.LlmMessage$TextPart');
+                var LlmBillingContext = Java.loadClass('vibe.liteming.llmcore.LlmBillingContext');
+                var LlmBillingPrincipalKind = Java.loadClass('vibe.liteming.llmcore.LlmBillingContext$PrincipalKind');
                 var ArrayList = Java.loadClass('java.util.ArrayList');
-                var TimeUnit = Java.loadClass('java.util.concurrent.TimeUnit');
 
                 var messages = new ArrayList();
-                // Rhino cannot disambiguate the String/List Java overload when an
-                // ArrayList is passed here.  The ambiguous call used to throw and
-                // silently send Jev through the direct HTTP fallback, bypassing
-                // purpose routing and the llmcore Console logger.
-                messages.add(new LlmMessage("system", String(systemPrompt)));
-                messages.add(new LlmMessage("user", String(userPrompt)));
+                // LlmMessage has String and List overloads. Rhino considers a
+                // JavaScript string compatible with both, so construct the List
+                // overload explicitly with a TextPart. Calling the constructor
+                // with two strings is ambiguous even after String(...).
+                var systemParts = new ArrayList();
+                systemParts.add(new LlmTextPart(String(systemPrompt)));
+                var userParts = new ArrayList();
+                userParts.add(new LlmTextPart(String(userPrompt)));
+                // Use Rhino's explicit Java constructor signature: normal
+                // overload resolution still treats ArrayList as convertible to
+                // String once it contains a TextPart.
+                var messageCtor = '(java.lang.String,java.util.List)';
+                messages.add(new LlmMessage[messageCtor]("system", systemParts));
+                messages.add(new LlmMessage[messageCtor]("user", userParts));
 
                 // 构造带 ACTION_DECISION Purpose 的上下文
+                jevRequestSequence = (jevRequestSequence + 1) % 1000000;
+                var requestId = 'jev_' + Date.now() + '_' + jevRequestSequence;
                 var reqContext = new LlmRequestContext(
-                    'jev_' + Date.now(),
+                    requestId,
                     JEV_CONFIG.purpose,
                     '',
                     '',
@@ -522,49 +539,232 @@
                 );
 
                 var req = LlmRequest.routed(messages, reqContext);
+                // LlmCore 1.6 rejects legacy/unspecified billing contexts before
+                // route execution. JEV is a KubeJS-owned auxiliary decision, so
+                // give it the same explicit SCRIPT_SYSTEM identity used by the
+                // native KubeJS bridge, with a budget derived from this route.
+                var billingKind = LlmBillingPrincipalKind.SCRIPT_SYSTEM;
+                var routeBudget = orchestrator.estimateMaximumRouteBudget(req, billingKind, '');
+                var maxCalls = Math.max(1, Number(routeBudget.maxCalls()));
+                var maxTokens = Math.max(1, Number(routeBudget.maxTokens()));
+                var billingContext = LlmBillingContext.system(billingKind, requestId, maxCalls, maxTokens);
+                req = req.withBillingContext(billingContext);
+                log('[JEV-DATA] dispatch requestId=' + requestId
+                    + ' purpose=' + JEV_CONFIG.purpose
+                    + ' route=<purpose-resolution>'
+                    + ' billing=SCRIPT_SYSTEM'
+                    + ' maxCalls=' + maxCalls
+                    + ' maxTokens=' + maxTokens
+                    + ' systemChars=' + String(systemPrompt).length
+                    + ' userChars=' + String(userPrompt).length);
                 var future = orchestrator.send(req);
                 var startedAt = Date.now();
+                var futureType = '<unknown>';
+                try {
+                    if (future && future.getClass) futureType = String(future.getClass().getName());
+                    else if (future) futureType = String(future);
+                } catch (futureTypeError) {
+                    futureType = '<future-class-error:' + String(futureTypeError) + '>';
+                }
+                var futureDoneAtDispatch = false;
+                try { futureDoneAtDispatch = !!future.isDone(); } catch (doneError) {}
+                log('[JEV-DATA] future-created requestId=' + requestId
+                    + ' type=' + futureType
+                    + ' isDone=' + futureDoneAtDispatch);
                 var finished = false;
-                var finish = function (value) {
+                var finish = function (value, meta) {
                     if (finished) return;
                     finished = true;
-                    try { onResult(value == null ? null : String(value).trim()); }
-                    catch (callbackError) { console.error('[JevEngine] async callback failed: ' + callbackError); }
-                };
-                var poll = function () {
                     try {
-                        if (!future.isDone()) {
+                        onResult(value == null ? null : String(value).trim(), meta || { requestId: requestId });
+                    } catch (callbackError) {
+                        console.error('[JevEngine] async callback failed requestId=' + requestId
+                            + ': ' + String(callbackError));
+                    }
+                };
+                var safeFutureFlag = function (methodName) {
+                    try {
+                        if (future && typeof future[methodName] === 'function') return !!future[methodName]();
+                    } catch (flagError) {
+                        log('[JEV-DATA] future-' + methodName + '-error requestId=' + requestId
+                            + ' error=' + String(flagError));
+                    }
+                    return false;
+                };
+                var throwableDetails = function (error) {
+                    var details = String(error);
+                    try {
+                        if (error && error.getClass) details += ' class=' + String(error.getClass().getName());
+                    } catch (classError) {}
+                    try {
+                        if (error && error.getMessage) details += ' message=' + String(error.getMessage());
+                    } catch (messageError) {}
+                    try {
+                        if (error && error.getCause && error.getCause()) {
+                            details += ' cause=' + String(error.getCause());
+                        }
+                    } catch (causeError) {}
+                    try {
+                        if (error && error.getStackTrace) details += ' stack=' + String(error.getStackTrace());
+                    } catch (stackError) {}
+                    return details;
+                };
+                var responseField = function (response, methodName, fallback) {
+                    try {
+                        if (response && typeof response[methodName] === 'function') return response[methodName]();
+                    } catch (fieldError) {
+                        log('[JEV-DATA] response-field-error requestId=' + requestId
+                            + ' field=' + methodName + ' error=' + throwableDetails(fieldError));
+                    }
+                    return fallback;
+                };
+                var responseSummary = function (response) {
+                    var ok = !!responseField(response, 'success', false);
+                    var errorText = String(responseField(response, 'error', '') || '');
+                    var provider = String(responseField(response, 'provider', '') || '');
+                    var model = String(responseField(response, 'model', '') || '');
+                    var denyCode = String(responseField(response, 'denyCode', '') || '');
+                    var finishReason = String(responseField(response, 'finishReason', '') || '');
+                    var latencyMs = String(responseField(response, 'latencyMs', '') || '');
+                    var promptTokens = String(responseField(response, 'promptTokens', '') || '');
+                    var completionTokens = String(responseField(response, 'completionTokens', '') || '');
+                    var attempts = responseField(response, 'attempts', null);
+                    var attemptCount = 0;
+                    var attemptText = '';
+                    try {
+                        if (attempts) {
+                            attemptCount = Number(attempts.size());
+                            var maxAttempts = Math.min(attemptCount, 8);
+                            var attemptLines = [];
+                            for (var ai = 0; ai < maxAttempts; ai++) {
+                                var attempt = attempts.get(ai);
+                                var aProvider = String(responseField(attempt, 'provider', '') || '');
+                                var aModel = String(responseField(attempt, 'model', '') || '');
+                                var aOk = !!responseField(attempt, 'success', false);
+                                var aError = String(responseField(attempt, 'error', '') || '');
+                                var aFinish = String(responseField(attempt, 'finishReason', '') || '');
+                                attemptLines.push('#' + ai + ':' + aProvider + '/' + aModel
+                                    + ' success=' + aOk + ' finish=' + aFinish + ' error=' + aError);
+                            }
+                            attemptText = attemptLines.join(' | ');
+                            if (attemptCount > maxAttempts) attemptText += ' | ...+' + (attemptCount - maxAttempts);
+                        }
+                    } catch (attemptError) {
+                        attemptText = '<attempt-read-error:' + throwableDetails(attemptError) + '>';
+                    }
+                    var category = ok ? 'success' : (denyCode && denyCode !== 'NONE'
+                        ? 'policy-or-budget-rejection'
+                        : (attemptCount > 0 ? 'provider-or-route-execution-failure' : 'route-resolution-or-preflight-failure'));
+                    return {
+                        ok: ok,
+                        content: String(responseField(response, 'content', '') || ''),
+                        category: category,
+                        error: errorText,
+                        provider: provider,
+                        model: model,
+                        denyCode: denyCode,
+                        finishReason: finishReason,
+                        latencyMs: latencyMs,
+                        promptTokens: promptTokens,
+                        completionTokens: completionTokens,
+                        attemptCount: attemptCount,
+                        attemptText: attemptText
+                    };
+                };
+                var lastPollReport = 0;
+                var pollCount = 0;
+                var poll = function () {
+                    pollCount++;
+                    try {
+                        var isDone = safeFutureFlag('isDone');
+                        var isCancelled = safeFutureFlag('isCancelled');
+                        var isExceptional = safeFutureFlag('isCompletedExceptionally');
+                        if (!isDone) {
+                            if (pollCount === 1 || pollCount - lastPollReport >= 20) {
+                                lastPollReport = pollCount;
+                                log('[JEV-DATA] future-pending requestId=' + requestId
+                                    + ' poll=' + pollCount
+                                    + ' elapsedMs=' + (Date.now() - startedAt)
+                                    + ' isCancelled=' + isCancelled
+                                    + ' isExceptional=' + isExceptional);
+                            }
                             if (Date.now() - startedAt >= JEV_CONFIG.timeoutMs) {
-                                try { future.cancel(true); } catch (cancelError) {}
-                                finish(null);
+                                var cancelResult = false;
+                                try { cancelResult = !!future.cancel(true); } catch (cancelError) {
+                                    log('[JEV-DATA] future-cancel-error requestId=' + requestId
+                                        + ' error=' + throwableDetails(cancelError));
+                                }
+                                log('[JEV-DATA] timeout requestId=' + requestId
+                                    + ' elapsedMs=' + (Date.now() - startedAt)
+                                    + ' cancelReturned=' + cancelResult
+                                    + ' isDoneAfterCancel=' + safeFutureFlag('isDone')
+                                    + ' isCancelledAfterCancel=' + safeFutureFlag('isCancelled'));
+                                finish(null, { requestId: requestId, status: 'timeout' });
                             } else {
                                 server.scheduleInTicks(1, poll);
                             }
                             return;
                         }
-                        // isDone() guarantees get() will not block. It is now
-                        // safe to read the result on the server tick thread.
-                        var response = future.get();
-                        if (response && response.success && response.success()) {
-                            var content = response.content ? response.content() : '';
-                            var out = content == null ? '' : String(content).trim();
-                            log('Query via LLMCore Purpose [' + JEV_CONFIG.purpose + ']: ' + out);
-                            finish(out);
+                        log('[JEV-DATA] future-complete requestId=' + requestId
+                            + ' poll=' + pollCount
+                            + ' elapsedMs=' + (Date.now() - startedAt)
+                            + ' isCancelled=' + isCancelled
+                            + ' isExceptional=' + isExceptional);
+                        if (isCancelled) {
+                            log('[JEV-DATA] result-cancelled requestId=' + requestId);
+                            finish(null, { requestId: requestId, status: 'cancelled' });
+                            return;
+                        }
+                        // Read only a completed result on the server tick thread.
+                        var response = future.getNow(null);
+                        if (!response) {
+                            log('[JEV-DATA] completed-null-response requestId=' + requestId
+                                + ' isExceptional=' + isExceptional
+                                + ' elapsedMs=' + (Date.now() - startedAt));
+                            finish(null, { requestId: requestId, status: 'null-response' });
+                            return;
+                        }
+                        var summary = responseSummary(response);
+                        log('[JEV-DATA] response requestId=' + requestId
+                            + ' category=' + summary.category
+                            + ' success=' + summary.ok
+                            + ' provider=' + summary.provider
+                            + ' model=' + summary.model
+                            + ' denyCode=' + summary.denyCode
+                            + ' finishReason=' + summary.finishReason
+                            + ' attempts=' + summary.attemptCount
+                            + ' latencyMs=' + summary.latencyMs
+                            + ' promptTokens=' + summary.promptTokens
+                            + ' completionTokens=' + summary.completionTokens
+                            + ' error=' + summary.error
+                            + (summary.attemptText ? ' attemptDetails=' + summary.attemptText : ''));
+                        if (summary.ok) {
+                            var out = summary.content.trim();
+                            log('[JEV-DATA] success-content requestId=' + requestId
+                                + ' chars=' + out.length + ' preview=' + out.substring(0, 240));
+                            finish(out, { requestId: requestId, status: 'success', response: summary });
                         } else {
-                            finish(null);
+                            finish(null, { requestId: requestId, status: 'response-failure', response: summary });
                         }
                     } catch (pollError) {
-                        log('LLMCore async query failed: ' + pollError);
-                        finish(null);
+                        log('[JEV-DATA] poll-exception requestId=' + requestId
+                            + ' poll=' + pollCount
+                            + ' elapsedMs=' + (Date.now() - startedAt)
+                            + ' details=' + throwableDetails(pollError));
+                        finish(null, { requestId: requestId, status: 'exception', error: String(pollError) });
                     }
                 };
                 server.scheduleInTicks(1, poll);
                 return;
             }
         } catch (eCore) {
-            log('LLMCore Purpose query could not start: ' + eCore);
+            log('[JEV-DATA] dispatch-exception purpose=' + JEV_CONFIG.purpose
+                + ' details=' + String(eCore)
+                + (eCore && eCore.stack ? ' stack=' + String(eCore.stack) : ''));
         }
 
+        log('[JEV-DATA] dispatch-unavailable purpose=' + JEV_CONFIG.purpose
+            + ' reason=runtime-missing-or-not-present');
         onResult(null);
     }
 
