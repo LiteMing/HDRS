@@ -3,10 +3,11 @@
 // =============================================================================
 // 核心逻辑：
 // 1. 仅在 classiccam 激活模式下生效；
-// 2. 按住 Z 键（发射态）时启用锁定，松开 Z 键自动解锁；
+// 2. 按住 Z 键（或射击/攻击键）时启用锁定，松开自动解锁；
 // 3. 锁定期间彻底禁用 LockOn 的鼠标移动玩家功能（保持 WASD 纯键盘走位）；
 // 4. 水平 XZ 平面射线索敌：以自机朝向到视口边缘连线为轴，忽略高度差（|ΔY| <= 12格），
-//    容差扇区内的敌对生物按水平距离由近到远排序，优先锁定最近的敌人。
+//    容差扇区内的生物按水平距离由近到远排序，优先锁定最近目标；
+// 5. 动作栏实时显示锁定目标与距离反馈。
 // =============================================================================
 
 (() => {
@@ -18,9 +19,10 @@
 
   let Minecraft = null;
   let InputConstants = null;
-  let GLFW = null;
   let LockOnHandler = null;
   let EnemyClass = null;
+  let ComponentClass = null;
+  let YHStgClient = null;
   let apisLoaded = false;
 
   function loadApis() {
@@ -28,14 +30,16 @@
     try {
       Minecraft = Java.loadClass('net.minecraft.client.Minecraft');
       InputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants');
-      GLFW = Java.loadClass('org.lwjgl.glfw.GLFW');
       LockOnHandler = Java.loadClass('tfar.lockon.LockOnHandler');
       EnemyClass = Java.loadClass('net.minecraft.world.entity.monster.Enemy');
+      ComponentClass = Java.loadClass('net.minecraft.network.chat.Component');
+      try {
+        YHStgClient = Java.loadClass('dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient');
+      } catch (e) {}
       apisLoaded = true;
       aimConsole.info('[YH Classic LockOn] APIs loaded successfully');
       return true;
     } catch (e) {
-      // 容错降级：不影响游戏启动
       return false;
     }
   }
@@ -43,48 +47,58 @@
   // 配置项：便于创作者微调
   const CONFIG = {
     // 最大索敌距离（水平 XZ 平面半径，格）
-    MAX_RANGE: 36.0,
-    // 最小距离防贴脸抖动
-    MIN_RANGE: 0.5,
-    // 索敌扇区容差半角（度数，18° 对应 36° 宽连线通道）
-    TOLERANCE_ANGLE_DEG: 18.0,
+    MAX_RANGE: 40.0,
+    // 最小距离防贴脸抖动（格）
+    MIN_RANGE: 1.0,
+    // 索敌扇区容差半角（度数，20° 对应 40° 宽连线通道）
+    TOLERANCE_ANGLE_DEG: 20.0,
     // 忽略高度差的最大允许 Y 轴距离（格）
-    MAX_Y_DIFF: 12.0,
-    // 是否仅在按住 Z 键发射时索敌（松开即解）
-    REQUIRE_Z_KEY: true,
-    // 索敌扫描 tick 周期（2 tick 约 100ms 一次，兼顾性能与灵敏度）
-    SCAN_INTERVAL_TICKS: 2
+    MAX_Y_DIFF: 14.0,
+    // 是否仅在按住射击键（Z 或攻击键）时索敌（松开即解）
+    REQUIRE_FIRE_KEY: true,
+    // 是否仅限制敌对生物（false 时允许锁定任意生物用于测试）
+    ONLY_HOSTILE: false,
+    // 索敌扫描 tick 周期（2 tick 约 100ms 一次）
+    SCAN_INTERVAL_TICKS: 2,
+    // 是否在 Actionbar 显示锁定目标提示
+    SHOW_ACTIONBAR_FEEDBACK: true
   };
 
   const COS_TOLERANCE = Math.cos(CONFIG.TOLERANCE_ANGLE_DEG * (Math.PI / 180));
 
   let scanTimer = 0;
   let wasLockedByScript = false;
+  let lastLockedTarget = null;
 
   function isClassicCamActive() {
     try {
       if (typeof global.yhClassicCameraIsActive === 'function') {
-        return global.yhClassicCameraIsActive();
+        if (global.yhClassicCameraIsActive()) return true;
       }
-      return !!global['yhClassicControlCameraScene'];
-    } catch (e) {
-      return false;
-    }
+      if (global['yhClassicControlCameraScene']) return true;
+      if (YHStgClient && YHStgClient.isEnabled && YHStgClient.isEnabled()) return true;
+    } catch (e) {}
+    return false;
   }
 
-  function isZKeyPressed(mc) {
-    if (!InputConstants || !GLFW || !mc) return false;
+  function isFiring(mc) {
+    if (!mc) return false;
     try {
+      // 1. 物理 Z 键（GLFW keycode 90）
       let window = mc.getWindow();
-      if (!window) return false;
-      let windowHandle = window.getWindow();
-      return InputConstants.isKeyDown(windowHandle, GLFW.GLFW_KEY_Z);
-    } catch (e) {
-      return false;
-    }
+      if (window && InputConstants) {
+        let windowHandle = window.getWindow();
+        if (InputConstants.isKeyDown(windowHandle, 90)) return true;
+      }
+      // 2. 原版攻击键（鼠标左键或自定义攻击按键）
+      if (mc.options && mc.options.keyAttack && mc.options.keyAttack.isDown()) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
   }
 
-  function isValidEnemy(player, entity) {
+  function isValidTarget(player, entity) {
     if (!entity || !entity.isAlive() || entity === player) return false;
     try {
       if (entity.isSpectator && entity.isSpectator()) return false;
@@ -92,20 +106,12 @@
       if (entity.isAlliedTo && entity.isAlliedTo(player)) return false;
     } catch (e) {}
 
-    // 1. 实现了 vanilla Enemy 接口的生物（僵尸、骷髅等）
+    if (!CONFIG.ONLY_HOSTILE) return true;
+
+    // 敌对生物判定
     if (EnemyClass && entity instanceof EnemyClass) return true;
-
-    // 2. YH YoukaiEntity 正在弹幕战斗
-    try {
-      if (entity.clientInDanmakuCombat) return true;
-    } catch (e) {}
-
-    // 3. 正在以玩家为攻击目标的生物
-    try {
-      if (entity.getTarget && entity.getTarget() === player) return true;
-    } catch (e) {}
-
-    // 4. 非友好生物分类（如被激怒的生物、各类怪物）
+    try { if (entity.clientInDanmakuCombat) return true; } catch (e) {}
+    try { if (entity.getTarget && entity.getTarget() === player) return true; } catch (e) {}
     try {
       let category = entity.getType().getCategory();
       if (category && !category.isFriendly()) return true;
@@ -122,26 +128,27 @@
     let py = player.getY();
     let pz = player.getZ();
 
-    // 计算水平朝向单位向量（忽略仰角/俯角）
-    let look = player.getLookAngle();
-    let hLen = Math.sqrt(look.x * look.x + look.z * look.z);
-    let dirX = hLen > 0.001 ? look.x / hLen : 0;
-    let dirZ = hLen > 0.001 ? look.z / hLen : 1;
+    // 核心：基于玩家水平 Yaw 角度做纯数学投影（绝对不依赖不存在的 Vec3 属性）
+    let yaw = player.getYRot();
+    let rad = -yaw * (Math.PI / 180.0);
+    let dirX = Math.sin(rad);
+    let dirZ = Math.cos(rad);
 
     let candidates = [];
     try {
       let entities = level.entitiesForRendering();
+      if (!entities) return null;
       let iterator = entities.iterator();
 
       while (iterator.hasNext()) {
         let entity = iterator.next();
-        if (!isValidEnemy(player, entity)) continue;
+        if (!isValidTarget(player, entity)) continue;
 
         let ex = entity.getX();
         let ey = entity.getY();
         let ez = entity.getZ();
 
-        // 1. 高度差过滤（在宽容度柱体内即可，忽略高度差手动微操）
+        // 1. 高度差过滤（宽容度柱体内即可，免除手动高低微操）
         let dy = Math.abs(ey - py);
         if (dy > CONFIG.MAX_Y_DIFF) continue;
 
@@ -152,7 +159,7 @@
         if (distSq > CONFIG.MAX_RANGE * CONFIG.MAX_RANGE || distSq < CONFIG.MIN_RANGE * CONFIG.MIN_RANGE) continue;
         let dist = Math.sqrt(distSq);
 
-        // 3. 与自机到屏幕边缘连线的水平夹角判定
+        // 3. 与自机朝向射线的水平夹角判定
         let normX = dx / dist;
         let normZ = dz / dist;
         let dot = dirX * normX + dirZ * normZ;
@@ -171,9 +178,18 @@
 
     if (candidates.length === 0) return null;
 
-    // 4. 按水平距离由近到远排序（首选最近敌人）
+    // 4. 按水平距离由近到远排序（首选连线上最近目标）
     candidates.sort((a, b) => a.dist - b.dist);
-    return candidates[0].entity;
+    return candidates[0];
+  }
+
+  function showFeedback(player, target, dist) {
+    if (!CONFIG.SHOW_ACTIONBAR_FEEDBACK || !player || !ComponentClass) return;
+    try {
+      let name = target.getName().getString();
+      let text = '§6[STG锁定] §e' + name + ' §7(' + dist.toFixed(1) + 'm)';
+      player.displayClientMessage(ComponentClass.literal(text), true);
+    } catch (e) {}
   }
 
   ClientEvents.tick(event => {
@@ -191,6 +207,7 @@
           LockOnHandler.setMouseMovementTempEnabled(false);
         } catch (e) {}
         wasLockedByScript = false;
+        lastLockedTarget = null;
       }
       return;
     }
@@ -200,20 +217,21 @@
       LockOnHandler.setMouseMovementTempEnabled(false);
     } catch (e) {}
 
-    // 3. 检查发射态（Z 键按住）
-    let firing = isZKeyPressed(mc);
-    if (!firing && CONFIG.REQUIRE_Z_KEY) {
-      // 松开 Z 键：释放锁定
+    // 3. 检查发射态（Z 键或攻击键）
+    let firing = isFiring(mc);
+    if (!firing && CONFIG.REQUIRE_FIRE_KEY) {
+      // 松开射击键：释放锁定
       if (wasLockedByScript || (LockOnHandler && LockOnHandler.isLockedOn())) {
         try {
           LockOnHandler.forceUnlock();
         } catch (e) {}
         wasLockedByScript = false;
+        lastLockedTarget = null;
       }
       return;
     }
 
-    // 4. 按住 Z 键发射中：定期索敌与维持锁定
+    // 4. 按住发射键中：定期索敌与维持锁定
     scanTimer++;
     if (scanTimer % CONFIG.SCAN_INTERVAL_TICKS !== 0) return;
 
@@ -224,18 +242,25 @@
       }
     } catch (e) {}
 
-    let bestTarget = findBestTarget(mc, mc.player);
+    let candidate = findBestTarget(mc, mc.player);
 
-    if (bestTarget) {
-      // 如果已有锁定且当前最佳目标未变，且目标仍存活有效，保持锁定
+    if (candidate) {
+      let bestTarget = candidate.entity;
+      // 如果已有锁定且当前最佳目标未变，且目标仍存活有效，保持锁定并刷新提示
       if (currentLocked === bestTarget && bestTarget.isAlive()) {
         wasLockedByScript = true;
+        showFeedback(mc.player, bestTarget, candidate.dist);
         return;
       }
       // 切换或执行锁定到连线上最近的敌人
       try {
-        LockOnHandler.tryLockOnEntity(bestTarget);
-        wasLockedByScript = true;
+        let success = LockOnHandler.tryLockOnEntity(bestTarget);
+        if (success) {
+          wasLockedByScript = true;
+          lastLockedTarget = bestTarget;
+          showFeedback(mc.player, bestTarget, candidate.dist);
+          aimConsole.info('[YH Classic LockOn] Target acquired: ' + bestTarget.getName().getString() + ' (' + candidate.dist.toFixed(1) + 'm)');
+        }
       } catch (e) {}
     } else {
       // 鼠标指向的连线内当前无敌人：释放锁定
@@ -244,12 +269,14 @@
           LockOnHandler.forceUnlock();
         } catch (e) {}
         wasLockedByScript = false;
+        lastLockedTarget = null;
       }
     }
   });
 
   ClientEvents.loggedOut(() => {
     wasLockedByScript = false;
+    lastLockedTarget = null;
     if (LockOnHandler) {
       try {
         LockOnHandler.forceUnlock();
@@ -258,5 +285,5 @@
     }
   });
 
-  aimConsole.info('[YH Classic LockOn] Script initialized (prototype v1.0)');
+  aimConsole.info('[YH Classic LockOn] Script initialized (v1.1 robust)');
 })();

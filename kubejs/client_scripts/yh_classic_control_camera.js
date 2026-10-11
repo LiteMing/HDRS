@@ -187,9 +187,17 @@
   }
 
   function isOwnedScenePlaying() {
-    return apisReady && activeScene !== null
-      && cmdCamClient.isPlaying()
-      && javaObjects.equals(cmdCamClient.getScene(), activeScene);
+    if (!apisReady || !cmdCamClient.isPlaying()) return false;
+    var currentScene = cmdCamClient.getScene();
+    if (activeScene !== null) {
+      return javaObjects.equals(currentScene, activeScene);
+    }
+    if (classicWanted && bindingEnabled && currentScene !== null) {
+      activeScene = currentScene;
+      global[SCENE_KEY] = currentScene;
+      return true;
+    }
+    return false;
   }
 
   function isCameraBusy() {
