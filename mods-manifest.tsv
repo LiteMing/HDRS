@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 126 个文件 / 443.6 MiB
+# 共 140 个文件 / 586.4 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 3565ddea132785a044ddfca670610a870c976e52d47a957d0a5f1db78563d046	1144128	mods/CreativeCore_FORGE_v2.12.39_mc1.20.1.jar
@@ -15,6 +15,7 @@ c960056a5b29d61deb070632aa1ba9ccfa791a97f02d8998deade3b798e03f0a	284476	mods/Loq
 f685f25ebe7f30babf313136512619dd9133b53c525a2a725014aedfb9741001	694814	mods/Lychee-1.20.1-Forge-5.2.1.jar.disabled
 54210f454c166f65a1bcbbfe4ea52e6f73e07844a793c7132f1af4076a0f42fc	671605	mods/Pehkui-3.8.2+1.20.1-forge.jar
 2f4a826388393b62af33cc365cc856e007caf4408a3597ef683cef7c55590780	2632549	mods/Resourcify (1.20-1.20.1-forge)-1.6.1.jar
+c6c2b67fd3453407cb15bd0a0cb857c6cf71094756aed213a386b3b82120706a	220660	mods/Rewind-forge-1.20.1-1.0.0.jar
 fc438012ff82e47e34dcac329c6a9f2d617b2b7285e349d21b4dada92c9f4639	78396	mods/Sus_InstantSwap-3.0.0-Forge1.20.1.jar
 f97579cde7dc6837b30e7287b1da0e04eb31f77edc714d6adabbfdc5649833b9	1426510	mods/[C^2M 引擎] c2me-fabric-mc1.20.1-0.2.0+alpha.11.18.jar
 783f7aa42089b6f72500801284796f7cc8eb641ecddcf76f65bf586c017efb02	1159043	mods/[FTB 区块] ftb-chunks-forge-2001.3.8.jar
@@ -23,13 +24,14 @@ e39f3794233d16455217984592744fa8eb350a5f898f1002ed721659b77fdd97	1821883	mods/[J
 747e2f3c203f8c294887fe400184ad48c02df008e1d69ad7f7d01809853a7ba2	1424881	mods/[Xaero的世界地图] xaeroworldmap-forge-1.20.1-1.45.0.jar
 8143f332ed20a61a518692b42c793e021b6bd2d0d9d61cf3938fb9cfa07eb59c	2195245	mods/[Xaero的小地图] xaerominimap-forge-1.20.1-26.4.2.jar
 63bebd0032593bfe9919c94642623c09e423ff9082ee1afd401065e9bf3226ed	245790	mods/[伤害数字显示] 1.20.1-damage_number-2.0.5-all.jar
-caf19c97c0fce9158e03e354d4ebf556e8f1745c868da5dc4f6b7498727ab29f	5046108	mods/[信雅互联] Connector-1.0.0-beta.49+1.20.1.jar
+caf19c97c0fce9158e03e354d4ebf556e8f1745c868da5dc4f6b7498727ab29f	5046108	mods/[信雅互联] Connector-1.0.0-beta.49+1.20.1.jar.disabled
 3bd09a759744e9e3b3e7315eaafa9dcd27945ef13331148e8b8169950560e5fb	5078005	mods/[光子] photon-forge-1.20.1-1.1.17.jar
 34f03eb671ea1ca579b00c98e4541404cb96d1a292014aed9cc5eb45ad8afbce	3311051	mods/[农夫乐事] FarmersDelight-1.20.1-1.3.4.jar
 d1890ad665bb7bfb541b9d11f686f714d48b263b8203e7bc60d74f9b6c12e507	713715	mods/[四向疾跑] [1.20.1]omnisprint-1.0.3.jar
 05f7b5d52f6b8f0fd7f8b4822fa07a192d1394d83a264309c9d221d6d4fd21c5	642732	mods/[帕秋莉手册] Patchouli-1.20.1-85-FORGE.jar
 bb8781bfcbc147a5ca874b5b412464d410fd704ec9432c89e62a194882ebcd7a	1304513	mods/[拾光定影] exposure-1.20.1-1.7.3-forge.jar
 06a5f4e212d03214266afe091fa05f9dd88106be5bca128faa175fb4d43787cd	1007733	mods/[时之钟] timeclock-3.5.0-forge-1.20.1.jar
+b4281c962f7a93b485d5f55f779a23b12c591ac6505a571c9578cc9f0c1372c2	2680529	mods/[晴雪UI] ApricityUI-forge-1.20.1-1.2.7.jar
 e46ced73bdf78a59573a7188cfbe7256353f21a67eef752dc39b5e5816fc61c0	468517	mods/[更好的F3] BetterF3-7.0.2-Forge-1.20.1.jar
 deb233d1e530e5e208ba6f3529a3b90ad071a06a2dc8d7ea60f14b0d67912efc	2137648	mods/[沉浸式传送门] immersive-portals-3.0.7-all.jar.disabled
 e63e903fe9de37f35d652db39c7fa38d3773ec9de9740a55fd4424b1e05a4688	612451	mods/[游戏内NBT编辑器重制版] 可选nbtedit-forge-5.2.8.jar
@@ -51,11 +53,14 @@ a1a65016bc64f4c9d5bfb7bccec178e5b848905850a7a28e77cfa453ae415b6d	4635120	mods/ar
 b8735b42302d3396f6cf09970ebab831334264a335d900c62d0f997eb5153af3	1062384	mods/backup/[时之钟] timeclock-4.6.0-forge-1.20.1.jar.disabled
 235741ff1db38c30f9f5406dfd7df729d64420ef3b726081a502a667010a0318	4515093	mods/backup/arcadiandream-1.20.1-forge-0.1.01-HCDRS_0.1.2.jar
 e761e801caaae56d11be5481b27fc6edf1007b4f7484855aca9161c04e1609a1	8925048	mods/backup/bossesunleashed-1.0.4-hotfix.jar.disabled
+c26c74f3663fa5adfe8befb41177cbdc3031c49b8af29c6955280de1b57622f6	260466	mods/backup/cmdcam-0.1.4-before-runtime-20261005-124404.jar
+c3d34a8b9819607e27121e0ba81cffd1c706d0d8293b7bd417efe1f49ada52b4	302888	mods/backup/cmdcam-0.2.0-before-cchat-runtime-20261007-230558.jar
 5c947a15e037bf40240936f830c79ba44599545fdb0fe499ab41a5c05f16d018	8752193	mods/backup/creaturechat-2.0.0-16_SP+1.20.1.jar
 12160e374259d70c0bc94460928d624fa6d4c1f069137cfd5f8e1d10c860e021	8795419	mods/backup/creaturechat-2.0.0-18_SP+1.20.1.jar
 921d2f001987ecbf9948664c064bf955284439636ca066a209b0a6fe97b30ea8	10472267	mods/backup/creaturechat-forge-2.0.0-HCDRS-0.9.9pre2+1.20.1.jar
 38747dd275dff11474ccdf6de2c5e2a59cda67a107d0b938e9b1afdbc51cce91	10633037	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4+1.20.1.jar
 38747dd275dff11474ccdf6de2c5e2a59cda67a107d0b938e9b1afdbc51cce91	10633037	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc4-perf-bc3f31b7.jar
+b4a62deac736d4ae88cda386efb9948f5b5b5a180661b0ae3468f1bc20f28c9f	10659789	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc6+1.20.1-pre-reimu-spirit-20260928.jar
 9112336529152e3e05569ac420ea8f95dac5c2c42395e0a2dba41ac332904b6f	10661901	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc6+1.20.1-session-continuation-91123365.jar
 b4a62deac736d4ae88cda386efb9948f5b5b5a180661b0ae3468f1bc20f28c9f	10659789	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc6+1.20.1.jar
 b4a9817a19ca32d253d245a42a347f31d2123908b79ec86e988e494d48ffdeae	10721572	mods/backup/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1-backup-before-ui-fix.jar
@@ -79,6 +84,7 @@ f3bd49a914d298d3bedb1072b640f461771c389095b04106058ae69cd5bb1438	32467	mods/back
 c017ddc28cd4d0de577cc734e9f38a22ad7fdd559e5d460a11ecb391905a600f	4155425	mods/backup/mbm-backup/mobbattlemusic-1.20.1-1.1.1.2-20260622-141458-all.jar
 1a96300766dc5605eb816f710f407b32101a3c966ec350cb13727e416a157894	4160097	mods/backup/mbm-backup/mobbattlemusic-1.20.1-1.1.1.2-20260622-143309-all.jar
 a8f5b9f76d05b5e4ce2e742b46a1f765a9daa0349d3e83d48f65ec6b348e7834	525882	mods/backup/mgmc-forge-0.6.1+MC1.20.1-fix.jar.disabled
+e4869a763ac1dd8227ba465c73cf010da23c30e3a7126bece7099ffaf4f401d7	10725432	mods/backup/scene-20261005-180325/creaturechat-forge-2.0.0-HCDRS-1.1.0+1.20.1.jar
 1c909bd616464325d6846e7b61302718818542e5a9f466f02a997383bc138fe1	12502645	mods/backup/voxy-0.2.6-alpha-polished.2.jar.disabled
 feb1f3a497dfcb30f3a542f42210f6979fab8184f9802cb037bdc2058876662d	6423075	mods/backup/youkaishomecoming-2.6.1+2.27stable.jar1
 7ef173b0d9fb937fd41c9f347b0332051d204f1e37827cb5edd356c36fe55b63	7323411	mods/backup/youkaishomecoming-2.6.1+2_compat_stg0.12.2.jar
@@ -91,13 +97,13 @@ cdf6c64a0591222ac8d63d4c9b9cef4b2aac62453783c6bc702408928ce71de7	8955906	mods/ba
 8ca4b27595b21577580c0b917cd1a45b022935b00d0a7d074846df9c42c432bc	9567580	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.31.0-pre-evict.jar
 be0ba9448e7abb6f41d1da2293f563aa1e0741b9deb05a53ecdd620e385a58f1	9567552	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.31.0.jar
 1e895e85cf5b1e1905ef3178ec155c8badfe22a1577b92c09143a5aa1f4ce0f2	1181413	mods/cloth-config-11.1.136-forge.jar
-c26c74f3663fa5adfe8befb41177cbdc3031c49b8af29c6955280de1b57622f6	260466	mods/cmdcam-0.1.4.jar
+9659dad6b0149bc856dffce8ecf24686031c241bbeaf0217ae357adb6f99c503	324300	mods/cmdcam-0.2.0.jar
 e645bae42e22a79c2b46e221327abb0faff60049c7471548f33d70f8682b3bee	32206	mods/command_structures_forge-4.1.0+1.20.1.jar
 11448808a42c17425cf2ea39701841008683d6ad6e2838a34eef0253251a870f	64187	mods/coroutil-forge-1.20.1-1.3.7.jar
-b4a62deac736d4ae88cda386efb9948f5b5b5a180661b0ae3468f1bc20f28c9f	10659789	mods/creaturechat-forge-2.0.0-HCDRS-1.0.0-rc6+1.20.1.jar
+0a79d40eca1d6890a0b31dd1a3fd68a9aaffa6c4002cd69256eb130c3adb8f8d	10756699	mods/creaturechat-forge-1.2.0-pre+1.20.1.jar
 1e817919a35b37cf30524aaec73f0ca5130452f23f168f844854df282eb8e51f	398066	mods/curios-forge-5.14.1+1.20.1.jar
 71ffc54d3f1fbe9497cf7b398c79a2724c60f7b06809941e9ded0888587347af	625488	mods/do_a_barrel_roll-forge-3.5.6+1.20.1.jar
-b050e9be9f29b0102063ccec220570a09015566f0e5fc55ce3a1e4db0216a6b9	613160	mods/dstage-forge-1.6.4.jar
+c4bf12944a56f8868a04ef2c5f8c876d2088adf486e0d9a0bbde95619da1e05c	613185	mods/dstage-forge-1.6.5.jar
 963601e78beec1b4a72820f8bfa671768ce9c4d00f9812a59485107b7e8c0281	467595	mods/e33chat-Forge-1.20.1-2.4.8.jar
 eed3d1325f2acc2fd4e69bb495e5ccb91d962126ac5330f0582ebc2a3daf47fb	1320675	mods/embeddium-0.3.31+mc1.20.1.jar
 3dd3f93c31122d928297220601f521e6a8a20356bafc7819bf4ddce4c2bb085d	3065833	mods/fabric-api-0.92.6+1.11.15+1.20.1.jar
@@ -120,7 +126,10 @@ dafcd5da4eada737389ea79f67fdb1b2293dd893bf6cd152e3f7cedda712666f	34935	mods/lock
 88075dc6ae197ac43c26bf43d750e10293ee08ecd570cb2960b000227ce7e2c8	4634173	mods/mobbattlemusic-HCDRS_0.3.4-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
-1a449d4dac2011dc2b8f69a6db9bd944866f44f690f082b26268d295e327ce8b	25908240	mods/openysm-forge-2.6.6.2-HCD-0.1.2.jar
+1a449d4dac2011dc2b8f69a6db9bd944866f44f690f082b26268d295e327ce8b	25908240	mods/openysm-forge-2.6.6.2-HCD-0.1.2.jar.disabled
+90bce1a45d66ab533f18ac904a4e50e116e0407e10cedcd5c947e6a6aa466187	25908701	mods/openysm-forge-2.6.6.2-HCD-0.1.3.jar.disabled
+12a3f5e143287665183d7348977af504373be48d5c36bfb5f1466285cd7d19c5	25487047	mods/openysm-forge-2.6.6.2-HCD-0.2.0.jar.disabled
+1c5833a50b0a08e947032b376d054917811c27ff3622f5514232d73ac8d04523	25511152	mods/openysm-forge-2.6.6.2-HCD-0.2.1.jar
 12f96ecb8e61e0b3d3f0ca5701f479904904501dd251aa7bb60205afdf6bc2ce	188661	mods/packetfixer-3.3.2-1.18-1.20.4-merged.jar
 bd4023e4618333f3e6020a7d6f4db3ae7e8fe41b39a43f47e6a1da4fbd80bc1b	773448	mods/particle_core-0.3.3+1.20.1+forge.jar
 139b586b87a8bad536e0a8983fc01c48e8ff46fb2e5881b52ac8b59f44b1e609	2365466	mods/probejs-6.0.1-forge.jar
@@ -129,5 +138,10 @@ a824178bdb3bf8a4b27a0615760d7059817ad92172c13227238948e40cf94180	79425	mods/view
 e5ab84de791ae6bbc28ce5d8e9de2e06f02e110d74de3fe2e96364043946151d	12603166	mods/voxy-0.2.14-alpha-HDRS-0.0.9-dd562d53.jar
 19a7291187e1074dac0ade56f95cdb84936e8563c55afdc0b86c90ea7cd80a9e	435496	mods/watut-forge-1.20.1-1.2.3.jar.disabled
 bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/yet_another_config_lib_v3-3.6.6+1.20.1-forge.jar
-a77249fd1fceb7cd650aa4dc34d00b8bc2b38fb5acd99b42485d62d62a0910ab	9568063	mods/youkaishomecoming-2.7.0+HCDRS_0.31.0.jar
+8ca4b27595b21577580c0b917cd1a45b022935b00d0a7d074846df9c42c432bc	9567580	mods/youkaishomecoming-2.7.0+HCDRS_0.31.0-pre-evict.jar.disabled
+4dfc9ea7bf879f8b0a1b7f610f252c7d70d9f2522f64fa3964f45cbdcc5806a8	9568052	mods/youkaishomecoming-2.7.0+HCDRS_0.31.1.jar.disabled
+703f23d7720629cc0a3c515dd91d157e88b2c86b0dfcd7849fee64c6b85a65c5	9568341	mods/youkaishomecoming-2.7.0+HCDRS_0.31.2.jar.disabled
+174d645457cd9c0dcb8dffe591ee458ecc9c81dc8c4dd90cefed0c6444624ce3	9586080	mods/youkaishomecoming-2.7.0+HCDRS_0.31.5.jar.disabled
+e54eb18984b01b5f3d4dbe1531b1bf8a902ac7a5712e31026bb9d6bf4ef0b736	9553550	mods/youkaishomecoming-2.7.0+HCDRS_0.32.0.jar.disabled
+cf1e9d215c941d85ec4b2762c00cc3d4d1266b1bc75523ab4631b6f555ab2246	9554472	mods/youkaishomecoming-2.7.0+HCDRS_0.32.1.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar

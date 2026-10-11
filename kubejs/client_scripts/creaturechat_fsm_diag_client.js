@@ -3,6 +3,12 @@
 // Visualizes active NPC state machines, phases, targets, and faults.
 
 (function () {
+    // AUI pages can replace shared console; retain the native KubeJS logger.
+    const diagConsole = (typeof console !== 'undefined' && console) ? console : {
+        info: function () {},
+        warn: function () {},
+        error: function () {}
+    };
     var ModularUI = null;
     var ModularUIGuiContainer = null;
     var WidgetGroup = null;
@@ -42,10 +48,10 @@
             TextBoxWidget = Java.loadClass('com.lowdragmc.lowdraglib.gui.widget.TextBoxWidget');
             ArrayList = Java.loadClass('java.util.ArrayList');
             ldlibReady = true;
-            console.info('[CChatDiag] LDLib classes successfully initialized.');
+            diagConsole.info('[CChatDiag] LDLib classes successfully initialized.');
             return true;
         } catch (e) {
-            console.error('[CChatDiag] Failed to load LDLib classes: ' + e);
+            diagConsole.error('[CChatDiag] Failed to load LDLib classes: ' + e);
             return false;
         }
     }
@@ -83,7 +89,11 @@
 
     function textBox(x, y, width, lines) {
         var content = new ArrayList();
-        for (var i = 0; i < lines.length; i++) content.add(String(lines[i]));
+        for (var i = 0; i < lines.length; i++) {
+            // 转义 % 为 %%，防止 LDLib TextBoxWidget.calculate() -> LocalizationUtils.format() 触发 String.format 报 Format error
+            var lineStr = String(lines[i]).replace(/%/g, '%%');
+            content.add(lineStr);
+        }
         var widget = new TextBoxWidget();
         widget.setClientSideWidget();
         widget.setSelfPosition(x, y);
@@ -379,7 +389,7 @@
                 scroll.addWidget(label(6, y, '§e强制状态机'));
                 y += 16;
                 y = addActionGrid(scroll, y, cardWidth, [
-                    ['cook', '触发下厨'], ['meal', '触发用餐'], ['sweep', '触发打扫'],
+                    ['cook', '触发下厨'], ['meal', '背包用餐'], ['sweep', '触发打扫'],
                     ['rest', '触发休息'], ['stroll', '恢复漫步'], ['adventure', '外出/归来']
                 ], data.uuid, 'force') + 8;
                 scroll.addWidget(label(6, y, '§c控制与清除'));
@@ -451,7 +461,7 @@
             dashboardScreen = null;
             dashboardScrollWidget = null;
             distanceLabels = [];
-            console.error('[CChatDiag] Error opening dashboard UI: ' + error);
+            diagConsole.error('[CChatDiag] Error opening dashboard UI: ' + error);
         }
     }
 
@@ -472,7 +482,7 @@
             // frozen snapshot after closing the screen.
             if (!dashboardFrozen || !dashboardScreen) dashboardPending = true;
         } catch (error) {
-            console.warn('[CChatDiag] Failed to parse diagnostic data: ' + error);
+            diagConsole.warn('[CChatDiag] Failed to parse diagnostic data: ' + error);
         }
     });
 
@@ -550,7 +560,7 @@
         try { updateDistances(mc); } catch (error) {
             // Avoid flooding the client log every tick if a mapping changes.
             distanceLabels = [];
-            console.warn('[CChatDiag] 客户端距离更新失败: ' + error);
+            diagConsole.warn('[CChatDiag] 客户端距离更新失败: ' + error);
         }
     });
 
