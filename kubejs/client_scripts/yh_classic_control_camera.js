@@ -444,6 +444,7 @@
   global.yhClassicCameraHandleScroll = handleCameraScroll;
   global.yhClassicCameraHandleMovement = handleMovementInput;
   global.yhClassicCameraHandleCommand = handleCameraCommand;
+  global.yhClassicCameraIsActive = isOwnedScenePlaying;
 
   ClientEvents.tick(event => {
     syncTicks++;
