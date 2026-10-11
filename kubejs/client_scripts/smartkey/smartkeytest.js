@@ -1,7 +1,13 @@
-let SmartKeyPrompts = Java.loadClass("com.mafuyu404.smartkeyprompts.SmartKeyPrompts");
+// AUI pages can replace shared console; retain the native KubeJS logger.
+const smartKeyClientLog = (typeof console !== 'undefined' ? console : null);
+let SmartKeyPrompts = null;
+try {
+    SmartKeyPrompts = Java.loadClass("com.mafuyu404.smartkeyprompts.SmartKeyPrompts");
+} catch (ignored) {}
 
 const CuriosApi = Java.loadClass('top.theillusivec4.curios.api.CuriosApi');
 ClientEvents.tick(event => {
+    if (!SmartKeyPrompts) return;
     let Utils = Java.loadClass("com.mafuyu404.smartkeyprompts.init.Utils");
     if(!Client.paused){
     const { player } = event;
@@ -9,7 +15,7 @@ ClientEvents.tick(event => {
         .getCuriosHandler(player)
         .resolve().orElse(null);
     if (!curiosHandler) {
-        console.log("无法获取 Curios 处理器！");
+        smartKeyClientLog.log("无法获取 Curios 处理器！");
         return;
     }
 SmartKeyPrompts.custom("lock_on", Utils.getKeyByDesc("key.lockon.lock_on"), "开启/关闭锁定");

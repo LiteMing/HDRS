@@ -2,6 +2,21 @@
 // /yhstg classiccam on|off controls this binding; no argument shows its status.
 // Left Shift + WASD pans the camera; the mouse wheel changes its height.
 (() => {
+  // Retain native KubeJS logger safely without triggering class filter
+  const cameraConsole = (typeof console !== 'undefined' && console) ? console : {
+    info: function () {},
+    warn: function () {},
+    error: function () {}
+  };
+  function cameraLog(level, message) {
+    try {
+      if (level === 'error') cameraConsole.error(message);
+      else if (level === 'warn') cameraConsole.warn(message);
+      else cameraConsole.info(message);
+    } catch (ignored) {
+      // Logging is best-effort; camera control must still complete.
+    }
+  }
   const SCENE_KEY = 'yhClassicControlCameraScene';
   const SETTINGS_PATH = 'kubejs/config/yh_classic_control_camera.json';
   const SCENE_DURATION_MS = 86400000;
@@ -53,13 +68,13 @@
   let transitionStyle = null;
   let inputConstants = null;
   let glfw = null;
+  let fadeController = null;
   let apisReady = false;
   let apiFailureLogged = false;
 
   let initialized = false;
   let classicWanted = false;
-  let modernRestorePending = false;
-  let yhHooksReady = true;
+  let modeFailureLogged = false;
   let activeScene = null;
   let bindingEnabled = true;
   let cameraHeight = BASE_HEIGHT;
@@ -69,6 +84,12 @@
   let settingsSaveFailureLogged = false;
   let startRetryTicks = 0;
   let startFailureLogged = false;
+  let syncTicks = 0;
+  let syncPolls = 0;
+  let syncEvents = 0;
+  let lastObservedMode = null;
+  let lastTickGate = 'not-ticked';
+  let stopRequestedScene = null;
 
   loadSettings();
 
@@ -108,7 +129,7 @@
       cameraOffsetX = numberSetting(saved.offset_x, 0.0, -PAN_LIMIT, PAN_LIMIT);
       cameraOffsetZ = numberSetting(saved.offset_z, 0.0, -PAN_LIMIT, PAN_LIMIT);
     } catch (error) {
-      console.warn(`[YH Classic Camera] Could not read camera settings: ${error}`);
+      cameraLog('warn', `[YH Classic Camera] Could not read camera settings: ${error}`);
     }
   }
 
@@ -127,7 +148,7 @@
       return true;
     } catch (error) {
       if (!settingsSaveFailureLogged) {
-        console.error(`[YH Classic Camera] Could not save camera settings: ${error}`);
+        cameraLog('error', `[YH Classic Camera] Could not save camera settings: ${error}`);
         settingsSaveFailureLogged = true;
       }
       return false;
@@ -153,11 +174,12 @@
       );
       inputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants');
       glfw = Java.loadClass('org.lwjgl.glfw.GLFW');
+      fadeController = Java.loadClass('team.creative.cmdcam.client.CamFadeController');
       apisReady = true;
       return true;
     } catch (error) {
       if (!apiFailureLogged) {
-        console.error(`[YH Classic Camera] CMDCam API unavailable: ${error}`);
+        cameraLog('error', `[YH Classic Camera] CMDCam API unavailable: ${error}`);
         apiFailureLogged = true;
       }
       return false;
@@ -170,6 +192,30 @@
       && javaObjects.equals(cmdCamClient.getScene(), activeScene);
   }
 
+  function isCameraBusy() {
+    return cmdCamClient.isPlaying() || cmdCamClient.hasPendingTrackingStart() || fadeController.isActive();
+  }
+
+  function readClassicMode() {
+    try {
+      var result = YHStgClient.isClassicControlEnabled();
+      modeFailureLogged = false;
+      var classic = String(result) === 'true';
+      if (lastObservedMode !== classic) {
+        cameraLog('info', '[YH Classic Camera] YH state=' + (classic ? 'classic' : 'modern')
+          + ' binding=' + bindingEnabled + ' ticks=' + syncTicks + ' events=' + syncEvents);
+        lastObservedMode = classic;
+      }
+      return classic;
+    } catch (error) {
+      if (!modeFailureLogged) {
+        cameraLog('error', `[YH Classic Camera] Cannot read YH control mode; releasing owned camera: ${error}`);
+        modeFailureLogged = true;
+      }
+      return null;
+    }
+  }
+
   function setFirstPerson() {
     const client = minecraft.getInstance();
     if (client && client.options) {
@@ -179,7 +225,20 @@
 
   function stopOwnedScene() {
     if (isOwnedScenePlaying()) {
+      if (!javaObjects.equals(stopRequestedScene, activeScene)) {
+        stopRequestedScene = activeScene;
+        cameraLog('info', '[YH Classic Camera] Requesting owned camera stop; YH=' + classicWanted
+          + ' binding=' + bindingEnabled);
+      }
       cmdCamClient.stop();
+    }
+    // A stop can take several frames. A pending start is not exposed by identity
+    // in CMDCam 0.2.0: retain the reference and stop it when it becomes playing.
+    // Never cancel an unidentified pending camera belonging to another caller.
+    if (isOwnedScenePlaying() || cmdCamClient.hasPendingTrackingStart()) return;
+    if (stopRequestedScene !== null) {
+      cameraLog('info', '[YH Classic Camera] Owned camera released');
+      stopRequestedScene = null;
     }
     activeScene = null;
     delete global[SCENE_KEY];
@@ -199,11 +258,25 @@
   }
 
   function canAdjustCamera() {
-    if (!bindingEnabled || !classicWanted || Client.paused || !loadApis()
-        || !isOwnedScenePlaying()) return false;
+    return adjustmentBlockReason() === null;
+  }
+
+  function adjustmentBlockReason() {
+    if (!bindingEnabled) return '绑定已关闭';
+    if (modeFailureLogged) return 'YH 模式读取失败，见客户端日志';
+    if (!classicWanted) return 'YH 当前为现代操作模式';
+    if (Client.paused) return '游戏已暂停';
+    if (!loadApis()) return 'CMDCam 接口不可用';
+    if (!isOwnedScenePlaying()) {
+      if (cmdCamClient.hasPendingTrackingStart()) return '镜头正在等待目标';
+      if (isCameraBusy()) return '其他镜头正在占用相机';
+      return '经典镜头尚未启动';
+    }
     var client = minecraft.getInstance();
-    return client.player !== null && client.player.isAlive()
-      && client.screen === null && client.isWindowActive();
+    if (client.player === null || !client.player.isAlive()) return '玩家不可用';
+    if (client.screen !== null) return '请关闭聊天栏或菜单后操作';
+    if (!client.isWindowActive()) return '游戏窗口未激活';
+    return null;
   }
 
   function getPanInput() {
@@ -251,7 +324,7 @@
   }
 
   function handleCameraCommand(action, source) {
-    if (action === 'on' && (!yhHooksReady || !loadApis())) {
+    if (action === 'on' && (!loadApis() || readClassicMode() === null)) {
       source.sendFailure(Text.of('无法启用经典镜头：请检查 CMDCam 和 YH 客户端接口是否可用。'));
       return 0;
     }
@@ -263,9 +336,8 @@
       startRetryTicks = 0;
       if (!bindingEnabled) {
         if (loadApis()) stopOwnedScene();
-        modernRestorePending = false;
       } else if (Client.player) {
-        applyMode(!!YHStgClient.isClassicControlEnabled(), Client.player);
+        applyMode(readClassicMode() === true, Client.player);
         initialized = true;
       }
     }
@@ -280,14 +352,27 @@
         + '；X=' + cameraOffsetX.toFixed(2) + '，Z=' + cameraOffsetZ.toFixed(2)
         + '，高度=' + cameraHeight.toFixed(2) + '。用 /yhstg classiccam on|off 切换。';
     }
+    var actualMode = readClassicMode();
+    message += ' YH=' + (actualMode === null ? '读取失败' : actualMode ? 'classic' : 'modern');
+    if (loadApis()) {
+      message += '；镜头=' + (isOwnedScenePlaying() ? '经典脚本持有'
+        : cmdCamClient.hasPendingTrackingStart() ? '等待目标'
+        : isCameraBusy() ? '其他调用方持有' : '空闲');
+    }
+    message += '；输入：' + (adjustmentBlockReason() || '可调整') + '。';
+    message += ' 同步诊断：tick=' + syncTicks + '，poll=' + syncPolls
+      + '，event=' + syncEvents + '，gate=' + lastTickGate + '。';
     if (!saved) message += ' 设置保存失败，本次运行仍然生效。';
-    source.sendSuccess(() => Text.of(message), false);
+    // KubeJS hides vanilla's Supplier overload: sendSuccess takes Component.
+    // Passing an arrow function here prints its source instead of invoking it.
+    source.sendSuccess(Text.of(message), false);
+    cameraLog('info', '[YH Classic Camera] command=' + action + ' ' + message);
     return 1;
   }
 
   function startClassicScene(player) {
     if (!bindingEnabled || !classicWanted || !player || !player.isAlive()
-        || cmdCamClient.isPlaying() || cmdCamClient.hasPendingTrackingStart() || startRetryTicks > 0) return;
+        || isCameraBusy() || startRetryTicks > 0) return;
 
     try {
       // CMDCam restores the camera type captured here when the scene stops.
@@ -314,48 +399,46 @@
       activeScene = yhClassicSceneInstance;
       global[SCENE_KEY] = yhClassicSceneInstance;
       startFailureLogged = false;
-      console.info('[YH Classic Camera] Started classic camera');
     } catch (error) {
       if (!startFailureLogged) {
-        console.error(`[YH Classic Camera] Could not start top-down camera: ${error}`);
+        cameraLog('error', `[YH Classic Camera] Could not start top-down camera: ${error}`);
         startFailureLogged = true;
       }
       startRetryTicks = 100;
       activeScene = null;
       delete global[SCENE_KEY];
+      return;
     }
+    cameraLog('info', '[YH Classic Camera] Requested classic camera');
   }
 
   function applyMode(classic, player) {
     classicWanted = !!classic;
     if (!bindingEnabled) {
       stopOwnedScene();
-      modernRestorePending = false;
       return;
     }
     if (classicWanted) {
-      modernRestorePending = false;
-      if (!cmdCamClient.isPlaying()) startClassicScene(player);
+      if (!isCameraBusy()) startClassicScene(player);
       return;
     }
 
     saveSettings();
     stopOwnedScene();
-    modernRestorePending = true;
-    if (!cmdCamClient.isPlaying()) {
-      setFirstPerson();
-      modernRestorePending = false;
-    }
+    // CMDCam restores the first-person type captured at start after its return
+    // transition. Do not override a camera that another caller starts meanwhile.
   }
 
   try {
     YHStgEvents.classicControlChanged(event => {
+      syncEvents++;
+      cameraLog('info', '[YH Classic Camera] YH event=' + String(event.classic)
+        + ' binding=' + bindingEnabled + ' ticks=' + syncTicks);
       if (!loadApis()) return;
-      applyMode(event.classic, Client.player);
+      applyMode(String(event.classic) === 'true', Client.player);
     });
   } catch (error) {
-    yhHooksReady = false;
-    console.warn('[YH Classic Camera] Waiting for Youkai Homecoming 0.28.5 client hooks');
+    cameraLog('warn', '[YH Classic Camera] Mode event unavailable; polling YH mode instead: ' + error);
   }
 
   global.yhClassicCameraHandleScroll = handleCameraScroll;
@@ -363,16 +446,31 @@
   global.yhClassicCameraHandleCommand = handleCameraCommand;
 
   ClientEvents.tick(event => {
-    if (!yhHooksReady || Client.paused || !event.player || !loadApis()) {
+    syncTicks++;
+    lastTickGate = 'api';
+    if (!loadApis()) return;
+    if (!event.player || !event.player.isAlive()) {
+      lastTickGate = 'player';
+      stopOwnedScene();
+      initialized = false;
+      classicWanted = false;
+      saveSettings();
+      return;
+    }
+    if (Client.paused) {
+      lastTickGate = 'paused';
       saveSettings();
       return;
     }
     if (startRetryTicks > 0) startRetryTicks--;
 
-    let currentClassic;
-    try {
-      currentClassic = !!YHStgClient.isClassicControlEnabled();
-    } catch (error) {
+    syncPolls++;
+    lastTickGate = 'poll';
+    var currentClassic = readClassicMode();
+    if (currentClassic === null) {
+      classicWanted = false;
+      initialized = false;
+      stopOwnedScene();
       return;
     }
 
@@ -381,14 +479,14 @@
       applyMode(currentClassic, event.player);
     }
 
-    if (!bindingEnabled) return;
-
-    if (classicWanted) {
+    if (!bindingEnabled || !classicWanted) {
+      lastTickGate = bindingEnabled ? 'modern' : 'binding-off';
+      // Includes late pending starts, missed mode events and asynchronous exit.
+      stopOwnedScene();
+    } else {
+      lastTickGate = 'classic';
       // Let other CMDCam scenes finish, then restore the gameplay camera.
-      if (!cmdCamClient.isPlaying()) startClassicScene(event.player);
-    } else if (modernRestorePending && !cmdCamClient.isPlaying()) {
-      setFirstPerson();
-      modernRestorePending = false;
+      if (!isCameraBusy()) startClassicScene(event.player);
     }
     updateCameraPan();
   });
@@ -398,10 +496,9 @@
     if (loadApis()) stopOwnedScene();
     initialized = false;
     classicWanted = false;
-    modernRestorePending = true;
     startRetryTicks = 0;
     startFailureLogged = false;
   });
 
-  console.info('[YH Classic Camera] Script loaded');
+  cameraLog('info', '[YH Classic Camera] Script loaded (2026-10-07 native-log-v5)');
 })();
