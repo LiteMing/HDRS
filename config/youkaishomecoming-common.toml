@@ -144,7 +144,7 @@
 	#Range: 1 ~ 1000000
 	beatenDurationTicks = 1500
 	#When true (default), players must enable STG combat manually (Shift+RMB spell card)
-	#and are not auto-entered by enemy danmaku. When false, restores legacy auto-entry behavior.
+	#and are not auto-entered by enemy danmaku. When false, enables automatic PvE entry. PvP always requires mutual consent.
 	manualDanmakuCombat = true
 	#Player STG spell circle starts fading below this life (2.8 default; disabled during certification)
 	#Range: 0.5 ~ 20.0
@@ -161,6 +161,12 @@
 	#Max resource sub-circle slots rendered on the player STG spell circle
 	#Range: 1 ~ 32
 	spellCircleMaxResourceSubCircles = 8
+	#Maximum distance between players while confirming a PvP danmaku duel
+	#Range: 1.0 ~ 64.0
+	pvpDuelInviteRange = 64.0
+	#Pending PvP duel confirmation lifetime in ticks; 600 ticks = 30 seconds
+	#Range: 20 ~ 72000
+	pvpDuelInviteTicks = 600
 
 [rumia]
 	#If Rumia would spawn naturally around her nest if the first one goes too far. Does not affect structure spawn
@@ -229,11 +235,6 @@
 	#Captured danmaku needed to complete one replica film
 	#Range: 1 ~ 100000
 	spellReplicaRequiredDanmaku = 500
-
-[spell_migration]
-	#Fallback to legacy Java SpellCard classes instead of data-driven migrated versions.
-	#Read at startup — restart required to apply.
-	useLegacySpellCards = false
 
 [spell_ai]
 	#Enable the editor AI spell generation button and server requests
@@ -361,31 +362,21 @@
 	#Range: 8.0 ~ 256.0
 	fixedArenaHalfSize = 64.0
 
+[spell_migration]
+	#Fallback to legacy Java SpellCard classes instead of data-driven migrated versions.
+	#Read at startup — restart required to apply.
+	useLegacySpellCards = false
+
 [model_presentation]
-	#Default duration of manual model animation/parameter requests, in ticks. Clamped to maxTicks.
-	#Range: > 1
-	defaultTicks = 100
-	#Maximum finite model presentation duration. An explicit duration of 0 lasts until explicitly cleared.
-	#Range: > 1
-	maxTicks = 72000
-	#Maximum simultaneous numeric parameter overrides per entity.
-	#Range: 1 ~ 128
-	maxParameters = 32
-	#Maximum absolute numeric model parameter value accepted by commands and scripts.
-	#Range: 1.0 ~ 1.0E9
-	maxParameterValue = 1000000.0
 	#Minimum horizontal blocks per tick for the model WALK signal; presentation only.
 	#Range: 0.0 ~ 1.0
 	walkSpeed = 0.05
 	#Default duration of the floating spell-card presentation, in ticks.
 	#Range: 1 ~ 1200
 	spellCardPresentationTicks = 40
-	#Maximum model profiles in the global game/server preset library.
-	#Range: 1 ~ 4096
-	maxProfiles = 256
-	#Maximum named presets per model profile.
-	#Range: 1 ~ 128
-	maxPresets = 64
+	#Maximum spell-side model hint duration, in ticks.
+	#Range: > 1
+	hintMaxTicks = 72000
 
 [auto_dodge]
 	#Autonomous dodge shared by preview, players and live youkai entities.
@@ -446,4 +437,38 @@
 	#Youkai threat clearance at which full wall bias is applied
 	#Range: 0.1 ~ 16.0
 	youkaiWallClearanceSafeDist = 2.5
+
+[companion_flight]
+	#Default target frame. Absolute targets require per-entity coordinates and dimension.
+	#Allowed Values: LEGACY, PLAYER_LOCAL, PLAYER_WORLD
+	targetMode = "LEGACY"
+	#Range: -128.0 ~ 128.0
+	offsetX = 0.0
+	#Range: -128.0 ~ 128.0
+	offsetY = 1.6
+	#Range: -128.0 ~ 128.0
+	offsetZ = 0.0
+	#Maximum steering velocity in blocks per tick; position locking ignores this cap.
+	#Range: 0.01 ~ 4.0
+	maxSpeed = 0.85
+	#Target position and facing sampling interval in server ticks.
+	#Range: 1 ~ 200
+	updateIntervalTicks = 1
+	#Allowed Values: STEER, STEER_AVOIDANCE, LOCK_TO_TARGET
+	movementMode = "STEER"
+	#Allowed Values: TRAVEL, PLAYER_BODY, PLAYER_VIEW, KEEP
+	facingMode = "TRAVEL"
+	#Assign stable formation slots only for the default daily follow target.
+	automaticSlots = true
+	#Range: 1.0 ~ 8.0
+	slotSpacing = 2.4
+	#Maximum flying path nodes visited by a blocked daily companion route.
+	#Range: 32 ~ 512
+	plannerSearchNodes = 96
+	#Maximum local route horizon in blocks before the route is refreshed.
+	#Range: 4 ~ 32
+	plannerHorizon = 12
+	#Minimum ticks between blocked-route searches.
+	#Range: 2 ~ 40
+	plannerReplanTicks = 10
 

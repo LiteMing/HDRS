@@ -10,5 +10,7 @@
   "fadeSeconds": 3.0,
   "backgroundAlpha": 1.0,
   "chatbarMode": "BOTH",
-  "showActions": true
+  "showActions": true,
+  "autoChatUrgeEnabled": false,
+  "autoChatIdleEnabled": false
 }

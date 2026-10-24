@@ -71,10 +71,17 @@
       "text-embedding-nomic-embed-text-v1.5"
     ]
   },
-  "群友赞助": {
+  "openrouter": {
     "type": "simple",
-    "url": "http://59.36.21.231:9092/v1/chat/completions",
-    "model": "qwen3.6-27b",
+    "format": "openai",
+    "url": "https://openrouter.ai/api/v1/chat/completions",
+    "model": "typesafe/jev-router",
+    "enabled": true
+  },
+  "sisuo-gemini-4": {
+    "type": "simple",
+    "url": "https://newapi.sisuo.de/v1/chat/completions",
+    "model": "gemini-4-argon",
     "request_mode": "rotation",
     "format": "openai",
     "enabled": true,

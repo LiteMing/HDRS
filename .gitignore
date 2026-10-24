@@ -181,3 +181,34 @@ avatar_previews/
 /dev/
 
 debug/
+
+# === CChat World Director 部署工作区与运行时产物 ===
+# Web Editor 是独立 Git 子项目；整合包只保留部署脚本和 KubeJS 运行时，
+# 不把本地 Studio、构建 bundle、用户草稿、凭据和历史备份纳入整合包 Git。
+/kubejs/cchat_web_studio/
+
+# 游戏与本地连接器之间的请求队列、ACK、运行快照和发布结果。
+# 这些文件是当前存档/主机状态，不是可移植的源码资产。
+/kubejs/exported/cchat_action_tests/
+/kubejs/exported/cchat_action_tests_snapshot.json
+/kubejs/exported/runtime_snapshot.json
+/kubejs/exported/cchat_reimu_routine_asset.json
+/kubejs/exported/*.source.json
+
+# === 本地备份、录像封面与模组解压资源 ===
+/backups/
+/apricity/rewind/
+/limitless_decoration/default_decoration/
+
+# === World Director 本机凭据、绑定与发布运行数据 ===
+/kubejs/config/cchat_story_access/
+/kubejs/config/cchat_story_profiles.json
+/kubejs/config/cchat_director_agent/bridge.json
+/config/llmcore/director-authoring-access.json
+/kubejs/exported/cchat_scenes/
+/kubejs/exported/cchat_stories/
+/kubejs/exported/cchat_reimu_engine_graphs.json
+
+# === 本机联机偏好与编辑器窗口状态 ===
+/config/lsp.json
+/config/youkaishomecoming_editor_layout.json

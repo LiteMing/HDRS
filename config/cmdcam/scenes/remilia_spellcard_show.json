@@ -1,0 +1,71 @@
+{
+  "format_version": 1,
+  "duration_ms": 2000,
+  "coordinate_space": "target_body",
+  "anchor": { "height_factor": 0.65 },
+  "interpolation": "hermite",
+  "mode": "tracking",
+  "loop": 0,
+  "smooth_start": false,
+  "distance_based_timing": false,
+  "pitch_mode": "FIX",
+  "hide_gui": true,
+  "keyframes": [
+    {
+      "time_ms": 0,
+      "position": { "x": 2.6, "y": -0.3, "z": -3.0 },
+      "look_at": { "x": 0.08, "y": 0.08, "z": 0.0 },
+      "roll": -3.0,
+      "fov": 54.0
+    },
+    {
+      "time_ms": 200,
+      "position": { "x": 2.1, "y": -0.26, "z": -2.65 },
+      "look_at": { "x": 0.1, "y": 0.14, "z": -0.02 },
+      "roll": -5.0,
+      "fov": 51.0
+    },
+    {
+      "time_ms": 500,
+      "position": { "x": 1.0, "y": -0.2, "z": -1.95 },
+      "look_at": { "x": 0.14, "y": 0.23, "z": -0.04 },
+      "roll": -8.0,
+      "fov": 44.0
+    },
+    {
+      "time_ms": 900,
+      "position": { "x": 0.72, "y": -0.16, "z": -1.88 },
+      "look_at": { "x": 0.14, "y": 0.23, "z": -0.04 },
+      "roll": -6.0,
+      "fov": 44.0
+    },
+    {
+      "time_ms": 1300,
+      "position": { "x": 0.64, "y": -0.14, "z": -1.9 },
+      "look_at": { "x": 0.12, "y": 0.22, "z": -0.04 },
+      "roll": -4.0,
+      "fov": 45.0
+    },
+    {
+      "time_ms": 1550,
+      "position": { "x": 0.62, "y": -0.12, "z": -2.12 },
+      "look_at": { "x": 0.08, "y": 0.16, "z": -0.02 },
+      "roll": -2.5,
+      "fov": 49.0
+    },
+    {
+      "time_ms": 1850,
+      "position": { "x": 0.58, "y": -0.08, "z": -2.95 },
+      "look_at": { "x": 0.03, "y": 0.07, "z": 0.0 },
+      "roll": -0.5,
+      "fov": 58.0
+    },
+    {
+      "time_ms": 2000,
+      "position": { "x": 0.56, "y": -0.06, "z": -3.2 },
+      "look_at": { "x": 0.0, "y": 0.04, "z": 0.0 },
+      "roll": 0.0,
+      "fov": 60.0
+    }
+  ]
+}

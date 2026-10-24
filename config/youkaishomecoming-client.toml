@@ -6,7 +6,7 @@ laserRenderInverted = true
 #Range: 0.0 ~ 1.0
 laserTransparency = 0.5
 #Adapt giant sphere and cylinder laser mesh detail to projectile visual size.
-adaptiveProjectileMesh = false
+adaptiveProjectileMesh = true
 #Base longitude segments for giant sphere danmaku when adaptive mesh is enabled.
 #Range: 8 ~ 32
 giantSphereBaseSegments = 16
@@ -15,7 +15,7 @@ giantSphereBaseSegments = 16
 giantSphereBaseRings = 8
 #Base side count for cylindrical laser rendering when adaptive mesh is enabled.
 #Range: 4 ~ 24
-laserCylinderBaseSegments = 4
+laserCylinderBaseSegments = 12
 #Fade factor for distant danmaku.
 #Range: 0.0 ~ 1.0
 farDanmakuFading = 0.5
@@ -50,20 +50,6 @@ feedbackCameraShakeScale = 1.0
 #Fraction of vanilla sprint speed while holding the focus key in classic controls.
 #Range: 0.0 ~ 1.0
 classicControlLowSpeedMultiplier = 0.5
-
-[exposure_compat]
-	#Opacity of the photo thumbnail overlay (0=invisible, 1=opaque)
-	#Range: 0.0 ~ 1.0
-	photoOverlayAlpha = 0.85
-	#Scale of the photo thumbnail overlay
-	#Range: 0.1 ~ 1.0
-	photoOverlayScale = 0.25
-	#Corner for photo overlay: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right
-	#Range: 0 ~ 3
-	photoOverlayCorner = 0
-	#Duration (ticks) to display the photo overlay
-	#Range: 20 ~ 600
-	photoOverlayDuration = 80
 
 [hud]
 
@@ -178,4 +164,18 @@ classicControlLowSpeedMultiplier = 0.5
 	#Default preview block target depth
 	#Range: 0.05 ~ 128.0
 	blockTargetDepth = 64.0
+
+[exposure_compat]
+	#Opacity of the photo thumbnail overlay (0=invisible, 1=opaque)
+	#Range: 0.0 ~ 1.0
+	photoOverlayAlpha = 0.85
+	#Scale of the photo thumbnail overlay
+	#Range: 0.1 ~ 1.0
+	photoOverlayScale = 0.25
+	#Corner for photo overlay: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right
+	#Range: 0 ~ 3
+	photoOverlayCorner = 0
+	#Duration (ticks) to display the photo overlay
+	#Range: 20 ~ 600
+	photoOverlayDuration = 80
 

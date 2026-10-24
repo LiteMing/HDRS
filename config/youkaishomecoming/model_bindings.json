@@ -1,0 +1,19 @@
+{
+  "entities": {
+    "youkaishomecoming:youkai": {
+      "model": "",
+      "texture": "",
+      "enabled": false
+    },
+    "youkaishomecoming:shrine_maiden": {
+      "model": "touhou/reimu2.0.5.ysm/main",
+      "texture": "default",
+      "enabled": true
+    },
+    "youkaishomecoming:kirisame_marisa": {
+      "model": "touhou/魔理沙Marisa.ysm/main",
+      "texture": "default",
+      "enabled": true
+    }
+  }
+}

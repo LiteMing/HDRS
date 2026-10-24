@@ -15,11 +15,6 @@ threatReevaluationCooldown = 1
 #If enabled, the mob-based attacking tracks will only play for threats that the player can see on screen.
 #Default: true
 onlyCountVisibleMobs = true
-#A list of mobs that should NOT be considered towards music tracks playing.
-ignoredMobs = ["arcadiandream:fairy", "arcadiandream:sunflower_fairy", "arcadiandream:ice_fairy", "touhou_little_maid:fairy", "youkaishomecoming:kochiya_sanae", "youkaishomecoming:kirisame_marisa", "youkaishomecoming:youkai", "youkaishomecoming:remilia_scarlet"]
-#Specifies if the ignored mob list should be used a whitelist instead of a blacklist.
-#Default: false
-whiteListMode = true
 #Specifies the time (in seconds) that a music track must not be playing for it to stop completely. Higher time will make it so music tracks won't restart as much if they fade back in for whatever reason.
 #Default: 15
 #Range: 1 ~ 300
@@ -32,6 +27,31 @@ calmDownTime = 5
 #Default: 15
 #Range: 0 ~ 300
 idleResumeDelay = 15
+#AUTO silence after chill EOF or combat exit (seconds); 0 disables the interval
+#Range: 0 ~ 3600
+autoSilenceSeconds = 75
+#Minimum audible AUTO combat residency (seconds)
+#Range: 0 ~ 3600
+combatMinimumSeconds = 5
+#Continuous ordinary aggro required to wake AUTO combat (seconds)
+#Range: 1 ~ 30
+confrontationSeconds = 10
+#Simultaneous attackers required to bypass the ordinary confrontation delay
+#Range: 1 ~ 100
+combatAttackerThreshold = 3
+#Minimum contextual tag score for AUTO combat tracks; 0 preserves the existing positive-match rule
+#Range: 0.0 ~ 10000.0
+combatTagThreshold = 0.0
+#Start AUTO idle music from the beginning on entry instead of advancing a silent background candidate
+idleRestartFromBeginning = true
+#Start AUTO combat music from the beginning on entry instead of advancing a silent background candidate
+combatRestartFromBeginning = false
+#Player mode: AUTO follows live tags, MANUAL allows only user selections and CUE playback
+#Allowed Values: AUTO, MANUAL
+playerMode = "AUTO"
+#Song traversal inside the eligible pool: RANDOM, SEQUENTIAL or REVERSE
+#Allowed Values: RANDOM, SEQUENTIAL, REVERSE
+playbackOrder = "RANDOM"
 
 #Non-aggressive music track
 [non_aggro]
@@ -52,10 +72,14 @@ idleResumeDelay = 15
 	#Specifies if the aggressive music track should play at all.
 	#Default: true
 	aggressiveTrackEnabled = true
-	#The time (in seconds) for the aggressive music track to fade in/out.
+	#The time (in seconds) for the aggressive music track to fade in.
 	#Default: 2.0
 	#Range: 0.05 ~ 60.0
-	aggressiveFadeTime = 1.5
+	aggressiveFadeTime = 0.5
+	#The time (in seconds) for the aggressive music track to fade out; independent of the combat entry fade.
+	#Default: 2.0
+	#Range: 0.05 ~ 60.0
+	aggressiveFadeOutTime = 10.0
 
 #Player music track
 [player]
@@ -96,16 +120,15 @@ idleResumeDelay = 15
 	#Dry/wet mix ramp when filters deactivate, in ms (0 = instant)
 	#Range: 0 ~ 2000
 	audioFilterFadeOutMillis = 0
-	#Mob Battle Music main playback gain (0..1), persisted across restarts
+	#Player volume for MBM playback and previews (0..1), independent of Music/Jukebox, persisted across restarts
 	#Range: 0.0 ~ 1.0
 	mbmUserGain = 1.0
-	#Preview player gain (0..1), persisted across restarts
-	#Range: 0.0 ~ 1.0
-	previewGain = 0.48343372344970703
-	#If true, the preview volume follows the main MBM gain
-	previewFollowsMain = true
 	#Play server CUE (synchronized) music. Disabling only silences the CUE audio on this client; the server's authoritative marker/Boss timeline is unaffected
 	acceptServerCues = true
 	#ESC player lock: while enabled, opening/closing the ESC screen or losing window focus never pauses or mutes the music - the current playback state is held (no state switch, no gap). Manual play/pause in the player still works.
 	escPauseLock = true
+	#Use server music context tags during AUTO playback. Personal manual controls remain available.
+	acceptServerMusicContexts = true
+	#Use nearby entities' music NBT and dimension/loaded-structure tags during AUTO scoring. Does not acquire playback ownership.
+	acceptWorldMusicTags = true
 

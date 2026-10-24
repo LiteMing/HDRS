@@ -1,0 +1,10 @@
+
+[world_music_tags]
+	#Sample nearby entity music NBT and loaded structures for AUTO tag scoring.
+	enabled = true
+	#Sampling radius. Only already loaded entities and structure starts are inspected.
+	#Range: 4 ~ 128
+	radius = 64
+	#Maximum nearest living entities contributing per player per sample.
+	#Range: 1 ~ 128
+	entityLimit = 64

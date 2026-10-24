@@ -33,15 +33,6 @@
     "MEMORY_SUMMARY": {
       "route": "deepseek/deepseek-v4-flash"
     },
-    "ACTION_DECISION": {
-      "route": "LMstudio/gemma-4-e4b-it \u003e deepseek/deepseek-v4-flash",
-      "temperature": 0.0,
-      "maxOutputTokens": 16,
-      "timeoutSeconds": 2
-    },
-    "reimu_chat": {
-      "route": "deepseek/deepseek-v4-flash"
-    },
     "DEBUG_TEST": {
       "route": "deepseek/deepseek-v4-flash",
       "temperature": 0.7,
@@ -50,8 +41,22 @@
       "inputBudgetTokens": 3000,
       "outputReserveTokens": 3000
     },
+    "ACTION_DECISION": {
+      "route": "openrouter/typesafe%2Fjev-router",
+      "temperature": 0.0,
+      "maxOutputTokens": 128,
+      "timeoutSeconds": 15
+    },
+    "WORLD_DIRECTOR_AGENT": {
+      "route": "deepseek/deepseek-v4-flash*3",
+      "maxOutputTokens": 64000,
+      "inputBudgetTokens": 100000
+    },
+    "reimu_chat": {
+      "route": "sisuo-gemini-4/gemini-4-argon"
+    },
     "CHAT": {
-      "route": "deepseek/deepseek-v4-flash"
+      "route": "deepseek/deepseek-v4-flash \u003e sisuo-gemini-4/gemini-4-argon"
     }
   }
 }
