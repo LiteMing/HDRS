@@ -2,12 +2,16 @@
 // /yhstg classiccam on|off controls this binding; no argument shows its status.
 // Left Shift + WASD pans the camera; the mouse wheel changes its height.
 (() => {
-  // Retain native KubeJS logger safely without triggering class filter
-  const cameraConsole = (typeof console !== 'undefined' && console) ? console : {
+  let cameraConsole = (typeof console !== 'undefined' && console) ? console : {
     info: function () {},
     warn: function () {},
     error: function () {}
   };
+  try {
+    cameraConsole = Java.loadClass('dev.latvian.mods.kubejs.script.ScriptType').CLIENT.console;
+  } catch (ignored) {
+    // A restricted class filter must not prevent camera control.
+  }
   function cameraLog(level, message) {
     try {
       if (level === 'error') cameraConsole.error(message);
@@ -192,12 +196,18 @@
     if (activeScene !== null) {
       return javaObjects.equals(currentScene, activeScene);
     }
-    if (classicWanted && bindingEnabled && currentScene !== null) {
-      activeScene = currentScene;
-      global[SCENE_KEY] = currentScene;
-      return true;
-    }
     return false;
+  }
+
+  // Read-only integration gate; an exiting or foreign camera is not gameplay.
+  function isClassicCameraActive() {
+    if (!apisReady || !bindingEnabled || !classicWanted || modeFailureLogged
+        || stopRequestedScene !== null) return false;
+    try {
+      return String(YHStgClient.isClassicControlEnabled()) === 'true' && isOwnedScenePlaying();
+    } catch (ignored) {
+      return false;
+    }
   }
 
   function isCameraBusy() {
@@ -452,7 +462,7 @@
   global.yhClassicCameraHandleScroll = handleCameraScroll;
   global.yhClassicCameraHandleMovement = handleMovementInput;
   global.yhClassicCameraHandleCommand = handleCameraCommand;
-  global.yhClassicCameraIsActive = isOwnedScenePlaying;
+  global.yhClassicCameraIsActive = isClassicCameraActive;
 
   ClientEvents.tick(event => {
     syncTicks++;
@@ -509,5 +519,5 @@
     startFailureLogged = false;
   });
 
-  cameraLog('info', '[YH Classic Camera] Script loaded (2026-10-07 native-log-v5)');
+  cameraLog('info', '[YH Classic Camera] Script loaded (2026-10-12 lockon-gate-v6)');
 })();
