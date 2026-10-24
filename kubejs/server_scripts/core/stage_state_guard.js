@@ -5,15 +5,18 @@
  //  - 定期（每 5 秒）校验关卡维度内玩家的飞行状态，缺失则补
  // =============================================================================
 
- const StageStateGuardDims = ['dynamicstage:stg_stage'];
+ const StageStateGuardDims = ['dynamicstage:stg_stage', 'stg_stage'];
  const StageStateGuardInterval = 100;
 
  function stageStateGuardIsStage(value) {
+   if (!value) return false;
    const s = `${value}`;
-   return StageStateGuardDims.indexOf(s) >= 0;
+   return s.indexOf('stg_stage') >= 0;
  }
 
  function stageStateGuardApply(player, enabled) {
+   let wasActive = false;
+   try { wasActive = player.persistentData.getBoolean('stg_active'); } catch (ignored) {}
    try { player.persistentData.putBoolean('stg_active', enabled); } catch (ignored) {}
    try {
      if (enabled) {
@@ -33,8 +36,13 @@
      } catch (e) {
        console.log(`[StageGuard] set flight error: ${e}`);
      }
+     Utils.server.runCommandSilent(`yhstg combat ${player.username} true`);
+   } else {
+     // 仅当玩家确实处于关卡活跃状态离开时才关闭 combat，避免常态下错误剥夺玩家 combat 状态
+     if (wasActive || player.tags.contains('instage')) {
+       Utils.server.runCommandSilent(`yhstg combat ${player.username} false`);
+     }
    }
-   Utils.server.runCommandSilent(`yhstg combat ${player.username} ${enabled}`);
  }
 
  // 登录补状态（覆盖中途退出重进）
@@ -45,9 +53,13 @@
      stageStateGuardApply(player, true);
      player.tell('§e已恢复关卡状态：飞行与弹幕战斗已启用。');
    } else {
-     stageStateGuardApply(player, false);
+     let wasActive = false;
+     try { wasActive = player.persistentData.getBoolean('stg_active'); } catch (ignored) {}
+     if (wasActive || player.tags.contains('instage')) {
+       stageStateGuardApply(player, false);
+     }
    }
-  });
+ });
 
  PlayerEvents.respawned(event => {
    const player = event.player;

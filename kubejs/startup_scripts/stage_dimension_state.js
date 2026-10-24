@@ -5,14 +5,15 @@
  // PlayerChangedDimensionEvent（startup_scripts，改脚本需重启游戏）。
  // =============================================================================
 
- const StageDimensionStateStageDims = ['dynamicstage:stg_stage'];
+ const StageDimensionStateStageDims = ['dynamicstage:stg_stage', 'stg_stage'];
  const StageDimensionStateFlightSavedKey = 'stg_stage_flight_saved';
  const StageDimensionStatePreviousMayflyKey = 'stg_stage_previous_mayfly';
  const StageDimensionStatePreviousFlyingKey = 'stg_stage_previous_flying';
 
  function stageDimStateIsStage(value) {
+   if (!value) return false;
    const s = `${value}`;
-   return StageDimensionStateStageDims.indexOf(s) >= 0;
+   return s.indexOf('stg_stage') >= 0;
  }
 
  function stageDimStateSetFlight(player, enabled) {

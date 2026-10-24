@@ -1,0 +1,3 @@
+interface:
+  display_name: "关卡与 NBT 编辑"
+  short_description: "编辑 Dynamic Stage 关卡、结构 NBT 与 Loquat 脚本编排"
