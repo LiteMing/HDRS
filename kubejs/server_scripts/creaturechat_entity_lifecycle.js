@@ -111,8 +111,15 @@
     }
 
     function entityType(server, id, data, entity) {
-        // A loaded entity is authoritative.  The persisted binding is the
-        // fallback for a mod-transition case where no entity remains.
+        // Persisted technical binding in creaturechat/npc/instances takes precedence
+        // to prevent misconfigured/corrupted in-game entity types (e.g. wrong mob revival)
+        // from permanently overwriting the true persona entity definition.
+        try {
+            if (InstanceServiceClass && typeof InstanceServiceClass.resolveInstanceEntityType === 'function') {
+                var resolved = InstanceServiceClass.resolveInstanceEntityType(server, id, data);
+                if (resolved && text(resolved).trim()) return text(resolved);
+            }
+        } catch (ignored) {}
         try {
             if (entity && typeof entity.getType === 'function') {
                 var registries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries');
@@ -120,12 +127,6 @@
                 if (key) return text(key);
             }
         } catch (ignored0) {}
-        try {
-            if (InstanceServiceClass && typeof InstanceServiceClass.resolveInstanceEntityType === 'function') {
-                var resolved = InstanceServiceClass.resolveInstanceEntityType(server, id, data);
-                if (resolved && text(resolved).trim()) return text(resolved);
-            }
-        } catch (ignored) {}
         try {
             if (entity && entity.type) return text(entity.type);
         } catch (ignored2) {}
@@ -431,6 +432,115 @@
             }
             recordMissing(server, manager, id, data, previous);
         }
+    }
+
+    // ---- command kill protection (/kill @e immunity) ------------------------
+    function isCommandKill(source) {
+        if (!source) return false;
+        try {
+            var dmgType = '';
+            if (typeof source.getType === 'function') dmgType = text(source.getType());
+            else if (source.type) dmgType = text(source.type);
+            else if (typeof source.getMsgId === 'function') dmgType = text(source.getMsgId());
+            if (dmgType === 'generic_kill' || dmgType === 'outOfWorld') return true;
+
+            var bypasses = false;
+            if (typeof source.isBypassingInvulnerability === 'function') {
+                bypasses = !!source.isBypassingInvulnerability();
+            }
+            if (bypasses) {
+                var attacker = null;
+                if (typeof source.getEntity === 'function') attacker = source.getEntity();
+                else if (source.entity) attacker = source.entity;
+                if (!attacker && typeof source.getDirectEntity === 'function') attacker = source.getDirectEntity();
+                if (!attacker && source.actual) attacker = source.actual;
+                if (!attacker) return true;
+            }
+        } catch (ignored) {}
+        return false;
+    }
+
+    function isImmuneTarget(entity, server) {
+        if (!entity || !isLivingCandidate(entity)) return false;
+        var id = entityId(entity);
+        var typeStr = '';
+        try {
+            if (typeof entity.getType === 'function') {
+                var registries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries');
+                var key = registries.ENTITY_TYPE.getKey(entity.getType());
+                if (key) typeStr = text(key);
+            }
+        } catch (e1) {}
+        if (!typeStr && entity.type) typeStr = text(entity.type);
+
+        // 1. 博丽灵梦 / 雾雨魔理沙等东方核心伙伴
+        if (typeStr === 'youkaishomecoming:shrine_maiden' || typeStr === 'youkaishomecoming:kirisame_marisa') {
+            return true;
+        }
+
+        // 2. CreatureChat uniqueInstances 白名单配置保护
+        try {
+            if (server) {
+                var ConfigHandlerClass = Java.loadClass('com.owlmaddie.commands.ConfigurationHandler');
+                if (ConfigHandlerClass) {
+                    var handler = new ConfigHandlerClass(server);
+                    var config = handler.loadConfig();
+                    if (config && typeof config.isUniqueInstanceType === 'function' && config.isUniqueInstanceType(typeStr)) {
+                        var list = config.getUniqueEntityIds(typeStr);
+                        if (list && !list.isEmpty()) {
+                            if (list.contains(id)) return true;
+                        } else {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (e2) {}
+
+        // 3. 拥有活跃 Persona 或技术绑定的 CChat NPC
+        if (id) {
+            var manager = null;
+            try { manager = ChatDataManagerClass ? ChatDataManagerClass.getServerInstance() : null; } catch (eMan) {}
+            var data = manager && manager.entityChatDataMap ? mapValue(manager.entityChatDataMap, id) : null;
+            if (data && activePersona(data)) return true;
+        }
+
+        return false;
+    }
+
+    function isLivingCandidate(entity) {
+        if (!entity) return false;
+        try {
+            if (typeof entity.isAlive === 'function' && !entity.isAlive()) return false;
+            if (typeof entity.isRemoved === 'function' && entity.isRemoved()) return false;
+        } catch (ignored) {}
+        return true;
+    }
+
+    if (typeof EntityEvents !== 'undefined' && typeof EntityEvents.hurt === 'function') {
+        EntityEvents.hurt(function (event) {
+            try {
+                var victim = event.entity;
+                if (!victim) return;
+                var source = event.source;
+                if (!source) return;
+                if (!isCommandKill(source)) return;
+
+                var srv = victim.server || (victim.level && victim.level.server) || state.server;
+                if (isImmuneTarget(victim, srv)) {
+                    event.cancel();
+                    try {
+                        if (typeof victim.setHealth === 'function' && typeof victim.getMaxHealth === 'function') {
+                            victim.setHealth(victim.getMaxHealth());
+                        }
+                    } catch (eHeal) {}
+                    var id = entityId(victim);
+                    info('Protected unique/persona entity ' + id + ' (' + (victim.type || '') + ') from command kill (/kill)');
+                }
+            } catch (err) {
+                warn('Error in command kill protection: ' + err);
+            }
+        });
     }
 
     if (typeof ServerEvents !== 'undefined') {

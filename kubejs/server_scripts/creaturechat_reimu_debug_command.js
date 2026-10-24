@@ -10,7 +10,7 @@
  * Supported Actions:
  *   - status:    Print full state report (feed CD, routine phase, task, tags, registered locations)
  *   - cook:      Force trigger kitchen cooking state machine
- *   - meal:      Force trigger dining state machine
+ *   - meal:      Eat existing backpack food without starting cooking
  *   - sweep:     Force trigger sweeping chore state machine
  *   - rest:      Force trigger night rest state machine
  *   - stroll:    End routine navigation and release MOVE to native YH AI
@@ -29,7 +29,9 @@
         'rest',
         'stroll',
         'stop',
-        'reset'
+        'reset',
+        'pray',
+        'ema_prayer'
     ];
 
     const KNOWN_ACTIONS = {
@@ -42,7 +44,9 @@
         'rest': true,
         'stroll': true,
         'stop': true,
-        'reset': true
+        'reset': true,
+        'pray': true,
+        'ema_prayer': true
     };
 
     function tellConsole(source, message) {
@@ -54,7 +58,7 @@
     // packet timing, and never retain a target UUID between players/commands.
     function executeDebug(ctx, arg1, arg2) {
         var source = ctx.getSource();
-        var report = { lines: [], uuid: '', view: 'status' };
+        var report = { lines: [], uuid: '', view: 'status', action: 'status' };
         var result = 0;
         try {
             result = runDebug(source, arg1, arg2, report);
@@ -64,7 +68,9 @@
         }
         var player = source.getPlayer ? source.getPlayer() : null;
         if (player) {
-            if (global.cchatDiag && typeof global.cchatDiag.sendPanel === 'function') {
+            // 核心修复: 仅当是 status/motion 诊断时才打开 ldlib 面板；如果是动作调试 (cook/meal/sweep/rest 等) 绝不弹面板挡屏，直接在聊天栏播报并播放动作！
+            var isDiagnosticOnly = (report.action === 'status' || report.action === 'motion');
+            if (isDiagnosticOnly && global.cchatDiag && typeof global.cchatDiag.sendPanel === 'function') {
                 global.cchatDiag.sendPanel(player, null,
                     report.view === 'motion' ? '灵梦移动诊断' : '灵梦状态与调试',
                     report.lines, report.uuid, report.view);
@@ -97,21 +103,23 @@
         return list;
     }
 
-    var StringArgumentType = null;
-    try {
-        StringArgumentType = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType');
-    } catch (e) {}
+    var globalCommandArgs = null;
 
     function readStringArg(ctx, name) {
         try {
-            if (StringArgumentType) {
-                return StringArgumentType.getString(ctx, name);
+            if (typeof Arguments !== 'undefined' && Arguments.STRING && typeof Arguments.STRING.getResult === 'function') {
+                return String(Arguments.STRING.getResult(ctx, name));
             }
         } catch (e1) {}
         try {
-            var StrClass = Java.loadClass('java.lang.String');
-            return String(ctx.getArgument(name, StrClass));
+            if (globalCommandArgs && globalCommandArgs.STRING && typeof globalCommandArgs.STRING.getResult === 'function') {
+                return String(globalCommandArgs.STRING.getResult(ctx, name));
+            }
         } catch (e2) {}
+        try {
+            var val = ctx.getArgument(name, Java.loadClass('java.lang.String'));
+            if (val != null) return String(val);
+        } catch (e3) {}
         return null;
     }
 
@@ -304,6 +312,7 @@
         }
 
         report.uuid = targetUuid || '';
+        report.action = action;
         report.view = action === 'motion' ? 'motion' : 'status';
         var reimu = findTargetReimu(source, targetUuid);
         if (!reimu) {
@@ -333,11 +342,11 @@
                     if (global.reimuMode) {
                         var isAdv = global.reimuMode.isAdventureMode(reimu);
                         if (isAdv) {
-                            global.reimuMode.stopAdventure(reimu, server);
-                            tell(source, '§a[ReimuDebug] 已让博丽灵梦退出外出冒险，返回神社常态！');
+                            var stopped = global.reimuMode.stopAdventure(reimu, server);
+                            tell(source, stopped ? '§a[ReimuDebug] 已让博丽灵梦退出外出冒险，返回神社常态！' : '§c[ReimuDebug] 返程尚未完成，请检查真实神社坐标与传送回执；引擎将继续重试。');
                         } else {
-                            global.reimuMode.startAdventure(reimu, player);
-                            tell(source, '§a[ReimuDebug] 已为玩家强制拉起博丽灵梦外出同行冒险（御空飞行跟随）！');
+                            var started = global.reimuMode.startAdventure(reimu, player);
+                            tell(source, started && started.success ? '§a[ReimuDebug] 已为玩家强制拉起博丽灵梦外出同行冒险（御空飞行跟随）！' : '§c[ReimuDebug] 同行启动失败：' + (started && started.reason || 'unknown'));
                         }
                     } else {
                         tell(source, '§c[ReimuDebug] reimuMode 尚未就绪！');
@@ -350,7 +359,7 @@
                 try {
                     if (global.reimuFeed && global.reimuFeed.triggerCooking) {
                         var res = global.reimuFeed.triggerCooking(reimu, server);
-                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + (res.message || (res.success ? '指令执行成功' : '指令执行失败')));
                     } else {
                         tell(source, '§c[ReimuDebug] reimuFeed.triggerCooking 尚未就绪！');
                     }
@@ -363,7 +372,7 @@
                 try {
                     if (global.reimuFeed && global.reimuFeed.triggerMeal) {
                         var res = global.reimuFeed.triggerMeal(reimu, server);
-                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + (res.message || (res.success ? '指令执行成功' : '指令执行失败')));
                     } else {
                         tell(source, '§c[ReimuDebug] reimuFeed.triggerMeal 尚未就绪！');
                     }
@@ -376,7 +385,7 @@
                 try {
                     if (global.reimuRoutine && global.reimuRoutine.triggerSweep) {
                         var res = global.reimuRoutine.triggerSweep(reimu, server);
-                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + (res.message || (res.success ? '指令执行成功' : '指令执行失败')));
                     } else {
                         tell(source, '§c[ReimuDebug] reimuRoutine.triggerSweep 尚未就绪！');
                     }
@@ -389,7 +398,7 @@
                 try {
                     if (global.reimuRoutine && global.reimuRoutine.triggerRest) {
                         var res = global.reimuRoutine.triggerRest(reimu, server);
-                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + (res.message || (res.success ? '指令执行成功' : '指令执行失败')));
                     } else {
                         tell(source, '§c[ReimuDebug] reimuRoutine.triggerRest 尚未就绪！');
                     }
@@ -402,12 +411,52 @@
                 try {
                     if (global.reimuRoutine && global.reimuRoutine.triggerStroll) {
                         var res = global.reimuRoutine.triggerStroll(reimu, server);
-                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + res.message);
+                        tell(source, (res.success ? '§a' : '§c') + '[ReimuDebug] ' + (res.message || (res.success ? '指令执行成功' : '指令执行失败')));
                     } else {
                         tell(source, '§c[ReimuDebug] reimuRoutine.triggerStroll 尚未就绪！');
                     }
                 } catch (eStroll) {
                     tell(source, '§c[ReimuDebug] stroll 触发异常: ' + eStroll);
+                }
+                break;
+
+            case 'pray':
+            case 'ema_prayer':
+                try {
+                    // 1. 寻找绘马架 (竹悬挂告示牌 POI)
+                    var targetLoc = null;
+                    if (global.cchatLocation && global.cchatLocation.getLocation) {
+                        targetLoc = global.cchatLocation.getLocation(reimu.uuid.toString(), '博丽神社/绘马挂架');
+                    }
+                    if (!targetLoc && global.cchatLocation && global.cchatLocation.solveDining) {
+                        var found = global.cchatLocation.solveDining(reimu.level, { x: reimu.x, y: reimu.y, z: reimu.z }, 24);
+                        if (found) targetLoc = found.standPos;
+                    }
+
+                    // 2. 实体位态控制: 停止当前移动并站定
+                    if (reimu.navigation) reimu.navigation.stop();
+                    if (reimu.tags) reimu.tags.add('cchat_waiting');
+
+                    // 3. 播放 YSM 动画 Preset: shake_the_ceremonial_wand
+                    if (typeof global !== 'undefined') {
+                        if (global.cchatYsm && global.cchatYsm.applyPreset) {
+                            global.cchatYsm.applyPreset(reimu, 'youkaishomecoming:shake_the_ceremonial_wand');
+                        }
+                    }
+
+                    // 4. 定点叙事台词触发
+                    if (global.cchatNarrative && global.cchatNarrative.triggerPoint) {
+                        global.cchatNarrative.triggerPoint('POINT_EMA_PRAYER', reimu, null, {
+                            fallbackKey: 'EMA_PRAYER_QUOTES',
+                            summary: '在绘马挂架前轻轻摇动御币祈愿'
+                        });
+                    } else if (global.reimuSay) {
+                        global.reimuSay(reimu, '愿幻想乡今日也平静安宁……（轻轻摇动御币）');
+                    }
+
+                    tell(source, '§a[ReimuDebug] ⚡ 成功触发【绘马祈愿 / 摇动御币】实机演练！');
+                } catch (ePray) {
+                    tell(source, '§c[ReimuDebug] pray 触发异常: ' + ePray);
                 }
                 break;
 
@@ -462,8 +511,30 @@
                         + ' §7(高分餐阈值: ' + (spirit.highScoreThreshold || 100) + ')');
                 }
                 tell(source, '§e烹饪/进餐任务: §a' + (feedStatus.task ? JSON.stringify(feedStatus.task) : '空闲 (无任务)'));
+                tell(source, '§e进食宿主绑定: §f' + (feedStatus.engine_bound ? '已绑定' : '未绑定') + ' §7| 运行: ' + (feedStatus.run_id || '无'));
+                if (global.cchatReimuEngine && global.cchatReimuEngine.status) {
+                    var engineStatus = global.cchatReimuEngine.status();
+                    tell(source, '§e调度器: §f' + (engineStatus.loaded ? '已加载' : '未加载')
+                        + ' §7| Generation ' + (engineStatus.generation == null ? '无' : engineStatus.generation)
+                        + ' | ' + (engineStatus.paused ? '自动调度暂停' : '自动调度开启'));
+                    ['source_meal', 'source_cooking'].forEach(function (key) {
+                        var status = global.cchatReimuEngine.status(key, reimu), run = status.run;
+                        if (!run) return;
+                        tell(source, '§e最近进餐 FSM: §f' + run.id + ' §7| ' + run.stage_key + ' | ' + run.status + ' | ' + (run.reason || '运行中'));
+                        if (run.last_failure && run.last_failure.reason !== 'fallback')
+                            tell(source, '§c最近失败节点: §f' + run.last_failure.stage + ' §7| ' + run.last_failure.reason);
+                    });
+                }
                 tell(source, '§e日常行为阶段: §d' + (routineStatus.phase || 'idle') + ' §7(打扫完成日: ' + (routineStatus.choreDoneDay || '无') + ', 就寝完成日: ' + (routineStatus.restDoneDay || '无') + ')');
                 tell(source, '§e日常 MOVE 请求（脚本记录）: §f' + (routineStatus.movementLocked ? '禁用 MOVE' : '未申请'));
+                if (global.cchatDirectorRuntime && global.cchatDirectorRuntime.actorState) {
+                    var director = global.cchatDirectorRuntime, actorState = director.actorState(id);
+                    tell(source, '§e引擎身体占用: §f' + (actorState.body_owner || actorState.body_owner_record || '无') + ' §7| ' + (actorState.conflict || '可用'));
+                    director.monitorRuns().filter(function (run) { return actorState.active_run_ids.indexOf(run.id) >= 0; }).forEach(function (run) {
+                        tell(source, '§e活跃 FSM: §f' + run.id + ' §7| ' + run.asset_id + ' | ' + run.stage_key + ' | ' + run.status);
+                    });
+                    if (actorState.story_owner) tell(source, '§e剧情任务模式: §f' + actorState.story_owner);
+                }
                 tell(source, '§e活跃标签 (Tags): §7[' + tagsStr + ']');
                 if (feedStatus.kitchen) {
                     tell(source, '§e厨房位置: §2' + feedStatus.kitchen.x + ', ' + feedStatus.kitchen.y + ', ' + feedStatus.kitchen.z + ' §7(锅: ' + Math.floor(feedStatus.kitchen.potPos.x) + ',' + Math.floor(feedStatus.kitchen.potPos.y) + ',' + Math.floor(feedStatus.kitchen.potPos.z) + ')');
@@ -507,6 +578,7 @@
     ServerEvents.commandRegistry(function (event) {
         var commands = event.getCommands();
         var args = event.getArguments();
+        globalCommandArgs = args;
 
         // /cchat debug reimu ...
         var reimuNode = commands.literal('reimu')
@@ -514,7 +586,7 @@
                 return executeDebug(ctx, null, null);
             });
         buildBranch(commands, args, event, reimuNode);
-        
+
         event.register(
             commands.literal('reimumotion')
                 .executes(function (ctx) { return executeDebug(ctx, 'motion', null); })

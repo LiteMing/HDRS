@@ -1,17 +1,199 @@
+// priority: 40
 // SPDX-FileCopyrightText: 2026 LiteMing
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Reimu 3D Companion Flight & Adventure Navigation System
+ * Reimu atomic world operations for published action graphs
  *
  * - Shrine mode: Walks on ground, manages shrines, cooking, meals, tea, sleeping.
  * - Adventure mode: Explicitly opted in via interaction panel button ('一同外出冒险').
- *   Activates full 3D aerial flight: combines FlyingMoveControl, FlyingPathNavigation,
- *   and 3D physical steering to float and fly gracefully alongside the player.
+ *   Explicitly activates YH's companion Goal; YH owns flight movement and avoidance.
  * - Cross-dimension companion follow: seamlessly teleports along with the player
  *   into/out of stage dimensions (dynamicstage:stg_stage) or other dimensions.
  */
 (function () {
+    // Every policy branch is in the published graph. This adapter only samples
+    // the world, applies one operation, or updates a graph-owned state field.
+    function dispatchAdventure(event, entity, player, server) {
+        if (!isReimu(entity)) return { success: false, reason: 'not_reimu', spirit: 0 };
+        var engine = global.cchatEngineEvents;
+        if (!engine || typeof engine.dispatch !== 'function') return { success: false, reason: 'adventure_graph_unavailable', spirit: getSpirit(entity) };
+        return engine.dispatch('reimu_adventure_' + event, { entity: entity, player: player, server: server || getServer() });
+    }
+    function enterAdventure(entity, state, player) { return dispatchAdventure('start', entity, player, getServer()); }
+    function handleSpiritExhaustion(entity, server) { return dispatchAdventure('exhausted', entity, null, server).success; }
+    function operationContext(context) {
+        if (!context.entity || typeof context.entity === 'function') {
+            context.entity = getEntityByUuid(getServer(), context.bindings.actor_uuid);
+            context.server = getServer();
+        }
+        context.state = ensureState(context.entity);
+        context.server = context.server || getServer();
+        context.nowTick = currentServerTick(context.server);
+        return context;
+    }
+    function applyOperation(operation, context, p) {
+        var c = operationContext(context), e = c.entity, s = c.state, player = c.player;
+        if (!e || !isReimu(e)) return { status: 'fallback', reason: 'not_reimu' };
+        var ok = true, reason = operation;
+        if (operation === 'sample') {
+            c.mode = readStoredMode(e); c.spirit = getSpirit(e); c.interval = spiritDrainInterval(e);
+            c.drainChanged = s.spiritDrainInterval !== c.interval || s.nextSpiritDrainTick < 0;
+            c.drainDue = c.nowTick >= s.nextSpiritDrainTick;
+            c.missingTicks = s.noPlayerSince < 0 ? 0 : c.nowTick - s.noPlayerSince;
+            c.returnDue = s.nextReturnAttempt < 0 || c.nowTick >= s.nextReturnAttempt;
+            c.finitePosition = hasFinitePosition(e);
+        } else if (operation === 'test') {
+            var parts = p.field.split('.'), value = c;
+            for (var i = 0; i < parts.length; i++) value = value == null ? undefined : value[parts[i]];
+            var expected = p.text !== undefined ? p.text : p.number;
+            if (p.operator === 'eq') ok = value === expected;
+            else if (p.operator === 'gt') ok = value > expected;
+            else if (p.operator === 'gte') ok = value >= expected;
+            else if (p.operator === 'lt') ok = value < expected;
+            else if (p.operator === 'truthy') ok = !!value;
+            else throw new Error('Unsupported adventure comparison');
+        } else if (operation === 'set') {
+            if (!Object.prototype.hasOwnProperty.call(s, p.field)) throw new Error('Unknown adventure state field ' + p.field);
+            s[p.field] = typeof s[p.field] === 'boolean' ? !!p.number : p.text !== undefined ? p.text : p.number;
+        } else if (operation === 'increment') {
+            if (!Object.prototype.hasOwnProperty.call(s, p.field)) throw new Error('Unknown adventure counter ' + p.field);
+            s[p.field] = (Number(s[p.field]) || 0) + p.number;
+        } else if (operation === 'eligibility') {
+            c.result = adventureEligibility(e); ok = c.result.success; reason = c.result.reason;
+        } else if (operation === 'activate') {
+            // Recheck at the mutation boundary; no synthetic start acknowledgement.
+            c.result = adventureEligibility(e); if (!c.result.success) return { status: 'fallback', reason: c.result.reason };
+            startCompanionFlight(e, player, s);
+            clearShrineActivities(e); enableFlight(e); setAdventureMovementLock(e, true);
+            s.active = true; s.companionId = player ? entityId(player) : '';
+            s.noPlayerSince = -1; s.nextReturnAttempt = -1; s.returnRequested = '';
+            s.locomotion = 'FLIGHT'; s.walkCandidateTicks = 0; s.flightCandidateTicks = 0; s.walkLatchTicks = 0; s.stuckTicks = 0;
+            s.spiritDrainInterval = spiritDrainInterval(e); s.nextSpiritDrainTick = c.nowTick + s.spiritDrainInterval;
+            s.exhaustionHandled = false;
+            writeStoredMode(e, ADVENTURE_MODE, player);
+            try { e.tags.remove('cchat_reimu_spirit_hungry'); } catch (ignored) {}
+            registerReimuEntity(e); suppressFollowPlayerGoal(e, s);
+            ok = readStoredMode(e) === ADVENTURE_MODE;
+            c.result = { success: ok, reason: ok ? 'started' : 'mode_write_failed', spirit: getSpirit(e) };
+            if (!ok) leaveAdventure(e, s, c.server);
+        } else if (operation === 'schedule_drain') {
+            s.spiritDrainInterval = c.interval; s.nextSpiritDrainTick = c.nowTick + c.interval;
+        } else if (operation === 'consume_spirit') {
+            var api = spiritApi();
+            var consumed = api && api.consumeSpirit ? api.consumeSpirit(e, p.number,
+                dimensionId(e.level) === HIGH_PRESSURE_DIMENSION ? 'adventure_stage' : 'adventure') : null;
+            ok = !!(consumed && consumed.success); c.spirit = getSpirit(e);
+            reason = ok ? 'spirit_consumed' : 'spirit_consume_failed';
+        } else if (operation === 'find_player') {
+            c.player = nearestActivePlayer(c.server, e, s).player; ok = !!c.player;
+        } else if (operation === 'bind_player') {
+            s.companionId = entityId(player); s.noPlayerSince = -1;
+            writeStoredMode(e, ADVENTURE_MODE, player);
+            if (s.locomotion === 'FLIGHT') startCompanionFlight(e, player, s);
+        } else if (operation === 'find_remote_player') {
+            var id = s.companionId;
+            c.player = id ? findOnlinePlayer(c.server, id) : null;
+            ok = !!(c.player && (!c.player.isAlive || c.player.isAlive()) && dimensionId(c.player.level) !== dimensionId(e.level));
+        } else if (operation === 'teleport_companion') {
+            ok = teleportCompanion(player, e);
+            if (ok) {
+                c.entity = findReimu(c.server, entityId(e)) || e;
+                registerReimuEntity(c.entity);
+                if (c.rebindDimension) c.rebindDimension(dimensionId(c.entity.level));
+            }
+            reason = ok ? 'dimension_followed' : 'dimension_transfer_failed';
+        } else if (operation === 'mark_missing') {
+            releaseCompanionFlight(e, s);
+            if (s.noPlayerSince < 0) s.noPlayerSince = c.nowTick;
+            c.missingTicks = c.nowTick - s.noPlayerSince;
+        } else if (operation === 'request_return') {
+            releaseCompanionFlight(e, s);
+            s.returnRequested = p.text;
+        } else if (operation === 'schedule_return') {
+            s.nextReturnAttempt = c.nowTick + p.number;
+        } else if (operation === 'resolve_home') {
+            c.home = readHome(e);
+            ok = !!(c.home && /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(c.home.dimension) && [c.home.x, c.home.y, c.home.z].every(Number.isFinite));
+            reason = ok ? 'home_resolved' : 'home_unavailable';
+        } else if (operation === 'teleport_home') {
+            ok = !!c.home && teleportHome(e, c.home, c.server);
+            if (ok) { c.entity = findReimu(c.server, entityId(e)) || e; registerReimuEntity(c.entity); }
+            reason = ok ? 'home_arrived' : 'home_transfer_failed';
+        } else if (operation === 'finish_return') {
+            var oldCompanion = s.companionId || s.followBeneficiaryId || s.followDelegatorId || '';
+            c.wasExhausted = s.returnRequested === 'exhausted';
+            if (c.wasExhausted) closeCreatureChatTerms(c.server, entityId(e), s, ['UNPROTECT']);
+            clearShrineActivities(e); leaveAdventure(e, s, c.server);
+            if (s.returnRequested === 'missing') broadcastMessage(c.server, entityId(e), '附近已经没人了，我先回神社。要找我的话就来神社吧。', '返程', oldCompanion);
+            s.returnRequested = '';
+            c.result = { success: true, reason: 'returned' };
+        } else if (operation === 'exhaustion_message') {
+            if (!s.exhaustionHandled) broadcastMessage(c.server, entityId(e), '不行了……肚子彻底饿扁了，一点力气都没有了，我先回神社吃饭去了！', '灵力耗尽', s.companionId || s.followBeneficiaryId || s.followDelegatorId || '', true);
+            s.exhaustionHandled = true;
+            try { if (e.setTarget) e.setTarget(null); } catch (ignored) {}
+        } else if (operation === 'recover_hunger') {
+            c.afterComplete = c.afterComplete || [];
+            c.afterComplete.push(function () { triggerHungerRecovery(e, c.server); });
+        } else if (operation === 'cleanup') {
+            leaveAdventure(e, s, c.server);
+        } else if (operation === 'sample_locomotion') {
+            c.combat = hasCombatTarget(e); c.distSq = playerDistanceSq(player, e);
+            c.playerWalking = isPlayerWalkingGrounded(player);
+            c.entityGrounded = hasSolidGroundBelow(e, 3.8); c.playerGrounded = c.playerWalking || hasSolidGroundBelow(player, 2.5);
+            c.dy = Math.abs(safeCoord(e, 'y') - safeCoord(player, 'y'));
+            c.grounded = c.entityGrounded && (c.playerGrounded || c.dy <= 2.5);
+            c.shouldWalk = c.grounded && c.playerWalking && c.distSq <= 16 * 16;
+            c.combatNeedsFlight = !hasSolidGroundBelow(e, 2.5) || !c.playerWalking || s.locomotion === 'FLIGHT';
+            c.playerFlying = !!(player.abilities && player.abilities.flying) || !!(player.isFallFlying && player.isFallFlying());
+            c.cliff = !hasSolidGroundBelow(e, 4);
+            c.softFlight = c.distSq > 17 * 17 || !c.grounded || !c.playerWalking;
+            c.flightReason = c.distSq > 17 * 17 ? 'SOFT_OUT_OF_RANGE' : (!c.grounded ? 'LOST_GROUND' : 'PLAYER_AIRBORNE');
+            var ex = safeCoord(e, 'x'), ez = safeCoord(e, 'z'), dx = safeCoord(player, 'x') - ex, dz = safeCoord(player, 'z') - ez;
+            c.dist2D = Math.sqrt(dx * dx + dz * dz);
+            c.stuckSample = s.walkLatchTicks <= 0 && c.dist2D > 3.5 && (ex - s.lastStuckX) * (ex - s.lastStuckX) + (ez - s.lastStuckZ) * (ez - s.lastStuckZ) < 0.05 * 0.05;
+            s.lastStuckX = ex; s.lastStuckZ = ez;
+        } else if (operation === 'remember_flight_reason') {
+            s.flightCandidateReason = c.flightReason;
+        } else if (operation === 'flight') {
+            transitionToFlight(e, player, s, p.text || c.flightReason, { ticks: s.flightCandidateTicks, dist: Math.sqrt(c.distSq).toFixed(1) });
+        } else if (operation === 'walk') {
+            transitionToWalk(e, player, s, 'STABLE_GROUND_DETECTED', { walkTicks: s.walkCandidateTicks, dist: Math.sqrt(c.distSq).toFixed(1) });
+        } else if (operation === 'enable_flight') { enableFlight(e);
+        } else if (operation === 'enable_walk') { enableWalk(e);
+        } else if (operation === 'steer_walk') { tickGroundCompanion(e, player, s, c.nowTick);
+        } else if (operation === 'steer_flight') { tickFlightCompanion(e, player, s, c.nowTick);
+        } else if (operation === 'catchup') {
+            try {
+                var x = safeCoord(player, 'x') + 1.8, y = safeCoord(player, 'y') + 1.8, z = safeCoord(player, 'z') + 1.8;
+                if (e.teleportTo) e.teleportTo(x, y, z); else e.setPos(x, y, z);
+                ok = teleportArrived(e, e.level, dimensionId(e.level), x, y, z);
+                if (!ok) reason = 'catchup_failed';
+            } catch (error) { ok = false; reason = 'catchup_failed'; }
+        } else if (operation === 'failure') {
+            c.result = c.result && c.result.success === false ? c.result : { success: false, reason: c.failureReason || 'adventure_operation_failed', spirit: getSpirit(e) };
+            ok = false; reason = c.result.reason;
+        } else if (operation === 'result') {
+            c.result = { success: p.number === 1, reason: p.text || reason, spirit: getSpirit(e) };
+            ok = c.result.success; reason = c.result.reason;
+        } else throw new Error('Unknown adventure operation ' + operation);
+        if (!ok && operation !== 'test') c.failureReason = reason;
+        return { status: ok ? 'success' : 'fallback', reason: reason };
+    }
+    global.cchatReimuAdventureEngine = {
+        execute: function (operation, context, params) {
+            try { return applyOperation(operation, context, params); }
+            catch (error) {
+                if (operation === 'activate' && context.entity && context.state) {
+                    try { leaveAdventure(context.entity, context.state, context.server || getServer()); } catch (cleanupError) {}
+                }
+                context.failureReason = String(error.message || error);
+                context.result = { success: false, reason: context.failureReason };
+                return { status: 'fallback', reason: context.failureReason.slice(0, 256) };
+            }
+        },
+        dispatch: dispatchAdventure
+    };
     var REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
     var HOME_TAG = 'cchat_structure_home';
     var MODE_KEY = 'cchat_reimu_outer_mode';
@@ -23,6 +205,10 @@
     var NO_PLAYER_GRACE_TICKS = 400;
     var RETURN_RETRY_TICKS = 200;
     var TELEPORT_CATCHUP_DISTANCE_SQ = 56.0 * 56.0;
+    var MIN_ADVENTURE_SPIRIT = 15;
+    var NORMAL_SPIRIT_DRAIN_TICKS = 400;
+    var STAGE_SPIRIT_DRAIN_TICKS = 200;
+    var HIGH_PRESSURE_DIMENSION = 'dynamicstage:stg_stage';
 
     var stateByReimu = {};
     var currentServer = null;
@@ -41,6 +227,8 @@
     if (!ComponentClass && typeof Component !== 'undefined') ComponentClass = Component;
     var UUID = Java.loadClass('java.util.UUID');
     var Vec3Class = Java.loadClass('net.minecraft.world.phys.Vec3');
+    var CompanionApi = null;
+    try { CompanionApi = Java.loadClass('dev.xkmc.youkaishomecoming.compat.kubejs.YHCompanionApi'); } catch (ignored) {}
     var GoalFlagClass = null;
     try { GoalFlagClass = Java.loadClass('net.minecraft.world.entity.ai.goal.Goal$Flag'); } catch (ignored) {}
     var BlockPosClass = null;
@@ -64,20 +252,15 @@
         } catch (ignored) {}
     }
 
+
     /**
-     * 压制跟随飞行 Goal (YoukaiFlyCompanionGoal)
-     * 【关键规则】：仅在进入走路状态机 (WALK) 时候压制，飞行状态下绝不压制！
+     * 压制 CreatureChat 的地面寻路跟随 Goal (com.owlmaddie.goals.FollowPlayerGoal)
+     * 当灵梦进入 3D 空中伴飞 (FLIGHT) 姿态时，CChat 的地面寻路 Goal 会抢占 MOVE/LOOK 控制标志并调用地面导航，
+     * 从而干扰 3D 伴飞平滑飞行的力向量与位置。此处将其临时移除并保存。
      */
-    function suppressCompanionFlightGoal(entity, state) {
+    function suppressFollowPlayerGoal(entity, state) {
         if (!entity || !entity.goalSelector) return;
         if (!state) state = ensureState(entity);
-        try {
-            if (entity.tags) {
-                if (typeof entity.tags.remove === 'function') entity.tags.remove('cchat_flight_companion');
-                else if (typeof entity.tags.delete === 'function') entity.tags.delete('cchat_flight_companion');
-            }
-        } catch (eTag) {}
-
         try {
             var selector = entity.goalSelector;
             var goals = null;
@@ -95,13 +278,13 @@
                 if (!g) continue;
                 var gName = '';
                 try {
-                    gName = g.getClass ? String(g.getClass().getSimpleName() || '') : (g.name || '');
+                    gName = g.getClass ? String(g.getClass().getName() || '') : (g.name || '');
                 } catch (eClass) {}
-                if (gName.indexOf('YoukaiFlyCompanionGoal') !== -1 || gName.indexOf('FlyCompanion') !== -1) {
+                if (gName.indexOf('FollowPlayerGoal') !== -1) {
                     if (typeof wrapped.stop === 'function') wrapped.stop();
                     else if (typeof wrapped.m_8041_ === 'function') wrapped.m_8041_();
                     toRemove.push(g);
-                    state._suppressedFlyGoal = g;
+                    state._suppressedFollowPlayerGoal = g;
                 }
             }
             for (var r = 0; r < toRemove.length; r++) {
@@ -116,30 +299,20 @@
     }
 
     /**
-     * 恢复跟随飞行 Goal (YoukaiFlyCompanionGoal)
-     * 在离开走路状态机切回飞行 (FLIGHT)、或完全退出伴飞模式时调用，使跟随飞行完整生效
+     * 恢复 CreatureChat 的地面寻路跟随 Goal (FollowPlayerGoal)
+     * 当灵梦切换为地面步行跟随 (WALK) 或完全退出冒险飞行模式时恢复。
      */
-    function restoreCompanionFlightGoal(entity, state) {
-        if (!entity) return;
+    function restoreFollowPlayerGoal(entity, state) {
+        if (!entity || !entity.goalSelector) return;
         if (!state) state = ensureState(entity);
-        try {
-            if (entity.tags) {
-                var hasCompTag = typeof entity.tags.contains === 'function' ? entity.tags.contains('cchat_flight_companion') : entity.tags.has('cchat_flight_companion');
-                if (!hasCompTag && typeof entity.tags.add === 'function') {
-                    entity.tags.add('cchat_flight_companion');
-                }
-            }
-        } catch (eTag) {}
-
-        if (!entity.goalSelector) return;
+        var savedGoal = state._suppressedFollowPlayerGoal;
+        if (!savedGoal) return;
         try {
             var selector = entity.goalSelector;
-            var savedGoal = state._suppressedFlyGoal;
             var goals = null;
             if (typeof selector.getAvailableGoals === 'function') goals = selector.getAvailableGoals();
             else if (typeof selector.m_148105_ === 'function') goals = selector.m_148105_();
-
-            var alreadyHasFlyGoal = false;
+            var alreadyHasGoal = false;
             if (goals) {
                 var iter = goals.iterator ? goals.iterator() : (goals[Symbol.iterator] ? goals[Symbol.iterator]() : null);
                 if (iter) {
@@ -151,33 +324,23 @@
                         if (!g) continue;
                         var gName = '';
                         try {
-                            gName = g.getClass ? String(g.getClass().getSimpleName() || '') : (g.name || '');
+                            gName = g.getClass ? String(g.getClass().getName() || '') : (g.name || '');
                         } catch (eClass) {}
-                        if (gName.indexOf('YoukaiFlyCompanionGoal') !== -1 || gName.indexOf('FlyCompanion') !== -1) {
-                            alreadyHasFlyGoal = true;
+                        if (gName.indexOf('FollowPlayerGoal') !== -1) {
+                            alreadyHasGoal = true;
                             break;
                         }
                     }
                 }
             }
-
-            if (!alreadyHasFlyGoal) {
-                var targetGoalToAdd = savedGoal;
-                if (!targetGoalToAdd) {
-                    try {
-                        var FlyGoalCls = Java.loadClass('dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal');
-                        if (FlyGoalCls) targetGoalToAdd = new FlyGoalCls(entity);
-                    } catch (eCls) {}
-                }
-                if (targetGoalToAdd) {
-                    if (typeof selector.addGoal === 'function') {
-                        selector.addGoal(5, targetGoalToAdd);
-                    } else if (typeof selector.m_25352_ === 'function') {
-                        selector.m_25352_(5, targetGoalToAdd);
-                    }
+            if (!alreadyHasGoal) {
+                if (typeof selector.addGoal === 'function') {
+                    selector.addGoal(3, savedGoal);
+                } else if (typeof selector.m_25352_ === 'function') {
+                    selector.m_25352_(3, savedGoal);
                 }
             }
-            state._suppressedFlyGoal = null;
+            state._suppressedFollowPlayerGoal = null;
         } catch (ignoredRestore) {}
     }
 
@@ -290,7 +453,7 @@
         try {
             if (typeof entity.teleportTo === 'function') {
                 entity.teleportTo(targetDimLoc, destX, destY, destZ, pYaw, pPitch);
-                return true;
+                if (teleportArrived(entity, targetLevel, String(targetDimLoc), destX, destY, destZ)) return true;
             }
         } catch (eTeleport) {
             warn('entity.teleportTo cross-dimension failed: ' + eTeleport);
@@ -303,7 +466,7 @@
             var src = entity.createCommandSourceStack ? entity.createCommandSourceStack() : null;
             if (src && targetLevel) {
                 TeleportCommand.performTeleport(src, entity, targetLevel, destX, destY, destZ, Collections.emptySet(), pYaw, pPitch, null);
-                return true;
+                return teleportArrived(entity, targetLevel, String(targetDimLoc), destX, destY, destZ);
             }
         } catch (ePerform) {
             warn('TeleportCommand.performTeleport failed: ' + ePerform);
@@ -312,13 +475,22 @@
         return false;
     }
 
+    function teleportArrived(entity, level, dimension, x, y, z) {
+        var current = entity;
+        try { if (level && level.getEntity) current = level.getEntity(UUID.fromString(entityId(entity))) || entity; } catch (ignored) {}
+        return !!current && dimensionId(current.level) === dimension && hasFinitePosition(current)
+            && Math.abs(safeCoord(current, 'x') - x) < 0.5
+            && Math.abs(safeCoord(current, 'y') - y) < 0.5
+            && Math.abs(safeCoord(current, 'z') - z) < 0.5;
+    }
+
     function readHome(entity) {
         try {
             var root = entity.persistentData;
             if (!root || !root.contains(HOME_TAG)) return null;
             var tag = root.getCompound(HOME_TAG);
             var name = String(tag.getString('name'));
-            if (!name) return null;
+            if (!name || !tag.contains('dimension') || !tag.contains('x') || !tag.contains('y') || !tag.contains('z')) return null;
             return {
                 name: name,
                 dimension: String(tag.getString('dimension')),
@@ -353,23 +525,19 @@
         try {
             if (companionPlayer && typeof companionPlayer.getUuid === 'function') {
                 var pUuid = companionPlayer.getUuid();
-                entity.persistentData.putUUID('cchat_companion_player', pUuid);
                 var eUuid = typeof entity.getUuid === 'function' ? entity.getUuid() : entity.uuid;
                 if (companionPlayer.persistentData && eUuid) {
                     companionPlayer.persistentData.putUUID('cchat_reimu_companion', eUuid);
                 }
             } else if (mode !== ADVENTURE_MODE) {
-                entity.persistentData.remove('cchat_companion_player');
             }
         } catch (ignoredUuid) {}
         try {
             if (!entity.tags) return;
             if (mode === ADVENTURE_MODE) {
                 entity.tags.add(ADVENTURE_TAG);
-                entity.tags.add('cchat_flight_companion');
             } else {
                 entity.tags.remove(ADVENTURE_TAG);
-                entity.tags.remove('cchat_flight_companion');
             }
         } catch (ignored2) {}
     }
@@ -381,6 +549,7 @@
             state = {
                 active: false,
                 companionId: '',
+                flightPlayerId: '',
                 noPlayerSince: -1,
                 nextReturnAttempt: -1,
                 followKnown: false,
@@ -393,7 +562,13 @@
                 walkLatchTicks: 0,
                 stuckTicks: 0,
                 lastStuckX: 0,
-                lastStuckZ: 0
+                lastStuckZ: 0,
+                nextSpiritDrainTick: -1,
+                spiritDrainInterval: 0,
+                exhaustionHandled: false,
+                returnRequested: '',
+                inCombatTicks: 0,
+                flightCandidateReason: ''
             };
             stateByReimu[id] = state;
         }
@@ -444,6 +619,28 @@
         } catch (ignored3) {}
     }
 
+    function companionFlightOwner(entity) {
+        return 'cchat:reimu-adventure:' + entityId(entity);
+    }
+
+    function startCompanionFlight(entity, player, state) {
+        if (!CompanionApi || Number(CompanionApi.getApiVersion()) < 2) throw new Error('YH_COMPANION_API_REQUIRES_JAR_UPDATE');
+        var playerId = player ? entityId(player) : '';
+        if (!playerId) throw new Error('COMPANION_PLAYER_UNAVAILABLE');
+        if (state.flightPlayerId === playerId && CompanionApi.isActive(entity)) return;
+        // Omitted settings use YH's server configuration, including automatic slots.
+        if (!CompanionApi.activate(entity, companionFlightOwner(entity), UUID.fromString(playerId), '{}'))
+            throw new Error('YH_COMPANION_CONFIG_ALREADY_OWNED');
+        state.flightPlayerId = playerId;
+        log('YH companion Goal activated for Reimu ' + entityId(entity));
+    }
+
+    function releaseCompanionFlight(entity, state) {
+        if (CompanionApi && CompanionApi.deactivate(entity, companionFlightOwner(entity)))
+            log('YH companion Goal released for Reimu ' + entityId(entity));
+        state.flightPlayerId = '';
+    }
+
     function enableFlight(entity) {
         try {
             if (typeof entity.setFlying === 'function') {
@@ -456,6 +653,7 @@
     }
 
     function enableWalk(entity) {
+        releaseCompanionFlight(entity, ensureState(entity));
         try {
             if (typeof entity.setWalking === 'function') {
                 entity.setWalking();
@@ -467,6 +665,7 @@
     }
 
     function disableFlight(entity) {
+        releaseCompanionFlight(entity, ensureState(entity));
         setAdventureMovementLock(entity, false);
         try {
             if (typeof entity.setWalking === 'function') {
@@ -478,23 +677,46 @@
         } catch (ignored) {}
     }
 
-    function enterAdventure(entity, state, companionPlayer) {
-        clearShrineActivities(entity);
-        enableFlight(entity);
-        setAdventureMovementLock(entity, true);
-        state.active = true;
-        state.companionId = companionPlayer ? entityId(companionPlayer) : '';
-        state.noPlayerSince = -1;
-        state.nextReturnAttempt = -1;
-        state.locomotion = 'FLIGHT';
-        state.walkCandidateTicks = 0;
-        state.flightCandidateTicks = 0;
-        state.walkLatchTicks = 0;
-        state.stuckTicks = 0;
-        writeStoredMode(entity, ADVENTURE_MODE, companionPlayer);
-        registerReimuEntity(entity);
-        log('Reimu ' + entityId(entity) + ' entered ADVENTURE mode (3D flight activated, companion=' + state.companionId + ')');
+    function spiritApi() {
+        if (typeof global === 'undefined') return null;
+        if (global.reimuFeedQuest && typeof global.reimuFeedQuest.getSpirit === 'function') {
+            return global.reimuFeedQuest;
+        }
+        if (global.reimuSpirit && typeof global.reimuSpirit.getValue === 'function') {
+            return {
+                getSpirit: global.reimuSpirit.getValue,
+                consumeSpirit: global.reimuSpirit.consume
+            };
+        }
+        return null;
     }
+
+    function getSpirit(entity) {
+        var api = spiritApi();
+        if (!api || typeof api.getSpirit !== 'function') return -1;
+        try { return Math.max(0, Number(api.getSpirit(entity)) || 0); } catch (ignored) { return -1; }
+    }
+
+    function currentServerTick(server) {
+        if (!server) return 0;
+        try { return Number(server.getTickCount ? server.getTickCount() : server.tickCount) || 0; } catch (ignored) { return 0; }
+    }
+
+    function spiritDrainInterval(entity) {
+        return dimensionId(entity && entity.level) === HIGH_PRESSURE_DIMENSION
+            ? STAGE_SPIRIT_DRAIN_TICKS : NORMAL_SPIRIT_DRAIN_TICKS;
+    }
+
+    function adventureEligibility(entity) {
+        var spirit = getSpirit(entity);
+        if (spirit < 0) return { success: false, reason: 'spirit_api_unavailable', spirit: 0 };
+        if (spirit < MIN_ADVENTURE_SPIRIT) {
+            return { success: false, reason: 'insufficient_spirit', spirit: spirit, required: MIN_ADVENTURE_SPIRIT };
+        }
+        return { success: true, reason: 'eligible', spirit: spirit, required: MIN_ADVENTURE_SPIRIT };
+    }
+
+
 
     function playerList(server) {
         try { return server.getPlayerList().getPlayers(); } catch (ignored) {}
@@ -552,11 +774,6 @@
         } catch (ignored) {
             return 0.0;
         }
-    }
-
-    function finiteOrZero(value) {
-        var number = parseFloat(value);
-        return isFinite(number) && !isNaN(number) ? number : 0.0;
     }
 
     function playerDistanceSq(player, entity) {
@@ -795,21 +1012,6 @@
         }
     }
 
-    function detectObstacleAhead(entity, dirX, dirZ, checkDist) {
-        if (!entity || !entity.level) return false;
-        var ex = safeCoord(entity, "x");
-        var ey = safeCoord(entity, "y");
-        var ez = safeCoord(entity, "z");
-        if (ex === null || ey === null || ez === null) return false;
-        var len = Math.sqrt(dirX * dirX + dirZ * dirZ);
-        if (len < 0.001) return false;
-        var dist = checkDist || 1.6;
-        var fx = ex + (dirX / len) * dist;
-        var fz = ez + (dirZ / len) * dist;
-        return isSolidGroundBlock(entity.level, fx, ey + 0.6, fz)
-            || isSolidGroundBlock(entity.level, fx, ey + 1.4, fz);
-    }
-
     function lookAtPlayer(entity, player) {
         try {
             var toPlayerDx = safeCoord(player, 'x') - safeCoord(entity, 'x');
@@ -825,149 +1027,12 @@
         } catch (ignored2) {}
     }
 
-    /**
-     * True 3D Companion Flight Follow Engine
-     * Positions Reimu hovering ~1.7 blocks above player at rear-flank (yaw + 135 deg).
-     * Applies FlyingMoveControl + 3D momentum propulsion smoothly.
-     */
+    /** YH alone owns flight navigation, velocity, avoidance and automatic slots. */
     function tickFlightCompanion(entity, player, state, currentTick) {
-        if (hasCombatTarget(entity)) {
-            enableFlight(entity);
-            return;
-        }
-        enableFlight(entity);
-        try {
-            if (typeof player.getUuid === 'function') {
-                if (!entity.persistentData.contains('cchat_companion_player')) {
-                    entity.persistentData.putUUID('cchat_companion_player', player.getUuid());
-                }
-                if (!player.persistentData.contains('cchat_reimu_companion')) {
-                    player.persistentData.putUUID('cchat_reimu_companion', entity.getUuid());
-                }
-            }
-            if (entity.tags) {
-                var hasCompTag = typeof entity.tags.contains === 'function' ? entity.tags.contains('cchat_flight_companion') : entity.tags.has('cchat_flight_companion');
-                if (!hasCompTag && typeof entity.tags.add === 'function') {
-                    entity.tags.add('cchat_flight_companion');
-                }
-            }
-        } catch (eTag) {}
-
-        var distSq = playerDistanceSq(player, entity);
-
-        // 1. Teleport catch-up for extreme distances (e.g. elytra or warp)
-        var px = safeCoord(player, 'x');
-        var py = safeCoord(player, 'y');
-        var pz = safeCoord(player, 'z');
-        var curX = safeCoord(entity, 'x');
-        var curY = safeCoord(entity, 'y');
-        var curZ = safeCoord(entity, 'z');
-
-        if (px === null || py === null || pz === null || curX === null || curY === null || curZ === null) return;
-
-        if (distSq > TELEPORT_CATCHUP_DISTANCE_SQ) {
-            var catchX = px + 1.8;
-            var catchY = py + 1.8;
-            var catchZ = pz + 1.8;
-            try {
-                if (typeof entity.teleportTo === 'function') entity.teleportTo(catchX, catchY, catchZ);
-                else entity.setPos(catchX, catchY, catchZ);
-                enableFlight(entity);
-            } catch (ignored2) {}
-            return;
-        }
-
-        // 2. Calculate 3D target point hovering at player's rear-flank
-        var pYaw = safeYaw(player);
-        var offsetAngleRad = (pYaw + 135.0) * Math.PI / 180.0;
-        var orbitDist = 2.4;
-        var targetX = px + Math.sin(offsetAngleRad) * orbitDist;
-        var targetY = py + 1.7;
-        var targetZ = pz - Math.cos(offsetAngleRad) * orbitDist;
-
-        var dx = targetX - curX;
-        var dy = targetY - curY;
-        var dz = targetZ - curZ;
-        var dist3D = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-        // 3. 仅精准压制水面与地面闲逛 Goal（节流压制，绝不锁死整个 MOVE flag）
+        if (hasCombatTarget(entity)) return;
+        startCompanionFlight(entity, player, state);
         suppressGroundStrollGoals(entity, currentTick);
-
-        // 持续喂给 FlyingMoveControl 与 Navigation
-        var speedModifier = dist3D > 10.0 ? 1.5 : (dist3D > 5.0 ? 1.25 : 1.0);
-        try {
-            var ctrl = entity.getMoveControl ? entity.getMoveControl() : entity.moveControl;
-            if (ctrl && typeof ctrl.setWantedPosition === 'function') {
-                ctrl.setWantedPosition(targetX, targetY, targetZ, speedModifier);
-            }
-        } catch (eCtrl) {}
-
-        try {
-            if (dist3D > 0.75 && entity.navigation) {
-                entity.navigation.moveTo(targetX, targetY, targetZ, speedModifier);
-            }
-        } catch (eNav) {}
-
-        // Keep direct velocity as a limited assist so navigation can still steer around obstacles.
-        var curMotion = entity.getDeltaMovement ? entity.getDeltaMovement() : { x: 0, y: 0, z: 0 };
-        var curVx = safeVectorComponent(curMotion, 'x');
-        var curVy = safeVectorComponent(curMotion, 'y');
-        var curVz = safeVectorComponent(curMotion, 'z');
-
-        var nextVx, nextVy, nextVz;
-        if (dist3D > 1.2) {
-            // 距离较远时：赋予强劲推力，最高 0.85 追赶速度（比玩家跑跳更快），且以想要的速度为主导
-            var targetSpeed = Math.min(0.85, Math.max(0.32, dist3D * 0.18));
-            var desiredVx = (dx / dist3D) * targetSpeed;
-            var desiredVy = (dy / dist3D) * targetSpeed;
-            var desiredVz = (dz / dist3D) * targetSpeed;
-
-            // 前方方块软避障：探测树冠或低矮屋檐，增加垂直爬升推力越过障碍
-            if (detectObstacleAhead(entity, desiredVx, desiredVz, 1.8)) {
-                desiredVy = Math.max(desiredVy + 0.35, 0.40);
-            }
-
-            // 70% 期望速度 + 30% 惯性保留，防止原地打滑
-            nextVx = curVx * 0.30 + desiredVx * 0.70;
-            nextVy = curVy * 0.30 + desiredVy * 0.70;
-            nextVz = curVz * 0.30 + desiredVz * 0.70;
-
-            var nextSpeed = Math.sqrt(nextVx * nextVx + nextVy * nextVy + nextVz * nextVz);
-            if (nextSpeed > targetSpeed) {
-                nextVx *= targetSpeed / nextSpeed;
-                nextVy *= targetSpeed / nextSpeed;
-                nextVz *= targetSpeed / nextSpeed;
-            }
-
-            // 飞行朝向玩家移动方向或自己飞行方向
-            var moveYaw = -Math.atan2(nextVx, nextVz) * (180.0 / Math.PI);
-            if (isFinite(moveYaw) && !isNaN(moveYaw)) {
-                entity.setYRot(moveYaw);
-                entity.setYHeadRot(moveYaw);
-                entity.setYBodyRot(moveYaw);
-            }
-        } else {
-            // 已经到达目标悬停点身边（1.2格以内）：自然悬停呼吸
-            var bobbingVy = Math.sin(currentTick * 0.15) * 0.02;
-            nextVx = curVx * 0.40;
-            nextVy = curVy * 0.40 + bobbingVy;
-            nextVz = curVz * 0.40;
-            lookAtPlayer(entity, player);
-        }
-
-        try {
-            nextVx = finiteOrZero(nextVx);
-            nextVy = finiteOrZero(nextVy);
-            nextVz = finiteOrZero(nextVz);
-            if (Vec3Class) {
-                entity.setDeltaMovement(new Vec3Class(nextVx, nextVy, nextVz));
-            } else if (typeof entity.setDeltaMovement === 'function') {
-                entity.setDeltaMovement(nextVx, nextVy, nextVz);
-            }
-            entity.hasImpulse = true;
-        } catch (eMotion) {
-            console.error('[cchat-reimu-flight] setDeltaMovement failed: ' + eMotion);
-        }
+        suppressFollowPlayerGoal(entity, state);
     }
 
     /**
@@ -1036,7 +1101,7 @@
         state.flightCandidateTicks = 0;
         state.flightCandidateReason = '';
         state.stuckTicks = 0;
-        suppressCompanionFlightGoal(entity, state);
+        restoreFollowPlayerGoal(entity, state);
         disableFlight(entity);
         try {
             // 平滑向下的降落初速度，协助灵梦快速平稳着陆
@@ -1054,6 +1119,7 @@
     }
 
     function transitionToFlight(entity, player, state, reason, details) {
+        startCompanionFlight(entity, player, state);
         var prev = state.locomotion || "FLIGHT";
         state.locomotion = "FLIGHT";
         state.walkLatchTicks = 0;
@@ -1061,11 +1127,12 @@
         state.flightCandidateReason = '';
         state.walkCandidateTicks = 0;
         state.stuckTicks = 0;
-        restoreCompanionFlightGoal(entity, state);
+        suppressFollowPlayerGoal(entity, state);
         enableFlight(entity);
         recordLocomotionTransition(entity, player, prev, "FLIGHT", reason || 'AIRBORNE_REQUIRED', details);
     }
 
+    var GROUND_FOLLOW_POLICY = { radius: 2.2, near_speed: 1.05, middle_speed: 1.25, far_speed: 1.4, middle_distance: 4.5, far_distance: 8.0 };
     function tickGroundCompanion(entity, player, state, currentTick) {
         try { entity.setNoGravity(false); } catch (e) {}
         suppressGroundStrollGoals(entity, currentTick);
@@ -1082,29 +1149,9 @@
         var dz = pz - ez;
         var dist2D = Math.sqrt(dx * dx + dz * dz);
 
-        // 卡阻看门狗 (Stuck Watchdog)：
-        // 仅在姿态保护期已过且与玩家距离较远 (> 3.5格) 且连续 40 tick (2秒) 无法移动时触发起飞越障
-        if (state.walkLatchTicks <= 0 && dist2D > 3.5) {
-            if (typeof state.lastStuckX === "number") {
-                var movedSq = (ex - state.lastStuckX) * (ex - state.lastStuckX) + (ez - state.lastStuckZ) * (ez - state.lastStuckZ);
-                if (movedSq < 0.05 * 0.05) {
-                    state.stuckTicks = (state.stuckTicks || 0) + 1;
-                    if (state.stuckTicks > 40) {
-                        transitionToFlight(entity, player, state, "STUCK_WATCHDOG", { stuckTicks: state.stuckTicks, dist2D: dist2D.toFixed(1) });
-                        return;
-                    }
-                } else {
-                    state.stuckTicks = 0;
-                }
-            }
-        } else {
-            state.stuckTicks = 0;
-        }
-        state.lastStuckX = ex;
-        state.lastStuckZ = ez;
-
-        if (dist2D > 2.2) {
-            var speed = dist2D > 8.0 ? 1.4 : (dist2D > 4.5 ? 1.25 : 1.05);
+        if (dist2D > GROUND_FOLLOW_POLICY.radius) {
+            var speed = dist2D > GROUND_FOLLOW_POLICY.far_distance ? GROUND_FOLLOW_POLICY.far_speed
+                : dist2D > GROUND_FOLLOW_POLICY.middle_distance ? GROUND_FOLLOW_POLICY.middle_speed : GROUND_FOLLOW_POLICY.near_speed;
             try {
                 if (entity.navigation) {
                     entity.navigation.moveTo(px, py, pz, speed);
@@ -1121,144 +1168,10 @@
     /**
      * 伴飞姿态总调度（步飞双模智能切换与全链路诊断）
      */
-    function tickCompanionLocomotion(entity, player, state, currentTick) {
-        if (hasCombatTarget(entity)) {
-            state.inCombatTicks = (state.inCombatTicks || 0) + 1;
-            var entityGrounded = hasSolidGroundBelow(entity, 2.5);
-            var playerWalking = isPlayerWalkingGrounded(player);
-            if (!entityGrounded || !playerWalking || state.locomotion === "FLIGHT") {
-                if (state.locomotion !== "FLIGHT") {
-                    transitionToFlight(entity, player, state, "COMBAT_ENGAGED", { target: String(entity.getTarget ? entity.getTarget() : '') });
-                } else {
-                    enableFlight(entity);
-                }
-            } else {
-                enableWalk(entity);
-            }
-            return;
-        } else if (state.inCombatTicks && state.inCombatTicks > 0) {
-            state.inCombatTicks = 0;
-            // 刚脱离战斗，YH 的 YoukaiAttackGoal.stop() 刚刚执行过 setWalking()
-            // 若灵梦处于飞行姿态或脚下悬空，立即恢复飞行，防止落差下坠
-            if (state.locomotion === "FLIGHT" || !hasSolidGroundBelow(entity, 2.5)) {
-                enableFlight(entity);
-            }
-        }
-
-        var distSq = playerDistanceSq(player, entity);
-
-        // 1. 远距离瞬移追赶
-        if (distSq > TELEPORT_CATCHUP_DISTANCE_SQ) {
-            var px = safeCoord(player, "x");
-            var py = safeCoord(player, "y");
-            var pz = safeCoord(player, "z");
-            if (px !== null && py !== null && pz !== null) {
-                var catchX = px + 1.8;
-                var catchY = py + 1.8;
-                var catchZ = pz + 1.8;
-                try {
-                    if (typeof entity.teleportTo === "function") entity.teleportTo(catchX, catchY, catchZ);
-                    else entity.setPos(catchX, catchY, catchZ);
-                    transitionToFlight(entity, player, state, "TELEPORT_CATCHUP", { dist: Math.sqrt(distSq).toFixed(1) });
-                } catch (ignored) {}
-            }
-            return;
-        }
-
-        var ex = safeCoord(entity, "x");
-        var ey = safeCoord(entity, "y");
-        var ez = safeCoord(entity, "z");
-        var py = safeCoord(player, "y");
-
-        // 2. 地面支撑与玩家状态判定（避免对走地玩家重复进行向下射线检测）
-        var playerWalking = isPlayerWalkingGrounded(player);
-        var inWalkRange = distSq <= 16.0 * 16.0;
-
-        var playerGrounded = playerWalking || hasSolidGroundBelow(player, 2.5);
-        var entityGrounded = hasSolidGroundBelow(entity, 3.8);
-        var dyPlayer = (ey !== null && py !== null) ? Math.abs(ey - py) : 0;
-        var grounded = entityGrounded && (playerGrounded || dyPlayer <= 2.5);
-
-        var shouldWalk = grounded && playerWalking && inWalkRange;
-
-        if (!state.locomotion) state.locomotion = "FLIGHT";
-
-        if (state.locomotion === "WALK") {
-            // 姿态闭锁期倒计时：每次刚切入 WALK 获得 40 tick (2.0秒) 强保护窗口
-            if (typeof state.walkLatchTicks === "number" && state.walkLatchTicks > 0) {
-                state.walkLatchTicks--;
-            }
-
-            var playerExplicitlyFlying = false;
-            try {
-                if (player.abilities && player.abilities.flying) playerExplicitlyFlying = true;
-                if (typeof player.isFallFlying === "function" && player.isFallFlying()) playerExplicitlyFlying = true;
-            } catch (eFlying) {}
-
-            var severeOutOfRange = distSq > 24.0 * 24.0;
-            var cliffDrop = !hasSolidGroundBelow(entity, 4.0); // 真正的深渊/悬崖（下方 4 格无方块）
-            var softOutOfRange = distSq > 17.0 * 17.0;
-            var lostGround = !grounded;
-            var playerAirborne = !playerWalking;
-
-            // 1) 明确事件瞬发起飞：玩家主动飞行、远距离脱离、或踩空悬崖/深渊
-            if (playerExplicitlyFlying) {
-                transitionToFlight(entity, player, state, "PLAYER_EXPLICIT_FLYING", {
-                    abilitiesFlying: !!(player.abilities && player.abilities.flying),
-                    isFallFlying: typeof player.isFallFlying === 'function' ? !!player.isFallFlying() : false
-                });
-            } else if (severeOutOfRange) {
-                transitionToFlight(entity, player, state, "SEVERE_OUT_OF_RANGE", { dist: Math.sqrt(distSq).toFixed(1) });
-            } else if (cliffDrop) {
-                transitionToFlight(entity, player, state, "CLIFF_DROP", { depth: 4.0, ey: ey });
-            }
-            // 2) 地形起伏与离开地面：姿态闭锁期结束后，需连续 12 tick (0.6s) 确认才起飞
-            else if (state.walkLatchTicks <= 0 && (softOutOfRange || lostGround || playerAirborne)) {
-                var candidateReason = softOutOfRange ? 'SOFT_OUT_OF_RANGE'
-                    : (lostGround ? 'LOST_GROUND' : 'PLAYER_AIRBORNE');
-                state.flightCandidateTicks = (state.flightCandidateTicks || 0) + 1;
-                state.flightCandidateReason = candidateReason;
-                if (state.flightCandidateTicks >= 12) {
-                    transitionToFlight(entity, player, state, candidateReason, {
-                        ticks: state.flightCandidateTicks,
-                        entityGrounded: entityGrounded,
-                        playerGrounded: playerGrounded,
-                        dy: dyPlayer.toFixed(1),
-                        dist: Math.sqrt(distSq).toFixed(1)
-                    });
-                }
-            } else {
-                state.flightCandidateTicks = 0;
-                state.flightCandidateReason = '';
-            }
-        } else {
-            // 飞行中：平滑降落防抖判定（连续 6 tick 稳定满足才降落步行）
-            if (shouldWalk) {
-                state.walkCandidateTicks = (state.walkCandidateTicks || 0) + 1;
-                if (state.walkCandidateTicks >= 6) {
-                    transitionToWalk(entity, player, state, "STABLE_GROUND_DETECTED", {
-                        walkTicks: state.walkCandidateTicks,
-                        entityGrounded: entityGrounded,
-                        playerGrounded: playerGrounded,
-                        dy: dyPlayer.toFixed(1),
-                        dist: Math.sqrt(distSq).toFixed(1)
-                    });
-                }
-            } else {
-                state.walkCandidateTicks = 0;
-            }
-        }
-
-        // 3. 执行当前姿态
-        if (state.locomotion === "WALK") {
-            tickGroundCompanion(entity, player, state, currentTick);
-        } else {
-            tickFlightCompanion(entity, player, state, currentTick);
-        }
-    }
 
 
-    function crossDimensionFollow(player, entity) {
+
+    function teleportCompanion(player, entity) {
         if (!player || !entity || !isReimu(entity)) return false;
         try {
             var pLevel = player.level;
@@ -1288,6 +1201,7 @@
             var pYaw = safeYaw(player);
 
             var id = entityId(entity);
+            releaseCompanionFlight(entity, ensureState(entity));
             var success = performDimensionTeleport(entity, pLevel, targetDimLoc, destX, destY, destZ, pYaw, 0.0);
 
             if (success) {
@@ -1298,14 +1212,11 @@
                 state.nextReturnAttempt = -1;
 
                 // 在目标世界激活飞行与伴飞朝向
-                try {
-                    var newEntity = pLevel.getEntity(UUID.fromString(id));
-                    if (newEntity) {
-                        enableFlight(newEntity);
-                        setAdventureMovementLock(newEntity, true);
-                        lookAtPlayer(newEntity, player);
-                    }
-                } catch (eNew) {}
+                var newEntity = pLevel.getEntity(UUID.fromString(id));
+                if (!newEntity) return false;
+                transitionToFlight(newEntity, player, state, 'DIMENSION_FOLLOW', {});
+                setAdventureMovementLock(newEntity, true);
+                lookAtPlayer(newEntity, player);
 
                 log('Cross-dimension follow successfully transferred Reimu ' + id + ' from ' + eDim + ' to ' + pDim);
                 return true;
@@ -1358,9 +1269,6 @@
                             if (isReimu(e) && isAdventureMode(e)) {
                                 var cId = null;
                                 try {
-                                    if (e.persistentData.contains('cchat_companion_player')) {
-                                        cId = String(e.persistentData.getUUID('cchat_companion_player'));
-                                    }
                                 } catch (eNbt) {}
                                 var st = stateByReimu[entityId(e)];
                                 if (cId === pUuidStr || (st && st.companionId === pUuidStr)) {
@@ -1376,7 +1284,7 @@
 
             if (reimuEntity) {
                 log('Player ' + player.name.string + ' changed dimension; pulling companion Reimu ' + entityId(reimuEntity));
-                return crossDimensionFollow(player, reimuEntity);
+                return dispatchAdventure('dimension', reimuEntity, player, server).success;
             }
         } catch (eDim) {
             warn('handlePlayerChangedDimension error: ' + eDim);
@@ -1392,7 +1300,7 @@
             if (dimensionId(entity.level) === home.dimension) {
                 if (typeof entity.teleportTo === 'function') entity.teleportTo(x, y, z);
                 else entity.setPos(x, y, z);
-                return true;
+                return teleportArrived(entity, entity.level, home.dimension, x, y, z);
             }
             if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(home.dimension)) {
                 warn('refusing invalid home dimension: ' + home.dimension);
@@ -1438,69 +1346,98 @@
             }
         } catch (error) {}
         try {
-            if (Component && companionId && server) {
+            if (ComponentClass && companionId && server) {
                 var targetPlayer = server.getPlayerList().getPlayer(UUID.fromString(companionId));
                 if (targetPlayer) {
-                    targetPlayer.sendSystemMessage(Component.literal('§d[博丽灵梦 - ' + (label || '巫女') + '] §f' + message));
+                    targetPlayer.sendSystemMessage(ComponentClass.literal('§d[博丽灵梦 - ' + (label || '巫女') + '] §f' + message));
                 }
             }
         } catch (error2) {}
     }
 
-    function cancelCreatureChatFollow(server, id, state) {
-        if (!state.followKnown || typeof CreatureChatEvents === 'undefined'
-                || typeof CreatureChatEvents.executeBehavior !== 'function') return;
-        var candidates = [state.followBeneficiaryId, state.followDelegatorId];
+    function closeCreatureChatTerms(server, id, state, actions) {
+        if (!server) return;
+        var candidates = [state.companionId, state.followBeneficiaryId, state.followDelegatorId];
+        var live = liveFollowOwners(server.getAllLevels ? findReimu(server, id) : null);
+        if (live) { candidates.push(live.beneficiaryId); candidates.push(live.delegatorId); }
+        var saved = state._suppressedFollowPlayerGoal;
+        if (saved) {
+            if (saved.getBeneficiaryId) candidates.push(String(saved.getBeneficiaryId()));
+            if (saved.getDelegatorId) candidates.push(String(saved.getDelegatorId()));
+        }
         var players = playerList(server);
         var count = listSize(players);
+        var visited = {};
         for (var c = 0; c < candidates.length; c++) {
             var actorId = candidates[c];
-            if (!actorId) continue;
+            if (!actorId || visited[actorId]) continue;
+            visited[actorId] = true;
             for (var i = 0; i < count; i++) {
                 var player = listGet(players, i);
                 if (!player || entityId(player) !== actorId) continue;
-                try {
-                    if (CreatureChatEvents.executeBehavior(player, id, 'UNFOLLOW')) {
-                        log('closed FOLLOW term for Reimu ' + id + ' before shrine handoff');
-                        return;
+                for (var a = 0; a < actions.length; a++) {
+                    try {
+                        var closed = false;
+                        if (KubeJSEventHelper && typeof KubeJSEventHelper.executeBehavior === 'function') {
+                            closed = !!KubeJSEventHelper.executeBehavior(player, id, actions[a], null);
+                        } else if (typeof CreatureChatEvents !== 'undefined'
+                                && typeof CreatureChatEvents.executeBehavior === 'function') {
+                            closed = !!CreatureChatEvents.executeBehavior(player, id, actions[a]);
+                        }
+                        if (closed) log('closed ' + actions[a] + ' term for Reimu ' + id + ' before shrine handoff');
+                    } catch (error) {
+                        warn('cannot execute ' + actions[a] + ' for ' + id + ': ' + error);
                     }
-                } catch (error) {
-                    warn('cannot close FOLLOW term for ' + id + ': ' + error);
                 }
+                break;
             }
         }
     }
 
-    function returnToShrine(entity, home, server, state, currentTick) {
-        if (state.nextReturnAttempt > currentTick) return;
-        state.nextReturnAttempt = currentTick + RETURN_RETRY_TICKS;
-        restoreCompanionFlightGoal(entity, state);
-        disableFlight(entity);
-        clearShrineActivities(entity);
-        try { if (entity.setTarget) entity.setTarget(null); } catch (ignored) {}
-        var id = entityId(entity);
-        writeStoredMode(entity, SHRINE_MODE);
-        if (home && !teleportHome(entity, home, server)) {
-            writeStoredMode(entity, ADVENTURE_MODE);
-            return;
-        }
-        var oldCompanionId = state.companionId || state.followBeneficiaryId || state.followDelegatorId || '';
-        cancelCreatureChatFollow(server, id, state);
-        state.active = false;
-        state.companionId = '';
-        state.noPlayerSince = -1;
-        state.nextReturnAttempt = -1;
-        broadcastMessage(server, id, '附近已经没人了，我先回神社。要找我的话就来神社吧。', '返程', oldCompanionId);
-        log('Reimu ' + id + ' returned to shrine on foot after nearby players left');
+    function cancelCreatureChatFollow(server, id, state) {
+        closeCreatureChatTerms(server, id, state, ['UNFOLLOW']);
     }
 
+    function findReimu(server, id) {
+        if (!server || !id) return null;
+        for (var level of server.getAllLevels()) { var entity = level.getEntity(UUID.fromString(id)); if (entity) return entity; }
+        return null;
+    }
+
+    function discardAdventureFollow(entity, state) {
+        // An exit must never restore a Follow removed by UNFOLLOW. Keep the
+        // scope to this adventure's beneficiary/delegator, including offline owners.
+        var saved = state._suppressedFollowPlayerGoal, candidates = [state.companionId, state.followBeneficiaryId, state.followDelegatorId];
+        if (saved) {
+            if (saved.getBeneficiaryId) candidates.push(String(saved.getBeneficiaryId()));
+            if (saved.getDelegatorId) candidates.push(String(saved.getDelegatorId()));
+        }
+        var selector = entity.goalSelector, goals = selector.getAvailableGoals ? selector.getAvailableGoals() : selector.m_148105_(), remove = [];
+        for (var wrapped of goals) {
+            var goal = wrapped.getGoal ? wrapped.getGoal() : wrapped.m_26015_();
+            if (String(goal.getClass().getName()) !== 'com.owlmaddie.goals.FollowPlayerGoal') continue;
+            if (!candidates.some(function (id) { return id && goal.canBeCancelledBy && goal.canBeCancelledBy(UUID.fromString(id)); })) continue;
+            if (wrapped.stop) wrapped.stop(); else wrapped.m_8041_();
+            remove.push(goal);
+        }
+        remove.forEach(function (goal) { if (selector.removeGoal) selector.removeGoal(goal); else selector.m_25363_(goal); });
+        state._suppressedFollowPlayerGoal = null;
+        if (entity.navigation) entity.navigation.stop();
+    }
+
+    function companionActive(entity, server, state, mode) {
+        if (mode !== ADVENTURE_MODE || !state.active || !state.companionId) return false;
+        var player = findOnlinePlayer(server, state.companionId);
+        if (!player || !player.isAlive() || String(player.level.dimension) !== String(entity.level.dimension)) return false;
+        if (state.locomotion === 'WALK') return true; // Actual script-owned ground navigation.
+        return !!(CompanionApi && state.flightPlayerId === state.companionId && CompanionApi.isRunning(entity));
+    }
+
+
+
     function leaveAdventure(entity, state, server) {
-        restoreCompanionFlightGoal(entity, state);
         disableFlight(entity);
         var oldCompanionId = state.companionId;
-        if (!oldCompanionId && entity.persistentData && entity.persistentData.contains('cchat_companion_player')) {
-            try { oldCompanionId = String(entity.persistentData.getUUID('cchat_companion_player')); } catch (e) {}
-        }
         if (server && oldCompanionId) {
             try {
                 var p = findOnlinePlayer(server, oldCompanionId);
@@ -1512,12 +1449,38 @@
         writeStoredMode(entity, SHRINE_MODE);
         var id = entityId(entity);
         if (server) cancelCreatureChatFollow(server, id, state);
+        discardAdventureFollow(entity, state);
         state.active = false;
         state.companionId = '';
         state.noPlayerSince = -1;
         state.nextReturnAttempt = -1;
+        state.nextSpiritDrainTick = -1;
+        state.spiritDrainInterval = 0;
+        state.exhaustionHandled = false;
         log('Reimu ' + id + ' left ADVENTURE mode, returned on foot in SHRINE mode');
     }
+
+    function triggerHungerRecovery(entity, server) {
+        try { if (entity.tags) entity.tags.add('cchat_reimu_spirit_hungry'); } catch (ignored) {}
+        try {
+            if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.record) {
+                global.reimuActivity.record(entity,
+                    '外出同行时灵力耗尽，饿着肚子返回神社，正在厨房准备白米饭恢复最低限度的灵力。',
+                    'adventure-spirit-exhausted', 180000);
+            }
+        } catch (ignoredActivity) {}
+        try {
+            if (typeof global !== 'undefined' && global.reimuFeed && typeof global.reimuFeed.triggerCooking === 'function') {
+                global.reimuFeed.triggerCooking(entity, server);
+            }
+        } catch (error) {
+            warn('cannot start hunger recovery cooking for ' + entityId(entity) + ': ' + error);
+        }
+    }
+
+
+
+
 
     function getEntityByUuid(server, uuidStr) {
         if (!server || !uuidStr) return null;
@@ -1541,14 +1504,10 @@
         return null;
     }
 
-    function getFriendshipLevelSafe(npcId) {
+    function getFriendshipLevelSafe(npcId, playerId) {
         try {
-            var ChatDataManager = Java.loadClass('com.owlmaddie.chat.ChatDataManager');
-            if (ChatDataManager && ChatDataManager.getServerInstance()) {
-                var chatData = ChatDataManager.getServerInstance().getOrCreateChatData(npcId);
-                if (chatData) {
-                    return Number(chatData.friendship || 0);
-                }
+            if (KubeJSEventHelper && typeof KubeJSEventHelper.getFriendshipLevel === 'function') {
+                return Number(KubeJSEventHelper.getFriendshipLevel(npcId, playerId)) || 0;
             }
         } catch (e) {}
         return 0;
@@ -1568,16 +1527,31 @@
                 var reimu = getEntityByUuid(server, npcId);
                 var player = findOnlinePlayer(server, playerId);
                 if (!reimu) return '未找到博丽灵梦。';
+                if (!player) return '未找到发起邀请的玩家。';
+                if (getFriendshipLevelSafe(npcId, playerId) < 2) return '好感度不足，暂时不能邀请博丽灵梦同行。';
 
+                var eligibility = adventureEligibility(reimu);
+                if (!eligibility.success) {
+                    broadcastMessage(server, npcId,
+                        '（摸了摸肚子）唔……我现在肚子空空的，没力气出门冒险。先做点好吃的给我填饱肚子嘛~',
+                        '灵力不足', playerId, true);
+                    if (player) sendStanceActionBar(player, '§c灵力不足：当前 ' + eligibility.spirit + ' / ' + MIN_ADVENTURE_SPIRIT + '，无法开启冒险同行。');
+                    return '';
+                }
                 var state = ensureState(reimu);
-                enterAdventure(reimu, state, player);
+                var started = enterAdventure(reimu, state, player);
+                if (!started.success) {
+                    if (player) sendStanceActionBar(player, '§c同行状态初始化失败：' + started.reason);
+                    return '';
+                }
                 broadcastMessage(server, npcId, '（御币一扬，身姿轻盈悬浮而起）好吧，既然你邀请了，那今天就陪你走一趟吧！在空中巡视视野可是好得多呢~', '一同冒险', playerId);
                 try {
                     if (typeof global !== 'undefined' && global.reimuActivity && global.reimuActivity.record) {
                         global.reimuActivity.record(reimu, '答应了玩家一同外出冒险的邀请，目前正御空飞行跟随玩家探索。', 'adventure-start', 180000);
                     }
                 } catch (e) {}
-                return '博丽灵梦已开启御空飞行跟随！';
+                if (player) sendStanceActionBar(player, '§7博丽灵梦已开启御空飞行跟随。');
+                return '';
             },
             function (stateJson) {
                 // 仅在博丽灵梦处于 SHRINE 模式时显示
@@ -1599,14 +1573,15 @@
                     var data = JSON.parse(stateJson || '{}');
                     var friendship = 0;
                     if (typeof data.friendship === 'number') friendship = data.friendship;
-                    else if (data.npcId) friendship = getFriendshipLevelSafe(data.npcId);
-                    return JSON.stringify(friendship >= 2);
+                    else if (data.npcId) friendship = getFriendshipLevelSafe(data.npcId, data.playerId);
+                    var entity = data.npcId ? getEntityByUuid(getServer(), data.npcId) : null;
+                    return JSON.stringify(friendship >= 2 && !!entity && getSpirit(entity) >= MIN_ADVENTURE_SPIRIT);
                 } catch (e) {
                     return 'false';
                 }
             },
             '邀请博丽灵梦离开神社一同外出探险（开启空中飞行伴随跟随）',
-            '需要与博丽灵梦的好感度达到 2 级 (Friendship >= 2)'
+            '需要好感度达到 2 级，且灵力至少为 15 点'
         );
 
         // 2. 结束冒险/返回神社 按钮
@@ -1621,15 +1596,15 @@
                 var reimu = getEntityByUuid(server, npcId);
                 if (!reimu) return '未找到博丽灵梦。';
 
-                var state = ensureState(reimu);
-                var home = readHome(reimu);
-                broadcastMessage(server, npcId, '（轻巧落地整了整巫女服）呼……今天就先到这里吧。我先回神社了，你要有事再来神社找我。', '结束冒险', playerId);
-                if (home) {
-                    returnToShrine(reimu, home, server, state, 0);
-                } else {
-                    leaveAdventure(reimu, state, server);
+                var player = findOnlinePlayer(server, playerId);
+                var result = dispatchAdventure('stop', reimu, null, server);
+                if (!result.success) {
+                    if (player) sendStanceActionBar(player, '§c返程尚未完成：' + result.reason);
+                    return '';
                 }
-                return '已结束冒险同行，博丽灵梦已降落并返回神社常态。';
+                broadcastMessage(server, npcId, '（轻巧落地整了整巫女服）呼……今天就先到这里吧。我先回神社了，你要有事再来神社找我。', '结束冒险', playerId);
+                if (player) sendStanceActionBar(player, '§7已结束冒险同行，博丽灵梦已降落并返回神社常态。');
+                return '';
             },
             function (stateJson) {
                 // 仅在处于 ADVENTURE 模式时显示
@@ -1703,103 +1678,6 @@
         activeReimuCache.push(entity);
     }
 
-    ServerEvents.tick(function (event) {
-        var server = event.server;
-        if (!server) return;
-        currentServer = server;
-        var currentTick = Number(server.getTickCount ? server.getTickCount() : server.tickCount);
-
-        // 周期性全量刷新缓存池（每 40 tick 一次，或当缓存为空时）
-        if (currentTick - lastEntityScanTick >= ENTITY_SCAN_INTERVAL || activeReimuCache.length === 0) {
-            lastEntityScanTick = currentTick;
-            activeReimuCache = updateActiveReimuCache(server);
-        }
-
-        if (activeReimuCache.length === 0) return;
-
-        for (var i = activeReimuCache.length - 1; i >= 0; i--) {
-            var entity = activeReimuCache[i];
-            try {
-                var living = typeof entity.isAlive === 'function' ? entity.isAlive() : true;
-                var removed = typeof entity.isRemoved === 'function' ? entity.isRemoved() : false;
-                if (!living || removed) {
-                    activeReimuCache.splice(i, 1);
-                    continue;
-                }
-
-                var mode = readStoredMode(entity);
-                var state = ensureState(entity);
-
-                if (!hasFinitePosition(entity)) continue;
-
-                if (mode !== ADVENTURE_MODE) {
-                    if (state.active) {
-                        leaveAdventure(entity, state, server);
-                    }
-                    continue;
-                }
-
-                state.active = true;
-                var home = readHome(entity);
-                var playerContext = nearestActivePlayer(server, entity, state);
-                var player = playerContext.player;
-                if (player) {
-                    var nextCompanionId = entityId(player);
-                    state.companionId = nextCompanionId;
-                    state.noPlayerSince = -1;
-                    try {
-                        if (typeof player.getUuid === 'function') {
-                            if (!entity.persistentData.contains('cchat_companion_player')) {
-                                entity.persistentData.putUUID('cchat_companion_player', player.getUuid());
-                            }
-                            if (!player.persistentData.contains('cchat_reimu_companion')) {
-                                player.persistentData.putUUID('cchat_reimu_companion', entity.getUuid());
-                            }
-                        }
-                    } catch(eP) {}
-                    tickCompanionLocomotion(entity, player, state, currentTick);
-                    continue;
-                }
-
-                // 附近暂无同维度活跃玩家：优先检查绑定的伴飞玩家是否在其他维度（跨维度伴飞兜底）
-                var compId = state.companionId;
-                if (!compId && entity.persistentData && entity.persistentData.contains('cchat_companion_player')) {
-                    try { compId = String(entity.persistentData.getUUID('cchat_companion_player')); } catch(eCId) {}
-                }
-                if (compId) {
-                    var compPlayer = findOnlinePlayer(server, compId);
-                    if (compPlayer && (!compPlayer.isAlive || compPlayer.isAlive())) {
-                        var pDim = dimensionId(compPlayer.level);
-                        var eDim = dimensionId(entity.level);
-                        if (pDim && eDim && pDim !== eDim) {
-                            // 伴飞玩家跨维度，立刻跟随跨维度传送
-                            if (crossDimensionFollow(compPlayer, entity)) {
-                                continue;
-                            }
-                        }
-                    }
-                }
-
-                // 无伴飞玩家时回退至神社逻辑
-                var noPlayerDuration = state.noPlayerSince < 0 ? 0 : (currentTick - state.noPlayerSince);
-                if (state.noPlayerSince < 0) {
-                    state.noPlayerSince = currentTick;
-                }
-                if (noPlayerDuration > NO_PLAYER_GRACE_TICKS) {
-                    if (state.nextReturnAttempt < 0 || currentTick >= state.nextReturnAttempt) {
-                        state.nextReturnAttempt = currentTick + RETURN_RETRY_TICKS;
-                        var returned = returnHome(entity, home, server);
-                        if (returned) {
-                            leaveAdventure(entity, state, server);
-                        }
-                    }
-                }
-            } catch (entityError) {
-                warn('adventure tick for reimu failed: ' + entityError);
-            }
-        }
-    });
-
     if (typeof global !== 'undefined') {
         global.reimuMode = {
             isShrineMode: function (entity) {
@@ -1811,21 +1689,24 @@
                 return readStoredMode(entity) === ADVENTURE_MODE;
             },
             startAdventure: function (entity, player) {
-                if (!isReimu(entity)) return false;
+                if (!isReimu(entity)) return { success: false, reason: 'not_reimu', spirit: 0 };
                 var state = ensureState(entity);
-                enterAdventure(entity, state, player);
-                return true;
+                return enterAdventure(entity, state, player);
+            },
+            canStartAdventure: function (entity) {
+                if (!isReimu(entity)) return { success: false, reason: 'not_reimu', spirit: 0 };
+                return adventureEligibility(entity);
             },
             stopAdventure: function (entity, server) {
                 if (!isReimu(entity)) return false;
-                var state = ensureState(entity);
-                var home = readHome(entity);
-                if (home) returnToShrine(entity, home, server, state, 0);
-                else leaveAdventure(entity, state, server);
-                return true;
+                return dispatchAdventure('stop', entity, null, server || getServer()).success;
+            },
+            handleSpiritExhaustion: function (entity, server) {
+                if (!isReimu(entity)) return false;
+                return handleSpiritExhaustion(entity, server || getServer(), ensureState(entity));
             },
             crossDimensionFollow: function (player, entity) {
-                return crossDimensionFollow(player, entity);
+                return dispatchAdventure('dimension', entity, player, getServer()).success;
             },
             onPlayerChangeDimension: function (player, from, to) {
                 return handlePlayerChangedDimension(player, from, to);
@@ -1839,9 +1720,14 @@
                 return {
                     mode: mode,
                     companionId: state.companionId || '',
+                    adventureActive: state.active === true,
+                    companionActive: companionActive(entity, server || getServer(), state, mode),
+                    flightStatus: CompanionApi ? String(CompanionApi.getStatus(entity)) : 'API_UNAVAILABLE',
+                    groundPolicy: Object.assign({}, GROUND_FOLLOW_POLICY),
                     noPlayerReturnTicks: remaining,
                     isFlying: typeof entity.isFlying === 'function' ? entity.isFlying() : (state.locomotion !== 'WALK'),
                     locomotion: state.locomotion || 'FLIGHT',
+                    returnRequested: state.returnRequested || '',
                     walkLatchTicks: state.walkLatchTicks || 0,
                     walkCandidateTicks: state.walkCandidateTicks || 0,
                     flightCandidateTicks: state.flightCandidateTicks || 0,
@@ -1853,7 +1739,7 @@
             reset: function (entity) {
                 var id = entityId(entity);
                 var state = ensureState(entity);
-                disableFlight(entity);
+                leaveAdventure(entity, state, getServer());
                 delete stateByReimu[id];
                 writeStoredMode(entity, SHRINE_MODE);
                 return { success: true, message: '已重置灵梦外层活动模式为 SHRINE 地面步行模式。' };
@@ -1861,5 +1747,5 @@
         };
     }
 
-    log('loaded; True 3D Companion Flight Navigation registered');
+    log('loaded; adventure action graph operations registered');
 })();

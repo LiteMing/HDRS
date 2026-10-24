@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0
-// CreatureChat -> Youkai Homecoming -> YHModel integration.
+// Optional CreatureChat -> OpenYSM presentation integration for any bound entity.
 //
-// Ordinary dialogue exposes one parameterized presentation action. A
-// model-scoped persona fragment lists only the current NPC model's preset ids;
-// the diagnostic catalog remains hidden from the model prompt.
+// Registers a parameterized action and a hidden diagnostic catalog.
+// The installed pack keeps model-scoped persona injection disabled.
 //
-// This deliberately uses YHModel's shared profile API instead of reading raw
+// This uses OYSM's server preset catalog instead of reading raw
 // .ysm files.  Raw YSM files are client assets and are not a server-authority
 // source for a multiplayer action.
 (function () {
-    var ACTION_NAMESPACE = 'yhysm';
+    var YsmPresentation = null;
+    try { YsmPresentation = Java.loadClass('rip.ysm.api.entity.EntityPresentationAPI'); } catch (missingApi) {}
+    var OysmPresets = null;
+    try { OysmPresets = Java.loadClass('rip.ysm.api.ExternalPresetAPI'); } catch (missingOysm) {}
+    function presetCatalog(modelId) {
+        if (!OysmPresets) throw new Error('OYSM_PRESET_API_MISSING');
+        return JSON.parse(String(OysmPresets.catalogJson(modelId)));
+    }
+
+    var ACTION_NAMESPACE = 'ysm';
     var APPLY_ACTION_ID = 'apply_presentation';
-    var RESOLVER_NAMESPACE = 'yhysm';
+    var RESOLVER_NAMESPACE = 'ysm';
     var MAX_PRESETS_IN_FACT = 32;
     var MAX_DESCRIPTION_CHARS = 96;
     // The installed CChat build accepts at most 256 UTF-16 code units per
@@ -31,11 +39,11 @@
     var UUIDClass = Java.loadClass('java.util.UUID');
 
     function log(message) {
-        console.info('[cchat-yhysm] ' + message);
+        console.info('[cchat-ysm] ' + message);
     }
 
     function warn(message) {
-        console.warn('[cchat-yhysm] ' + message);
+        console.warn('[cchat-ysm] ' + message);
     }
 
     function asText(value) {
@@ -96,30 +104,14 @@
     function supportsYsm(target) {
         try {
             return target !== null && target !== undefined
-                && typeof YHModel !== 'undefined' && YHModel.supports(target);
+                && YsmPresentation !== null && YsmPresentation.supports(target);
         } catch (ignored) {
             return false;
         }
     }
 
     function currentModelId(target) {
-        if (!supportsYsm(target)) return '';
-        try {
-            if (typeof target.currentYsmModel === 'function') {
-                var current = asText(target.currentYsmModel()).trim();
-                if (current !== '') return current;
-            }
-        } catch (ignoredCurrent) {
-        }
-        // A temporary override is still a useful model scope when the shared
-        // binding has not been written yet.
-        try {
-            if (typeof target.getYsmModelOverride === 'function') {
-                return asText(target.getYsmModelOverride()).trim();
-            }
-        } catch (ignoredOverride) {
-        }
-        return '';
+        return supportsYsm(target) ? asText(YsmPresentation.model(target)).trim() : '';
     }
 
     function compactDescription(value) {
@@ -169,7 +161,7 @@
     function readCatalog(entityId) {
         var target = findEntity(entityId);
         if (!supportsYsm(target)) {
-            return { available: false, reason: 'target_has_no_yh_ysm_support', target: target };
+            return { available: false, reason: 'target_has_no_ysm_support', target: target };
         }
         var modelId = currentModelId(target);
         if (modelId === '') {
@@ -177,35 +169,30 @@
         }
         var profile;
         try {
-            profile = JSON.parse(asText(YHModel.profileJson(target, modelId)));
+            profile = presetCatalog(modelId);
         } catch (error) {
             var profileFailure = errorSummary(error);
-            warn('catalog profileJson failed entity=' + entityId + ' model=' + modelId
+            warn('catalog OYSM catalog failed entity=' + entityId + ' model=' + modelId
                 + ' thread=' + threadName() + ' error=' + profileFailure);
             profile = null;
         }
         if (profile === null) {
             return {
                 available: false,
-                reason: 'profile_read_failed',
+                reason: 'preset_catalog_read_failed',
                 stage: 'profile_json',
                 modelId: modelId,
                 target: target
             };
         }
         try {
-            var profilePresets = profile.presets || {};
-            if (typeof profilePresets !== 'object' || Array.isArray(profilePresets)) {
-                throw new Error('profile.presets must be an object');
-            }
-            var ids = [];
-            for (var profileId in profilePresets) {
-                if (Object.prototype.hasOwnProperty.call(profilePresets, profileId)) ids.push(asText(profileId));
-            }
+            var profilePresets = profile.presets || [];
+            if (!Array.isArray(profilePresets)) throw new Error('OYSM catalog.presets must be an array');
+            var ids = profilePresets.map(function (preset) { return asText(preset.id); });
             var presets = [];
             for (var i = 0; i < ids.length; i++) {
                 var id = ids[i];
-                var raw = profilePresets[id] || {};
+                var raw = profilePresets[i] || {};
                 var parameters = raw.parameters || {};
                 var parameterNames = [];
                 for (var parameterName in parameters) {
@@ -233,7 +220,7 @@
                 + ' thread=' + threadName() + ' error=' + shapeDetail);
             return {
                 available: false,
-                reason: 'profile_read_failed',
+                reason: 'preset_catalog_read_failed',
                 stage: 'profile_shape',
                 modelId: modelId,
                 errorDetail: shapeDetail,
@@ -250,7 +237,7 @@
             presets: (catalog.presets || []).slice(0, MAX_PRESETS_IN_FACT),
             totalPresets: (catalog.presets || []).length,
             truncated: (catalog.presets || []).length > MAX_PRESETS_IN_FACT,
-            instructions: 'Use exact saved preset ids from the current NPC YHSM persona list or this catalog. '
+            instructions: 'Use exact saved preset ids from the current NPC YSM persona list or this catalog. '
                 + 'Ordinary expressions use offered actions directly; no investigation is required.'
         };
         if (!catalog.available) {
@@ -335,7 +322,7 @@ function applyPresetAction(context) {
             }
             // The profile supplies the saved duration. Re-read and validate
             // the profile, model and entity at dispatch.
-            YHModel.applyPreset(target, catalog.modelId, presetId);
+            YsmPresentation.applyPreset(target, presetId);
             return result(true, 'ysm_presentation_applied',
                 'Applied YSM preset ' + presetId + ' on model ' + catalog.modelId + '.');
         } catch (error) {
@@ -345,9 +332,8 @@ function applyPresetAction(context) {
 
     function profileForTarget(target, modelId) {
         try {
-            var parsed = JSON.parse(asText(YHModel.profileJson(target, modelId)));
-            return parsed && parsed.presets && typeof parsed.presets === 'object'
-                && !Array.isArray(parsed.presets) ? parsed : null;
+            var parsed = presetCatalog(modelId);
+            return parsed && Array.isArray(parsed.presets) ? parsed : null;
         } catch (error) {
             warn('presentation profile read failed model=' + modelId + ' error=' + errorSummary(error));
             return null;
@@ -356,47 +342,43 @@ function applyPresetAction(context) {
 
     // 严谨动作门控：仅对当前实际存在且由物理状态机独占的特定 preset 进行精确屏蔽，避免模糊匹配误伤
     var RESTRICTED_STATE_MACHINE_PRESETS = {
-        sit: true,
-        sleep: true,
-        tea: true,
-        drink_tea: true,
-        drink_tea_leisure: true,
-        eat: true,
-        food: true
+        'youkaishomecoming:sit': true,
+        'editor:sit': true,
+        'youkaishomecoming:sleep': true,
+        'editor:sleep': true,
+        'youkaishomecoming:tea': true,
+        'editor:tea': true,
+        'youkaishomecoming:drink_tea': true,
+        'editor:drink_tea': true,
+        'youkaishomecoming:drink_tea_leisure': true,
+        'editor:drink_tea_leisure': true,
+        'youkaishomecoming:eat': true,
+        'editor:eat': true,
+        'youkaishomecoming:food': true,
+        'editor:food': true
     };
 
-    function presetIds(profile) {
-        var ids = [];
-        var presets = profile === null || profile === undefined ? null : profile.presets;
-        if (presets === null || presets === undefined) return ids;
-        for (var id in presets) {
-            if (Object.prototype.hasOwnProperty.call(presets, id)) {
-                var strId = asText(id);
-                // 仅精确排除目前实际存在的 sit 与 sleep，不搞宽泛模糊匹配，避免创作者自定义命名的动作被误伤
-                if (!RESTRICTED_STATE_MACHINE_PRESETS[strId]) {
-                    ids.push(strId);
-                }
-            }
-        }
-        return ids;
+    function presetIds(catalog) {
+        return (catalog && catalog.presets || []).map(function (preset) { return asText(preset.id); })
+            .filter(function (id) { return !RESTRICTED_STATE_MACHINE_PRESETS[id]; });
     }
 
         function presentationProtocol(ids) {
         var preferred = ids[0];
         for (var i = 0; i < ids.length; i++) {
-            if (ids[i] === 'default') {
+            if (ids[i] === 'youkaishomecoming:default' || ids[i] === 'editor:default') {
                 preferred = ids[i];
                 break;
             }
         }
-        return 'YHSM（情绪动作）：每次回复必须先输出自然对白，并在末尾追加一个 preset（入座/就座等具体动作请优先调用 cchat:sit_down）。格式范例：\n好呀，这就来。\n%%ACT%%\n'
-            + '{"actions":[{"id":"yhysm:apply_presentation","argument":'
+        return 'YSM（情绪动作）：每次回复必须先输出自然对白，并在末尾追加一个 preset（入座/就座等具体动作请优先调用 cchat:sit_down）。格式范例：\n好呀，这就来。\n%%ACT%%\n'
+            + '{"actions":[{"id":"ysm:apply_presentation","argument":'
             + JSON.stringify(preferred) + '}]}'
             + '\n严禁只输出ACT而缺失对白。物品展示/赠礼确认不调用。';
     }
 
     function presetListFragments(ids) {
-        var prefix = '本 NPC 可选 YHSM preset（argument 只能取以下 ID）：';
+        var prefix = '本 NPC 可选 YSM preset（argument 只能取以下 ID）：';
         var fragments = [];
         var current = [];
         for (var i = 0; i < ids.length; i++) {
@@ -447,14 +429,14 @@ function applyPresetAction(context) {
         var entry = fragmentEntry(modelId);
         var capturedModelId = modelId;
         // 【源头解耦治理】：停止向通用 Chat Persona 注入动作格式协议与 %%ACT%% 规范
-        // 彻底根除大模型在对话中误触发 YHSM 动作与未知 Action 告警。
-        // YHSM 动作能力转为仅向 JEV 具身状态机与全局动作开放。
+        // 彻底根除大模型在对话中误触发 YSM 动作与未知 Action 告警。
+        // YSM 动作能力转为仅向 JEV 具身状态机与全局动作开放。
         var texts = [];
         var pieceCount = Math.max(texts.length, entry.signatures.length);
         var allSucceeded = true;
         for (var piece = 0; piece < pieceCount; piece++) {
             var enabled = piece < texts.length;
-            var text = enabled ? texts[piece] : 'YHSM preset unavailable.';
+            var text = enabled ? texts[piece] : 'YSM preset unavailable.';
             var signature = (enabled ? 'on:' : 'off:') + text;
             if (entry.signatures[piece] === signature) continue;
             var fragmentId = entry.id + '_' + piece;
@@ -601,14 +583,14 @@ function applyPresetAction(context) {
             return catalogFact(asText(context.npcId));
         },
         '',
-        'yhysm:presentation_catalog',
+        'ysm:presentation_catalog',
         'HIDDEN',
         null
     );
     // log('presentation resolver registered: ' + resolver.isSuccess());
 
     if (typeof global !== "undefined") {
-        global.cchatYhsm = {
+        global.cchatYsm = {
             readCatalog: readCatalog,
             catalogFact: catalogFact,
             hasPreset: hasPreset,
@@ -623,14 +605,13 @@ function applyPresetAction(context) {
                 var catalog = readCatalog(String(entity.uuid));
                 if (!catalog.available || !hasPreset(catalog, presetId)) return false;
                 try {
-                    YHModel.applyPreset(entity, catalog.modelId, presetId);
+                    YsmPresentation.applyPreset(entity, presetId);
                     return true;
                 } catch (e) {
-                    warn("global.cchatYhsm.applyPreset failed: " + e);
+                    warn("global.cchatYsm.applyPreset failed: " + e);
                     return false;
                 }
             }
         };
     }
 })();
-

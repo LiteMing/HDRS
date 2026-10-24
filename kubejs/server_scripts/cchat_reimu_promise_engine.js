@@ -1,9 +1,9 @@
+// priority: 89
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Promise tasks. This file contains the language-neutral task controller and
-// a Reimu adapter. The controller owns the durable, retryable work needed to
-// keep a promise after the LLM turn; an adapter declares where an NPC works,
-// which target kinds it supports, and which real processor can execute them.
+// Promise ledger, resolver, inventory and processor IO atoms extracted from
+// creaturechat_reimu_promise_task.js. The action graph owns all task transitions
+// and polling. Registered role adapters keep their original scoped protocol.
 //
 // @cchat-script
 // id: cchat:promise_task
@@ -1625,212 +1625,11 @@
         delete verifiedTargetSets[target.candidateToken];
         try { if (entity.tags) entity.tags.add(PROMISE_TAG); } catch (e) {}
         emitTaskEvent(entity, state, 'ACCEPTED', { source: source || 'action' });
-        var distance = distanceSq(entity, location);
-        if (distance <= 6.25) arriveWorksite(entity, state, tick);
-        else if (!goto(entity, location, TRAVEL_TIMEOUT, state)) fail(entity, state, 'NAVIGATION_TO_WORKSITE_FAILED');
-        else writeTask(entity, state);
-        return { success: true, detail: 'promise accepted' };
-    }
-
-    function arriveWorksite(entity, state, currentTick) {
-        if (!state || state.stage !== 'going_worksite') return;
-        stop(entity);
-        if (state.target && state.target.kind !== 'item') {
-            var targetHandler = targetHandlerFor(adapterFor(entity), state.target.kind);
-            if (!targetHandler || typeof targetHandler.start !== 'function') {
-                fail(entity, state, 'TARGET_KIND_HANDLER_UNAVAILABLE');
-                return;
-            }
-            state.stage = 'handler';
-            state.deadline = currentTick + DELIVERY_TIMEOUT;
-            writeTask(entity, state);
-            try {
-                var started = targetHandler.start(entity, state, playerById(state.playerId), currentTick, {
-                    emit: emitTaskEvent,
-                    fail: fail,
-                    complete: complete,
-                    goto: goto,
-                    stop: stop
-                });
-                if (started === false) fail(entity, state, 'TARGET_HANDLER_START_FAILED');
-                else if (activeTasks[idOf(entity)] !== state) return;
-                else if (started && started.failed) fail(entity, state, started.failureCode || 'TARGET_HANDLER_START_FAILED');
-                else if (started && started.completed) complete(entity, state, playerById(state.playerId));
-                else if (started && started.stage) {
-                    state.stage = text(started.stage).substring(0, 64);
-                    writeTask(entity, state);
-                }
-            } catch (handlerError) {
-                console.warn('[PromiseTask] target handler start failed: ' + handlerError);
-                fail(entity, state, 'TARGET_HANDLER_EXCEPTION');
-            }
-            return;
-        }
-        var existing = state.target.fulfillment === 'craft' ? null : takeExistingTarget(entity, state);
-        if (existing) {
-            if (!holdResult(entity, existing)) { fail(entity, state, 'TARGET_HOLD_FAILED'); return; }
-            state.stage = 'going_player';
-            state.deliveryDeadline = currentTick + DELIVERY_TIMEOUT;
-            state.travelDeadline = currentTick + TRAVEL_TIMEOUT;
-            state.deadline = state.deliveryDeadline;
-            writeTask(entity, state);
-            emitTaskEvent(entity, state, 'EXISTING_TARGET_FOUND', { source: 'worksite_storage' });
-            navigatePlayer(entity, state, currentTick);
-            return;
-        }
-        state.recipe = discoverRecipe(serverOf(), state.target, adapterFor(entity));
-        if (state.target.fulfillment === 'obtain') {
-            fail(entity, state, 'TARGET_NOT_AVAILABLE');
-            return;
-        }
-        if (!state.recipe) { fail(entity, state, 'RECIPE_UNAVAILABLE'); return; }
-        var player = playerById(state.playerId);
-        var plan = missingIngredients(entity, player, state);
-        state.required = plan.selected.map(item => ({ itemId: item.itemId, count: item.count }));
-        state.stage = 'waiting_materials';
-        state.materialDeadline = currentTick + MATERIAL_TIMEOUT;
-        writeTask(entity, state);
-        if (plan.missing.length) {
-            ftbTask(serverOf(), player, state);
-            writeTask(entity, state);
-            emitTaskEvent(entity, state, 'MATERIALS_REQUIRED', {
-                missing: plan.missing.map(function (item) {
-                    return { itemId: item.itemId, count: item.count };
-                }).slice(0, 32)
-            });
-        } else {
-            beginProcessing(entity, state, player, currentTick);
-        }
-    }
-
-    function navigatePlayer(entity, state, currentTick) {
-        var player = playerById(state.playerId);
-        if (!player) return;
-        if (distanceSq(entity, player) <= 9.0) return;
-        if (goto(entity, player, TRAVEL_TIMEOUT, state)) {
-            state.travelDeadline = currentTick + TRAVEL_TIMEOUT;
-            writeTask(entity, state);
-        }
-    }
-
-    function tickTask(entity, state, server, tick) {
-        if (!state.target || !state.playerId || !state.worksite) {
-            fail(entity, state, 'INVALID_TASK_STATE');
-            return;
-        }
-        var player = playerById(state.playerId);
-        if (state.worksiteDimension && state.worksiteDimension !== dimensionId(entity.level)) {
-            fail(entity, state, 'WORKSITE_DIMENSION_CHANGED');
-            return;
-        }
-        if (state.target.kind !== 'item' && state.stage !== 'going_worksite') {
-            var targetHandler = targetHandlerFor(adapterFor(entity), state.target.kind);
-            if (!targetHandler || typeof targetHandler.tick !== 'function') {
-                fail(entity, state, 'TARGET_KIND_HANDLER_UNAVAILABLE');
-                return;
-            }
-            try {
-                var progress = targetHandler.tick(entity, state, player, server, tick, {
-                    emit: emitTaskEvent,
-                    fail: fail,
-                    complete: complete,
-                    goto: goto,
-                    stop: stop
-                });
-                if (progress && progress.failed) fail(entity, state, progress.failureCode || 'TARGET_HANDLER_FAILED');
-                else if (progress && progress.completed) complete(entity, state, player);
-                else if (activeTasks[idOf(entity)] !== state) return;
-                else if (progress && progress.stage && progress.stage !== state.stage) {
-                    state.stage = text(progress.stage).substring(0, 64);
-                    writeTask(entity, state);
-                }
-            } catch (handlerTickError) {
-                console.warn('[PromiseTask] target handler tick failed: ' + handlerTickError);
-                fail(entity, state, 'TARGET_HANDLER_EXCEPTION');
-            }
-            return;
-        }
-        if (state.stage === 'going_worksite') {
-            if (distanceSq(entity, state.worksite) <= 6.25) { arriveWorksite(entity, state, tick); return; }
-            if (!navigating(entity) && (!state.travelDeadline || tick >= state.travelDeadline)) { fail(entity, state, 'NAVIGATION_TO_WORKSITE_FAILED'); return; }
-        } else if (state.stage === 'waiting_materials') {
-            if (!state.materialDeadline || tick >= state.materialDeadline) { fail(entity, state, 'MATERIAL_TIMEOUT'); return; }
-            var plan = missingIngredients(entity, player, state);
-            if (!plan.missing.length) beginProcessing(entity, state, player, tick);
-        } else if (state.stage === 'processing' || state.stage === 'cooking') {
-            var wantedCount = Math.max(1, Number(state.remainingQuantity || state.target && state.target.quantity || 1));
-            var result = harvestProcessor(entity, state, wantedCount);
-            if (result) {
-                stop(entity);
-                if (!storeProduced(entity, result)) {
-                    restoreMaterials(entity, [{ stack: result }]);
-                    fail(entity, state, 'OUTPUT_STORAGE_FAILED');
-                    return;
-                }
-                var produced = stackCount(result);
-                state.producedCount = Number(state.producedCount || 0) + produced;
-                state.remainingQuantity = Math.max(0, Number(state.remainingQuantity || state.target.quantity || 1) - produced);
-                if (state.remainingQuantity > 0) {
-                    state.stage = 'waiting_materials';
-                    state.materialDeadline = tick + MATERIAL_TIMEOUT;
-                    writeTask(entity, state);
-                    emitTaskEvent(entity, state, 'BATCH_READY', { produced: produced, remaining: state.remainingQuantity,
-                        eventKey: 'BATCH_READY_' + state.producedCount });
-                    var nextPlayer = playerById(state.playerId);
-                    var nextPlan = missingIngredients(entity, nextPlayer, state);
-                    if (!nextPlan.missing.length) beginProcessing(entity, state, nextPlayer, tick);
-                    else emitTaskEvent(entity, state, 'MATERIALS_REQUIRED', {
-                        missing: nextPlan.missing,
-                        eventKey: 'MATERIALS_REQUIRED_BATCH_' + state.producedCount
-                    });
-                    return;
-                }
-                var deliveredStack = takePool(entity, state.target.key, Math.max(1, Number(state.target.quantity || 1)));
-                if (!deliveredStack || !holdResult(entity, deliveredStack)) {
-                    if (deliveredStack) restoreMaterials(entity, [{ stack: deliveredStack }]);
-                    fail(entity, state, 'OUTPUT_HOLD_FAILED');
-                    return;
-                }
-                state.stage = 'going_player';
-                state.deliveryDeadline = tick + DELIVERY_TIMEOUT;
-                state.deadline = state.deliveryDeadline;
-                writeTask(entity, state);
-                emitTaskEvent(entity, state, 'OUTPUT_READY', { source: 'recipe_processor', quantity: state.target.quantity });
-                navigatePlayer(entity, state, tick);
-                return;
-            }
-                if (tick >= (state.processDeadline || state.cookDeadline)) { fail(entity, state, 'PROCESSING_TIMEOUT'); return; }
-        } else if (state.stage === 'reward_pending') {
-            complete(entity, state, player);
-        } else if (state.stage === 'going_player') {
-            if (!player) {
-                if (tick >= state.deliveryDeadline) { fail(entity, state, 'PLAYER_OFFLINE'); }
-                return;
-            }
-            if (!sameDimension(entity, player)) { fail(entity, state, 'PLAYER_DIMENSION_CHANGED'); return; }
-            if (distanceSq(entity, player) <= 9.0) {
-                if (state.rewardStage === 'drop_committed' || state.rewardStage === 'pending') {
-                    complete(entity, state, player);
-                    return;
-                }
-                var result = hand(entity);
-                if (!result || result.isEmpty()) { fail(entity, state, 'OUTPUT_MISSING'); return; }
-                if (dropTowards(entity, result, player)) {
-                    state.stage = 'reward_pending';
-                    state.rewardStage = 'drop_committed';
-                    writeTask(entity, state);
-                    complete(entity, state, player);
-                }
-                else if (tick >= state.deliveryDeadline) fail(entity, state, 'DELIVERY_FAILED');
-                return;
-            }
-            if (!navigating(entity) && tick >= state.travelDeadline) {
-                if (!goto(entity, player, TRAVEL_TIMEOUT, state)) { fail(entity, state, 'NAVIGATION_TO_PLAYER_FAILED'); return; }
-                state.travelDeadline = tick + TRAVEL_TIMEOUT;
-                writeTask(entity, state);
-            }
-            if (tick >= state.deliveryDeadline) fail(entity, state, 'DELIVERY_TIMEOUT');
-        }
+        var controller = global.cchatReimuEngine;
+        if (!controller || !controller.start) { fail(entity, state, 'ENGINE_UNAVAILABLE'); return { success: false, detail: 'promise engine unavailable' }; }
+        var run = controller.start('source_promise', entity, { payload: { taskId: state.taskId, playerId: state.playerId } });
+        if (!run || !run.success) { fail(entity, state, 'ENGINE_REJECTED'); return { success: false, detail: run && run.reason || 'promise engine rejected' }; }
+        return { success: true, detail: 'promise accepted', runId: run.runId };
     }
 
     function registerCchatHooks() {
@@ -1856,7 +1655,7 @@
                 if (entity && state && state.stage === 'going_worksite') {
                     state.navigationId = '';
                     writeTask(entity, state);
-                    arriveWorksite(entity, state, currentTick());
+                    state.arrivalReceived = true; writeTask(entity, state);
                 }
             });
             if (api && api.onNavigationFailed) api.onNavigationFailed(function (event) {
@@ -2124,6 +1923,145 @@
         } catch (e3) { console.warn("[PromiseTask] query_recipe resolver registration failed: " + e3); }
     }
 
+    function operation(context, params, atom) {
+        var entity = context.entity(context.bindings.actor_uuid), state = readTask(entity), tick = context.now();
+        var op = params.operation, player = state && playerById(state.playerId);
+        function success() { return { status: 'success' }; }
+        function fallback(reason) { if (reason) context.shared.promiseError = reason; return { status: 'fallback', reason: reason || '' }; }
+        function running() { return { status: 'running' }; }
+        if (op === 'fail') { if (state) fail(entity, state, context.shared.promiseError || 'TASK_FAILED'); return success(); }
+        if (!state || !state.target || !state.playerId || !state.worksite) return fallback('INVALID_TASK_STATE');
+        if (state.worksiteDimension && state.worksiteDimension !== dimensionId(entity.level)) return fallback('WORKSITE_DIMENSION_CHANGED');
+        if (state.deadline && tick >= state.deadline && state.stage !== 'waiting_materials' && state.stage !== 'reward_pending') return fallback('TASK_TIMEOUT');
+        try { if (entity.tags) entity.tags.add(PROMISE_TAG); } catch (ignoredTag) {}
+        if (op === 'resume_stage') return state.stage === params.expected_stage ? success() : fallback();
+        if (op === 'is_item') return state.target.kind === 'item' ? success() : fallback();
+        if (op === 'navigate_worksite') {
+            if (state.arrivalReceived || distanceSq(entity, state.worksite) <= 6.25) { state.arrivalReceived = false; stop(entity); writeTask(entity, state); return success(); }
+            if (!atom.started) {
+                atom.started = true;
+                if (!goto(entity, state.worksite, TRAVEL_TIMEOUT, state)) return fallback('NAVIGATION_TO_WORKSITE_FAILED');
+                writeTask(entity, state);
+            }
+            if (!navigating(entity) && (!state.travelDeadline || tick >= state.travelDeadline)) return fallback('NAVIGATION_TO_WORKSITE_FAILED');
+            return running();
+        }
+        if (op === 'existing_target') {
+            var existing = state.target.fulfillment === 'craft' ? null : takeExistingTarget(entity, state);
+            if (!existing) return fallback();
+            if (!holdResult(entity, existing)) { restoreMaterials(entity, [{ stack: existing }]); fail(entity, state, 'TARGET_HOLD_FAILED'); return fallback('TARGET_HOLD_FAILED'); }
+            state.stage = 'going_player'; state.deliveryDeadline = tick + DELIVERY_TIMEOUT; state.travelDeadline = tick + TRAVEL_TIMEOUT; state.deadline = state.deliveryDeadline;
+            writeTask(entity, state); emitTaskEvent(entity, state, 'EXISTING_TARGET_FOUND', { source: 'worksite_storage' }); return success();
+        }
+        if (op === 'prepare_recipe') {
+            if (state.target.fulfillment === 'obtain') return fallback('TARGET_NOT_AVAILABLE');
+            state.recipe = discoverRecipe(serverOf(), state.target, adapterFor(entity));
+            if (!state.recipe) return fallback('RECIPE_UNAVAILABLE');
+            var plan = missingIngredients(entity, player, state);
+            state.required = plan.selected.map(function (item) { return { itemId: item.itemId, count: item.count }; });
+            state.stage = 'waiting_materials'; state.materialDeadline = tick + MATERIAL_TIMEOUT; writeTask(entity, state);
+            if (plan.missing.length) {
+                ftbTask(serverOf(), player, state); writeTask(entity, state);
+                emitTaskEvent(entity, state, 'MATERIALS_REQUIRED', { missing: plan.missing.map(function (item) { return { itemId: item.itemId, count: item.count }; }).slice(0, 32) });
+            }
+            return success();
+        }
+        if (op === 'wait_materials') {
+            if (!state.materialDeadline || tick >= state.materialDeadline) return fallback('MATERIAL_TIMEOUT');
+            return missingIngredients(entity, player, state).missing.length ? running() : success();
+        }
+        if (op === 'process') return beginProcessing(entity, state, player, tick) ? success() : fallback();
+        if (op === 'harvest') {
+            var result = harvestProcessor(entity, state, Math.max(1, Number(state.remainingQuantity || state.target.quantity || 1)));
+            if (!result) return tick >= (state.processDeadline || state.cookDeadline) ? fallback('PROCESSING_TIMEOUT') : running();
+            stop(entity);
+            if (!storeProduced(entity, result)) { restoreMaterials(entity, [{ stack: result }]); return fallback('OUTPUT_STORAGE_FAILED'); }
+            var produced = stackCount(result);
+            state.producedCount = Number(state.producedCount || 0) + produced;
+            state.remainingQuantity = Math.max(0, Number(state.remainingQuantity || state.target.quantity || 1) - produced);
+            state.lastBatchCount = produced;
+            // Persist the harvested checkpoint before another action can run.
+            state.stage = 'harvested'; writeTask(entity, state); return success();
+        }
+        if (op === 'has_remaining') return state.remainingQuantity > 0 ? success() : fallback();
+        if (op === 'next_batch') {
+            state.stage = 'waiting_materials'; state.materialDeadline = tick + MATERIAL_TIMEOUT; writeTask(entity, state);
+            emitTaskEvent(entity, state, 'BATCH_READY', { produced: state.lastBatchCount, remaining: state.remainingQuantity, eventKey: 'BATCH_READY_' + state.producedCount });
+            var nextPlan = missingIngredients(entity, player, state);
+            if (nextPlan.missing.length) emitTaskEvent(entity, state, 'MATERIALS_REQUIRED', { missing: nextPlan.missing, eventKey: 'MATERIALS_REQUIRED_BATCH_' + state.producedCount });
+            return success();
+        }
+        if (op === 'hold_output') {
+            var stack = takePool(entity, state.target.key, Math.max(1, Number(state.target.quantity || 1)));
+            if (!stack || !holdResult(entity, stack)) { if (stack) restoreMaterials(entity, [{ stack: stack }]); return fallback('OUTPUT_HOLD_FAILED'); }
+            state.stage = 'going_player'; state.deliveryDeadline = tick + DELIVERY_TIMEOUT; state.deadline = state.deliveryDeadline;
+            writeTask(entity, state); emitTaskEvent(entity, state, 'OUTPUT_READY', { source: 'recipe_processor', quantity: state.target.quantity }); return success();
+        }
+        if (op === 'navigate_player') {
+            if (!player) return tick >= state.deliveryDeadline ? fallback('PLAYER_OFFLINE') : running();
+            if (!sameDimension(entity, player)) return fallback('PLAYER_DIMENSION_CHANGED');
+            if (distanceSq(entity, player) <= 9.0) { stop(entity); return success(); }
+            if (!atom.started || (!navigating(entity) && tick >= state.travelDeadline)) {
+                atom.started = true;
+                if (!goto(entity, player, TRAVEL_TIMEOUT, state)) return fallback('NAVIGATION_TO_PLAYER_FAILED');
+                state.travelDeadline = tick + TRAVEL_TIMEOUT; writeTask(entity, state);
+            }
+            return tick >= state.deliveryDeadline ? fallback('DELIVERY_TIMEOUT') : running();
+        }
+        if (op === 'drop_output') {
+            if (state.rewardStage === 'drop_committed' || state.rewardStage === 'pending') return success();
+            if (!player) return tick >= state.deliveryDeadline ? fallback('PLAYER_OFFLINE') : running();
+            if (!sameDimension(entity, player)) return fallback('PLAYER_DIMENSION_CHANGED');
+            var held = hand(entity);
+            if (!held || held.isEmpty()) return fallback('OUTPUT_MISSING');
+            if (!dropTowards(entity, held, player)) return tick >= state.deliveryDeadline ? fallback('DELIVERY_FAILED') : running();
+            state.stage = 'reward_pending'; state.rewardStage = 'drop_committed'; writeTask(entity, state); return success();
+        }
+        if (op === 'reward') { complete(entity, state, player); return success(); }
+        if (op === 'handler') {
+            var handler = targetHandlerFor(adapterFor(entity), state.target.kind);
+            if (!handler || typeof handler.start !== 'function' || typeof handler.tick !== 'function') return fallback('TARGET_KIND_HANDLER_UNAVAILABLE');
+            var api = { emit: emitTaskEvent, fail: fail, complete: complete, goto: goto, stop: stop };
+            var progress;
+            if (!atom.started && state.stage === 'going_worksite') { atom.started = true; state.stage = 'handler'; state.deadline = tick + DELIVERY_TIMEOUT; writeTask(entity, state); progress = handler.start(entity, state, player, tick, api); }
+            else progress = handler.tick(entity, state, player, serverOf(), tick, api);
+            if (progress === false || (progress && progress.failed)) return fallback(progress.failureCode || 'TARGET_HANDLER_FAILED');
+            if (progress && progress.completed) { complete(entity, state, player); return success(); }
+            if (!activeTasks[idOf(entity)]) return readTerminalResult(entity).status === 'SUCCEEDED' ? success() : fallback('TARGET_HANDLER_FAILED');
+            if (progress && progress.stage) { state.stage = text(progress.stage).substring(0, 64); writeTask(entity, state); }
+            return running();
+        }
+        return fallback('UNKNOWN_PROMISE_OPERATION');
+    }
+    global.cchatReimuPromiseEngine = {
+        available: function (entity) {
+            for (var token in verifiedTargetSets) if (!verifiedTargetSets[token] || verifiedTargetSets[token].expiresAt < Date.now()) delete verifiedTargetSets[token];
+            for (var key in proposalEvents) if (!proposalEvents[key] || proposalEvents[key] < Date.now() - 180000) delete proposalEvents[key];
+            return isPromiseEntity(entity) && !!readTask(entity);
+        },
+        read: readTask,
+        execute: operation,
+        cleanup: function (entity) { stop(entity); },
+        onRunEnded: function (entity, run) {
+            if (!run.source_migration || run.source_migration.id !== 'source_promise') return;
+            // Long multi-batch material waits may exceed one engine lease. The
+            // durable source deadlines remain authoritative across remounts.
+            if (['SCRIPT_RELOAD', 'CONTEXT_CLOSED', 'MAX_TICKS', 'ENTRY_TIMEOUT'].indexOf(run.reason) >= 0) { stop(entity); return; }
+            var state = readTask(entity);
+            if (state && run.status !== 'running') fail(entity, state, run.reason || 'TASK_CANCELLED');
+        }
+    };
+    if (global.cchatCapabilities && global.CchatReimuPromiseCapability) global.cchatCapabilities.register(global.CchatReimuPromiseCapability, {
+        start: function (context, params, state) { state.lastPoll = context.now(); return operation(context, params, state); },
+        tick: function (context, params, state) {
+            if (context.now() - state.lastPoll < 20) return { status: 'running' };
+            state.lastPoll = context.now(); return operation(context, params, state);
+        },
+        cleanup: function (context, params) { if (params.operation === 'navigate_worksite' || params.operation === 'navigate_player') stop(context.entity(context.bindings.actor_uuid)); }
+    });
+    global.cchatSourceAdapters = global.cchatSourceAdapters || {};
+    global.cchatSourceAdapters.reimu_promise = { supports: isPromiseEntity, onRunEnded: global.cchatReimuPromiseEngine.onRunEnded };
+
     ServerEvents.loaded(function (event) {
         currentServer = event.server;
         registerCchatHooks();
@@ -2139,38 +2077,10 @@
         for (var token in verifiedTargetSets) delete verifiedTargetSets[token];
     });
 
-    ServerEvents.tick(function (event) {
-        currentServer = event.server;
-        var tick = Number(event.server.getTickCount());
-        if (tick % 20 !== 0) return;
-        for (var token in verifiedTargetSets) {
-            if (!verifiedTargetSets[token] || verifiedTargetSets[token].expiresAt < Date.now()) delete verifiedTargetSets[token];
-        }
-        for (var proposalKey in proposalEvents) {
-            if (!proposalEvents[proposalKey] || proposalEvents[proposalKey] < Date.now() - 180000) delete proposalEvents[proposalKey];
-        }
-        for (var level of event.server.getAllLevels()) {
-            var entities = null;
-            try { entities = level.getAllEntities ? level.getAllEntities() : level.getEntities(); } catch (e) { continue; }
-            for (var entity of entities) {
-                if (!isPromiseEntity(entity)) continue;
-                var state = readTask(entity);
-                if (!state) continue;
-                try { if (entity.tags) entity.tags.add(PROMISE_TAG); } catch (e2) {}
-                if (state.deadline && tick >= state.deadline
-                        && state.stage !== 'waiting_materials' && state.stage !== 'reward_pending') {
-                    fail(entity, state, 'TASK_TIMEOUT');
-                    continue;
-                }
-                try { tickTask(entity, state, event.server, tick); }
-                catch (error) { console.error('[PromiseTask] FSM exception: ' + error); fail(entity, state, 'FSM_EXCEPTION'); }
-            }
-        }
-    });
-
     if (typeof global !== 'undefined') {
         var promiseTaskApi = {
             isBusy: function (entityId) { return !!activeTasks[entityId] || !!readTask(entityById(entityId)); },
+            cancel: function(entity,reason){var state=readTask(entity);if(state)fail(entity,state,reason||'STORY_TASK_CLEAR');return {success:true};},
             start: startTask,
             get: function (entityId) { return readTask(entityById(entityId)); },
             getLastResult: function (entityId) { return readTerminalResult(entityById(entityId)); },

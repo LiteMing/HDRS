@@ -70,6 +70,9 @@
     var dashboardRefreshTicks = 0;
     var distanceLabels = [];
     var pendingRequest = null;
+    var requestInFlight = null;
+    var requestSerial = 0;
+    var timedOutRequestId = '';
 
     function cloneData(data) {
         try { return JSON.parse(JSON.stringify(data)); }
@@ -133,13 +136,15 @@
         // cadence. Resetting here prevents a manual query from being followed
         // immediately by an automatic one while its response is arriving.
         dashboardRefreshTicks = 0;
-        pendingRequest = { channel: 'cchat:request_fsm_diag', data: { view: view, uuid: uuid || '' } };
+        var requestId = String(++requestSerial) + '-' + String(Date.now());
+        requestInFlight = { id: requestId, age: 0, view: view, uuid: uuid || '' };
+        pendingRequest = { channel: 'cchat:request_fsm_diag', data: { view: view, uuid: uuid || '', request_id: requestId } };
     }
 
-    function requestYhsmAction(action, uuid, model, preset) {
+    function requestYsmAction(action, uuid, model, preset) {
         if (dashboardFrozen) return;
         pendingRequest = {
-            channel: 'cchat:yhsm_action',
+            channel: 'cchat:ysm_action',
             data: {
                 action: action,
                 uuid: uuid || '',
@@ -206,12 +211,12 @@
         return y + Math.ceil(actions.length / columns) * 22;
     }
 
-    function renderYhsm(scroll, y, cardWidth, data) {
+    function renderYsm(scroll, y, cardWidth, data) {
         scroll.addWidget(label(6, y, '§dYH 模型表现'));
         y += 16;
         var ysm = data.ysm;
         if (!ysm.available) {
-            scroll.addWidget(label(6, y, '§7YH 表现不可用: §f' + (ysm.reason || 'unknown')));
+            scroll.addWidget(label(6, y, '§7YSM 表现不可用: §f' + (ysm.reason || 'unknown')));
             y += 18;
         } else {
             var animationText = ysm.animation ? ysm.animation : '无显式动画';
@@ -251,7 +256,7 @@
                             y + Math.floor(entryIndex / presetColumns) * 22,
                             presetWidth - 4,
                             labelText,
-                            function () { requestYhsmAction('apply', data.uuid, ysm.modelId, entry.id); },
+                            function () { requestYsmAction('apply', data.uuid, ysm.modelId, entry.id); },
                             'query'
                         );
                         scroll.addWidget(presetButton);
@@ -262,8 +267,8 @@
                 scroll.addWidget(label(6, y, '§7当前模型没有已注册 preset。'));
                 y += 18;
             }
-            scroll.addWidget(button(6, y, Math.min(150, cardWidth - 8), '清除 YH 表现', function () {
-                requestYhsmAction('clear', data.uuid, ysm.modelId, '');
+            scroll.addWidget(button(6, y, Math.min(150, cardWidth - 8), '清除 YSM 表现', function () {
+                requestYsmAction('clear', data.uuid, ysm.modelId, '');
             }, 'danger'));
             y += 24;
         }
@@ -344,7 +349,7 @@
             var restoreScroll = folderOffsets[renderedFolderKey] || 0;
             data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
             distanceLabels = [];
-            main.addWidget(label(12, 10, '§6CChat §f' + (data.uuid ? '灵梦 · ' + (activeFolder === 'locations' ? '位置绑定' : activeFolder === 'yhsm' ? 'YH 表现' : '状态与控制') : '状态机监测')));
+            main.addWidget(label(12, 10, '§6CChat §f' + (data.uuid ? '灵梦 · ' + (activeFolder === 'locations' ? '位置绑定' : activeFolder === 'ysm' ? 'YSM 表现' : '状态与控制') : '状态机监测')));
             main.addWidget(label(12, 24, '状态机: §e' + data.tasks.length + '§r | 采样 Tick: §7' + data.serverTick + (dashboardFrozen ? ' §c[已冻结]' : '')));
             if (data.uuid) {
                 addDistance(main, 12, 38, data.uuid, '博丽灵梦 · 客户端距离: §b');
@@ -363,7 +368,7 @@
                 dashboardPending = true;
             }));
 
-            var folders = [['status', '状态与控制'], ['locations', '位置绑定'], ['yhsm', 'YH 表现']];
+            var folders = [['status', '状态与控制'], ['locations', '位置绑定'], ['ysm', 'YSM 表现']];
             var folderWidth = Math.floor((width - 24) / folders.length);
             for (var fi = 0; fi < folders.length; fi++) {
                 (function (entry, index) {
@@ -405,11 +410,35 @@
                 ], data.uuid, 'query') + 8;
             }
 
-            if (activeFolder === 'yhsm') y = renderYhsm(scroll, y, cardWidth, data);
+            if (activeFolder === 'ysm') y = renderYsm(scroll, y, cardWidth, data);
             if (activeFolder === 'locations') y = renderLocations(scroll, y, cardWidth, data);
 
+            if (activeFolder === 'status' && data.speech) {
+                var speech = data.speech;
+                var speechLines = ['自主发言: ' + speech.blocker,
+                    'Urge: ' + (speech.urge == null ? '—' : speech.urge) + ' / ' + (speech.threshold == null ? '—' : speech.threshold) +
+                    ' | 上限: ' + (speech.cap == null ? '—' : speech.cap)];
+                if (speech.decision) speechLines.push('最近决策: ' + speech.decision);
+                if (speech.error) speechLines.push('查询错误: ' + speech.error);
+                if (speech.controls) {
+                    speechLines.push('基础积累倍率: ' + speech.accumulationMultiplier + ' | 临时倍率: ' + speech.controls.multiplier +
+                        ' | 自主准入: ' + (speech.controls.paused ? '暂停' : '开放'));
+                    speech.controls.leases.forEach(function (lease) {
+                        speechLines.push(lease.owner + ' | 倍率 ' + lease.multiplier + ' | 冻结来源 ' + lease.frozenPaths.join(', ') +
+                            ' | 到期 tick ' + lease.expiresTick);
+                    });
+                }
+                if (speech.pulse) speechLines.push('事件脉冲: ' + (speech.pulse.enabled ? '启用' : '沿用旧策略') +
+                    ' | 首发 ' + speech.pulse.firstMultiplier + ' | 重复 ' + speech.pulse.repeatMultiplier +
+                    ' | 下限 ' + speech.pulse.minimumMultiplier + ' | 恢复 ' + speech.pulse.recoveryTicks +
+                    ' tick | 新鲜度 ' + speech.pulse.freshTicks + ' tick');
+                var speechBox = textBox(6, y, cardWidth - 12, speechLines);
+                scroll.addWidget(speechBox);
+                y += speechBox.getSize().height + 12;
+            }
+
             var reportMatches = activeFolder === 'status'
-                ? data.view !== 'yhsm' && data.view !== 'locations' : data.view === activeFolder;
+                ? data.view !== 'ysm' && data.view !== 'locations' : data.view === activeFolder;
             if (reportMatches && data.lines.length) {
                 var report = textBox(10, y + 4, cardWidth - 12, data.lines);
                 scroll.addWidget(report);
@@ -468,14 +497,18 @@
     NetworkEvents.dataReceived('cchat:fsm_diag_data', function (event) {
         try {
             var data = JSON.parse(String(event.getData().getString('json')));
+            var responseRequestId = String(data.request_id || '');
+            if (requestInFlight && responseRequestId !== requestInFlight.id) return;
+            if (!requestInFlight && responseRequestId && responseRequestId === timedOutRequestId) return;
             data.tasks = data.tasks || [];
             data.lines = data.lines || [];
             data.ysm = data.ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
             if (!dashboardScreen && !dashboardFrozen) {
-                activeFolder = data.view === 'yhsm' ? 'yhsm' : data.view === 'locations' ? 'locations' : 'status';
+                activeFolder = data.view === 'ysm' ? 'ysm' : data.view === 'locations' ? 'locations' : 'status';
                 if (data.view === 'feed' || data.view === 'status' || data.view === 'motion') selectedReportView = data.view;
             }
             cachedData = data;
+            if (requestInFlight && responseRequestId === requestInFlight.id) requestInFlight = null;
             // A live dashboard is rebuilt from the newest packet. A frozen
             // dashboard keeps its captured snapshot while it is open, but a
             // new packet may still be the user's request to reopen that
@@ -531,6 +564,7 @@
             dashboardFrozenData = null;
             distanceLabels = [];
             pendingRequest = null;
+            requestInFlight = null;
             return;
         }
         // Send/open after mouse callbacks finish, never replace the screen
@@ -538,7 +572,29 @@
         if (pendingRequest) {
             var request = pendingRequest;
             pendingRequest = null;
-            Client.player.sendData(request.channel, request.data);
+            try { Client.player.sendData(request.channel, request.data); }
+            catch (error) {
+                requestInFlight = null;
+                diagConsole.error('[CChatDiag] Failed to send diagnostic request: ' + error);
+            }
+        }
+        if (requestInFlight) {
+            requestInFlight.age++;
+            if (requestInFlight.age > 40) {
+                var timedOut = requestInFlight;
+                requestInFlight = null;
+                timedOutRequestId = timedOut.id;
+                cachedData = {
+                    serverTick: cachedData.serverTick || 0,
+                    tasks: cachedData.tasks || [],
+                    lines: ['§c诊断请求超时: ' + timedOut.view + '（服务端未返回数据）'],
+                    view: timedOut.view,
+                    uuid: timedOut.uuid,
+                    ysm: cachedData.ysm
+                };
+                dashboardPending = true;
+                diagConsole.warn('[CChatDiag] Diagnostic request timed out: ' + timedOut.id);
+            }
         }
         if (dashboardPending) {
             dashboardPending = false;

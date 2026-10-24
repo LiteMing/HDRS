@@ -51,6 +51,8 @@ public class JevRhinoCheck {
         cx.addToScope(scope, "Java", new Classes(cx, scope));
         run(cx, scope, """
             var logs = [], warnings = [], fixtures = [], stowed = 0;
+            var behaviorState = { found: true, following: false, protecting: false,
+                sparring: false, fleeing: false, navigating: false, leading: false, error: '' };
             var console = { info: function(s) { logs.push(String(s)); },
                 warn: function(s) { warnings.push(String(s)); }, error: function(s) { warnings.push(String(s)); } };
             var Utils = { server: TestServer };
@@ -64,7 +66,8 @@ public class JevRhinoCheck {
                     fixtures.push(JSON.parse(json));
                     return { isSuccess: function() { return true; }, getMessage: function() { return ''; } };
                 },
-                executeBehavior: function() {}
+                getBehaviorStateJson: function() { return JSON.stringify(behaviorState); },
+                executeBehavior: function() { return true; }
             };
             var entity = { uuid: 'npc', tags: { contains: function() { return false; } } };
             var player = { uuid: 'player' };
@@ -82,6 +85,45 @@ public class JevRhinoCheck {
             """);
         String script = Files.readString(Path.of(args[0]));
         cx.evaluateString(scope, script, args[0], 1, null);
+        run(cx, scope, """
+            function actionIds(menu) {
+                var ids = [];
+                for (var key in menu.optionMap) {
+                    if (menu.optionMap[key].actionId) ids.push(menu.optionMap[key].actionId);
+                }
+                return ids;
+            }
+            behaviorState.following = true;
+            behaviorState.protecting = true;
+            behaviorState.sparring = true;
+            behaviorState.fleeing = true;
+            var activeIds = actionIds(global.jevEngine.buildDiscreteActionMenu(entity, player, null));
+            if (activeIds.indexOf('UNFOLLOW') < 0 || activeIds.indexOf('FOLLOW') >= 0
+                    || activeIds.indexOf('UNPROTECT') < 0 || activeIds.indexOf('PROTECT') >= 0
+                    || activeIds.indexOf('UNSPAR') < 0 || activeIds.indexOf('SPAR') >= 0
+                    || activeIds.indexOf('UNFLEE') < 0 || activeIds.indexOf('FLEE') >= 0) {
+                throw new Error('active runtime state produced contradictory actions: ' + activeIds.join(','));
+            }
+            behaviorState.following = false;
+            behaviorState.protecting = false;
+            behaviorState.sparring = false;
+            behaviorState.fleeing = false;
+            entity.type = 'youkaishomecoming:shrine_maiden';
+            var spiritValue = 10;
+            global.reimuFeedQuest = { getSpiritStatus: function() { return { value: spiritValue, max: 100 }; } };
+            var hungryIds = actionIds(global.jevEngine.buildDiscreteActionMenu(entity, player, null));
+            if (hungryIds.indexOf('FOLLOW') >= 0 || hungryIds.indexOf('PROTECT') < 0
+                    || hungryIds.indexOf('SPAR') < 0) {
+                throw new Error('spirit gates produced wrong actions: ' + hungryIds.join(','));
+            }
+            spiritValue = 4;
+            var exhaustedIds = actionIds(global.jevEngine.buildDiscreteActionMenu(entity, player, null));
+            if (exhaustedIds.indexOf('FOLLOW') >= 0 || exhaustedIds.indexOf('PROTECT') >= 0) {
+                throw new Error('exhausted spirit gates produced wrong actions: ' + exhaustedIds.join(','));
+            }
+            entity.type = 'test:npc';
+            delete global.reimuFeedQuest;
+            """);
 
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicReference<String> answer = new AtomicReference<>("0");

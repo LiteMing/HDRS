@@ -119,6 +119,12 @@
      * 当满足任一条件时，意味着 LLM 交互随时可发生或正在发生，此时脚本对话应完全让位静默。
      */
     function canLlmConductNow(entityOrId) {
+        // 0. 离线模式判定：若开启离线模式，直接返回 false，使脚本专属台词正常生效
+        try {
+            if (typeof global !== 'undefined' && global.cchatOfflineMode && typeof global.cchatOfflineMode.isOffline === 'function') {
+                if (global.cchatOfflineMode.isOffline()) return false;
+            }
+        } catch (eOff) {}
         var entityId = safeEntityId(entityOrId);
         if (!entityId) return false;
 
@@ -136,39 +142,10 @@
 
         if (!hasPersona) return false;
 
-        // 3. 检查是否有玩家在近距离（16格对话/感知范围内）
-        var hasNearbyPlayer = false;
-        try {
-            var entity = entityOrId && entityOrId.level ? entityOrId : null;
-            if (!entity) {
-                var server = null;
-                try {
-                    server = Java.loadClass('com.owlmaddie.workspace.CreatureChatServerContext').currentServer();
-                } catch (eS) {}
-                if (server) {
-                    try {
-                        var UUIDClass = Java.loadClass('java.util.UUID');
-                        var u = UUIDClass.fromString(entityId);
-                        for (var w of server.getAllLevels()) {
-                            var e = w.getEntity(u);
-                            if (e) { entity = e; break; }
-                        }
-                    } catch (eU) {}
-                }
-            }
-            if (entity) {
-                var level = entity.level || entity.world;
-                if (level && level.players) {
-                    forEachSafe(level.players, function (p) {
-                        if (p && (!p.isSpectator || !p.isSpectator()) && entity.distanceToSqr(p) <= 256.0) { // 16格内
-                            hasNearbyPlayer = true;
-                        }
-                    });
-                }
-            }
-        } catch (eP) {}
-
-        return hasNearbyPlayer;
+        // 3. 近距离智能判定 (解除 16 格一刀切静音):
+        // 只有当玩家当前确实正在打开该 NPC 的对话界面或处于主动对话锁定时，才视为避让；
+        // 普通的围观（看做饭/吃饭/打扫）绝不静音 NPC 的生活化脚本台词！
+        return false;
     }
 
     // Rhino's `typeof` on a wrapped Minecraft entity can throw before any

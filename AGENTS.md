@@ -7,5 +7,8 @@
    - 轻度逻辑（对话、任务发奖、胶水事件）走 **KubeJS 脚本**；中度以上且与实体强相关的底层交互（持续伴飞、寻路、物理调度、渲染）**优先在对应模组层解决**，避免在脚本层死磕被原版物理阻尼刹死的问题。详见 [docs/ARCHITECTURE_AND_LAYERING_GUIDE.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/ARCHITECTURE_AND_LAYERING_GUIDE.md)。
    - 模组开发必须在专属基准仓库（如 `Youkai-Homecoming-hd-stable`、`voxy-thirdparty-java17`）进行，严禁使用废弃实验分支。
 5. **专有业务领域文档索引**：
+   - CChat/灵梦 KubeJS 脚本库逐文件实况清册（新增/改动脚本后必同步）：[docs/creaturechat/CChat_SCRIPT_LIBRARY_INVENTORY.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/CChat_SCRIPT_LIBRARY_INVENTORY.md)
+   - CChat Observer/Action 总目录：[docs/creaturechat/OBSERVER_AND_ACTION_CATALOG.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/OBSERVER_AND_ACTION_CATALOG.md)
    - CChat 随从 AI 与动作开发踩坑指南：[docs/creaturechat/COMPANION_AI_AND_ACTION_SCRIPTING.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/COMPANION_AI_AND_ACTION_SCRIPTING.md)
    - CChat 角色与世界观讨论备忘：[docs/creaturechat/DISCUSSIONS_TIME_LIFESPAN_AND_WORLDVIEW.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/DISCUSSIONS_TIME_LIFESPAN_AND_WORLDVIEW.md)
+   - 灵梦灵力/冒险/弹幕特训系统设计：[docs/creaturechat/REIMU_SPIRIT_ADVENTURE_AND_TRAINING_SYSTEM.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/REIMU_SPIRIT_ADVENTURE_AND_TRAINING_SYSTEM.md)

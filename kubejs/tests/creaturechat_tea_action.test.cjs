@@ -23,6 +23,7 @@ function createHarness() {
     const navListeners = { arrival: [], failed: [] };
     const messages = [];
     const seatSmallFlags = [];
+    const seatPositions = [];
 
     // Mock entity
     const mobId = '91a29365-d651-496c-8d38-6223d51b7c55';
@@ -43,7 +44,10 @@ function createHarness() {
             remove: (tag) => { mobTags.delete(tag); }
         },
         blockPosition: () => ({
-            offset: (dx, dy, dz) => ({ x: 100 + dx, y: 64 + dy, z: 100 + dz })
+            offset: (dx, dy, dz) => ({
+                x: 100 + dx, y: 64 + dy, z: 100 + dz,
+                above: () => ({ x: 100 + dx, y: 65 + dy, z: 100 + dz })
+            })
         }),
         distanceToSqr: (other) => 4.0,
         setTarget: (target) => { mob.target = target; },
@@ -56,7 +60,7 @@ function createHarness() {
         startRiding: (v) => { if (!mountAccepted) return false; currentVehicle = v; return true; },
         block: {
             createEntity: (type) => ({
-                setPos: () => {},
+                setPos: (x, y, z) => { seatPositions.push({ x, y, z }); },
                 setInvisible: () => {},
                 setSmall: (value) => { seatSmallFlags.push(value); },
                 setNoGravity: () => {},
@@ -195,6 +199,7 @@ function createHarness() {
     }
 
     return { sandbox, hooks, extensionActions, customInteractions, navListeners, mob, player, attacker, messages, blocks, seatSmallFlags,
+        seatPositions,
         setMountAccepted: value => { mountAccepted = !!value; } };
 }
 
@@ -330,8 +335,30 @@ test('sit_down transitions cchat_waiting and cchat_seating_nav tags correctly wi
     assert.ok(h.mob.tags.contains('cchat_seating_nav'), 'cchat_seating_nav should be set during navigation');
 });
 
-test('fallback armor stand seats use normal scale with -1.75 downward displacement', () => {
+test('fallback armor stand seats use normal scale with the vanilla 1.48125 riding offset', () => {
     const h = createHarness();
+    h.blocks.clear();
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+    JSON.parse(sitAction.handler({
+        entityId: () => h.mob.uuid,
+        stringArgument: () => 'NONE'
+    }));
+
+    assert.ok(h.seatSmallFlags.length > 0, 'fallback seat should configure armor stand size');
+    assert.ok(h.seatSmallFlags.every(val => val === false), 'fallback seats must use normal scale');
+    assert.equal(h.seatPositions.length, 1, 'exactly one ground saddle should be spawned');
+    // 骑乘后脚底 = 座鞍 Y + 1.48125，必须回到 mob.y（地面高度），不能再陷进地板方块
+    assert.ok(Math.abs(h.seatPositions[0].y - (h.mob.y - 1.48125)) < 1e-6,
+        `ground saddle Y must be mob.y - 1.48125, got ${h.seatPositions[0].y}`);
+    assert.ok(Math.abs((h.seatPositions[0].y + 1.48125) - h.mob.y) < 1e-6,
+        'passenger feet must land exactly on the floor surface');
+});
+
+test('tatami seating anchors the saddle to the full-block surface', () => {
+    const h = createHarness();
+    h.blocks.clear();
+    // 普通 farmersdelight:tatami 是全高实心方块，可站表面在 ty + 1.0
+    h.blocks.set('101,64,100', { id: 'farmersdelight:tatami', name: '榻榻米', hasTag: () => false });
     const sitAction = h.extensionActions.get('cchat:sit_down');
     sitAction.handler({
         entityId: () => h.mob.uuid,
@@ -339,8 +366,53 @@ test('fallback armor stand seats use normal scale with -1.75 downward displaceme
     });
     assert.ok(h.navListeners.arrival.length > 0, 'arrival listener should be registered');
     h.navListeners.arrival[0]({ entityId: () => h.mob.uuid });
-    assert.ok(h.seatSmallFlags.length > 0, 'fallback seat should configure armor stand size');
-    assert.ok(h.seatSmallFlags.every(val => val === false), 'fallback seats must use normal scale for -1.75 offset');
+    assert.equal(h.seatPositions.length, 1, 'exactly one tatami saddle should be spawned');
+
+    const seat = h.seatPositions[0];
+    const tatamiY = 64;
+    const expectedY = tatamiY + 1.0 - 1.48125;
+    assert.ok(Math.abs(seat.y - expectedY) < 1e-6,
+        `tatami saddle Y must be ty + 1.0 - 1.48125 (${expectedY}), got ${seat.y}`);
+    // 关键回归：旧实现 ty - 1.25 会让乘客陷进榻榻米 0.77 格
+    assert.ok(Math.abs(seat.y - (tatamiY - 1.25)) > 0.1,
+        'saddle must no longer use the old ty - 1.25 anchor');
+});
+
+test('tatami mats (0.125-high carpet variants) are not seat candidates and fall back to flush ground seating', () => {
+    const h = createHarness();
+    h.blocks.clear();
+    // half_tatami_mat / full_tatami_mat 的实际碰撞高度只有 0.125（Block.box(0,0,0,16,2,16)），
+    // 不能当座位；此时应走原地下垫，脚底与所站表面齐平而不是浮空 0.8+ 格。
+    h.blocks.set('101,64,100', { id: 'farmersdelight:half_tatami_mat', name: '半张榻榻米席', hasTag: () => false });
+    h.blocks.set('103,64,100', { id: 'farmersdelight:full_tatami_mat', name: '整张榻榻米席', hasTag: () => false, properties: { part: 'foot' } });
+
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+    const parsed = JSON.parse(sitAction.handler({
+        entityId: () => h.mob.uuid,
+        stringArgument: () => 'A'
+    }));
+
+    assert.equal(parsed.success, true, 'ground seat should still mount');
+    assert.ok(String(parsed.detail || '').indexOf('sat down in place') !== -1,
+        `should sit in place instead of walking to a mat, got ${JSON.stringify(parsed)}`);
+    assert.equal(h.seatPositions.length, 1, 'exactly one ground saddle should be spawned');
+    // 原地下垫：座鞍 = mob.y - 1.48125，骑乘后脚底与所站表面齐平，不浮空
+    assert.ok(Math.abs(h.seatPositions[0].y - (h.mob.y - 1.48125)) < 1e-6,
+        `ground saddle Y must be mob.y - 1.48125, got ${h.seatPositions[0].y}`);
+});
+
+test('stairs seating anchors the saddle to the half-block surface', () => {
+    const h = createHarness();
+    h.blocks.clear();
+    h.blocks.set('101,64,100', { id: 'minecraft:oak_stairs', name: '橡木楼梯', hasTag: () => false, properties: { half: 'bottom' }, above: () => ({ x: 101, y: 65, z: 100 }) });
+    const sitAction = h.extensionActions.get('cchat:sit_down');
+    sitAction.handler({ entityId: () => h.mob.uuid, stringArgument: () => 'A' });
+    assert.ok(h.navListeners.arrival.length > 0, 'arrival listener should be registered');
+    h.navListeners.arrival[0]({ entityId: () => h.mob.uuid });
+    assert.equal(h.seatPositions.length, 1, 'exactly one stairs saddle should be spawned');
+    const expectedY = 64 + 0.5 - 1.48125;
+    assert.ok(Math.abs(h.seatPositions[0].y - expectedY) < 1e-6,
+        `stairs saddle Y must be ty + 0.5 - 1.48125 (${expectedY}), got ${h.seatPositions[0].y}`);
 });
 
 test('rejected armor stand mounts roll back waiting and navigation state', () => {

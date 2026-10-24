@@ -1,0 +1,232 @@
+{
+  "scene_id": "gensokyo_giant_mystery",
+  "title": "巨型不明物体在幻想乡出没",
+  "description": "博丽神社日常突遭异变打断，灵梦、魔理沙与玩家前往后山调查不明巨物痕迹。",
+  "actors": [
+    {
+      "id": "marisa",
+      "name": "雾雨魔理沙",
+      "selector": "@e[type=minecraft:villager,tag=cchat_marisa,limit=1]",
+      "default_action": "idle"
+    },
+    {
+      "id": "reimu",
+      "name": "博丽灵梦",
+      "selector": "@e[type=minecraft:villager,tag=cchat_reimu,limit=1]",
+      "default_action": "idle"
+    }
+  ],
+  "scenes": {
+    "scene_1": {
+      "title": "场景 1: 神社探讨",
+      "description": "魔理沙找到灵梦探讨异变，玩家在场",
+      "mode": "CINEMATIC",
+      "interference_policy": "STRICT_LOCK",
+      "lock_player_chat": true,
+      "dialogues": [
+        {
+          "delay_ticks": 20,
+          "actor": "marisa",
+          "action": "rush_in",
+          "text": "灵梦！后山那边刚才有巨大动静，你这家伙居然还在喝茶？！"
+        },
+        {
+          "delay_ticks": 60,
+          "actor": "reimu",
+          "action": "sigh",
+          "text": "大呼小叫的干嘛啊……今天好不容易没有妖怪来烦人，别又给我惹麻烦。"
+        },
+        {
+          "delay_ticks": 100,
+          "actor": "marisa",
+          "action": "point_at",
+          "text": "我可没开玩笑！后山的竹林都被压平了一大片，像是某种巨物踩过去的！"
+        },
+        {
+          "delay_ticks": 140,
+          "actor": "reimu",
+          "action": "stand_up",
+          "text": "巨型不明物体？难道又是哪里的外界机器或者大妖怪闹事？"
+        }
+      ],
+      "transitions": [
+        {
+          "condition": "player_choice == 'ignore' || reimu.attitude < 20",
+          "target": "end_1",
+          "comment": "如果大家都觉得没啥大不了的或态度过冷，放弃调查"
+        },
+        {
+          "condition": "timer >= 180 || player_choice == 'investigate'",
+          "target": "scene_2",
+          "comment": "讨论完毕，组队动身前往后山调查"
+        }
+      ]
+    },
+    "scene_2": {
+      "title": "场景 2: 出门调查",
+      "description": "魔理沙一行人出门调查，经过脚印和深坑，允许自由闲聊",
+      "mode": "REACTIVE_WALK",
+      "interference_policy": "BOUNDED_LLM",
+      "lock_player_chat": false,
+      "prompt_fence": "你们正在前往后山调查巨型不明物体残留痕迹，保持警惕与好奇。遇到线索时互相提醒。",
+      "waypoints": [
+        {
+          "id": "location_1",
+          "name": "巨大脚印",
+          "x": 120.5,
+          "y": 64.0,
+          "z": -80.5,
+          "radius": 6.0,
+          "on_reach_dialogues": [
+            {
+              "actor": "marisa",
+              "text": "快看这里！泥地上这么大的脚印，绝对不是普通的熊或者山猪能踩出来的！"
+            },
+            {
+              "actor": "reimu",
+              "text": "……确实。而且周围的泥土有被高温灼烧的结晶化痕迹，继续往前走看看。"
+            }
+          ]
+        },
+        {
+          "id": "location_2",
+          "name": "破裂的深坑",
+          "x": 180.0,
+          "y": 66.0,
+          "z": -140.0,
+          "radius": 6.0,
+          "on_reach_dialogues": [
+            {
+              "actor": "reimu",
+              "text": "前面地面破裂了！是一个散发着异常魔力波动的深坑！"
+            },
+            {
+              "actor": "marisa",
+              "text": "灵梦，看残余魔力的方向，那个家伙就在竹林深处的空地（location3）！"
+            }
+          ]
+        }
+      ],
+      "transitions": [
+        {
+          "condition": "visited('location_1') && visited('location_2')",
+          "target": "scene_3",
+          "comment": "依次调查完两处线索后，直奔终点"
+        },
+        {
+          "condition": "player_dist_to('location_3') < 10.0",
+          "target": "scene_3",
+          "comment": "玩家识路直捣黄龙，提前触发决战"
+        },
+        {
+          "condition": "player_anger_event == true",
+          "target": "scene_1",
+          "comment": "路上激怒NPC，各回各家，回退进度到第一幕探讨"
+        }
+      ]
+    },
+    "scene_3": {
+      "title": "场景 3: 退治黑幕",
+      "description": "到达终点 location3，遭遇异变黑幕首领",
+      "mode": "COMBAT",
+      "interference_policy": "COMBAT_LOCK",
+      "lock_player_chat": true,
+      "destination": {
+        "id": "location_3",
+        "name": "异变核心空地",
+        "x": 230.5,
+        "y": 68.0,
+        "z": -200.5
+      },
+      "dialogues": [
+        {
+          "delay_ticks": 10,
+          "actor": "marisa",
+          "action": "aim",
+          "text": "找到了！制造脚印的就是眼前这个大家伙！看我的八卦炉——！"
+        },
+        {
+          "delay_ticks": 40,
+          "actor": "reimu",
+          "action": "spell",
+          "text": "博丽神社可容不得你这等不明存在作乱，在此退治你！"
+        }
+      ],
+      "boss_entity": {
+        "type": "minecraft:iron_golem",
+        "custom_name": "§c[异变黑幕] 失控的古旧机巧巨兵",
+        "max_ticks": 1200
+      },
+      "transitions": [
+        {
+          "condition": "boss_killed == true",
+          "target": "end_2",
+          "comment": "黑幕被成功退治"
+        },
+        {
+          "condition": "boss_escaped == true || combat_timeout == true",
+          "target": "end_3",
+          "comment": "黑幕逃脱或超时，放跑了黑幕"
+        }
+      ]
+    },
+    "end_1": {
+      "title": "结局 1: 无事发生",
+      "description": "大家都觉得没啥大不了的，就不去调查了",
+      "mode": "ENDING",
+      "dialogues": [
+        {
+          "actor": "reimu",
+          "text": "哎，算了算了，幻想乡天天有动静，多半又是哪只笨蛋小妖精闹腾，回去接着喝茶。"
+        },
+        {
+          "actor": "marisa",
+          "text": "切……真没劲，那我也不去了，回魔法森林去！"
+        }
+      ],
+      "actions": [
+        "idle",
+        "reset_director"
+      ]
+    },
+    "end_2": {
+      "title": "结局 2: 异变解决",
+      "description": "成功击败黑幕，可喜可贺",
+      "mode": "ENDING",
+      "dialogues": [
+        {
+          "actor": "marisa",
+          "text": "搞定啦！哈哈，在我的魔炮面前根本不堪一击嘛！"
+        },
+        {
+          "actor": "reimu",
+          "text": "辛苦了。残骸就扔在这吧，说不定河童会感兴趣拿去回收。回神社开庆功茶会了！"
+        }
+      ],
+      "actions": [
+        "celebrate",
+        "spawn_fireworks",
+        "reset_director"
+      ]
+    },
+    "end_3": {
+      "title": "结局 3: 黑幕逃脱",
+      "description": "放跑了黑幕，从头来过吧",
+      "mode": "ENDING",
+      "dialogues": [
+        {
+          "actor": "marisa",
+          "text": "哎呀！那家伙动作怎么这么快，居然钻进地底遁走了！"
+        },
+        {
+          "actor": "reimu",
+          "text": "可恶……线索断了。这次算它走运，下回再敢露头绝对饶不了它。回神社重新整理情报吧！"
+        }
+      ],
+      "actions": [
+        "sigh",
+        "reset_director"
+      ]
+    }
+  }
+}

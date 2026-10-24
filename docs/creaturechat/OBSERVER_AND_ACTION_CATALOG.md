@@ -1,5 +1,7 @@
 # CreatureChat 内置与脚本级 Observer / Resolver 感知探测器 & Action 动作总目录
 
+> 2026-10-24 YH 切磋接线更新：creaturechat_yh_spar_duel.js 已替换为显式启用的可选原生战斗适配，磁盘替换完成，待 /reload 加载。切磋入口使用已有核心 SPAR / UNSPAR，不再提供旧的独立 yh:spar / yh:unspar。胜负事件通过 CreatureChatEvents.onExternalEvent 进入 settlePlayerSpar；目标容器按本次对手 UUID 精确释放，统一解除核心 SPAR 状态并触发一次战后回应。旧故事中的 yh 扩展动作须迁移，不同时启用旧脚本。
+
 > **版本基线**：CreatureChat `1.0.0-rc5` / 整合包 `归家之梦ReSt`  
 > **维护规则**：本文档持续记录并跟踪由 **模组 Java 代码内置（Built-in）** 以及 **整合包脚本层（KubeJS Server Scripts）动态扩展** 的所有 Observer（常规感知探测器）、Resolver（只读调查探测器）、Action（动作）与 FSM 状态机转移。
 
@@ -58,12 +60,18 @@
 
 ### 2.3 脚本层注册与发射的动态感知夹具 (`kubejs`)
 
+> 脚本层的生产者 / 面板按钮 / 扩展动作逐条清单（含注册脚本、门禁、TTL）见
+> [CChat_SCRIPT_LIBRARY_INVENTORY.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/CChat_SCRIPT_LIBRARY_INVENTORY.md) 第 4 节。
+
 | 标识符 (ID) | 发射源脚本 | 注入方式与数据内容 | 作用与生命周期 |
 |---|---|---|---|
-| `cchat:jev_pipeline`<br>`jev_fact_${npcId}` | `creaturechat_jev_intent_engine.js` | Jev 快反射引擎决策后发射的**先验既成事实夹具**。<br>包含：实体下意识做出的物理动作标签、或未动作（原地待命）的提示。 | **TTL 15,000ms**<br>抢跑写入，主模型装配提示词尾部吃入，消灭嘴比身体快。 |
-| `cchat:reimu_feed_quest` | `creaturechat_reimu_feed_quest.js` | 做饭任务状态夹具。<br>包含：当前正在烹饪的菜谱名、已投入食材进度、尚缺食材清单。 | 做饭生命周期内持续驻留，烹饪结束自动注销。 |
-| `cchat:reimu_daily_routine` | `creaturechat_reimu_daily_routine.js` | 日常喝茶/就座习惯夹具。<br>包含：当前手持茶杯状态、就座家具锚点。 | 坐下喝茶期间驻留。 |
-| `cchat:script` | `KubeJSEventHelper.triggerActorChat` | 脚本层通用自定义先验事实（`priorFact`）。 | 随单次脚本对话生成即时注入，TTL 60,000ms。 |
+| `cchat:jev_pipeline`<br>`jev_fact_${npcId}` | `creaturechat_jev_intent_engine.js` | Jev 快反射引擎决策后发射的**先验既成事实夹具**（已做出的物理动作或原地待命）。 | **TTL 60,000ms** 抢跑写入，主模型提示词尾部吃入，消灭嘴比身体快。 |
+| `cchat:jev_deepturn_pipeline` | `creaturechat_jev_intent_engine.js` | DeepTurn 只读调查证据夹具。 | TTL 60,000ms |
+| `cchat:reimu_activity` | `creaturechat_reimu_feed_quest.js` | 灵梦活动事实：正在烹饪的菜名/进食进度、刚吃饱、桌前没吃的、刚坐下休息等。 | **TTL 180,000ms**，`global.reimuActivity.record()` 写入 |
+| `cchat:seat_scan` | `creaturechat_tea_action.js` | 玩家发言时扫描 10 格座位候选（chair>tatami>stairs）并用 ≤180 字符摘要回灌。 | TTL 60,000ms，随发言刷新 |
+| `cchat:promise_task`（别名 `cchat:reimu_promise`） | `creaturechat_reimu_promise_task.js` | 承诺任务契约与候选目标目录。 | TTL 600,000ms |
+| `cchat:script` | `KubeJSEventHelper.triggerActorChat` | 脚本层通用一次性先验事实（`priorFact`）。 | 随单次脚本对话即时注入，TTL 60,000ms |
+
 
 ---
 
@@ -100,7 +108,7 @@
 
 ### 3.2 脚本层注册的全局动作与状态机 (FSM Actions & States)
 
-由 `creaturechat_jev_intent_engine.js` 统一调度：
+由 `creaturechat_jev_intent_engine.js` 统一调度（小模型 Jev 的动作菜单，**不是**主 Chat 的 `%%ACT%%` 信封；两者命名只差命名空间前缀，消费方不同，详见脚本库清册第 0 节）：
 
 #### A. 背包道具物理操作动作 (Physical Inventory Actions)
 - **`HOLD_ITEM`**（取出手持）：从 NPC 虚拟背包中取出一件物品放入主手手持展示（改变实体手持物槽位）。
@@ -109,14 +117,26 @@
 #### B. 活跃互斥长周期状态 (Active States)
 | 状态 Tag | 占据资源 / 物理姿态 | 允许的转移 (Transitions) | 互斥约束 |
 |---|---|---|---|
-| `cchat_reimu_cooking` | 手持炊具（锅/勺），在灶台附近移动并烹饪。 | • `exit:REQUEST_GIFT`（索要食材）<br>• `exit:FOLLOW`（打断做饭直接跟走） | 正在做饭时不可就座，不可直接喝茶。 |
-| `cchat_reimu_sitting` | 坐在椅子方块上，物理速度置零。 | • `exit:FOLLOW`（打断就座直接起立跟随） | 正在就座时不可原地做饭，不可随意漫游。 |
+| `cchat_reimu_cooking` | 手持炊具（锅/勺），在灶台附近移动并烹饪。 | `exit:REQUEST_GIFT`、`exit:FOLLOW`、`exit:SIT_DOWN`、`exit:none` | 正在做饭时不可就座，不可直接喝茶；`onExit` 调 `global.reimuFeed.stop` |
+| `cchat_reimu_sitting` | 坐在椅子方块/座鞍上，物理速度置零。 | `exit:PROTECT`、`exit:FOLLOW`、`exit:REQUEST_GIFT`、`exit:none` | 正在就座时不可原地做饭，不可随意漫游；`onExit` `stopRiding` |
 
 #### C. 姿态与控制动作 (Posture & Control Actions)
-- **`SIT_DOWN`**：寻找最近 3 格内的椅子方块坐下，附加 `cchat_reimu_sitting` 标签。
-- **`STAND_UP`**：从椅子起立，恢复自由移动。
+- **`SIT_DOWN`**：转 `global.reimuTea.sitDown`（**当前为待办空转**，实际生效路径是扩展动作 `cchat:sit_down`，见脚本库清册坑位 #3）。
+- **`STAND_UP`**：转 `global.reimuTea.standUp`（同上）。
 - **`STAND_STILL`**：清除当前导航寻路，原地停步驻留。
-- **`FOLLOW`**：激活伴随移动导航。
+- **`FOLLOW` / `UNFOLLOW` / `PROTECT` / `UNPROTECT` / `SPAR` / `UNSPAR` / `FLEE` / `UNFLEE` / `REQUEST_GIFT`**：转发模组行为系统或拉起礼物呈递界面。
+
+### 3.3 脚本层 LLM 扩展动作 (`registerExtensionAction`，主 Chat `%%ACT%%` 信封)
+
+| 动作 | 参数类型 | 注册脚本 | 说明 |
+|---|---|---|---|
+| `cchat:commit_task` | `STRING`（JSON `{candidateToken, target, quantity, fulfillment}`） | `creaturechat_reimu_promise_task.js` | `candidateToken` 必须来自本轮 `cchat:promise_target_catalog` |
+| `cchat:sit_down` | `STRING`（`"A"`~`"F"` / `"NONE"`） | `creaturechat_tea_action.js` | 走 10 格座位扫描；`NONE` 为就地坐下 |
+| `cchat:stand_up` | `NONE` | `creaturechat_tea_action.js` | 从座鞍/座椅起立 |
+| `cchat:stand_still` | `NONE` | `creaturechat_tea_action.js` | 原地驻留停止游走 |
+| `ysm:apply_presentation` | `STRING`（YSM 预设 ID） | `creaturechat_ysm_presentation.js` | 只列当前模型可用预设 |
+
+> 另有 11 个面向**玩家点击**的互动面板按钮（`registerCustomInteraction` / `registerCustomDropdown`），与上述模型动作是两套独立注册面，清单位置见脚本库清册 4.1。
 
 ---
 
@@ -206,3 +226,6 @@ sequenceDiagram
    - 最终输出充满博丽灵梦“傲娇、懒散、刀子嘴豆腐心”特性的高质量台词：
      > *“真是的，看都拿出来了，还要我举到灯底下不成？喏——忠诚 II，不是锋利那把，半夜翻错了别怪我。看完了就赶紧睡，再看明天我改收参观费。”*
    - 彻底避免了动作信封二次轰炸与幻觉，证实了“前缀 KV-Cache 保持稳定 + 尾部感知夹具客观事实注入”架构的健壮性。
+
+
+2026-10-12：OYSM HCD 0.5.0 / YH HCDRS 0.35.0 将模型绑定、preset 应用、动画/参数请求和 owner 清理统一到 OYSM。World Director 使用 entity.ysm 事实与 ysm_presets 目录，适用于任意绑定模型的实体。CChat Java 不变；旧通用脚本入口已删除，persona 注入仍保持关闭。

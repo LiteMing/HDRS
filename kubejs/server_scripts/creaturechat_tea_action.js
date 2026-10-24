@@ -9,8 +9,11 @@
         : com.owlmaddie.events.KubeJSEventHelper;
     const BlockPos = Java.loadClass('net.minecraft.core.BlockPos');
     const UUID = Java.loadClass('java.util.UUID');
+    const REIMU_ENTITY_ID = 'youkaishomecoming:shrine_maiden';
+    const REIMU_PROTECT_SPIRIT_COST = 5;
 
     let currentServer = null;
+    let lastReimuProtectChargeTick = {};
 
     ServerEvents.loaded(event => {
         currentServer = event.server;
@@ -171,6 +174,73 @@
         return false;
     }
 
+    function isReimu(mob) {
+        if (!mob) return false;
+        try { return String(mob.type) === REIMU_ENTITY_ID; } catch (e) { return false; }
+    }
+
+    function isProtecting(npcId) {
+        try {
+            if (KubeJSEventHelper && typeof KubeJSEventHelper.getBehaviorStateJson === 'function') {
+                let state = JSON.parse(String(KubeJSEventHelper.getBehaviorStateJson(npcId)) || '{}');
+                return !!(state.found && state.protecting);
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function serverTick(server) {
+        try { return Number(server.getTickCount ? server.getTickCount() : server.tickCount) || 0; } catch (e) { return 0; }
+    }
+
+    function beginReimuProtection(mob, server) {
+        if (!isReimu(mob)) return { success: true, charged: false, reason: 'not_reimu' };
+        let npcId = String(mob.uuid);
+        if (isProtecting(npcId)) return { success: true, charged: false, reason: 'already_protecting' };
+
+        let tick = serverTick(server);
+        let cached = lastReimuProtectChargeTick[npcId];
+        if (cached && cached.tick === tick) {
+            return cached.result;
+        }
+        let api = (typeof global !== 'undefined') ? global.reimuFeedQuest : null;
+        if (!api || typeof api.consumeSpirit !== 'function') {
+            return { success: false, charged: false, reason: 'spirit_api_unavailable' };
+        }
+        let spent = api.consumeSpirit(mob, REIMU_PROTECT_SPIRIT_COST, 'protect_activation');
+        if (!spent || !spent.success) {
+            console.info('[CreatureChat-Protect] 灵梦灵力不足，取消本次紧急护主 npc=' + npcId
+                + ' spirit=' + (spent ? spent.before : '?'));
+            return { success: false, charged: false, reason: 'insufficient_spirit', spirit: spent ? spent.before : 0 };
+        }
+        if (Number(spent.after) <= 0) {
+            let exhaustedResult = { success: false, charged: true, reason: 'exhausted', spirit: 0 };
+            lastReimuProtectChargeTick[npcId] = { tick: tick, result: exhaustedResult };
+            try {
+                if (global.reimuMode && typeof global.reimuMode.handleSpiritExhaustion === 'function') {
+                    global.reimuMode.handleSpiritExhaustion(mob, server);
+                }
+            } catch (eExhausted) {
+                console.warn('[CreatureChat-Protect] 灵梦灵力耗尽归家失败: ' + eExhausted);
+            }
+            return exhaustedResult;
+        }
+        lastReimuProtectChargeTick[npcId] = {
+            tick: tick,
+            result: { success: true, charged: false, reason: 'same_tick', spirit: Number(spent.after) }
+        };
+        return { success: true, charged: true, reason: 'charged', spirit: Number(spent.after) };
+    }
+
+    function refundReimuProtection(mob) {
+        if (!isReimu(mob)) return false;
+        delete lastReimuProtectChargeTick[String(mob.uuid)];
+        let api = (typeof global !== 'undefined') ? global.reimuFeedQuest : null;
+        if (!api || typeof api.addSpirit !== 'function') return false;
+        let refunded = api.addSpirit(mob, REIMU_PROTECT_SPIRIT_COST, 'protect_activation_refund');
+        return !!(refunded && refunded.success);
+    }
+
     EntityEvents.hurt(event => {
         try {
             let victim = event.entity;
@@ -191,7 +261,11 @@
                 if (!attacker && source.actual) attacker = source.actual;
             }
 
-            if (!victim || !attacker) return;
+            if (!victim || !attacker || attacker === victim) return;
+            try {
+                if (typeof attacker.isPlayer === 'function' && attacker.isPlayer()) return;
+                if (attacker.player || attacker.type === 'minecraft:player') return;
+            } catch (e) {}
 
             let isPlayer = false;
             try {
@@ -231,6 +305,8 @@
                     let friendship = getFriendshipLevelSafe(npcId, playerId);
 
                     if (friendship >= 2) {
+                        let protection = beginReimuProtection(mob, server);
+                        if (!protection.success) continue;
                         // 友谊 >= 2：先保护再说话！
                         // 1. 若在就座/骑乘，先解除就座站起
                         if (isEntityRiding(mob)) {
@@ -266,6 +342,17 @@
             console.error('[CreatureChat-Protect] Hurt 事件全局捕获异常: ' + err);
         }
     });
+
+    if (typeof global !== 'undefined') {
+        global.reimuProtection = {
+            beginEmergency: function (entity, server) {
+                return beginReimuProtection(entity, server || getServer());
+            },
+            refundEmergency: function (entity) {
+                return refundReimuProtection(entity);
+            }
+        };
+    }
 
     /**
      * 3. 纯脚本层环境方块语义搜索与单选池生成
@@ -318,8 +405,15 @@
         if (id.includes('chair') || id.includes('seat') || id.includes('bench') || id.includes('stool') || id.includes('sofa') || id.includes('cushion')) {
             return { kind: 'chair', priority: 1 };
         }
-        // 优先级 2：榻榻米、蒲团、席垫
-        if (id.includes('tatami') || id.includes('futon') || id.includes('_mat')) {
+        // 地毯类榻榻米席（farmersdelight:half_tatami_mat / full_tatami_mat）碰撞箱只有
+        // Block.box(0,0,0,16,2,16) = 0.125 格高，按方块表面算座鞍会把乘客抬到浮空，故一律不当座位
+        // （注意：普通 farmersdelight:tatami 是全高实心方块，必须继续当座位，不能误伤）。
+        // 该判断必须早于下面的 tatami 判断：席子 ID 同时含 'tatami' 与 '_mat'。
+        if (id.includes('_mat')) {
+            return null;
+        }
+        // 优先级 2：榻榻米（TatamiBlock 无 shape 覆写，是完整实心方块，表面 ty+1.0）
+        if (id.includes('tatami')) {
             return { kind: 'tatami', priority: 2 };
         }
         // 优先级 3（最低）：楼梯座椅（必须排除倒置楼梯与上方受阻方块）
@@ -478,6 +572,33 @@
      */
     let pendingSeatByNpc = {}; // npcId -> targetSeat ({ x, y, z, summary, blockId })
 
+    /**
+     * 盔甲架坐鞍的骑乘偏移常量。
+     * 原版 Entity.positionRider(): passenger.Y = vehicle.Y + vehicle.getPassengersRidingOffset() + passenger.getMyRidingOffset()
+     * - getPassengersRidingOffset() = bbHeight * 0.75，标准尺寸盔甲架 bbHeight = 1.975 ⇒ 1.48125（Small 则为 0.740625）
+     * - 灵梦 (youkaishomecoming:shrine_maiden，YoukaiEntity→PathfinderMob) 未重写 getMyRidingOffset()，取 Entity 默认 0
+     * 所以乘客脚底 Y = 座鞍 Y + 1.48125。旧注释臆测的 1.75 偏移会让乘客陷进实体方块，
+     * 就座与刚起身时场景扫描持续判定"身体处于实心方块中"。
+     */
+    const ARMOR_STAND_RIDE_OFFSET = 1.975 * 0.75; // 1.48125
+
+    /**
+     * 座位方块可站表面相对方块所在格 ty 的偏移量：
+     * 普通榻榻米(TatamiBlock，完整实心方块)、餐椅/沙发/坐垫 ⇒ 1.0；楼梯座面为半格 ⇒ 0.5。
+     * 地毯类榻榻米席（half_tatami_mat / full_tatami_mat，仅 0.125 高）不在表内——
+     * getSeatKindAndPriority 已按 `_mat` 排除，它们会走原地下垫 sitOnGround。
+     */
+    const SEAT_SURFACE_OFFSETS = {
+        chair: 1.0,
+        tatami: 1.0,
+        stairs: 0.5
+    };
+
+    function seatSurfaceOffset(kind) {
+        if (kind && SEAT_SURFACE_OFFSETS[kind] !== undefined) return SEAT_SURFACE_OFFSETS[kind];
+        return 1.0;
+    }
+
     function isEntityRiding(entity) {
         if (!entity) return false;
         try {
@@ -559,16 +680,12 @@
         try {
             let seat = entity.block.createEntity('minecraft:armor_stand');
             if (seat) {
-                // Keep the small stand on the supporting block's top surface;
-                // a below-floor stand is rejected by some Forge entity types.
-                // 盔甲架向下挪移 1.75 格，利用正常尺寸盔甲架约 1.75 格的骑乘偏移，让角色脚底贴地就座不浮空
-                seat.setPos(entity.x, entity.y - 1.75, entity.z);
+                // 原地下垫：座鞍下沉一个标准盔甲架骑乘偏移(1.48125)，
+                // 骑乘后脚底正好回到 entity.y 的地面高度，不再埋进地板方块。
+                seat.setPos(entity.x, entity.y - ARMOR_STAND_RIDE_OFFSET, entity.z);
                 seat.setInvisible(true);
-                // A normal armor stand is ~2 blocks tall; as a vehicle it
-                // lifts the NPC roughly one block above the intended seat.
-                // The small variant keeps the passenger offset at chair height.
-                // 不使用 Small: true（Small 仅有 0.74 偏移，向下挪移 1.75 会陷入地底导致碰撞推挤脱离）
-                // 使用标准尺寸（Small: false），利用 1.75 骑乘偏移刚好抵消 -1.75 挪移，让实体脚底与地面齐平
+                // 不使用 Small: true（Small 骑乘偏移仅 0.740625，会把座鞍顶面压进地板/抬高乘客）
+                // 使用标准尺寸（Small: false），骑乘偏移 1.48125 与 -1.48125 挪移刚好抵消，脚底与地面齐平
                 try {
                     if (typeof seat.setSmall === 'function') {
                         seat.setSmall(false);
@@ -594,7 +711,7 @@
         return false;
     }
 
-    function actuallySitOn(entity, tx, ty, tz) {
+    function actuallySitOn(entity, tx, ty, tz, surfaceOffset) {
         if (!entity) return false;
         if (isEntityRiding(entity)) return true;
         try {
@@ -624,8 +741,12 @@
             if (!sat && !isEntityRiding(entity)) {
                 let seat = entity.block.createEntity('minecraft:armor_stand');
                 if (seat) {
-                    // 椅面约在 ty + 0.5，向下挪移 1.75 格：(ty + 0.5) - 1.75 = ty - 1.25
-                    seat.setPos(tx + 0.5, ty - 1.25, tz + 0.5);
+                    // 坐在座位方块顶面上：座鞍 Y = 座位表面高度 - 骑乘偏移(1.48125)，
+                    // 骑乘后脚底正好落在座位方块的可站表面（榻榻米/餐椅为 ty+1.0，楼梯为 ty+0.5）。
+                    // 旧代码固定 ty - 1.25（按臆测的 1.75 偏移 + 椅面 ty+0.5 推算），
+                    // 在完整方块座面上会让乘客陷进方块约 0.77 格。
+                    let seatSurface = ty + (typeof surfaceOffset === 'number' ? surfaceOffset : 1.0);
+                    seat.setPos(tx + 0.5, seatSurface - ARMOR_STAND_RIDE_OFFSET, tz + 0.5);
                     seat.setInvisible(true);
                     try {
                         if (typeof seat.setSmall === 'function') {
@@ -667,7 +788,7 @@
                 if (!entity) return;
 
                 console.info('[CreatureChat-Seat] NPC ' + npcId + ' 已寻路到位，入座: ' + targetSeat.summary);
-                if (!actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z)) {
+                if (!actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z, seatSurfaceOffset(targetSeat.kind))) {
                     console.warn('[CreatureChat-Seat] 到达座位但物理入座失败，已释放座位状态');
                 }
             } catch (err) {
@@ -707,7 +828,7 @@
         // 如果就在椅子身边 1.2 格内，直接坐下
         if (distSq <= 1.44) {
             console.info('[CreatureChat-Seat] NPC 距目标椅子极近，直接坐下');
-            if (!actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z)) {
+            if (!actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z, seatSurfaceOffset(targetSeat.kind))) {
                 clearSeatAttempt(entity);
             }
             return;
@@ -734,7 +855,7 @@
     }
 
     function makeStandUp(entity) {
-        if (!entity) return;
+        if (!entity) return false;
         try {
             let vehicle = null;
             if (typeof entity.getVehicle === 'function') {
@@ -771,8 +892,10 @@
             } catch (ep) {}
 
             console.info('[CreatureChat-Seat] NPC ' + entity.uuid + ' 已成功执行 makeStandUp 起身脱困');
+            return !isEntityRiding(entity);
         } catch (e) {
             console.warn('[CreatureChat-Seat] makeStandUp 异常: ' + e);
+            return false;
         }
     }
 
@@ -786,7 +909,7 @@
             var candidates = searchSeatCandidates(entity, radius || 8.0);
             if (!candidates || candidates.length === 0) return false;
             var target = candidates[0];
-            return actuallySitOn(entity, target.x, target.y, target.z);
+            return actuallySitOn(entity, target.x, target.y, target.z, seatSurfaceOffset(target.kind));
         };
         global.creatureChatSeat.sitOnGround = function (entity) {
             if (!entity || isEntityRiding(entity)) return isEntityRiding(entity);
@@ -877,7 +1000,7 @@
         ACTION_NAMESPACE,
         'sit_down',
         'STRING',
-        'Walk to and sit down on a nearby chair or bench. When asked to sit down or take a seat, choose this action (argument "A", "B", or "NONE") instead of yhysm:sit. Always speak natural dialogue first.',
+        'Walk to and sit down on a nearby chair or bench. When asked to sit down or take a seat, choose this action (argument "A", "B", or "NONE"). Always speak natural dialogue first.',
         context => {
             try {
                 let entityId = context.entityId();

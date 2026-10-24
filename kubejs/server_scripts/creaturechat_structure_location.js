@@ -368,6 +368,10 @@
     }
 
     function diningBlockKind(blockId, block, level, x, y, z) {
+        if (typeof global !== 'undefined' && global.cchatLocation) {
+            if (global.cchatLocation.matchCategory(blockId, 'CHAIR')) return 'chair';
+            if (global.cchatLocation.matchCategory(blockId, 'TATAMI')) return 'tatami';
+        }
         var id = String(blockId || '').toLowerCase();
         // 优先级 1：chair 正式椅子/长凳/沙发/矮凳/坐垫
         if (id.indexOf('chair') >= 0 || id.indexOf('seat') >= 0 || id.indexOf('bench') >= 0
@@ -573,6 +577,10 @@
     }
 
     function bedroomBlockKind(blockId) {
+        if (typeof global !== 'undefined' && global.cchatLocation) {
+            if (global.cchatLocation.matchCategory(blockId, 'BED')) return 'bed';
+            if (global.cchatLocation.matchCategory(blockId, 'TATAMI')) return 'tatami';
+        }
         var id = String(blockId || '').toLowerCase();
         // 优先级 1：原版床与东方被褥蒲团
         if (id.indexOf('_bed') >= 0 || id === 'minecraft:bed' || id.indexOf('futon') >= 0) return 'bed';
@@ -582,6 +590,9 @@
     }
 
     function donationBlockKind(blockId) {
+        if (typeof global !== 'undefined' && global.cchatLocation) {
+            if (global.cchatLocation.matchCategory(blockId, 'DONATION')) return 'donation_box';
+        }
         var id = String(blockId || '').toLowerCase();
         if (id === 'youkaishomecoming:donation_box' || id.indexOf('donation_box') >= 0) return 'donation_box';
         return '';
@@ -1111,9 +1122,24 @@
     }
 
     function findEntityById(id) {
-        if (currentServer === null || id === '') return null;
+        if (id === '') return null;
+        var s = currentServer;
+        if (!s) {
+            try {
+                if (typeof Utils !== 'undefined' && Utils.server) s = Utils.server;
+            } catch (eU) {}
+        }
+        if (!s) return null;
         try {
-            var entities = currentServer.getEntities();
+            var UUIDClass = Java.loadClass('java.util.UUID');
+            var u = UUIDClass.fromString(id);
+            for (var level of s.getAllLevels()) {
+                var e = level.getEntity(u);
+                if (e) return e;
+            }
+        } catch (eFast) {}
+        try {
+            var entities = s.getEntities();
             for (var i = 0; i < entities.size(); i++) {
                 var entity = entities.get(i);
                 if (entityId(entity) === id) return entity;
@@ -1259,6 +1285,10 @@
         var plainName = String(entry.displayName);
         var exactName = plainName + coordinateSuffix(anchor);
         if (autoLocationDisabled(entity, plainName) || autoLocationDisabled(entity, exactName)) return '';
+        if (global.cchatStructureRegions && anchor.hasBounds === true) {
+            try { return global.cchatStructureRegions.sync(entity, id, dimension, entry, anchor).entry_name; }
+            catch (error) { warnOnce('region-' + error, 'structure region migration failed: ' + error); return ''; }
+        }
         var names = namesForNpc(id);
         var hasPlain = false;
         var hasAnyCoordinateName = false;
@@ -1328,7 +1358,8 @@
     // applies in the meantime.
     function recoverHomeFromPlaces(entity, id, dimension) {
         if (String(entity.persistentData.getString(DISABLED_HOME_TAG))) return;
-        var structureId = HOME_STRUCTURE_BY_TYPE[entityType(entity)];
+        var eType = entityType(entity);
+        var structureId = HOME_STRUCTURE_BY_TYPE[eType];
         if (!structureId) return;
         var displayName = '';
         for (var s = 0; s < STRUCTURES.length; s++) {
@@ -1342,7 +1373,7 @@
         var names = namesForNpc(id);
         for (var i = 0; i < names.length; i++) {
             var name = names[i];
-            if (name !== displayName && name.indexOf(displayName + '@') !== 0) continue;
+            if (name !== displayName && name !== displayName + '/入口' && name.indexOf(displayName + '@') !== 0) continue;
             var stored = storedPosition(id, name, dimension);
             if (stored === null) continue;
             if (writeHome(entity, name, dimension,
@@ -1351,6 +1382,22 @@
                 log('recovered home ' + name + ' for ' + id + ' from an existing place');
             }
             return;
+        }
+
+        // 博丽灵梦复活或重置保底：若尚未找到已有地标，且处于主世界，兜底绑定至博丽神社默认原点
+        if ((eType === 'youkaishomecoming:shrine_maiden' || id === '91a29365-d651-496c-8d38-6223d51b7c55') &&
+            (!dimension || dimension === 'minecraft:overworld')) {
+            var defaultShrineHome = {
+                x: -6889, y: 95, z: 5533,
+                hasBounds: true,
+                minX: -6935, minY: 75, minZ: 5505,
+                maxX: -6855, maxY: 120, maxZ: 5565
+            };
+            var homePlaceName = displayName + SUB_SEPARATOR + HOME_SUB_LABEL;
+            CreatureChatEvents.rememberLocation(id, homePlaceName, 'minecraft:overworld', -6889, 95, 5533);
+            if (writeHome(entity, homePlaceName, 'minecraft:overworld', defaultShrineHome, structureId, false)) {
+                log('applied default Hakurei Shrine home fallback for Reimu ' + id);
+            }
         }
     }
 
@@ -1441,6 +1488,13 @@
     // outside the home bounds, until dawn clears the per-night state.
     function runSchedule(entity, id, tick) {
         if (id === '') return;
+        // Story task mode owns the actor between child FSMs and through rollback.
+        // Forget stale scheduler bookkeeping without stopping the owner's navigation.
+        if ((global.cchatStoryTaskLeases && global.cchatStoryTaskLeases[id]) ||
+                (global.cchatDirectorRuntime && global.cchatDirectorRuntime.owns && global.cchatDirectorRuntime.owns(id))) {
+            delete nightState[id];
+            return;
+        }
         // Adventure mode owns Reimu's movement and eventual teleport home.
         // The generic night schedule must not start a competing goto task.
         if (isReimuAdventureMode(entity)) {
@@ -1636,37 +1690,53 @@
     }
 
     function enabledWhenInsideStructure(json) {
-        return insideStructureFor(json) === null ? 'false' : 'true';
+        var id = snapshotNpcId(json);
+        if (id === '') return 'false';
+        var entity = findEntityById(id);
+        return entity !== null ? 'true' : 'false';
     }
 
     function handleSetHome(json) {
         var id = snapshotNpcId(json);
-        var inside = id === '' ? null : insideByNpc[id];
-        if (inside === null || inside === undefined) return '我现在不在任何已登记的建筑里。';
         var entity = findEntityById(id);
         if (entity === null) return '我这会儿不在附近。';
 
-        // Where the NPC is actually standing, not the computed anchor: this is
-        // the authoritative override for when the floor probe picks the wrong
-        // storey, so it has to be a spot the NPC is provably able to occupy.
-        // The structure bounds still define the roaming range.
-        var box = inside.anchor;
-        var anchor = {
-            x: Math.floor(entity.x), y: Math.floor(entity.y), z: Math.floor(entity.z),
-            hasBounds: box.hasBounds === true,
-            minX: box.minX, minY: box.minY, minZ: box.minZ,
-            maxX: box.maxX, maxY: box.maxY, maxZ: box.maxZ
-        };
+        var inside = id === '' ? null : insideByNpc[id];
+        var dim = dimensionId(entity.level);
+
+        var anchor = null;
+        var placeName = '';
+        var entryId = '';
+
+        if (inside !== null && inside !== undefined) {
+            // NPC 身处已登记结构内：保留建筑边界包围盒限制活动范围
+            var box = inside.anchor;
+            anchor = {
+                x: Math.floor(entity.x), y: Math.floor(entity.y), z: Math.floor(entity.z),
+                hasBounds: box.hasBounds === true,
+                minX: box.minX, minY: box.minY, minZ: box.minZ,
+                maxX: box.maxX, maxY: box.maxY, maxZ: box.maxZ
+            };
+            placeName = inside.displayName + SUB_SEPARATOR + HOME_SUB_LABEL;
+            entryId = inside.entryId;
+        } else {
+            // NPC 不在任何登记结构中（野外或自定义房屋）：以当前坐标创建自由家（无固定结构包围盒，半径活动）
+            anchor = {
+                x: Math.floor(entity.x), y: Math.floor(entity.y), z: Math.floor(entity.z),
+                hasBounds: false
+            };
+            placeName = HOME_SUB_LABEL;
+            entryId = '';
+        }
 
         // Record it as a real place, not just a coordinate in the entity NBT.
-        // Otherwise the point the NPC actually walks to is invisible to the
-        // place system -- unlistable, unrenameable, undeletable.
-        var placeName = inside.displayName + SUB_SEPARATOR + HOME_SUB_LABEL;
-        if (!CreatureChatEvents.rememberLocation(
-                id, placeName, inside.dimension, anchor.x, anchor.y, anchor.z)) {
-            return '记不住这里，出了点问题。';
+        var remembered = false;
+        try {
+            remembered = CreatureChatEvents.rememberLocation(id, placeName, dim, anchor.x, anchor.y, anchor.z);
+        } catch (eRem) {
+            warning('CreatureChatEvents.rememberLocation error: ' + eRem);
         }
-        if (!writeHome(entity, placeName, inside.dimension, anchor, inside.entryId, true)) {
+        if (!writeHome(entity, placeName, dim, anchor, entryId, true)) {
             return '记不住这里，出了点问题。';
         }
         log('home set by hand: ' + placeName + ' at ' + anchor.x + ',' + anchor.y + ',' + anchor.z
@@ -1726,7 +1796,7 @@
     registerPanelButton('cchat_structure:set_home', '设为家',
         handleSetHome, alwaysAvailable, enabledWhenInsideStructure,
         '把当前所在的建筑设为这个 NPC 的家',
-        '需要这个 NPC 正站在已登记的建筑里', '');
+        '需要这个 NPC 存在于附近', '');
 
     registerPanelButton('cchat_structure:set_sub_location', '设为次级地点',
         handleSetSubLocation, alwaysAvailable, null,

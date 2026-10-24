@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 LiteMing
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Universal Dynamic Jev Intent Engine & Orthogonal FSM Lifecycle
+// Bounded asynchronous Jev decisions & orthogonal FSM lifecycle
 // 架构遵循 docs/ARCHITECTURE.md 北极星原则与 1.1.0 具身认知管线：
 // 1. 彻底解耦业务硬编码：动态参数化模板，支持做饭、扫地、看书等任意状态机注册；
 // 2. 主 LLM 零参数负担契约：主模型仅在需要动作时输出 %%action%%，由 Jev 结合台词终审派发具体动作；
@@ -49,6 +49,82 @@
         return null;
     }
 
+    function inactiveBehaviorState() {
+        return {
+            found: false,
+            following: false,
+            protecting: false,
+            sparring: false,
+            fleeing: false,
+            navigating: false,
+            leading: false,
+            error: ''
+        };
+    }
+
+    function getRuntimeBehaviorState(entity) {
+        var state = inactiveBehaviorState();
+        if (!entity || !helper || typeof helper.getBehaviorStateJson !== 'function') return state;
+        try {
+            var parsed = JSON.parse(String(helper.getBehaviorStateJson(String(entity.uuid))) || '{}');
+            state.found = !!parsed.found;
+            state.following = !!parsed.following;
+            state.protecting = !!parsed.protecting;
+            state.sparring = !!parsed.sparring;
+            state.fleeing = !!parsed.fleeing;
+            state.navigating = !!parsed.navigating;
+            state.leading = !!parsed.leading;
+            state.error = String(parsed.error || '');
+        } catch (e) {
+            state.error = 'SCRIPT_PARSE_FAILED';
+        }
+        return state;
+    }
+
+    function isReimuEntity(entity) {
+        try { return !!entity && String(entity.type) === 'youkaishomecoming:shrine_maiden'; } catch (e) { return false; }
+    }
+
+    function getReimuSpirit(entity) {
+        if (!isReimuEntity(entity) || typeof global === 'undefined') return null;
+        try {
+            if (global.reimuFeedQuest && typeof global.reimuFeedQuest.getSpiritStatus === 'function') {
+                return global.reimuFeedQuest.getSpiritStatus(entity);
+            }
+            if (global.reimuSpirit && typeof global.reimuSpirit.getStatus === 'function') {
+                return global.reimuSpirit.getStatus(entity);
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function actionSucceeded(result) {
+        return result === true || !!(result && result.success === true);
+    }
+
+    function actionFailureDetail(result) {
+        if (!result || typeof result !== 'object') return '动作执行接口拒绝了请求';
+        return String(result.detail || result.message || result.reason || '动作执行接口拒绝了请求');
+    }
+
+    function isRuntimeActionAllowed(actionId, runtimeState, spiritStatus, entity) {
+        if (actionId === 'FOLLOW') {
+            return !runtimeState.following && (!isReimuEntity(entity)
+                || !!spiritStatus && Number(spiritStatus.value) >= 15);
+        }
+        if (actionId === 'UNFOLLOW') return runtimeState.following;
+        if (actionId === 'PROTECT') {
+            return !runtimeState.protecting && (!isReimuEntity(entity)
+                || !!spiritStatus && Number(spiritStatus.value) >= 5);
+        }
+        if (actionId === 'UNPROTECT') return runtimeState.protecting;
+        if (actionId === 'SPAR') return !runtimeState.sparring;
+        if (actionId === 'UNSPAR') return runtimeState.sparring;
+        if (actionId === 'FLEE') return !runtimeState.fleeing;
+        if (actionId === 'UNFLEE') return runtimeState.fleeing;
+        return true;
+    }
+
     function shouldTeleportCatchup(entity, player, thresholdDist) {
         if (!entity || !player) return false;
         if (!entity.level || !player.level) return false;
@@ -63,10 +139,10 @@
         }
     }
 
-    
+
     function resolveEntityDimension(entity, player) {
         try {
-            var lvl = (player && player.level) ? player.level : (entity ? entity.level : null);
+            var lvl = entity ? entity.level : (player ? player.level : null);
             if (lvl && lvl.dimension) {
                 return (lvl.dimension.location ? String(lvl.dimension.location()) : String(lvl.dimension));
             }
@@ -148,8 +224,132 @@
         enabled: true, // 是否启用 Jev 外挂
         purpose: 'ACTION_DECISION', // 首选 LLMCore Purpose 路由
         timeoutMs: 8000,
+        actionLeaseMs: 5000, // Entire turn, including investigation/reconciliation
+        maxActionDistance: 32,
         debug: true
     };
+
+    // One wall-clock lease covers every network stage; fixtures have a separate TTL.
+    var pendingDialogues = {};
+    var turnSequence = 0;
+    if (global.jevEngine && typeof global.jevEngine.cancelAll === 'function') global.jevEngine.cancelAll('reload');
+
+    function parseOption(raw, options) {
+        var text = raw == null ? '' : String(raw).trim();
+        if (!/^(0|[1-9][0-9]*)$/.test(text)) return null;
+        var index = Number(text);
+        return Object.prototype.hasOwnProperty.call(options, index) ? options[index] : null;
+    }
+
+    function handIdentity(entity) {
+        try {
+            var stack = global.cchatBackpack && global.cchatBackpack.getMainHandItem(entity);
+            if (!stack || stack.isEmpty()) return '';
+            // SNBT includes item id, count and components/NBT, unlike display name.
+            if (typeof stack.save === 'function') {
+                var CompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag');
+                return String(stack.save(new CompoundTag()));
+            }
+            return String(stack) + ':' + String(stack.getName().getString());
+        } catch (e) { return null; }
+    }
+
+    function bodyBusy(entity) {
+        var id = String(entity.uuid);
+        try {
+            return !!(entity.tags && entity.tags.contains('cchat_director_occupied'))
+                || !!(entity.persistentData && String(entity.persistentData.getString('cchat_director_body_owner')).trim())
+                || !!(global.cchatDirectorRuntime && global.cchatDirectorRuntime.owns(id))
+                || !!(global.cchatStoryTaskLeases && global.cchatStoryTaskLeases[id]);
+        } catch (e) { return true; }
+    }
+
+    function contextSignature(entity) {
+        var active = cchatFSM.getActiveState(entity);
+        return JSON.stringify({ state: active ? active.tag : '', behavior: getRuntimeBehaviorState(entity),
+            hand: handIdentity(entity), inventory: getBackpackItemsSummary(String(entity.uuid)) });
+    }
+
+    function cancelTurn(turn, reason) {
+        if (!turn || turn.cancelled) return;
+        turn.cancelled = reason || 'cancelled';
+        turn.revision++;
+        if (turn.request && turn.request.cancel) turn.request.cancel(turn.cancelled);
+    }
+
+    function turnValid(turn) {
+        if (!turn || turn.cancelled || !JEV_CONFIG.enabled || activePlayerTurns[turn.npcId] !== turn
+                || Date.now() >= turn.expiresAt) return false;
+        var entity = turn.entity, player = turn.player;
+        try {
+            if (!entity || !player || (typeof entity.isAlive === 'function' && !entity.isAlive())
+                    || (typeof entity.isRemoved === 'function' && entity.isRemoved())
+                    || (typeof player.isAlive === 'function' && !player.isAlive())
+                    || (typeof player.isRemoved === 'function' && player.isRemoved())) return false;
+            if (resolveEntityDimension(entity) !== turn.dimension || resolveEntityDimension(player) !== turn.dimension) return false;
+            var dx = Number(entity.x) - Number(player.x), dy = Number(entity.y) - Number(player.y), dz = Number(entity.z) - Number(player.z);
+            return Number.isFinite(dx + dy + dz) && dx * dx + dy * dy + dz * dz <= JEV_CONFIG.maxActionDistance * JEV_CONFIG.maxActionDistance && !bodyBusy(entity);
+        } catch (e) { return false; }
+    }
+
+    function requestTurn(turn, system, user, callback) {
+        var revision = turn.revision;
+        if (!turnValid(turn)) { cancelTurn(turn, 'context_expired'); return; }
+        turn.request = queryJevModelAsync(system, user, function (raw, meta) {
+            if (turn.revision !== revision || !turnValid(turn)) return;
+            callback(raw, meta);
+        });
+    }
+
+    function emitTurnFact(turn, summary, producer) {
+        if (!turnValid(turn) || !helper || typeof helper.emitPerceptionFixture !== 'function') return;
+        helper.emitPerceptionFixture(turn.npcId, JSON.stringify({
+            fixtureId: 'jev_fact_' + turn.npcId, producer: producer || 'cchat:jev_pipeline',
+            subject: { type: 'entity', id: turn.npcId }, observerNpcId: turn.npcId, playerId: turn.playerId,
+            observedAt: Date.now(), expiresAt: Date.now() + 15000, dimension: turn.dimension,
+            authority: 'P1_LOCAL_ENHANCED', confidence: 1.0, summary: summary
+        }));
+    }
+
+    function executeTurnOption(turn, option, signature) {
+        if (!option || !turnValid(turn)) return;
+        if (contextSignature(turn.entity) !== signature) { cancelTurn(turn, 'state_changed'); return; }
+        if (option.type === 'keep' || option.type === 'defer') {
+            turn.deferred = true;
+            emitTurnFact(turn, '[先验事实：面对玩家的话，你第一时间并没有产生下意识的身体动作（保持待命/原地不动）。本轮仅进行口头交流。]');
+            return;
+        }
+        var result;
+        try { result = option.apply(turn.entity, turn.player); }
+        catch (e) { result = { success: false, reason: 'handler_exception', detail: String(e) }; }
+        var ok = actionSucceeded(result);
+        turn.applied = ok ? option.actionId || option.transitionKey : null;
+        if (ok && option.actionId === 'HOLD_ITEM') turn.heldItem = handIdentity(turn.entity);
+        emitTurnFact(turn, ok ? '[动作执行事实：' + option.label + '。该动作已成功执行。]'
+            : '[动作执行失败：' + option.label + '；原因：' + actionFailureDetail(result) + '。]');
+    }
+
+    function decideTurn(turn) {
+        if (!turnValid(turn)) return;
+        var active = cchatFSM.getActiveState(turn.entity);
+        var menu = buildDiscreteActionMenu(turn.entity, turn.player, active);
+        var signature = contextSignature(turn.entity);
+        var user = '玩家说：' + JSON.stringify(turn.message);
+        if (turn.spoken) user += '\nNPC本轮已经说出：' + JSON.stringify(turn.spoken) + '\n只选择与这段实际台词一致的动作；拒绝或没有同意时保持原样。';
+        requestTurn(turn, menu.prompt, user + '\n选择序号：', function (raw) {
+            var option = parseOption(raw, menu.optionMap);
+            if (!option) return;
+            if (option.type === 'investigate') handleInvestigatePipeline(turn, active);
+            else executeTurnOption(turn, option, signature);
+        });
+    }
+
+    function cancelAll(reason) {
+        Object.keys(activePlayerTurns).forEach(function (id) { cancelTurn(activePlayerTurns[id], reason); });
+        var queries = (typeof global !== 'undefined' && global.__cchatJevPendingQueries) || {};
+        Object.keys(queries).forEach(function (id) { queries[id].cancel(reason || 'cancelled'); });
+        activePlayerTurns = {}; pendingDialogues = {};
+    }
 
     // The request id is also the correlation key shown by llmcore's console.
     // Date.now() alone can collide when two NPCs answer during the same tick,
@@ -193,7 +393,7 @@
 
         // 原子操作 1：退出实体当前所有活跃底层状态
         exitCurrentState: function (entity) {
-            if (!entity) return;
+            if (!entity || bodyBusy(entity)) return false;
             log('Executing exitCurrentState on entity: ' + entity.uuid);
             for (var tag in stateRegistry) {
                 if (entity.tags && entity.tags.contains(tag)) {
@@ -209,37 +409,42 @@
             if (entity.navigation) {
                 entity.navigation.stop();
             }
+            return true;
         },
 
         // 原子操作 2：进入指定的全新动作
         enterAction: function (entity, player, actionId) {
-            if (!entity || !actionId) return;
+            if (!entity || !actionId) return { success: false, reason: 'invalid_action_target' };
+            if (bodyBusy(entity)) return { success: false, reason: 'body_owned' };
             log('Executing enterAction [' + actionId + '] on entity: ' + entity.uuid);
 
             var actionDef = globalActionRegistry[actionId];
             if (actionDef && typeof actionDef.onEnter === 'function') {
                 try {
-                    actionDef.onEnter(entity, player);
+                    var result = actionDef.onEnter(entity, player);
+                    return result === undefined ? { success: false, reason: 'missing_execution_receipt' } : result;
                 } catch (e) {
                     console.warn('[cchatFSM] enterAction error for ' + actionId + ': ' + e);
+                    return { success: false, reason: 'handler_exception', detail: String(e) };
                 }
-                return;
             }
 
             log('No handler found for action: ' + actionId);
+            return { success: false, reason: 'handler_missing' };
         },
 
         // 正交状态转移执行器
         applyTransition: function (entity, player, plan) {
-            if (!plan || !plan.need_transition) return;
+            if (!plan || !plan.need_transition) return { success: true, reason: 'no_transition' };
             log('Applying Transition: exit_current=' + plan.exit_current + ', enter_action=' + plan.enter_action);
 
             if (plan.exit_current) {
-                this.exitCurrentState(entity);
+                if (!this.exitCurrentState(entity)) return { success: false, reason: 'body_owned' };
             }
             if (plan.enter_action) {
-                this.enterAction(entity, player, plan.enter_action);
+                return this.enterAction(entity, player, plan.enter_action);
             }
+            return { success: true };
         }
     };
 
@@ -295,83 +500,108 @@
 
                 var Particles = Java.loadClass("com.owlmaddie.particle.Particles");
                 var ParticleEmitter = Java.loadClass("com.owlmaddie.particle.ParticleEmitter");
-                ParticleEmitter.emitCreatureParticle(entity.level, entity, Particles.GIFT_REQUEST_PARTICLE, 0.35, 4);
+                try { ParticleEmitter.emitCreatureParticle(entity.level, entity, Particles.GIFT_REQUEST_PARTICLE, 0.35, 4); } catch (particleError) {}
+                return { success: true };
             }
         } catch (eG) {
             console.warn("[cchatFSM] beginGiftPresentation error: " + eG);
+            return { success: false, reason: "gift_presentation_failed" };
         }
     });
 
     cchatFSM.registerGlobalAction("SIT_DOWN", "在附近寻找椅子就座休息喝茶，或就地坐下", function (entity, player) {
-        if (global.reimuTea && typeof global.reimuTea.sitDown === "function") {
-            global.reimuTea.sitDown(entity, player);
-        }
+        if (global.reimuTea && typeof global.reimuTea.sitDown === 'function') return global.reimuTea.sitDown(entity, player);
+        return { success: false, reason: 'sit_api_unavailable' };
     });
-
-    cchatFSM.registerGlobalAction("STAND_UP", "站起身恢复自由行动", function (entity, player) {
-        try {
-            if (global.reimuTea && typeof global.reimuTea.standUp === "function") {
-                global.reimuTea.standUp(entity);
-            }
-        } catch (eStand) {
-            console.warn("[cchatFSM] STAND_UP error: " + eStand);
+    cchatFSM.registerGlobalAction("STAND_UP", "站起身恢复自由行动", function (entity) {
+        if (global.reimuTea && typeof global.reimuTea.standUp === 'function') return global.reimuTea.standUp(entity);
+        if (typeof entity.isPassenger === 'function' && entity.isPassenger()) {
+            entity.stopRiding(); return { success: !entity.isPassenger() };
         }
+        return { success: false, reason: 'not_sitting_or_api_unavailable' };
     });
-
-    cchatFSM.registerGlobalAction("STAND_STILL", "原地停留驻留等待，停止四处走动", function (entity, player) {
-        try {
-            if (entity) {
-                entity.tags.add("cchat_waiting");
-                if (entity.navigation) entity.navigation.stop();
-            }
-        } catch (eWait) {
-            console.warn("[cchatFSM] STAND_STILL error: " + eWait);
-        }
+    cchatFSM.registerGlobalAction("STAND_STILL", "原地停留驻留等待，停止四处走动", function (entity) {
+        entity.tags.add('cchat_waiting');
+        if (entity.navigation) entity.navigation.stop();
+        return { success: true };
     });
 
     cchatFSM.registerGlobalAction("FOLLOW", "跟随玩家一起探险", function (entity, player) {
         try {
+            if (!player || !helper || typeof helper.executeBehavior !== 'function') {
+                return { success: false, reason: 'missing_player_or_api' };
+            }
+            if (isReimuEntity(entity)) {
+                if (!global.reimuMode || typeof global.reimuMode.canStartAdventure !== 'function') {
+                    return { success: false, reason: 'adventure_api_unavailable' };
+                }
+                var eligibility = global.reimuMode.canStartAdventure(entity);
+                if (!eligibility || !eligibility.success) return eligibility || { success: false, reason: 'adventure_rejected' };
+            }
+            if (!helper.executeBehavior(player, String(entity.uuid), "FOLLOW", null)) {
+                return { success: false, reason: 'follow_rejected' };
+            }
+            if (isReimuEntity(entity)) {
+                var started = global.reimuMode.startAdventure(entity, player);
+                if (!started || !started.success) {
+                    helper.executeBehavior(player, String(entity.uuid), "UNFOLLOW", null);
+                    return started || { success: false, reason: 'adventure_start_failed' };
+                }
+            }
             if (shouldTeleportCatchup(entity, player, 24.0)) {
                 teleportEntityToPlayer(entity, player);
             }
-            if (typeof global !== 'undefined' && global.reimuMode && typeof global.reimuMode.startAdventure === 'function') {
-                global.reimuMode.startAdventure(entity, player);
-            }
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "FOLLOW", null);
-            }
+            return { success: true };
         } catch (eFol) {
             console.warn("[cchatFSM] FOLLOW action failed: " + eFol);
+            return { success: false, reason: 'follow_exception', detail: String(eFol) };
         }
     });
 
     cchatFSM.registerGlobalAction("UNFOLLOW", "停止跟随玩家，原地恢复自由行动或待命", function (entity, player) {
         try {
+            if (!player || !helper || typeof helper.executeBehavior !== 'function'
+                    || !helper.executeBehavior(player, String(entity.uuid), "UNFOLLOW", null)) {
+                return { success: false, reason: 'unfollow_rejected' };
+            }
             if (typeof global !== 'undefined' && global.reimuMode && typeof global.reimuMode.stopAdventure === 'function') {
-                global.reimuMode.stopAdventure(entity, entity.server);
+                if (isReimuEntity(entity) && !global.reimuMode.stopAdventure(entity, getServer())) {
+                    return { success: false, reason: 'adventure_return_pending', native_unfollow: true };
+                }
             }
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNFOLLOW", null);
-            }
+            return { success: true };
         } catch (eUnfol) {
             console.warn("[cchatFSM] UNFOLLOW action failed: " + eUnfol);
+            return { success: false, reason: 'unfollow_exception', detail: String(eUnfol) };
         }
     });
 
     cchatFSM.registerGlobalAction("PROTECT", "紧急赶往/传送至玩家身边保护并援救玩家，迎击敌对目标", function (entity, player) {
         var npcId = String(entity.uuid);
         try {
+            if (!player || !helper || typeof helper.executeBehavior !== 'function') {
+                return { success: false, reason: 'missing_player_or_api' };
+            }
+            var protection = { success: true, charged: false };
+            if (isReimuEntity(entity)) {
+                if (!global.reimuProtection || typeof global.reimuProtection.beginEmergency !== 'function') {
+                    return { success: false, reason: 'protection_api_unavailable' };
+                }
+                protection = global.reimuProtection.beginEmergency(entity, getServer());
+                if (!protection || !protection.success) return protection || { success: false, reason: 'protect_spirit_rejected' };
+            }
+            if (!helper.executeBehavior(player, npcId, "PROTECT", null)) {
+                if (protection.charged && global.reimuProtection
+                        && typeof global.reimuProtection.refundEmergency === 'function') {
+                    global.reimuProtection.refundEmergency(entity);
+                }
+                return { success: false, reason: 'protect_rejected' };
+            }
             if (shouldTeleportCatchup(entity, player, 16.0)) {
                 teleportEntityToPlayer(entity, player);
             }
             if (player && entity.lookControl) {
                 entity.lookControl.setLookAt(player, 30.0, 30.0);
-            }
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, npcId, "PROTECT", null);
             }
             // 若玩家最近受到生物攻击，立即锁定仇恨反击
             try {
@@ -387,68 +617,84 @@
             } catch (eTgt) {}
             // 若是灵梦，进入伴随战斗模式
             if (typeof global !== 'undefined' && global.reimuMode && typeof global.reimuMode.startAdventure === 'function') {
-                global.reimuMode.startAdventure(entity, player);
+                var canAdventure = typeof global.reimuMode.canStartAdventure === 'function'
+                    ? global.reimuMode.canStartAdventure(entity) : null;
+                if (canAdventure && canAdventure.success) {
+                    var adventureStarted = global.reimuMode.startAdventure(entity, player);
+                    if (!adventureStarted || !adventureStarted.success) {
+                        helper.executeBehavior(player, npcId, "UNPROTECT", null);
+                        if (protection.charged && global.reimuProtection && typeof global.reimuProtection.refundEmergency === 'function') {
+                            global.reimuProtection.refundEmergency(entity);
+                        }
+                        return adventureStarted || { success: false, reason: 'adventure_start_failed' };
+                    }
+                }
             }
+            return { success: true };
         } catch (eProt) {
             console.warn("[cchatFSM] PROTECT action failed: " + eProt);
+            return { success: false, reason: 'protect_exception', detail: String(eProt) };
         }
     });
 
     cchatFSM.registerGlobalAction("UNPROTECT", "解除对玩家的保护警戒状态，停止战斗", function (entity, player) {
         try {
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNPROTECT", null);
-            }
+            if (!player || !helper || typeof helper.executeBehavior !== 'function') return { success: false, reason: 'missing_player_or_api' };
+            var stopped = !!helper.executeBehavior(player, String(entity.uuid), "UNPROTECT", null);
+            if (stopped && entity && typeof entity.setTarget === 'function') entity.setTarget(null);
+            return { success: stopped, reason: stopped ? 'stopped' : 'unprotect_rejected' };
         } catch (eUnprot) {
             console.warn("[cchatFSM] UNPROTECT action failed: " + eUnprot);
+            return { success: false, reason: 'unprotect_exception', detail: String(eUnprot) };
         }
     });
 
     cchatFSM.registerGlobalAction("SPAR", "与玩家展开友好切磋比试", function (entity, player) {
         try {
+            if (!player || !helper || typeof helper.executeBehavior !== 'function'
+                    || !helper.executeBehavior(player, String(entity.uuid), "SPAR", null)) {
+                return { success: false, reason: 'spar_rejected' };
+            }
             if (shouldTeleportCatchup(entity, player, 20.0)) {
                 teleportEntityToPlayer(entity, player);
             }
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "SPAR", null);
-            }
+            return { success: true };
         } catch (eSpar) {
             console.warn("[cchatFSM] SPAR action failed: " + eSpar);
+            return { success: false, reason: 'spar_exception', detail: String(eSpar) };
         }
     });
 
     cchatFSM.registerGlobalAction("UNSPAR", "结束/认输切磋比试，收招停手", function (entity, player) {
         try {
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNSPAR", null);
-            }
+            if (!player || !helper || typeof helper.executeBehavior !== 'function') return { success: false, reason: 'missing_player_or_api' };
+            var stopped = !!helper.executeBehavior(player, String(entity.uuid), "UNSPAR", null);
+            return { success: stopped, reason: stopped ? 'stopped' : 'unspar_rejected' };
         } catch (eUnspar) {
             console.warn("[cchatFSM] UNSPAR action failed: " + eUnspar);
+            return { success: false, reason: 'unspar_exception', detail: String(eUnspar) };
         }
     });
 
     cchatFSM.registerGlobalAction("FLEE", "惊恐避让/远离当前危险与玩家", function (entity, player) {
         try {
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "FLEE", null);
-            }
+            if (!player || !helper || typeof helper.executeBehavior !== 'function') return { success: false, reason: 'missing_player_or_api' };
+            var started = !!helper.executeBehavior(player, String(entity.uuid), "FLEE", null);
+            return { success: started, reason: started ? 'started' : 'flee_rejected' };
         } catch (eFlee) {
             console.warn("[cchatFSM] FLEE action failed: " + eFlee);
+            return { success: false, reason: 'flee_exception', detail: String(eFlee) };
         }
     });
 
     cchatFSM.registerGlobalAction("UNFLEE", "停止逃跑，恢复冷静", function (entity, player) {
         try {
-            var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
-            if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "UNFLEE", null);
-            }
+            if (!player || !helper || typeof helper.executeBehavior !== 'function') return { success: false, reason: 'missing_player_or_api' };
+            var stopped = !!helper.executeBehavior(player, String(entity.uuid), "UNFLEE", null);
+            return { success: stopped, reason: stopped ? 'stopped' : 'unflee_rejected' };
         } catch (eUnflee) {
             console.warn("[cchatFSM] UNFLEE action failed: " + eUnflee);
+            return { success: false, reason: 'unflee_exception', detail: String(eUnflee) };
         }
     });
 
@@ -457,11 +703,11 @@
             if (typeof global !== "undefined" && global.cchatBackpack && typeof global.cchatBackpack.stowItem === "function") {
                 var res = global.cchatBackpack.stowItem(entity);
                 log("Direct stow executed: " + JSON.stringify(res));
-                if (res && res.success) return;
+                return res || { success: false, reason: "missing_execution_receipt" };
             }
             var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
             if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "cchat:stow_item", "");
+                return { success: !!KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "cchat:stow_item", "") };
             }
         } catch (eStow) {
             console.warn("[cchatFSM] STOW_ITEM action failed: " + eStow);
@@ -473,11 +719,11 @@
             if (typeof global !== "undefined" && global.cchatBackpack && typeof global.cchatBackpack.holdItem === "function") {
                 var res = global.cchatBackpack.holdItem(entity, arg || 1, 1, player);
                 log("Direct hold executed: " + JSON.stringify(res));
-                if (res && res.success) return;
+                return res || { success: false, reason: "missing_execution_receipt" };
             }
             var KubeJSEventHelperClass = Java.loadClass("com.owlmaddie.events.KubeJSEventHelper");
             if (KubeJSEventHelperClass && player) {
-                KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "cchat:hold_item", String(arg || "1"));
+                return { success: !!KubeJSEventHelperClass.executeBehavior(player, String(entity.uuid), "cchat:hold_item", String(arg || "1")) };
             }
         } catch (eHold) {
             console.warn("[cchatFSM] HOLD_ITEM action failed: " + eHold);
@@ -492,8 +738,11 @@
     // 请求完成后由服务端 tick 轮询并继续执行动作管线。
     // =========================================================================
     function queryJevModelAsync(systemPrompt, userPrompt, onResult) {
+        var pendingQueries = (typeof global !== 'undefined')
+            ? (global.__cchatJevPendingQueries = global.__cchatJevPendingQueries || {}) : {};
         var server = getServer();
-        if (!server || typeof onResult !== "function") return;
+        if (typeof onResult !== "function") return;
+        if (!server) { onResult(null, { status: "runtime-unavailable" }); return; }
         // 优先路径 A：通过 LLMCore SharedLlmRuntime 发起带 ACTION_DECISION Purpose 的路由请求
         try {
             var SharedLlmRuntime = Java.loadClass('vibe.liteming.llmcore.SharedLlmRuntime');
@@ -575,6 +824,7 @@
                 var finish = function (value, meta) {
                     if (finished) return;
                     finished = true;
+                    delete pendingQueries[requestId];
                     try {
                         onResult(value == null ? null : String(value).trim(), meta || { requestId: requestId });
                     } catch (callbackError) {
@@ -582,6 +832,12 @@
                             + ': ' + String(callbackError));
                     }
                 };
+                var handle = { cancel: function (reason) {
+                    if (finished) return;
+                    try { future.cancel(true); } catch (e) {}
+                    finish(null, { requestId: requestId, status: reason || 'cancelled' });
+                } };
+                pendingQueries[requestId] = handle;
                 var safeFutureFlag = function (methodName) {
                     try {
                         if (future && typeof future[methodName] === 'function') return !!future[methodName]();
@@ -674,6 +930,8 @@
                 var lastPollReport = 0;
                 var pollCount = 0;
                 var poll = function () {
+                    if (finished) return;
+                    if (JEV_CONFIG.enabled === false) { handle.cancel('disabled'); return; }
                     pollCount++;
                     try {
                         var isDone = safeFutureFlag('isDone');
@@ -755,7 +1013,7 @@
                     }
                 };
                 server.scheduleInTicks(1, poll);
-                return;
+                return handle;
             }
         } catch (eCore) {
             log('[JEV-DATA] dispatch-exception purpose=' + JEV_CONFIG.purpose
@@ -765,7 +1023,7 @@
 
         log('[JEV-DATA] dispatch-unavailable purpose=' + JEV_CONFIG.purpose
             + ' reason=runtime-missing-or-not-present');
-        onResult(null);
+        onResult(null, { status: "runtime-unavailable" });
     }
 
     // =========================================================================
@@ -833,7 +1091,8 @@
                     poolIndex: i,
                     itemId: rawId,
                     displayName: dName + enchantDesc,
-                    count: count
+                    count: count,
+                    identity: rawId + ":" + String(rec.snbt || "") + ":" + String(count) + ":" + String(rec.lastModifiedAt || "")
                 });
                 visibleSlot++;
                 if (items.length >= 8) break; // 最多展示前8种关键物品，保持选项高度紧凑
@@ -845,6 +1104,8 @@
     function buildDiscreteActionMenu(entity, player, activeState) {
         var npcId = entity ? String(entity.uuid) : "";
         var playerId = player ? String(player.uuid) : "";
+        var runtimeState = getRuntimeBehaviorState(entity);
+        var spiritStatus = getReimuSpirit(entity);
 
         // 1. 物理手持物感知
         var handDesc = "【双手空闲】";
@@ -879,6 +1140,7 @@
         // 4. 构建确定性映射字典与离散序号候选表
         var optionMap = {};
         var optionLines = [];
+        var offeredActions = {};
         var currIdx = 0;
 
         // [0] 保持当前状态 (keep)
@@ -928,7 +1190,7 @@
                     actionId: "STOW_ITEM",
                     label: "收起主手持有的【" + hName + "】回背包",
                     apply: function (ent, ply) {
-                        cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: false, enter_action: "STOW_ITEM" });
+                        return cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: false, enter_action: "STOW_ITEM" });
                     }
                 };
                 optionLines.push("[" + optNo + "] 把手上拿的【" + hName + "】收回背包，空出手来");
@@ -948,12 +1210,15 @@
                     poolIndex: it.poolIndex,
                     label: "从背包拿出【" + it.displayName + "】拿在手上展示",
                     apply: function (ent, ply) {
+                        var current = getBackpackItemsSummary(String(ent.uuid)).filter(function (entry) { return entry.poolIndex === it.poolIndex; })[0];
+                        if (!current || current.identity !== it.identity) return { success: false, reason: 'inventory_changed' };
                         log("Executing HOLD_ITEM: slot=" + it.slot + " poolIndex=" + it.poolIndex + " name=" + it.displayName);
                         if (typeof global !== "undefined" && global.cchatBackpack && typeof global.cchatBackpack.holdItem === "function") {
                             var holdRes = global.cchatBackpack.holdItem(ent, { poolIndex: it.poolIndex }, 1, ply);
                             log("HOLD_ITEM result: " + JSON.stringify(holdRes));
+                            return holdRes;
                         } else {
-                            cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: false, enter_action: "HOLD_ITEM" });
+                            return { success: false, reason: 'backpack_api_unavailable' };
                         }
                     }
                 };
@@ -965,6 +1230,13 @@
         // 状态机专属转移（若处于活动状态中）
         if (activeState && activeState.transitions) {
             for (var trKey in activeState.transitions) {
+                var transitionAction = '';
+                if (trKey.indexOf("exit:") >= 0) transitionAction = trKey.replace("exit:", "").trim();
+                else if (trKey.indexOf("enter:") >= 0) transitionAction = trKey.replace("enter:", "").trim();
+                if (transitionAction && transitionAction !== 'none'
+                        && (!isRuntimeActionAllowed(transitionAction, runtimeState, spiritStatus, entity)
+                            || offeredActions[transitionAction])) continue;
+                if (transitionAction && transitionAction !== 'none') offeredActions[transitionAction] = true;
                 (function (tk, tDesc) {
                     var optNo = currIdx;
                     optionMap[optNo] = {
@@ -981,7 +1253,7 @@
                             } else if (tk.indexOf("enter:") >= 0) {
                                 plan.enter_action = tk.replace("enter:", "").trim();
                             }
-                            cchatFSM.applyTransition(ent, ply, plan);
+                            return cchatFSM.applyTransition(ent, ply, plan);
                         }
                     };
                     optionLines.push("[" + optNo + "] " + tDesc);
@@ -1010,7 +1282,7 @@
                                 label: "自主寻路前往已命名的地点【" + ln + "】",
                                 apply: function (ent, ply) {
                                     if (helper && ply) {
-                                        helper.executeBehavior(ply, String(ent.uuid), "GOTO_POSITION", ln);
+                                        return { success: !!helper.executeBehavior(ply, String(ent.uuid), "GOTO_POSITION", ln) };
                                     }
                                 }
                             };
@@ -1023,22 +1295,33 @@
         } catch (eLoc) {}
 
         // 全局通用动作候选项
-        var globalCandidates = [
-            { id: "PROTECT", desc: "紧急赶往/传送至玩家身边保护并援救玩家，迎击敌对目标" },
-            { id: "UNPROTECT", desc: "解除对玩家的保护警戒状态，停止战斗" },
-            { id: "FOLLOW", desc: "跟随玩家一起行动探险" },
-            { id: "UNFOLLOW", desc: "停止跟随玩家，原地恢复自由行动或待命" },
-            { id: "SPAR", desc: "与玩家展开友好切磋比试" },
-            { id: "UNSPAR", desc: "结束/认输切磋比试，收招停手" },
+        var globalCandidates = [];
+        globalCandidates.push(runtimeState.protecting
+            ? { id: "UNPROTECT", desc: "解除对玩家的保护警戒状态，停止战斗" }
+            : { id: "PROTECT", desc: "紧急赶往/传送至玩家身边保护并援救玩家，迎击敌对目标" });
+        globalCandidates.push(runtimeState.following
+            ? { id: "UNFOLLOW", desc: "停止跟随玩家，原地恢复自由行动或待命" }
+            : { id: "FOLLOW", desc: "跟随玩家一起行动探险" });
+        globalCandidates.push(runtimeState.sparring
+            ? { id: "UNSPAR", desc: "结束/认输切磋比试，收招停手" }
+            : { id: "SPAR", desc: "与玩家展开友好切磋比试" });
+        globalCandidates.push(
             { id: "SIT_DOWN", desc: "在附近椅子就座休息或原地就座" },
             { id: "STAND_UP", desc: "站起身恢复自由行动" },
             { id: "STAND_STILL", desc: "原地驻留待命，停止闲逛走动" },
-            { id: "REQUEST_GIFT", desc: "索要/接受玩家手中的礼物或食物" },
-            { id: "FLEE", desc: "惊恐避让/远离当前危险与玩家" },
-            { id: "UNFLEE", desc: "停止逃跑，恢复冷静" }
-        ];
+            { id: "REQUEST_GIFT", desc: "索要/接受玩家手中的礼物或食物" });
+        globalCandidates.push(runtimeState.fleeing
+            ? { id: "UNFLEE", desc: "停止逃跑，恢复冷静" }
+            : { id: "FLEE", desc: "惊恐避让/远离当前危险与玩家" });
 
+        Object.keys(globalActionRegistry).forEach(function (id) {
+            if (id === 'HOLD_ITEM' || id === 'STOW_ITEM' || globalCandidates.some(function (a) { return a.id === id; })) return;
+            globalCandidates.push({ id: id, desc: globalActionRegistry[id].desc });
+        });
         for (var g = 0; g < globalCandidates.length; g++) {
+            if (offeredActions[globalCandidates[g].id]
+                    || !isRuntimeActionAllowed(globalCandidates[g].id, runtimeState, spiritStatus, entity)) continue;
+            offeredActions[globalCandidates[g].id] = true;
             (function (gc) {
                 var optNo = currIdx;
                 optionMap[optNo] = {
@@ -1048,7 +1331,7 @@
                     label: gc.desc,
                     apply: function (ent, ply) {
                         var shouldExit = (gc.id === "PROTECT" || gc.id === "FOLLOW" || gc.id === "SPAR" || gc.id === "FLEE" || gc.id === "STAND_UP" || gc.id === "SIT_DOWN");
-                        cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: shouldExit, enter_action: gc.id });
+                        return cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: shouldExit, enter_action: gc.id });
                     }
                 };
                 optionLines.push("[" + optNo + "] " + gc.desc);
@@ -1060,8 +1343,16 @@
         var stateTitle = activeState ? ("【" + activeState.name + "】(" + activeState.desc + ")") : "【空闲/待命】";
         var prompt = "你是NPC具身状态机原子决策器（Jev快反射）。NPC当前处于" + stateTitle + "。\n"
             + "【NPC当前真实物理状况与感知】：\n"
+            + "- 权威动作状态：FOLLOW=" + (runtimeState.following ? "进行中" : "未进行")
+            + "，PROTECT=" + (runtimeState.protecting ? "进行中" : "未进行")
+            + "，SPAR=" + (runtimeState.sparring ? "进行中" : "未进行")
+            + "，FLEE=" + (runtimeState.fleeing ? "进行中" : "未进行") + "\n"
             + "- 主手状态：" + handDesc + "\n"
             + "- 背包概览：" + bpSummary + "\n";
+        if (spiritStatus) {
+            prompt += "- 灵梦灵力：" + spiritStatus.value + " / " + (spiritStatus.max || 100)
+                + "（同行至少15，护主启动消耗5）\n";
+        }
         if (fixtureSummary) {
             prompt += "- 环境感知：" + fixtureSummary + "\n";
         }
@@ -1071,390 +1362,123 @@
 
         return {
             prompt: prompt,
-            optionMap: optionMap
+            optionMap: optionMap,
+            runtimeState: runtimeState
         };
     }
 
     // =========================================================================
     // 5. 快速快反射执行流 (Pre-Reflex Direct Execution & Zero Chat Pollution)
     // =========================================================================
-    
+
     // =========================================================================
     // 5.5 深度调查与终审管线 (Jev1.5 -> DeepTurn Resolver -> Jev2 Execution)
     // =========================================================================
-    function handleInvestigatePipeline(entity, player, message, activeState) {
-        var npcId = String(entity.uuid);
-        var playerId = String(player ? player.uuid : "");
-
-        // -------------------------------------------------------------
-        // Step A: Jev1.5 解析器意图选择 (Jev1.5 Resolver Selector)
-        // -------------------------------------------------------------
-        var availableResolvers = [
-            { id: "cchat:self_inventory", name: "自身背包调查", desc: "只读盘点背包物品名、数量、附魔(如锋利5/保护4)与槽位" },
-            { id: "cchat:vision", name: "视野感知调查", desc: "观察视线方向、近处可见实体与方块" }
-        ];
-
-        var resolverPrompt = "【Jev1.5 感知调查器选择】\n"
-            + "玩家对话：\"" + message + "\"\n"
-            + "为查明事实，必须调用一个只读感知解析器(Resolver)。请选择最匹配的选项：\n";
-        for (var r = 0; r < availableResolvers.length; r++) {
-            resolverPrompt += "[" + r + "] " + availableResolvers[r].name + " (" + availableResolvers[r].id + "): " + availableResolvers[r].desc + "\n";
-        }
-        resolverPrompt += "\n严格要求：仅输出数字序号(如 0 或 1)，禁止任何多余解释：";
-
-        queryJevModelAsync(resolverPrompt, "玩家：\"" + message + "\"\n选择序号：", function (rawResolverChoice) {
-        var selectedResolverIdx = 0;
-        var rMatch = rawResolverChoice ? rawResolverChoice.match(/\d+/) : null;
-        if (rMatch) {
-            selectedResolverIdx = parseInt(rMatch[0], 10);
-        }
-        if (selectedResolverIdx < 0 || selectedResolverIdx >= availableResolvers.length) {
-            selectedResolverIdx = 0;
-        }
-
-        var chosenResolver = availableResolvers[selectedResolverIdx];
-        log("Jev1.5 Selected Resolver: " + chosenResolver.id + " (" + chosenResolver.name + ")");
-
-        // -------------------------------------------------------------
-        // Step B: 同步执行 DeepTurn Resolver 获取只读证据
-        // -------------------------------------------------------------
-        var evidenceSummary = "调查完成，未发现特殊信息。";
-        var giftItems = [];
-        try {
-            if (helper && typeof helper.invokeResolver === "function") {
-                var inputPayload = JSON.stringify({ context: { npcId: npcId } });
-                var opRes = helper.invokeResolver(chosenResolver.id, playerId, inputPayload);
-                if (opRes && opRes.isSuccess && opRes.isSuccess()) {
-                    var rResult = opRes.getData();
-                    if (rResult && rResult.isSuccess()) {
-                        var jsonOut = rResult.output();
-                        if (jsonOut && jsonOut.isJsonObject()) {
-                            var jsonObj = jsonOut.getAsJsonObject();
-                            if (jsonObj.has("itemSummary")) {
-                                evidenceSummary = jsonObj.get("itemSummary").getAsString();
-                            }
-                            if (jsonObj.has("giftItems") && jsonObj.get("giftItems").isJsonArray()) {
-                                var gArr = jsonObj.get("giftItems").getAsJsonArray();
-                                for (var gi = 0; gi < gArr.size(); gi++) {
-                                    var gItem = gArr.get(gi).getAsJsonObject();
-                                    giftItems.push({
-                                        slot: gItem.get("slot").getAsInt(),
-                                        itemId: gItem.get("itemId").getAsString(),
-                                        name: gItem.get("name").getAsString(),
-                                        count: gItem.get("count").getAsInt(),
-                                        enchantments: gItem.has("enchantments") ? gItem.get("enchantments").toString() : ""
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (eResolve) {
-            console.warn("[JevEngine] DeepTurn resolver failed: " + eResolve);
-        }
-
-        log("DeepTurn Evidence gathered: " + evidenceSummary);
-
-        // -------------------------------------------------------------
-        // Step C: 构建 Jev2 终审决策离散菜单 (Jev2 Verification Menu)
-        // -------------------------------------------------------------
-        var jev2OptionMap = {};
-        var jev2OptionLines = [];
-        var j2Idx = 0;
-
-        // [0] 口头答复 / 维持现状
-        jev2OptionMap[j2Idx] = {
-            id: j2Idx,
-            type: "keep",
-            label: "调查确认事实后维持现状，仅口头告知玩家（如未找到对应物品或无需掏出）",
-            actionFact: "确认调查事实后无需物理掏出物品，仅口头回复"
-        };
-        jev2OptionLines.push("[" + j2Idx + "] 仅口头答复/无需掏出物品 (背包无匹配道具，或玩家仅询问是否存在)");
-        j2Idx++;
-
-        // 若是背包调查，根据实际盘点出的 items 构建精准拿出选项
-        if (chosenResolver.id === "cchat:self_inventory" && giftItems.length > 0) {
-            for (var k2 = 0; k2 < giftItems.length; k2++) {
-                (function (itemInfo) {
-                    var optNo = j2Idx;
-                    var label = "从背包拿出 [" + itemInfo.slot + "] " + itemInfo.name;
-                    if (itemInfo.enchantments) {
-                        label += " " + itemInfo.enchantments;
-                    }
-                    jev2OptionMap[optNo] = {
-                        id: optNo,
-                        type: "action",
-                        actionId: "HOLD_ITEM",
-                        slot: itemInfo.slot,
-                        label: label,
-                        actionFact: "收回旧手持物并将 [" + itemInfo.name + "] 拿出展示到主手上",
-                        apply: function (ent, ply) {
-                            if (typeof global !== "undefined" && global.cchatBackpack && typeof global.cchatBackpack.holdItem === "function") {
-                                global.cchatBackpack.holdItem(ent, itemInfo.slot, 1, ply);
-                            } else {
-                                cchatFSM.applyTransition(ent, ply, { need_transition: true, exit_current: false, enter_action: "HOLD_ITEM" });
-                            }
-                        }
-                    };
-                    jev2OptionLines.push("[" + optNo + "] " + label + " (若手上有其他东西会自动收回入包并换手)");
-                    j2Idx++;
-                })(giftItems[k2]);
-            }
-        }
-
-        // 当前手持状态描述
-        var currentHandDesc = "双手空空";
-        try {
-            if (typeof global !== "undefined" && global.cchatBackpack && typeof global.cchatBackpack.getMainHandItem === "function") {
-                var hStack = global.cchatBackpack.getMainHandItem(entity);
-                if (hStack && !hStack.isEmpty()) {
-                    currentHandDesc = "手持「" + (hStack.getName().getString() || "道具") + "」";
-                }
-            }
-        } catch (eH2) {}
-
-        var jev2Prompt = "【Jev2 终审决策：基于感知证据执行动作】\n"
-            + "玩家对话：\"" + message + "\"\n"
-            + "当前NPC状态：" + currentHandDesc + "\n"
-            + "只读证据[" + chosenResolver.name + "]：" + evidenceSummary + "\n\n"
-            + "请根据玩家的意图和刚刚查证的实际事实，裁决下一步的具身行动：\n"
-            + jev2OptionLines.join("\n") + "\n\n"
-            + "严格要求：仅输出一个最匹配的数字序号(如 0, 1, 2...)，禁止任何额外文字：";
-
-        queryJevModelAsync(jev2Prompt, "裁决序号：", function (rawJev2Decision) {
-        var selectedJev2Num = 0;
-        var j2Match = rawJev2Decision ? rawJev2Decision.match(/\d+/) : null;
-        if (j2Match) {
-            selectedJev2Num = parseInt(j2Match[0], 10);
-        }
-
-        if (!jev2OptionMap[selectedJev2Num]) {
-            selectedJev2Num = 0;
-        }
-
-        var chosenJev2 = jev2OptionMap[selectedJev2Num];
-        log("Jev2 Final Decision [" + selectedJev2Num + "]: " + chosenJev2.label);
-
-        // -------------------------------------------------------------
-        // Step D: 执行 Jev2 裁决动作 (如有)
-        // -------------------------------------------------------------
-        if (chosenJev2.apply) {
+    function handleInvestigatePipeline(turn, activeState) {
+        var resolvers = ['cchat:self_inventory', 'cchat:vision'];
+        requestTurn(turn, '选择只读调查器：[0]自身背包；[1]视野。仅输出编号。', turn.message, function (raw) {
+            var resolver = parseOption(raw, resolvers);
+            if (!resolver || !helper || typeof helper.invokeResolver !== 'function') return;
+            var evidence;
             try {
-                chosenJev2.apply(entity, player);
-            } catch (eApply2) {
-                console.error("[JevEngine] Jev2 apply failed: " + eApply2);
-            }
-        }
-
-        // -------------------------------------------------------------
-        // Step E: 发射完整先验事实 Perception Fixture (交接给主 Chat)
-        // -------------------------------------------------------------
-        try {
-            if (helper && typeof helper.emitPerceptionFixture === "function") {
-                var comprehensiveFact = "[先验事实：你先查看了" + chosenResolver.name + "，核实证据事实：" + evidenceSummary + "；随后的身体行动：" + chosenJev2.actionFact + "。请完全据此真实情况自然回复玩家，不要幻觉。]";
-                var comprehensiveFixture = {
-                    fixtureId: "jev_fact_" + npcId,
-                    producer: "cchat:jev_deepturn_pipeline",
-                    subject: { type: "entity", id: npcId },
-                    observerNpcId: npcId,
-                    playerId: playerId,
-                    observedAt: Date.now(),
-                    expiresAt: Date.now() + 20000,
-                    dimension: resolveEntityDimension(entity, player),
-                    authority: "P1_LOCAL_ENHANCED",
-                    confidence: 1.0,
-                    summary: comprehensiveFact
-                };
-                helper.emitPerceptionFixture(npcId, JSON.stringify(comprehensiveFixture));
-                log("Emitted Jev-DeepTurn-Chat Comprehensive Fixture for Chat Model.");
-            }
-        } catch (eFix) {
-            console.warn("[JevEngine] emit comprehensive fixture error: " + eFix);
-        }
-        });
+                var result = helper.invokeResolver(resolver, turn.playerId, JSON.stringify({ context: { npcId: turn.npcId } }));
+                if (!result || !result.isSuccess() || !result.getData() || !result.getData().isSuccess()) return;
+                evidence = String(result.getData().output());
+            } catch (e) { log('Resolver failed: ' + e); return; }
+            if (!turnValid(turn)) return;
+            // Rebuild against live inventory. Never apply resolver slot numbers captured before a network wait.
+            var menu = buildDiscreteActionMenu(turn.entity, turn.player, cchatFSM.getActiveState(turn.entity));
+            var signature = contextSignature(turn.entity);
+            requestTurn(turn, menu.prompt, '玩家：' + JSON.stringify(turn.message)
+                + '\n只读证据：' + evidence + (turn.spoken ? '\n已说台词：' + JSON.stringify(turn.spoken) + '。动作必须与台词一致。' : ''), function (decision) {
+                var option = parseOption(decision, menu.optionMap);
+                if (!option || option.type === 'investigate') return;
+                executeTurnOption(turn, option, signature);
+            });
         });
     }
 
     function handlePreReflex(entity, player, message) {
-        var npcId = String(entity.uuid);
-        activePlayerTurns[npcId] = Date.now();
-        var activeState = cchatFSM.getActiveState(entity);
-
-        var menu = buildDiscreteActionMenu(entity, player, activeState);
-        var prompt = menu.prompt;
-        var optionMap = menu.optionMap;
-
-        var t0 = Date.now();
-        queryJevModelAsync(prompt, "玩家说：\"" + message + "\"\n选择序号：", function (rawDecision) {
-            var elapsed = Date.now() - t0;
-            log("Pre-Reflex (" + elapsed + "ms): \"" + message + "\" -> " + rawDecision);
-
-            if (!rawDecision) return;
-
-        // 解析模型输出的数字选项
-            var selectedNum = -1;
-            var numMatch = rawDecision.match(/\d+/);
-            if (numMatch) {
-                selectedNum = parseInt(numMatch[0], 10);
-            } else {
-            // 兼容性回退检查语义标识
-            if (rawDecision.indexOf("keep") >= 0) selectedNum = 0;
-            else if (rawDecision.indexOf("defer") >= 0) selectedNum = 1;
-            }
-
-            if (selectedNum < 0 || !optionMap[selectedNum]) {
-                log("No valid option matched for \"" + rawDecision + "\", defaulting to keep [0].");
-                return;
-            }
-
-            var chosenOption = optionMap[selectedNum];
-            log("Chosen Option [" + selectedNum + "]: " + chosenOption.label);
-
-        // [0] keep 或 [1] defer：未产生下意识反射动作，向感知层注入“第一时间未行动”的事实提醒，
-        // 允许后续 Chat 对话模型在此基础上再次判断并自主选用 %%ACT%% 动作
-            if (chosenOption.type === "keep" || chosenOption.type === "defer") {
-            log("Decision: [" + chosenOption.type + "]. Delegating to native chat with fallback reminder.");
-            try {
-                if (helper && typeof helper.emitPerceptionFixture === "function") {
-                    var fallbackFixture = {
-                        fixtureId: "jev_fact_" + npcId,
-                        producer: "cchat:jev_pipeline",
-                        subject: { type: "entity", id: npcId },
-                        observerNpcId: npcId,
-                        playerId: String(player ? player.uuid : ""),
-                        observedAt: Date.now(),
-                        expiresAt: Date.now() + 15000,
-                        dimension: resolveEntityDimension(entity, player),
-                        authority: "P1_LOCAL_ENHANCED",
-                        confidence: 1.0,
-                        summary: "[先验事实：面对玩家的话，你第一时间并没有产生下意识的身体动作（保持待命/原地不动）。请据此与玩家进行自然的口头对话交流。]"
-                    };
-                    helper.emitPerceptionFixture(npcId, JSON.stringify(fallbackFixture));
-                }
-            } catch (eFk) {
-                console.warn("[JevEngine] fallback fixture error: " + eFk);
-            }
-                return;
-            }
-
-        // [2] 深度调查分支 (Jev1.5 -> DeepTurn Resolver -> Jev2 终审)
-            if (chosenOption.type === "investigate") {
-            log("Decision: [investigate]. Entering Jev1.5 Resolver Selection and DeepTurn Grounding.");
-            handleInvestigatePipeline(entity, player, message, activeState);
-                return;
-            }
-
-
-        // 实体动作执行
-            try {
-            log("Applying chosenOption [" + selectedNum + "]: " + chosenOption.label);
-            chosenOption.apply(entity, player);
-
-            // 注入身体先动先验事实到 Perception Fixtures，让后续通用 Chat 台词自然承接物理结果
-            if (helper && typeof helper.emitPerceptionFixture === "function") {
-                var fixture = {
-                    fixtureId: "jev_fact_" + npcId,
-                    producer: "cchat:jev_pipeline",
-                    subject: { type: "entity", id: npcId },
-                    observerNpcId: npcId,
-                    playerId: String(player ? player.uuid : ""),
-                    observedAt: Date.now(),
-                    expiresAt: Date.now() + 15000,
-                    dimension: resolveEntityDimension(entity, player),
-                    authority: "P1_LOCAL_ENHANCED",
-                    confidence: 1.0,
-                    summary: "[先验事实：听到玩家的话，你下意识做出了身体动作并转过身：" + chosenOption.label + "。该动作已在现实中自然发生，请完全根据该事实与玩家进行自然的口头对话回复。]"
-                };
-                var fRes = helper.emitPerceptionFixture(npcId, JSON.stringify(fixture));
-                if (fRes) {
-                    log("Emitted Pre-Reflex Fixture result: success=" + fRes.isSuccess() + " detail=" + fRes.getMessage());
-                }
-            }
-            } catch (eApply) {
-                console.error("[JevEngine] apply option [" + selectedNum + "] failed: " + eApply);
-            }
-        });
+        if (!entity || !player || !JEV_CONFIG.enabled) return;
+        var npcId = String(entity.uuid), now = Date.now();
+        cancelTurn(activePlayerTurns[npcId], 'superseded');
+        var turn = { id: ++turnSequence, npcId: npcId, playerId: String(player.uuid), entity: entity, player: player,
+            message: String(message), dimension: resolveEntityDimension(entity), revision: 0,
+            expiresAt: now + JEV_CONFIG.actionLeaseMs, dialogueExpiresAt: now + 20000 };
+        activePlayerTurns[npcId] = turn;
+        var dialogues = (pendingDialogues[npcId] || []).filter(function (t) { return !t.received && !t.cancelled && now < t.dialogueExpiresAt; });
+        dialogues.push(turn); pendingDialogues[npcId] = dialogues;
+        var server = getServer();
+        if (server && typeof server.scheduleInTicks === 'function') {
+            var prune = function () {
+                if (activePlayerTurns[npcId] === turn && !turnValid(turn)) cancelTurn(turn, 'context_expired');
+                if (Date.now() >= turn.dialogueExpiresAt) {
+                    if (activePlayerTurns[npcId] === turn) delete activePlayerTurns[npcId];
+                    pendingDialogues[npcId] = (pendingDialogues[npcId] || []).filter(function (t) { return Date.now() < t.dialogueExpiresAt && !t.received; });
+                    if (!pendingDialogues[npcId].length) delete pendingDialogues[npcId];
+                } else server.scheduleInTicks(20, prune);
+            };
+            server.scheduleInTicks(20, prune);
+        }
+        decideTurn(turn);
+        return turn;
     }
 
-    // =========================================================================
-    
-    // =========================================================================
-    // 6. Jev3 后验对齐与动作反悔修正器 (Post-Dialogue Reconciler & Regret Loop)
-    // -------------------------------------------------------------------------
-    // 设计哲学：
-    // 1. 主 Chat 模型零负担：100% 专注角色台词发挥，禁止输出任何 %% 格式指令，不分流注意力！
-    // 2. Jev3 接收 Chat 模型的纯文本台词，在后台执行极速语义态度对齐分类（0ms~50ms）；
-    // 3. 若检测到 NPC 台词表达了“反悔、拒绝、警惕、恶搞”，而此时手上有物理手持物，
-    //    自动触发物理动作修正（如将拿出的物品收回背包 STOW_ITEM），实现生物般的具身生动感！
-    // =========================================================================
     function handlePostDialogueReconciliation(entity, player, spokenMessage) {
-        if (!entity || !spokenMessage) return;
-        var npcId = String(entity.uuid);
-
-        // 仅对玩家主动发起的交互产生 Jev3 裁决，忽略日常脚本/例行日程自发陈述 (TTL 20秒)
-        var lastPlayerTurn = activePlayerTurns[npcId] || 0;
-        if (Date.now() - lastPlayerTurn > 20000) {
+        if (!entity || !player || !spokenMessage) return;
+        var npcId = String(entity.uuid), now = Date.now();
+        var pending = (pendingDialogues[npcId] || []).filter(function (t) { return !t.received && !t.cancelled && now < t.dialogueExpiresAt; });
+        // CChat events expose no turn id. Concurrent dialogue is ambiguous, even across players.
+        // Consume one receipt but suppress every overlapping turn instead of guessing reply order.
+        if (pending.length !== 1 || pending[0].playerId !== String(player.uuid)) {
+            pending.forEach(function (t) { cancelTurn(t, 'ambiguous_dialogue'); });
+            var index = pending.findIndex(function (t) { return t.playerId === String(player.uuid); });
+            if (index >= 0) pending[index].received = true;
+            pendingDialogues[npcId] = pending;
             return;
         }
-        delete activePlayerTurns[npcId];
-
-        // 1. 检查 NPC 当前主手是否持有物品
-        var hasHandItem = false;
-        var handItemName = "";
-        try {
-            if (typeof global !== "undefined" && global.cchatBackpack && typeof global.cchatBackpack.getMainHandItem === "function") {
-                var handStack = global.cchatBackpack.getMainHandItem(entity);
-                if (handStack && !handStack.isEmpty()) {
-                    handItemName = (handStack.getName && typeof handStack.getName().getString === "function")
-                        ? handStack.getName().getString() : String(handStack);
-                    hasHandItem = true;
-                }
-            }
-        } catch (eHand) {}
-
-        // 若当前双手空空，则不需要做收回反悔裁决
-        if (!hasHandItem) return;
-
-        // 2. 构造极简的语义对齐提示词 (Zero Chat Attention Tax)
-        var jev3Prompt = "【Jev3 动作反悔与态度对齐裁决器】\n"
-            + "NPC 当前手上拿着：【" + handItemName + "】。\n"
-            + "NPC 刚刚对玩家说出了台词：\"" + spokenMessage + "\"\n\n"
-            + "请根据台词所表达的情感与真实态度，裁决是否需要反悔收回手中的物品：\n"
-            + "[0] 维持手持 (NPC 台词体现友善、赠予、乐意展示或正常交流)\n"
-            + "[1] 反悔收回 (NPC 台词体现拒绝、警惕、舍不得、嘲讽、嫌弃或反悔不想给)\n\n"
-            + "严格要求：仅输出数字 0 或 1，禁止任何额外文字：";
-
-        queryJevModelAsync(jev3Prompt, "台词：\"" + spokenMessage + "\"\n裁决：", function (rawChoice) {
-        var decision = 0;
-        var m = rawChoice ? rawChoice.match(/\d+/) : null;
-        if (m) {
-            decision = parseInt(m[0], 10);
-        }
-
-        log("Jev3 Post-Speech Reconciler: Hand=[" + handItemName + "] Spoke=\"" + spokenMessage + "\" -> Decision [" + decision + "]");
-
-        // 3. 执行动作修正
-        if (decision === 1) {
-            try {
-                if (typeof global !== "undefined" && global.cchatBackpack && typeof global.cchatBackpack.stowItem === "function") {
-                    global.cchatBackpack.stowItem(entity);
-                    log("Jev3 Regret Executed: Stowed [" + handItemName + "] back to backpack based on speech sentiment.");
-                } else {
-                    cchatFSM.applyTransition(entity, player, { need_transition: true, exit_current: false, enter_action: "STOW_ITEM" });
-                }
-            } catch (eStow) {
-                console.error("[JevEngine] Jev3 stow execution error: " + eStow);
-            }
-        }
-        });
+        var turn = pending[0]; turn.received = true;
+        if (!turnValid(turn)) return;
+        turn.spoken = String(spokenMessage);
+        turn.revision++;
+        if (turn.request && turn.request.cancel) turn.request.cancel('dialogue_updated');
+        if (!turn.applied) { decideTurn(turn); return; }
+        // Regret is limited to the item successfully equipped by this very turn.
+        if (turn.applied !== 'HOLD_ITEM' || !turn.heldItem || handIdentity(entity) !== turn.heldItem) return;
+        var signature = contextSignature(entity);
+        requestTurn(turn, '根据NPC实际台词决定是否收回本轮刚拿出的物品。仅输出 [0]保持 或 [1]收回。',
+            '台词：' + JSON.stringify(turn.spoken), function (raw) {
+                if (parseOption(raw, { 0: 'keep', 1: 'stow' }) !== 'stow') return;
+                if (handIdentity(entity) !== turn.heldItem || contextSignature(entity) !== signature) return;
+                executeTurnOption(turn, { type: 'action', actionId: 'STOW_ITEM', label: '根据台词收回本轮拿出的物品',
+                    apply: function () { return cchatFSM.enterAction(entity, player, 'STOW_ITEM'); } }, signature);
+            });
     }
+
+    // Editor/runtime adapter: this exposes a bounded decision receipt without
+    // granting the graph an arbitrary body mutation API. The caller owns the
+    // actor; Jev only returns the model text for a success/fallback branch.
+    function evaluateDecision(actorUuid, observerUuid, prompt, timeoutTicks, onDone) {
+        var entity = getEntityByUuid(String(actorUuid || ''));
+        var player = getPlayerByUuid(String(observerUuid || ''));
+        if (!entity || !player || typeof onDone !== 'function' || !JEV_CONFIG.enabled) return false;
+        var started = Date.now(), limit = Math.max(1, Number(timeoutTicks || 200)) * 50;
+        queryJevModelAsync('你是受限的 JEV 决策器。只根据给定提示返回一个决定，不执行实体动作。',
+            String(prompt || ''), function (raw, meta) {
+                if (Date.now() - started > limit) { onDone({ status: 'fallback', reason: 'JEV_DECISION_TIMEOUT' }); return; }
+                if (!raw || !String(raw).trim()) { onDone({ status: 'fallback', reason: (meta && meta.status) || 'EMPTY_DECISION' }); return; }
+                onDone({ status: 'success', reason: 'JEV_DECISION_RECEIVED', decision: String(raw).trim() });
+            });
+        return true;
+    }
+
 
     // =========================================================================
     if (helper) {
         if (typeof helper.onPlayerSendMessage === "function") {
             helper.onPlayerSendMessage(function (event) {
                 if (!JEV_CONFIG.enabled) return;
+                if (typeof event.isAutoGenerated === "function" && event.isAutoGenerated()) return;
                 var rawMessage = String(event.getMessage ? event.getMessage() : (event.message || "")).trim();
                 var entity = event.getEntity ? event.getEntity() : null;
                 var entityId = String(event.getEntityId ? event.getEntityId() : (event.entityId || ""));
@@ -1499,6 +1523,8 @@
         global.cchatFSM = cchatFSM;
         global.jevEngine = {
             config: JEV_CONFIG,
+            cancelAll: cancelAll,
+            evaluateDecision: evaluateDecision,
             handlePreReflex: handlePreReflex,
             handlePostDialogueReconciliation: handlePostDialogueReconciliation,
             buildDiscreteActionMenu: buildDiscreteActionMenu,

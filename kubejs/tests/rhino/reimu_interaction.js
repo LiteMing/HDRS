@@ -26,7 +26,10 @@ JsonArray.prototype.remove = function (index) { return this.values.splice(index,
 
 function load() {
     handlers = []; warnings = []; errors = []; reports = []; dirs = []; buttons = [];
-    global = { reimuFeedBridge: { getFeedCD: function () { return 0; } } };
+    global = {
+        reimuFeedBridge: { getFeedCD: function () { return 0; } },
+        cchatDiag: { sendPanel: function (player, ignored, title, lines) { player.tell(lines.join('\n')); } }
+    };
     var noop = function () {};
     console = { info: noop, warn: function (s) { warnings.push(String(s)); }, error: function (s) { errors.push(String(s)); } };
     ServerEvents = { loaded: noop, unloaded: noop, tick: noop,

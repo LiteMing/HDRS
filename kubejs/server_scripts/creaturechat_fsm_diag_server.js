@@ -3,6 +3,16 @@
 // Exports read-only FSM facts to client UI (LDLib) and debug command.
 
 (function () {
+    var panelRequests = Object.create(null);
+    var YsmPresentation = null;
+    try { YsmPresentation = Java.loadClass('rip.ysm.api.entity.EntityPresentationAPI'); } catch (missingApi) {}
+    var OysmPresets = null;
+    try { OysmPresets = Java.loadClass('rip.ysm.api.ExternalPresetAPI'); } catch (missingOysm) {}
+    function presetCatalog(modelId) {
+        if (!OysmPresets) throw new Error('OYSM_PRESET_API_MISSING');
+        return JSON.parse(String(OysmPresets.catalogJson(modelId)));
+    }
+
     var UUIDClass = Java.loadClass('java.util.UUID');
     var ArrayListClass = Java.loadClass('java.util.ArrayList');
     var LinkedHashMapClass = Java.loadClass('java.util.LinkedHashMap');
@@ -54,20 +64,8 @@
         } catch (ignored) { return false; }
     }
 
-    function currentYhModel(entity) {
-        if (!entity) return '';
-        try {
-            if (typeof entity.currentYsmModel === 'function') {
-                var current = text(entity.currentYsmModel()).trim();
-                if (current) return current;
-            }
-        } catch (ignoredCurrent) {}
-        try {
-            if (typeof entity.getYsmModelOverride === 'function') {
-                return text(entity.getYsmModelOverride()).trim();
-            }
-        } catch (ignoredOverride) {}
-        return '';
+    function currentYsmModel(entity) {
+        return entity && YsmPresentation ? text(YsmPresentation.model(entity)) : '';
     }
 
     function javaListToArray(value) {
@@ -85,57 +83,27 @@
         return result;
     }
 
-    function collectYhsmDiagnostics(entity) {
-        var empty = { available: false, reason: 'target_has_no_yh_ysm_support', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
-        if (!entity || typeof YHModel === 'undefined') return empty;
+    function collectYsmDiagnostics(entity) {
+        var empty = { available: false, reason: 'target_has_no_ysm_support', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] };
+        if (!entity || !YsmPresentation) return empty;
         try {
-            if (!YHModel.supports(entity)) return empty;
-            var modelId = currentYhModel(entity);
+            if (!YsmPresentation.supports(entity)) return empty;
+            var modelId = currentYsmModel(entity);
             if (!modelId) {
                 empty.reason = 'target_has_no_current_ysm_model';
                 return empty;
             }
-            var animation = text(YHModel.getAnimation(entity));
-            var animationTicksRemaining = Number(YHModel.getAnimationTicksRemaining(entity));
+            var animation = text(YsmPresentation.getAnimation(entity));
+            var animationTicksRemaining = Number(YsmPresentation.getAnimationTicksRemaining(entity));
             if (!isFinite(animationTicksRemaining)) animationTicksRemaining = 0;
-            var parameters = [];
-            try {
-                var state = typeof entity.getYsmPresentation === 'function' ? entity.getYsmPresentation() : null;
-                var values = state && state.parameters ? state.parameters() : null;
-                if (values) {
-                    // Rhino cannot invoke some private JDK collection classes
-                    // on Java 17+. Iterate public concrete copies instead.
-                    var parameterMap = new LinkedHashMapClass(values);
-                    var names = new ArrayListClass(parameterMap.keySet());
-                    var now = typeof entity.getYsmPresentationTime === 'function' ? Number(entity.getYsmPresentationTime()) : 0;
-                    for (var ni = 0; ni < names.size(); ni++) {
-                        var name = text(names.get(ni));
-                        var value = parameterMap.get(name);
-                        var remaining = 0;
-                        try {
-                            var end = Number(value.expiresAt());
-                            remaining = end === 0 ? -1 : Math.max(0, end - now);
-                        } catch (ignoredRemaining) {}
-                        var active = true;
-                        try { active = value.active(now); } catch (ignoredActive) {}
-                        if (!active) continue;
-                        parameters.push({
-                            name: name,
-                            value: Number(value.value()),
-                            remaining: remaining,
-                            source: text(value.source())
-                        });
-                    }
-                }
-            } catch (parameterError) {
-                console.warn('[CChatDiag] YH parameter read failed: ' + parameterError);
-            }
+            var parameters = JSON.parse(String(YsmPresentation.stateJson(entity))).parameters || [];
 
             var presets = [];
-            var ids = javaListToArray(YHModel.listPresets(entity, modelId));
+            var ids = JSON.parse(String(YsmPresentation.catalogJson(entity))).presets.map(function (preset) { return preset.id; });
             var profile = null;
-            try { profile = JSON.parse(text(YHModel.profileJson(entity, modelId))); } catch (ignoredProfile) {}
-            var profilePresets = profile && profile.presets ? profile.presets : {};
+            try { profile = presetCatalog(modelId); } catch (ignoredProfile) {}
+            var profilePresets = {};
+            (profile && profile.presets || []).forEach(function (preset) { profilePresets[preset.id] = preset; });
             for (var i = 0; i < ids.length; i++) {
                 var id = ids[i];
                 var raw = profilePresets[id] || {};
@@ -162,9 +130,9 @@
         }
     }
 
-    function sendYhsmResult(player, uuid, message) {
+    function sendYsmResult(player, uuid, message) {
         var diag = collectDiagnostics(Utils.server);
-        sendPanel(player, diag, '灵梦状态与 YH 表现', [message], uuid, 'yhsm');
+        sendPanel(player, diag, '灵梦状态与 YSM 表现', [message], uuid, 'ysm');
     }
 
     var placeRegistry = null;
@@ -272,7 +240,7 @@
                     if (!s) continue;
                     var isCooking = !!(s.phase && s.phase.indexOf('cook') !== -1);
                     var domain = isCooking ? '烹饪下厨 (Cooking)' : '进餐品尝 (Dining)';
-                    
+
                     var targetStr = '无';
                     if (s.targetPos) {
                         targetStr = Math.floor(s.targetPos.x) + ',' + Math.floor(s.targetPos.y) + ',' + Math.floor(s.targetPos.z);
@@ -367,25 +335,47 @@
     // diagnostic lines.
     function sendPanel(player, diag, title, lines, uuid, view) {
         if (!player || typeof player.sendData !== 'function') return false;
-        var payload = diag || collectDiagnostics(Utils.server);
-        var ysm = null;
-        if (uuid) {
-            ysm = collectYhsmDiagnostics(findEntityByUuid(Utils.server, uuid));
+        var playerId = String(player.uuid || player.getUUID && player.getUUID() || '');
+        var requestId = playerId ? panelRequests[playerId] || '' : '';
+        var payload;
+        try {
+            var diagnostics = diag || collectDiagnostics(Utils.server);
+            var ysm = uuid ? collectYsmDiagnostics(findEntityByUuid(Utils.server, uuid)) : null;
+            payload = {
+                serverTick: diagnostics.serverTick || 0,
+                tasks: (diagnostics.tasks || []).filter(function (task) {
+                    return task && (!uuid || String(task.uuid) === String(uuid));
+                }),
+                title: title || 'CChat 状态信息',
+                lines: lines || [],
+                uuid: uuid ? String(uuid) : '',
+                view: view || 'overview',
+                request_id: requestId,
+                locations: uuid ? collectLocations(player, panelTarget(player, String(uuid)), String(uuid)) : null,
+                speech: uuid && typeof global.cchatNpcSpeechInfo === 'function' ? global.cchatNpcSpeechInfo(String(uuid)) : null,
+                ysm: ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] }
+            };
+        } catch (error) {
+            console.error('[CChatDiag] Failed to collect panel data: ' + String(error && error.stack || error));
+            payload = {
+                serverTick: Utils.server ? Number(Utils.server.tickCount) : 0,
+                tasks: [],
+                title: title || 'CChat 状态信息',
+                lines: (lines || []).concat(['§c诊断数据采集失败: ' + String(error && error.message || error)]),
+                uuid: uuid ? String(uuid) : '',
+                view: view || 'overview',
+                request_id: requestId,
+                ysm: { available: false, reason: 'diagnostics_collection_failed', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] }
+            };
         }
-        payload = {
-            serverTick: payload.serverTick || 0,
-            tasks: (payload.tasks || []).filter(function (task) {
-                return !uuid || String(task.uuid) === String(uuid);
-            }),
-            title: title || 'CChat 状态信息',
-            lines: lines || [],
-            uuid: uuid ? String(uuid) : '',
-            view: view || 'overview',
-            locations: uuid ? collectLocations(player, panelTarget(player, String(uuid)), String(uuid)) : null,
-            ysm: ysm || { available: false, reason: 'no_target_selected', modelId: '', animation: '', animationTicksRemaining: 0, parameters: [], presets: [] }
-        };
-        player.sendData('cchat:fsm_diag_data', { json: JSON.stringify(payload) });
-        return true;
+        try {
+            player.sendData('cchat:fsm_diag_data', { json: JSON.stringify(payload) });
+            if (requestId) delete panelRequests[playerId];
+            return true;
+        } catch (error) {
+            console.error('[CChatDiag] Failed to send panel data: ' + String(error && error.stack || error));
+            return false;
+        }
     }
 
     // 注册指令 /cchat status 与 /cchat diag
@@ -435,6 +425,9 @@
             var data = event.getData();
             var view = String(data.getString('view') || 'overview');
             var uuid = String(data.getString('uuid') || '');
+            var requestId = String(data.getString('request_id') || '');
+            var playerId = String(player.uuid || player.getUUID && player.getUUID() || '');
+            if (playerId && requestId) panelRequests[playerId] = requestId;
             if (!uuid || view === 'overview') {
                 sendPanel(player, null, 'CChat 状态机监测', []);
                 return;
@@ -451,17 +444,20 @@
                 sendPanel(player, null, '灵梦位置绑定', [], uuid, view);
                 return;
             }
-            if (view === 'yhsm') {
-                var yhsmTarget = findEntityByUuid(Utils.server, uuid);
-                if (!yhsmTarget || !sameDimension(yhsmTarget, player) || !withinPanelRange(yhsmTarget, player)
-                        || String(yhsmTarget.type).indexOf('shrine_maiden') < 0) {
-                    sendPanel(player, null, '灵梦状态与 YH 表现', ['§c目标灵梦未加载或已离开当前维度。'], uuid, view);
+            if (view === 'ysm') {
+                var ysmTarget = findEntityByUuid(Utils.server, uuid);
+                if (!ysmTarget || !sameDimension(ysmTarget, player) || !withinPanelRange(ysmTarget, player)
+                        || String(ysmTarget.type).indexOf('shrine_maiden') < 0) {
+                    sendPanel(player, null, '灵梦状态与 YSM 表现', ['§c目标灵梦未加载或已离开当前维度。'], uuid, view);
                     return;
                 }
-                sendPanel(player, null, '灵梦状态与 YH 表现', [], uuid, view);
+                sendPanel(player, null, '灵梦状态与 YSM 表现', [], uuid, view);
                 return;
             }
-            if (view !== 'feed') return;
+            if (view !== 'feed') {
+                sendPanel(player, null, 'CChat 状态机监测', ['§c不支持的诊断视图: ' + view], uuid, view);
+                return;
+            }
             try {
                 var UUID = Java.loadClass('java.util.UUID');
                 var reimu = player.level.getEntity(UUID.fromString(uuid));
@@ -510,7 +506,7 @@
             sendPanel(player, null, '灵梦位置绑定', [message], uuid, 'locations');
         });
 
-        NetworkEvents.dataReceived('cchat:yhsm_action', function (event) {
+        NetworkEvents.dataReceived('cchat:ysm_action', function (event) {
             if (!event || !event.player) return;
             var player = event.player;
             var data = event.getData();
@@ -520,31 +516,31 @@
             var preset = text(data.getString('preset')).trim();
             var target = findEntityByUuid(Utils.server, uuid);
             if (!target || !sameDimension(target, player) || !withinPanelRange(target, player) || String(target.type).indexOf('shrine_maiden') < 0) {
-                sendPanel(player, null, '灵梦状态与 YH 表现', ['§c目标灵梦未加载或实体类型不匹配。'], uuid, 'yhsm');
+                sendPanel(player, null, '灵梦状态与 YSM 表现', ['§c目标灵梦未加载或实体类型不匹配。'], uuid, 'ysm');
                 return;
             }
             var message = '';
             try {
-                if (typeof YHModel === 'undefined' || !YHModel.supports(target)) throw new Error('目标不支持 YHModel');
-                var currentModel = currentYhModel(target);
+                if (!YsmPresentation || !YsmPresentation.supports(target)) throw new Error('目标不支持 YsmPresentation');
+                var currentModel = currentYsmModel(target);
                 if (!currentModel || (model && model !== currentModel)) throw new Error('模型已变化，请重新刷新面板');
                 if (action === 'apply') {
                     if (!preset) throw new Error('未指定 preset');
-                    var allowed = javaListToArray(YHModel.listPresets(target, currentModel));
+                    var allowed = JSON.parse(String(YsmPresentation.catalogJson(target))).presets.map(function (value) { return value.id; });
                     if (allowed.indexOf(preset) < 0) throw new Error('preset 不属于当前模型');
-                    YHModel.applyPreset(target, currentModel, preset);
-                    message = '§a已应用 YH preset: §f' + preset;
+                    YsmPresentation.applyPreset(target, preset);
+                    message = '§a已应用 YSM preset: §f' + preset;
                 } else if (action === 'clear') {
-                    YHModel.clear(target);
-                    message = '§a已清除 YH 显式表现请求。';
+                    YsmPresentation.clear(target);
+                    message = '§a已清除 YSM 显式表现请求。';
                 } else {
-                    throw new Error('未知 YH 操作');
+                    throw new Error('未知 YSM 操作');
                 }
             } catch (error) {
-                message = '§cYH 操作失败: ' + text(error).substring(0, 220);
+                message = '§cYSM 操作失败: ' + text(error).substring(0, 220);
                 console.warn('[CChatDiag] YH action failed: ' + error);
             }
-            sendPanel(player, null, '灵梦状态与 YH 表现', [message], uuid, 'yhsm');
+            sendPanel(player, null, '灵梦状态与 YSM 表现', [message], uuid, 'ysm');
         });
     }
 

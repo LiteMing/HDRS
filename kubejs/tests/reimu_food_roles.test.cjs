@@ -72,14 +72,16 @@ function harness() {
     }
     // Execute the production scoring section in its closure, without Minecraft navigation/events.
     const source = readScript('reimu_feed_quest');
-    const constants = source.slice(source.indexOf('    const SPIRIT_RECENT_FOOD_LIMIT'),
+    const constants = source.slice(source.indexOf('    const SPIRIT_MAX'),
         source.indexOf('    const SELF_COOKED_QUOTE'));
     const scoring = source.slice(source.indexOf('    function foodProperties('),
         source.indexOf('    function restoreMealItem('));
     Object.assign(context, {
         stackItemId: stack => stack.getItem().id,
         entityUuidString: entity => entity.uuid,
-        getServer: () => null
+        getServer: () => null,
+        mealSpeech: () => {},
+        setActivityPerception: () => {}
     });
     vm.runInContext(constants + '\n' + scoring, context);
     function entity() {
@@ -91,9 +93,13 @@ function harness() {
             putInt: (key, value) => data.set(key, value), putLong: (key, value) => data.set(key, value)
         } };
     }
-    function eat(mob, meal, stack) {
+    function eat(mob, meal, stack, source = 'player-test') {
         const id = stack.getItem().id;
-        context.recordSpiritFood(mob, meal, { itemId: id, displayName: id, itemStack: stack });
+        context.recordSpiritFood(mob, meal, {
+            itemId: id, displayName: id, itemStack: stack,
+            record: { sourcePlayer: source },
+            giverUuid: source === '自己做的' ? 'reimu' : source
+        });
     }
     return { context, food, scan, tags, reports, entity, eat };
 }
@@ -163,7 +169,72 @@ test('先补齐定食缺项，随后选茶点搭配；高分 hook 与持久化�
     h.context.settleSpiritMeal(mob, meal, null, 'stopped');
     assert.equal(hooks, 1);
     const saved = h.context.readSpiritStatus(mob);
+    assert.equal(saved.value, 100);
     assert.equal(saved.totalEarned, result.score);
     assert.deepEqual(Array.from(saved.lastCombinations), ['定食', '茶点']);
     assert.deepEqual(Array.from(saved.lastCategoryLabels), ['主食', '菜肴', '汤物', '茶饮', '点心']);
+});
+
+test('灵力池上限、自炊低保和原子消费遵守约束', () => {
+    const h = harness(), mob = h.entity();
+    const foods = [h.food('test:rice'), h.food('test:tofu'), h.food('test:soup'),
+        h.food('test:tea'), h.food('test:dango')];
+    h.scan();
+
+    const selfMeal = {};
+    for (const stack of foods) h.eat(mob, selfMeal, stack, '自己做的');
+    const selfResult = h.context.settleSpiritMeal(mob, selfMeal, null, 'self');
+    assert.equal(selfResult.entirelySelfCooked, true);
+    assert.equal(selfResult.spirit, 20);
+
+    h.context.setSpirit(mob, 95, 'test-high');
+    const secondSelfMeal = {};
+    h.eat(mob, secondSelfMeal, h.food('test:self-rice'), '自己做的');
+    assert.equal(h.context.settleSpiritMeal(mob, secondSelfMeal, null, 'self').spirit, 95);
+
+    const playerMeal = {};
+    for (const stack of foods) h.eat(mob, playerMeal, stack, 'player-test');
+    const playerResult = h.context.settleSpiritMeal(mob, playerMeal, null, 'player');
+    assert.equal(playerResult.entirelySelfCooked, false);
+    assert.equal(playerResult.spirit, 100);
+
+    const spent = h.context.consumeSpirit(mob, 5, 'protect');
+    assert.equal(spent.success, true);
+    assert.equal(spent.after, 95);
+    const rejected = h.context.consumeSpirit(mob, 96, 'too-much');
+    assert.equal(rejected.success, false);
+    assert.equal(h.context.readSpiritStatus(mob).value, 95);
+
+    h.context.setSpirit(mob, 999, 'clamp');
+    assert.equal(h.context.readSpiritStatus(mob).value, 100);
+
+    h.context.setSpirit(mob, 10, 'passive-test');
+    h.context.applyPassiveSpiritDrain(mob, 0);
+    h.context.applyPassiveSpiritDrain(mob, 2399);
+    assert.equal(h.context.readSpiritStatus(mob).value, 10);
+    h.context.applyPassiveSpiritDrain(mob, 2400);
+    assert.equal(h.context.readSpiritStatus(mob).value, 9);
+});
+
+test('玩家右键直接投喂：计算评分并增加灵力（上限100），记录历史并触发感知', () => {
+    const h = harness(), mob = h.entity();
+    h.scan();
+    const apple = h.food('minecraft:apple');
+    const player = { getName: () => ({ getString: () => 'LiteMing' }) };
+
+    assert.equal(h.context.readSpiritStatus(mob).value, 0);
+
+    const summary = h.context.settleDirectFeedMeal(mob, player, apple, null, 100);
+    assert.ok(summary);
+    assert.equal(summary.reason, 'player_hand_feed');
+    assert.equal(summary.score, 10);
+    assert.equal(summary.spirit, 10);
+    assert.equal(summary.spiritMax, 100);
+    assert.equal(summary.entirelySelfCooked, false);
+
+    const status = h.context.readSpiritStatus(mob);
+    assert.equal(status.value, 10);
+    assert.equal(status.totalEarned, 10);
+    assert.equal(status.lastMealScore, 10);
+    assert.deepEqual(Array.from(status.recentFoods), ['minecraft:apple']);
 });

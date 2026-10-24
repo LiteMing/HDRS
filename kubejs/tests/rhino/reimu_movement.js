@@ -3,7 +3,7 @@
 // Full production scripts, registered callbacks and Java collection/enum/boolean boundaries.
 // Blocks, entities and events are fixtures, not a Minecraft world.
 var global, ServerEvents, ItemEvents, EntityEvents, CreatureChatEvents, Java, console;
-var tickHandlers, loadedHandlers, entity, server, level, warnings;
+var tickHandlers, loadedHandlers, entity, testPlayer, server, level, warnings;
 var failures = 0;
 
 function assertThat(condition, message) {
@@ -13,7 +13,15 @@ function assertThat(condition, message) {
 function loadScripts() {
     tickHandlers = [];
     loadedHandlers = [];
-    global = {};
+    global = { reimuFeedQuest: {
+        getSpirit: function (mob) { return mob.persistentData.getInt('cchat_reimu_spirit'); },
+        consumeSpirit: function (mob, amount) {
+            var before = mob.persistentData.getInt('cchat_reimu_spirit');
+            if (before < amount) return { success: false, before: before, after: before };
+            mob.persistentData.putInt('cchat_reimu_spirit', before - amount);
+            return { success: true, before: before, after: before - amount };
+        }
+    } };
     ServerEvents = {
         loaded: function (callback) { loadedHandlers.push(callback); },
         tick: function (callback) { tickHandlers.push(callback); }
@@ -44,6 +52,7 @@ function setup(outside) {
     warnings = [];
     var tags = {};
     var stored = {};
+    stored.cchat_reimu_spirit = 100;
     var motion = Host.vec3(0, 0, 0);
     if (outside) stored.cchat_reimu_outer_mode = 'ADVENTURE';
     entity = {
@@ -67,13 +76,22 @@ function setup(outside) {
             this.contains = function (key) { return key === 'cchat_structure_home' ? !!outside : Object.prototype.hasOwnProperty.call(stored, key); };
             this.getString = function (key) { return stored[key] || ''; };
             this.putString = function (key, value) { stored[key] = value; };
+            this.getInt = function (key) { return Number(stored[key]) || 0; };
+            this.putInt = function (key, value) { stored[key] = Number(value); };
+            this.getLong = this.getInt;
+            this.putLong = this.putInt;
+            this.remove = function (key) { delete stored[key]; };
             this.getCompound = function () { return {
                 getString: function (key) { return key === 'name' ? 'shrine' : 'minecraft:overworld'; },
                 getInt: function (key) { return key === 'x' ? 100 : key === 'y' ? 64 : 0; },
                 getBoolean: function () { return false; }
             }; };
         })(),
-        goalSelector: Host.selector(), navigation: Host.navigation(), moveControl: { setWantedPosition: function () {}, getOperation: function () { return 'WAIT'; } },
+        goalSelector: Host.selector(), navigation: Host.navigation(), moveControl: {
+            calls: 0,
+            setWantedPosition: function () { this.calls++; },
+            getOperation: function () { return 'WAIT'; }
+        },
         getMoveControl: function () { return this.moveControl; }, getNavigation: function () { return this.navigation; },
         getGoalSelector: function () { return this.goalSelector; }
     };
@@ -83,13 +101,14 @@ function setup(outside) {
         getBlock: function (pos) { return { id: pos.y < 64 ? 'minecraft:stone' : 'minecraft:air' }; }
     };
     entity.level = level;
-    var player = { uuid: 'player-test', x: 10, y: 64, z: 0, level: level,
+    testPlayer = { uuid: 'player-test', x: 10, y: 64, z: 0, level: level,
         getX: function () { return this.x; }, getY: function () { return this.y; }, getZ: function () { return this.z; }, getYRot: function () { return 0; },
-        isAlive: function () { return true; }, isRemoved: function () { return false; }, isSpectator: function () { return false; } };
-    level.getEntities = function () { return Host.list(entity, player); };
+        isLiving: function () { return true; }, isAlive: function () { return true; }, isRemoved: function () { return false; },
+        isSpectator: function () { return false; }, persistentData: { contains: function () { return false; } } };
+    level.getEntities = function () { return Host.list(entity, testPlayer); };
     server = {
         tickCount: 0, getAllLevels: function () { return Host.list(level); },
-        getPlayerList: function () { return { getPlayers: function () { return Host.list(player); } }; }
+        getPlayerList: function () { return { getPlayers: function () { return Host.list(testPlayer); } }; }
     };
     loadScripts();
 }
@@ -115,7 +134,7 @@ test('stroll fallback yields to native idle without MOVE lock', function () {
         tick(t);
         assertThat(!entity.goalSelector.isMoveDisabled(), 'native MOVE was disabled at tick ' + t);
     }
-    assertThat(global.reimuRoutine.getStatus(entity).phase === 'idle', 'strolling outlived its deadline');
+    assertThat(global.reimuRoutine.getStatus(entity).phase === 'idle', 'native handoff retained a script phase');
     assertThat(entity.navigation.calls === 0, 'idle fallback still drives script navigation');
 });
 
@@ -134,10 +153,12 @@ test('rejected navigation must not report a started sweep or rest', function () 
 test('short routine releases MOVE by timeout', function () {
     for (var action of ['triggerSweep', 'triggerRest']) {
         setup(false);
+        if (action === 'triggerRest') level.dayTime = function () { return 15000; };
         var result = global.reimuRoutine[action](entity, server);
         assertThat(result.success, action + ': valid navigation rejected');
         tick(20);
-        assertThat(entity.goalSelector.isMoveDisabled(), action + ': routine did not own MOVE');
+        assertThat(entity.goalSelector.isMoveDisabled(), action + ': routine did not own MOVE; phase='
+            + global.reimuRoutine.getStatus(entity).phase);
         tick(600);
         assertThat(global.reimuRoutine.getStatus(entity).phase === 'idle', action + ': never timed out');
         assertThat(!entity.goalSelector.isMoveDisabled(), action + ': timeout did not release MOVE immediately');
@@ -176,10 +197,48 @@ test('adventure retains MOVE ownership across daily tick and two script reloads'
     for (var round = 0; round < 3; round++) {
         if (round) loadScripts();
         tick(10);
-        assertThat(entity.navigation.calls > 0, 'adventure never submitted its follow point navigation');
+        var modeStatus = global.reimuMode.getStatus(entity, server);
+        assertThat(entity.navigation.calls > 0 || entity.moveControl.calls > 0,
+            'adventure never submitted its follow point steering; mode='
+            + modeStatus.mode + ' companion=' + modeStatus.companionId + ' noPlayer=' + modeStatus.noPlayerReturnTicks
+            + ' spirit=' + entity.persistentData.getInt('cchat_reimu_spirit'));
         tick(20);
         assertThat(global.reimuMode.getStatus(entity, server).isFlying, 'adventure lost flying mode');
     }
+});
+
+test('adventure spirit gate and dimension drain use the bounded pool', function () {
+    setup(false);
+    entity.persistentData.putInt('cchat_reimu_spirit', 14);
+    var denied = global.reimuMode.startAdventure(entity, testPlayer);
+    assertThat(!denied.success && denied.reason === 'insufficient_spirit', 'SP < 15 was allowed to start');
+    assertThat(global.reimuMode.isShrineMode(entity), 'rejected start changed the physical mode');
+
+    entity.persistentData.putInt('cchat_reimu_spirit', 15);
+    var started = global.reimuMode.startAdventure(entity, testPlayer);
+    assertThat(started.success, 'SP = 15 was rejected');
+    tick(399);
+    assertThat(entity.persistentData.getInt('cchat_reimu_spirit') === 15, 'overworld drain fired early');
+    tick(400);
+    assertThat(entity.persistentData.getInt('cchat_reimu_spirit') === 14, 'overworld drain did not fire at 400 ticks');
+
+    setup(false);
+    level.dimension = 'dynamicstage:stg_stage';
+    entity.persistentData.putInt('cchat_reimu_spirit', 15);
+    assertThat(global.reimuMode.startAdventure(entity, testPlayer).success, 'stage adventure failed to start');
+    tick(200);
+    assertThat(entity.persistentData.getInt('cchat_reimu_spirit') === 14, 'stage drain did not fire at 200 ticks');
+});
+
+test('zero spirit closes adventure and returns to shrine mode', function () {
+    setup(false);
+    entity.persistentData.putInt('cchat_reimu_spirit', 15);
+    assertThat(global.reimuMode.startAdventure(entity, testPlayer).success, 'adventure failed to start');
+    entity.persistentData.putInt('cchat_reimu_spirit', 1);
+    tick(400);
+    assertThat(entity.persistentData.getInt('cchat_reimu_spirit') === 0, 'final spirit point was not consumed');
+    assertThat(global.reimuMode.isShrineMode(entity), 'zero spirit did not close adventure mode');
+    assertThat(entity.tags.contains('cchat_reimu_spirit_hungry'), 'zero spirit did not mark hunger recovery');
 });
 
 if (failures) throw new Error(failures + ' movement scenarios failed');

@@ -1,0 +1,19 @@
+{
+  "id": "reimu_training_1",
+  "boundary": {
+    "width": 32,
+    "depth": 48,
+    "height": 20,
+    "color": "48B8FF"
+  },
+  "entry_offset": [0, 2, -18],
+  "capacity": 1,
+  "instance_mode": "parallel",
+  "lifecycle": "release",
+  "cleanup": "overlay",
+  "interaction": "adventure",
+  "scene": {
+    "lod_visible": false,
+    "sky": "overworld"
+  }
+}
