@@ -91,7 +91,7 @@
     function broadcastSay(entity, message, label, force) {
         if (!entity || !message) return;
         if (typeof global.reimuSay === 'function') {
-            return global.reimuSay(entity, message, null, { label: label || '日常', force: !!force });
+            return global.reimuSay(entity, message, null, { label: label || '日常', force: !!force, showInChat: false });
         }
         var entityId = String(entity.uuid);
         if (!force && typeof global !== 'undefined') {
@@ -102,7 +102,7 @@
         // nearby/mid-range LOD. It also records OperationResult failures.
         try {
             if (typeof global !== 'undefined' && global.publishNpcMessageSafe) {
-                global.publishNpcMessageSafe(entity, message, label || '日常', 24.0, 96.0, force ? 'FORCE' : 'DROP_IF_BUSY', { typewriter: true, typewriterSpeedMs: 40 });
+                global.publishNpcMessageSafe(entity, message, label || '日常', 24.0, 96.0, force ? 'FORCE' : 'DROP_IF_BUSY', { typewriter: true, typewriterSpeedMs: 40, showInChat: false });
                 return;
             }
         } catch (error) {
@@ -110,17 +110,7 @@
                 global.cchatLog.error('REIMU_DAILY_PRESENTATION', '日常喊话包装器异常 npc=' + String(entity.uuid), error);
             }
         }
-        try {
-            if (entity.level && typeof Component !== 'undefined') {
-                var prefix = label ? ('§d[博丽灵梦 - ' + label + '] §f') : '§d[博丽灵梦] §f';
-                var rSq = 96.0 * 96.0;
-                for (var p of entity.level.players) {
-                    if (entity.distanceToSqr(p) <= rSq) {
-                        p.sendSystemMessage(Component.literal(prefix + message));
-                    }
-                }
-            }
-        } catch (e) {}
+        // Routine barks must not fall back to vanilla system messages when the bubble API is unavailable.
     }
 
     function notifyActivity(entity, summary, eventKey) {

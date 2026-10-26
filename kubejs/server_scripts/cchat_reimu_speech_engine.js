@@ -112,7 +112,8 @@
 
                 global.publishNpcMessageSafe(entity, finalText, label, near, far, priority, {
                     typewriter: true,
-                    typewriterSpeedMs: speed
+                    typewriterSpeedMs: speed,
+                    showInChat: options.showInChat !== false
                 });
                 return true;
             }

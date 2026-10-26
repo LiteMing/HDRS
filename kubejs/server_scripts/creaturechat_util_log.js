@@ -210,6 +210,7 @@
         if (extraOptions && typeof extraOptions === 'object') {
             if (typeof extraOptions.typewriter === 'boolean') options.typewriter = extraOptions.typewriter;
             if (typeof extraOptions.typewriterSpeedMs === 'number') options.typewriterSpeedMs = Math.round(extraOptions.typewriterSpeedMs);
+            if (typeof extraOptions.showInChat === 'boolean') options.showInChat = extraOptions.showInChat;
         }
         var nearby = false;
         for (var i = 0; i < players.length; i++) {
@@ -229,6 +230,7 @@
             if (extraOptions && typeof extraOptions === 'object') {
                 if (typeof extraOptions.typewriter === 'boolean') options.typewriter = extraOptions.typewriter;
                 if (typeof extraOptions.typewriterSpeedMs === 'number') options.typewriterSpeedMs = Math.round(extraOptions.typewriterSpeedMs);
+                if (typeof extraOptions.showInChat === 'boolean') options.showInChat = extraOptions.showInChat;
             }
             for (var p = 0; p < players.length; p++) {
                 try { options.recipients.push(String(players[p].uuid)); } catch (ignored4) {}

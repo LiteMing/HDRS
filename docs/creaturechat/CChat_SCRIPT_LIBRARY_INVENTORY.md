@@ -1,5 +1,11 @@
 # CreatureChat / 灵梦 KubeJS 脚本库实况清册
 
+## 2026-10-26 灵梦日常台词不进入聊天框
+
+23:45:04 +08:00 离线部署 CChat ba225536 与配套 daily/speech/util 三份脚本。publishNpcMessage 新增 showInChat（默认 true），日常引擎 reimu_daily 两条发布路径显式 false，共享 reimuSay 与其他调用默认不变；util 包装器在 NEARBY 和 PLAYERS 分支均透传该选项。只关闭左下角 ChatHud 投影，保留头顶气泡、打字机、独立发言收据、客户端历史与短期发言事实；日常 API 不可用时不再回退原版系统消息。Web 画布、生成资产、Bridge 和其他脚本未改。客户端与服务端须配套更新。
+
+已安装 SHA-256：CChat JAR 4A374C264BE43C4CCD5BBB0001E625BDC6B1187B0B2E8D4C0545F3D5627D3B62；daily AA55EECF9E829E27A96376077EED9735D4260D9F36AAB887D38591BE75D47880；speech A5182DE3C6CD4155CA61D89042BE491A814AABA332582CAA0D705067526A92A0；util 1D81EA23C792598BE038FAC0F7D998BE8A5420C53978FAB722B266376889DD1B。common:test 1577/1577、Forge build、脚本回归 5/5 与 Web 日常/handoff 20/20 通过。目标游戏未运行，未终止进程或主动启动；仅磁盘部署，加载与实机气泡/聊天框验收待下次启动。旧 JAR 在 mods/backup，详情见源工程 docs/plans/2026-10-26-reimu-routine-chatbar.md。
+
 ## 2026-10-24 工作区归档与清册补录
 
 本次归档当前已有的脚本、测试、配置和文档，不改动脚本行为。下表补录历史清单未覆盖、当前实际存在的服务端脚本；priority、可见全局赋值入口与哈希均从本机源码读取。旧文件的历史说明仍保留，当前入口以实际文件和本节为准。
