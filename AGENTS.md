@@ -12,3 +12,8 @@
    - CChat 随从 AI 与动作开发踩坑指南：[docs/creaturechat/COMPANION_AI_AND_ACTION_SCRIPTING.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/COMPANION_AI_AND_ACTION_SCRIPTING.md)
    - CChat 角色与世界观讨论备忘：[docs/creaturechat/DISCUSSIONS_TIME_LIFESPAN_AND_WORLDVIEW.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/DISCUSSIONS_TIME_LIFESPAN_AND_WORLDVIEW.md)
    - 灵梦灵力/冒险/弹幕特训系统设计：[docs/creaturechat/REIMU_SPIRIT_ADVENTURE_AND_TRAINING_SYSTEM.md](file:///D:/.Minecraft/mchxx/.minecraft/versions/归家之梦ReSt/docs/creaturechat/REIMU_SPIRIT_ADVENTURE_AND_TRAINING_SYSTEM.md)
+
+6. **LLM 提示词前缀缓存经验**：
+   - Provider 命中按精确 token 前缀统计，不按语义、NPC 身份或本地稳定性标签推断。共享 output/base/Bridge 协议要先于 public/private、玩家、角色和请求动态区块；私聊强制合同不能放在所有私聊的首 candidate。
+   - public/urge 不得为了缓存收益接收私聊专属字段。提示词重排必须保持 offer、allowlist、parser 和 required/预算语义不变，并以最终已解析 candidate 顺序定位插入边界。
+   - 复核必须同时记录 provider `cache_hit_tokens` 和离线 tokenizer LCP，区分同角色同 voice、跨角色和跨 voice addon；llm-core stable-prefix 仅是本地诊断。取舍、测试入口和未完成实机命中率回执记录在 CChat 的 `docs/plans/`，不把偶发 Bridge voice 格式问题混入缓存修复。
