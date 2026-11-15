@@ -620,3 +620,11 @@ Unknown 根因是把 Supplier 函数传给安装版 KubeJS 的 `sendSuccess(Comp
 2026-10-15 完成补验：使用 execute summon 保留原始实体 finalizeSpawn，再逐项追加标签；每槽位持久化、失败间隔 20 tick 补刷，仇恨逐 tick 更新，Boss 成功生成后 8 tick 开场。开场选择本区域 Boss 与当前附近玩家，玩家离开时等待；0 点伤害返回 0 不重复开场。安装版 Rhino 的 9 组 Java host doubles 行为回归及完整 NBT 对比通过。部署官方 Loquat 2.1.5 / Kiwi 11.10.3 / Lychee 5.2.1 和 Dynamic Stage 1.6.5-cirno.2（以原定制 JAR 为底，仅替换 overlay 补丁类和版本号，保留所有其他条目），未做 Forge 实机验收。详情与重启步骤见 [迁移记录](../review/2026-10-15-cirno-stage1-loquat-migration.md)。
 
 新增 `server_scripts/battle/danmaku_battle/cirno_stage1_loquat.js`：接管 `touhou:level1` 中四组独立球形接近触发、原始敌人数量和生成坐标、琪露诺开场伤害/台词以及局部 `AngryAt` 目标绑定。触发状态保存在 Loquat 区域 attached data，并按 Dynamic Stage 实例区域 UUID 加实体标签，因此不会跨实例串线，也不依赖固定世界坐标。`level1.nbt` 已移除旧命令方块、红石中继器和结构保存方块，保留场景与方块实体并新增四个 `minecraft:box` Loquat 区域。原始 NBT 备份位于 `backups/cirno_stage1/level1.original.nbt`。
+
+
+## 2026-11-15 LockOn / YH 统一选敌筛选
+
+- 新增 `client_scripts/yh_lockon_targeting.js` 和 `server_scripts/battle/yh_lockon_targeting.js`：显式接入 LockOn EXTERNAL 筛选，服务端直接调用 YH 现有 `GrazeHelper.isUntargetedPlayerSpellTarget`，不复制敌我规则、不以查询创建战斗会话。
+- 仅订阅玩家每 5 tick 扫描附近实体，范围受 YH 当前 64 格上限约束；仅 UUID 集合/维度变化时同步。换世界/重生/重载/登出清旧快照，退出 EXTERNAL 退订。
+- LockOn 0.2.2 的初选、Tab、直接 API 与保持统一筛选；原 `lock_on_all_entities` 改为 `target_filter`，实例设置 EXTERNAL。只读候选 API 为后续自动敌机 HUD 预留，本轮没有绘制 HUD 或标记开关指令。
+- 原生生产规则/Handler 26 项、Node 103 项、安装版 Rhino 103 项及 BiPredicate 互操作、经典锁定 26 场景通过；BDFL 审查通过。新 JAR 已部署，旧件在 mods/backup；未重启/重载、未实机验收。详见 `docs/review/2026-11-15-lockon-yh-targeting.md`。

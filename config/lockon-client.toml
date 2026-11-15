@@ -20,8 +20,10 @@
 	min_distance = 2.0
 	#Enable automatic unlock when too close to target
 	enable_distance_check = true
-	#Allow locking on to all living entities (not just enemies)
-	lock_on_all_entities = true
+	#HOSTILE / ALL_LIVING / EXTERNAL；本整合包由 YH 服务端符卡选敌规则提供筛选。
+	target_filter = "EXTERNAL"
+	#已锁定时可向所有方向切换，但仍使用同一套选敌规则。
+	cycle_ignore_angle = true
 	#Enable mouse movement conversion during lock-on
 	enable_mouse_movement = true
 	#Require line of sight to lock onto targets
