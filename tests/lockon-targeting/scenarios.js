@@ -7,9 +7,10 @@ function event(data, player) {
 }
 function reset() {
   state = { time: 0, range: 64, mode: 'EXTERNAL', scans: 0, policyCalls: 0, c2s: [], s2c: [], ticks: {},
-    network: { server: {}, client: {} }, events: { server: {}, client: {} }, filter: null, visibility: null,
-    combat: false, entities: [] };
-  var level = { dimension: 'minecraft:overworld', getGameTime: function() { return state.time; },
+    network: { server: {}, client: {} }, events: { server: {}, client: {} }, filter: null,
+    entities: [] };
+  // Do not mock getGameTime: the installed KubeJS runtime does not expose it here.
+  var level = { dimension: 'minecraft:overworld',
     getEntitiesOfClass: function(type, box) { state.scans++; state.scanRange = box; return list(state.entities); } };
   state.level = level;
   state.serverPlayer = { uuid: 'pilot', level: level, isAlive: function() { return true; },
@@ -27,16 +28,6 @@ function reset() {
       }
     },
     'net.minecraft.client.Minecraft': { getInstance: function() { return state.mc; } },
-    'dev.xkmc.youkaishomecoming.compat.stg.YHStgApi': {
-      isInDanmakuSession: function(p) {
-        assert(p === state.serverPlayer, 'Combat state is read from authoritative server player');
-        return state.combat;
-      }
-    },
-    'tfar.lockon.TargetMarkers': {
-      setExternalVisibility: function(fn) { state.visibility = fn; },
-      clearExternalVisibility: function() { state.visibility = null; }
-    },
     'java.util.Objects': { equals: function(a, b) { return a === b; } },
     'tfar.lockon.LockOnTargeting': {
       clearExternalTargetFilter: function() { state.filter = null; },
@@ -69,31 +60,35 @@ function route(side, packets) {
   }
 }
 function connect() { state.ticks.client(); route('server', state.c2s); route('client', state.s2c); }
-function serverTick() { state.time += 5; state.ticks.server({ player: state.serverPlayer }); }
+function playerTicks(ticks) {
+  for (var i = 0; i < ticks; i++) {
+    state.time++;
+    state.ticks.server({ player: state.serverPlayer });
+  }
+}
+function serverTick() { playerTicks(5); }
 function allowed(entity) { return state.filter !== null && state.filter(state.clientPlayer, entity); }
 
 reset();
 var fairy = { uuid: 'fairy', eligible: true, distance: 20 };
+var zombie = { uuid: 'zombie', eligible: true, distance: 14 };
 var maiden = { uuid: 'maiden', eligible: false, distance: 12 };
 var far = { uuid: 'far', eligible: true, distance: 80 };
-state.entities = [fairy, maiden, far];
+state.entities = [fairy, zombie, maiden, far];
 serverTick(); assert(state.scans === 0, 'No subscription means no entity scan');
 connect();
-assert(allowed(fairy) && !allowed(maiden) && !allowed(far), 'Snapshot uses YH verdict and range');
+assert(allowed(fairy) && allowed(zombie) && !allowed(maiden) && !allowed(far), 'Ordinary hostile mobs and hostile fairies are eligible without entering danmaku combat; neutral NPCs are excluded');
 assert(state.scanRange === 64, 'Range comes from configured lock range');
-assert(state.visibility !== null && !state.visibility(state.clientPlayer), 'Noncombat targets remain lockable without hostile markers');
+assert(!state.filter({ uuid: 'pilot' }, fairy), 'External target filter is bound to the actual local player');
+playerTicks(4);
+assert(state.scans === 1, 'First four subscribed player ticks do not scan');
+playerTicks(1);
+assert(state.scans === 2, 'Fifth subscribed player tick scans without a world time method');
 serverTick(); assert(state.s2c.length === 0, 'Unchanged targets send no repeat snapshot');
-state.combat = true; serverTick();
-assert(state.s2c.length === 1, 'Combat transition sends snapshot even when target set is unchanged');
-route('client', state.s2c);
-assert(state.visibility(state.clientPlayer) && allowed(fairy), 'Combat enables display without changing target policy');
-assert(!state.visibility({ uuid: 'pilot' }), 'Display callback is bound to the actual local player instance');
-state.combat = false; serverTick(); route('client', state.s2c);
-assert(!state.visibility(state.clientPlayer) && allowed(fairy), 'Leaving combat hides markers while preserving manual target eligibility');
 maiden.eligible = true; serverTick(); route('client', state.s2c);
-assert(allowed(maiden), 'New combat relation becomes eligible');
+assert(allowed(maiden) && allowed(zombie), 'An NPC becoming hostile is added without requiring player danmaku state');
 maiden.eligible = false; serverTick(); route('client', state.s2c);
-assert(!allowed(maiden), 'Ended relation is removed');
+assert(!allowed(maiden) && allowed(zombie), 'Neutrality is restored per NPC while ordinary hostile markers remain eligible');
 state.entities = []; serverTick(); route('client', state.s2c);
 assert(!allowed(fairy), 'Empty snapshot clears previous candidates');
 
@@ -115,6 +110,11 @@ state.range = 100; connect();
 assert(state.scanRange === 64, 'Server caps requests to YH spell target range');
 state.range = 10; connect();
 assert(state.scanRange === 10 && !allowed(fairy), 'Runtime range change resubscribes and clears excluded entities');
+scans = state.scans;
+playerTicks(4);
+assert(state.scans === scans, 'Resubscribe resets the per-player countdown');
+playerTicks(1);
+assert(state.scans === scans + 1, 'Resubscribed player scans after exactly five ticks');
 
 reset(); state.entities = [fairy]; connect();
 loadSide('client', CLIENT_SCRIPT);
@@ -128,7 +128,6 @@ assert(allowed(fairy), 'Server reload refresh restores subscription without hear
 state.events.server.logout({ player: state.serverPlayer });
 var scans = state.scans; serverTick(); assert(state.scans === scans, 'Logout removes server scan state');
 state.events.client.logout(); assert(state.filter === null, 'Logout releases native callback');
-assert(state.visibility === null, 'Logout releases native marker visibility callback');
 
 reset(); state.entities = [fairy]; state.mode = 'HOSTILE'; connect();
 assert(state.scans === 0 && state.filter === null, 'Native-only policy does not start server scans');
@@ -136,7 +135,6 @@ state.mode = 'EXTERNAL'; connect(); assert(allowed(fairy), 'External mode activa
 state.mode = 'ALL_LIVING'; connect();
 scans = state.scans; serverTick();
 assert(state.scans === scans && state.filter === null, 'Leaving external mode unsubscribes and releases callback');
-assert(state.visibility === null, 'Leaving external mode releases marker visibility callback');
 state.mode = 'EXTERNAL'; connect(); assert(allowed(fairy), 'External mode can be enabled again');
 
 var TEST_RESULT = 'LockOn/YH snapshot integration: ' + count + ' checks passed';

@@ -636,3 +636,11 @@ Unknown 根因是把 Supplier 函数传给安装版 KubeJS 的 `sendSuccess(Comp
 - 当前整合包 EXTERNAL 模式下，手动开启 YH 战斗模式、NPC 会话或 PvP 均视为战斗；HOSTILE/ALL_LIVING 独立模式不绑定 YH 显示条件。队伍颜色由 LockOn 原生读取计分板，脚本不复制队色表。
 - 移除 Ping Wheel 的专用 `assets/pingwheel/textures/ping.png`、两份独立配置及按键残留；没有专用 KJS 脚本可删。旧 JAR 仅归档到 `mods/backup`，活动模组目录不再加载它。
 - 验证与部署详情见 `docs/review/2026-11-15-lockon-combat-team-markers.md`；新增 Java API 需要完整重启客户端，未代重启或热重载。
+
+## 2026-11-15 LockOn / YH 战斗刷新修复与客户端显示偏好
+
+- 修复 `server_scripts/battle/yh_lockon_targeting.js` 的生产错误：当前 KubeJS 不提供 `ServerLevel.getGameTime()`；改为订阅玩家自己的 tick 计数，每 5 次玩家 tick 扫描一次，订阅时仍立即发首份快照。不再依赖世界时间方法，重新订阅重置计数，登出删除状态。
+- 修改 `client_scripts/yh_lockon_targeting.js` / `server_scripts/battle/yh_lockon_targeting.js`：移除多余的玩家弹幕战总门槛及状态同步，仅依据 YH `GrazeHelper.isUntargetedPlayerSpellTarget` 的逐实体结果显示目标。因此普通敌对怪物、敌对小妖精及已交战 NPC 无需玩家进入弹幕模式也能标记；和平中立 NPC 与盟友继续排除。
+- LockOn `0.2.5` 将已有 `target_markers.auto_mark_targets` 明确作为整项新图标功能的开关，关闭时也隐藏已锁定目标的边缘箭头，保留原世界空间锁定准星。`/lockon markers on|off|toggle` 保存同一客户端偏好。
+- 桥接回归逐次触发真实数量的 tick，覆盖扫描周期、重订阅、普通敌对与 NPC 敌我切换；并直接核对安装版 YH 选敌策略与 Rhino Java 引用恒等行为。
+- 发布映射修复合并 amend 于同一 `0.2.5`：向 SpecialSource 继承解析提供完整 Minecraft 类路径，增加直接 SRG 正负例门禁，避免反向映射功能测试掩盖旧包的 28 个漏转成员。交付、配置与验证边界见 `docs/review/2026-11-15-lockon-client-marker-config.md`。

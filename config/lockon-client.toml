@@ -12,7 +12,7 @@
 	height = 0.25
 
 [target_markers]
-	#自动标记符合现有锁定筛选规则的敌人，不接管锁定和镜头。
+	#自动敌机图标总开关，含已锁定目标的屏外箭头；不接管锁定和镜头。
 	auto_mark_targets = true
 	#目标离开画面后，在屏幕边缘显示相对视角方向箭头。
 	offscreen_indicators = true

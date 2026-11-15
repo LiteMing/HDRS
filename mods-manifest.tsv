@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 211 个文件 / 1147.8 MiB
+# 共 214 个文件 / 1147.9 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 da51f120828907da27e13a1f355be46922c1ec3cb595e06e506a2d559469fdaf	25235	mods/.backup/cchat_voicechat_bridge-20261025_104147.jar
@@ -122,6 +122,9 @@ f3bd49a914d298d3bedb1072b640f461771c389095b04106058ae69cd5bb1438	32467	mods/back
 dafcd5da4eada737389ea79f67fdb1b2293dd893bf6cd152e3f7cedda712666f	34935	mods/backup/lockon-1.20.1-4.0.0_HDRS0.2.1-before-target-filter-20261115-170709.jar
 d2a041d62da624b591fe601a84228bb30d109c6c78b9ced31ce9da8ae479117e	33782	mods/backup/lockon-1.20.1-4.0.0_HDRS0.2.2-before-target-markers-20261115-173252.jar
 45b52d0fca4b5003a8744c768b3da9cdb6fd5f9b624fb7799e9efc65507b8897	43614	mods/backup/lockon-1.20.1-4.0.0_HDRS0.2.3-before-combat-team-markers-20261115.jar
+9b7cdb4ff64057615e026084075991f8f39a36cc0319d99eff8665c82139857a	44453	mods/backup/lockon-1.20.1-4.0.0_HDRS0.2.4-before-client-marker-config-20261115.jar
+e78abf1131d1b86683c0e9acc3d97c00a95bf8237f2851ab097c16ceb3f928fc	44164	mods/backup/lockon-1.20.1-4.0.0_HDRS0.2.5-before-runtime-linkage-fix-20261115.jar
+ff40e24809860ffb07d504c6bdfe56e24a1d991db3c3b0b76f3b702dee007c9f	44587	mods/backup/lockon-runtime-linkage-candidate-before-amend-20261115.jar
 c017ddc28cd4d0de577cc734e9f38a22ad7fdd559e5d460a11ecb391905a600f	4155425	mods/backup/mbm-backup/mobbattlemusic-1.20.1-1.1.1.2-20260622-141458-all.jar
 1a96300766dc5605eb816f710f407b32101a3c966ec350cb13727e416a157894	4160097	mods/backup/mbm-backup/mobbattlemusic-1.20.1-1.1.1.2-20260622-143309-all.jar
 a8f5b9f76d05b5e4ce2e742b46a1f765a9daa0349d3e83d48f65ec6b348e7834	525882	mods/backup/mgmc-forge-0.6.1+MC1.20.1-fix.jar.disabled
@@ -199,7 +202,7 @@ c6b1962d08c3543874b22b495f5d75550f3094709744818043dc1014279c419c	988737	mods/imm
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 39621f3a4fb4d5e3906a430e01d9c45078df7758193366aee9eb785f00c4d4b6	689632	mods/llmcore-1.7.1.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-9b7cdb4ff64057615e026084075991f8f39a36cc0319d99eff8665c82139857a	44453	mods/lockon-1.20.1-4.0.0_HDRS0.2.4.jar
+9d834c84557f85961e73dc96cde684eab52bebce344e59dd463302c1f6114823	44452	mods/lockon-1.20.1-4.0.0_HDRS0.2.5.jar
 b929f6a3fd2c8a6ec0ffb7c203955bd21d8aa3130041cf994367b73bbc36d0f3	4876625	mods/mobbattlemusic-HCDRS_0.4.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
