@@ -5,10 +5,12 @@
   var PERIOD = 5;
   var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity');
   var Graze = Java.loadClass('dev.xkmc.youkaishomecoming.content.capability.GrazeHelper');
+  var Stg = Java.loadClass('dev.xkmc.youkaishomecoming.compat.stg.YHStgApi');
   var users = Object.create(null);
 
   function scan(player, state) {
     var dimension = String(player.level.dimension);
+    var inCombat = !!Stg.isInDanmakuSession(player);
     var targets = [];
     if (player.isAlive() && !player.isSpectator()) {
       var entities = player.level.getEntitiesOfClass(Living, player.getBoundingBox().inflate(state.range));
@@ -19,10 +21,10 @@
       }
     }
     targets.sort();
-    var key = dimension + '|' + targets.join(',');
+    var key = dimension + '|' + inCombat + '|' + targets.join(',');
     if (key === state.lastKey) return;
     player.sendData(CHANNEL + 'snapshot', { json: JSON.stringify({
-      token: state.token, dimension: dimension, targets: targets
+      token: state.token, dimension: dimension, targets: targets, inCombat: inCombat
     }) });
     state.lastKey = key;
   }

@@ -4,11 +4,15 @@ import dev.latvian.mods.rhino.ScriptableObject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 public class CheckTargeting {
     public static class Probe {
         public static boolean test(BiPredicate<Object, Object> predicate) {
             return predicate.test("pilot", "enemy") && !predicate.test("pilot", "friend");
+        }
+        public static boolean visibility(Predicate<Object> predicate) {
+            return predicate.test("pilot") && !predicate.test("other");
         }
     }
 
@@ -22,7 +26,10 @@ public class CheckTargeting {
         Object result = cx.evaluateString(scope,
             "PROBE.test((p, t) => String(p) === 'pilot' && String(t) === 'enemy')", "interop", 1, null);
         if (!Boolean.TRUE.equals(result)) throw new AssertionError("Rhino BiPredicate conversion failed");
+        Object visibility = cx.evaluateString(scope,
+            "PROBE.visibility(p => String(p) === 'pilot')", "visibility-interop", 1, null);
+        if (!Boolean.TRUE.equals(visibility)) throw new AssertionError("Rhino Predicate conversion failed");
         System.out.println(ScriptableObject.getProperty(scope, "TEST_RESULT", cx));
-        System.out.println("Installed Rhino -> Java BiPredicate conversion passed");
+        System.out.println("Installed Rhino -> Java BiPredicate and Predicate conversion passed");
     }
 }

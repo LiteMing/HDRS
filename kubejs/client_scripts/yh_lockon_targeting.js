@@ -4,15 +4,19 @@
   var CHANNEL = 'yh_lockon_targeting:';
   var Minecraft = Java.loadClass('net.minecraft.client.Minecraft');
   var Targeting = Java.loadClass('tfar.lockon.LockOnTargeting');
+  var Markers = Java.loadClass('tfar.lockon.TargetMarkers');
   var API = Java.loadClass('tfar.lockon.LockOnKubeJSIntegration');
   var Objects = Java.loadClass('java.util.Objects');
   var playerRef = null, levelRef = null, range = -1, token = '';
   var allowed = Object.create(null);
+  var inCombat = false;
 
   function clear() {
     allowed = Object.create(null);
+    inCombat = false;
     token = '';
     Targeting.clearExternalTargetFilter();
+    Markers.clearExternalVisibility();
   }
 
   function subscribe(mc) {
@@ -21,6 +25,9 @@
     Targeting.setExternalTargetFilter((player, target) => {
       return Objects.equals(player, playerRef) && Objects.equals(mc.level, levelRef)
         && !!allowed[String(target.uuid)];
+    });
+    Markers.setExternalVisibility(player => {
+      return Objects.equals(player, playerRef) && Objects.equals(mc.level, levelRef) && inCombat;
     });
     mc.player.sendData(CHANNEL + 'subscribe', { json: JSON.stringify({ token: token, range: range }) });
   }
@@ -35,6 +42,7 @@
     var next = Object.create(null);
     data.targets.forEach(id => { next[String(id)] = true; });
     allowed = next;
+    inCombat = data.inCombat === true;
   });
   NetworkEvents.dataReceived(CHANNEL + 'refresh', () => {
     var mc = Minecraft.getInstance();

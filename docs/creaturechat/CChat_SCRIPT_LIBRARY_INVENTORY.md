@@ -628,3 +628,11 @@ Unknown 根因是把 Supplier 函数传给安装版 KubeJS 的 `sendSuccess(Comp
 - 仅订阅玩家每 5 tick 扫描附近实体，范围受 YH 当前 64 格上限约束；仅 UUID 集合/维度变化时同步。换世界/重生/重载/登出清旧快照，退出 EXTERNAL 退订。
 - LockOn 0.2.2 的初选、Tab、直接 API 与保持统一筛选；原 `lock_on_all_entities` 改为 `target_filter`，实例设置 EXTERNAL。只读候选 API 为后续自动敌机 HUD 预留，本轮没有绘制 HUD 或标记开关指令。
 - 原生生产规则/Handler 26 项、Node 103 项、安装版 Rhino 103 项及 BiPredicate 互操作、经典锁定 26 场景通过；BDFL 审查通过。新 JAR 已部署，旧件在 mods/backup；未重启/重载、未实机验收。详见 `docs/review/2026-11-15-lockon-yh-targeting.md`。
+
+## 2026-11-15 LockOn 战斗显示、队色与 Ping Wheel 清理
+
+- 修改 `server_scripts/battle/yh_lockon_targeting.js`：读取已有 `YHStgApi.isInDanmakuSession`，将只读战斗状态加入快照及变化检测；不更改允许锁定的实体集合，不创建战斗会话。
+- 修改 `client_scripts/yh_lockon_targeting.js`：通过 LockOn 0.2.4 的独立显示回调安装 YH 战斗条件，非战斗时隐藏普通标记及手动锁定目标的边缘箭头，换世界/重载/登出时清理回调。显示状态初始关闭，等待有效服务端快照。
+- 当前整合包 EXTERNAL 模式下，手动开启 YH 战斗模式、NPC 会话或 PvP 均视为战斗；HOSTILE/ALL_LIVING 独立模式不绑定 YH 显示条件。队伍颜色由 LockOn 原生读取计分板，脚本不复制队色表。
+- 移除 Ping Wheel 的专用 `assets/pingwheel/textures/ping.png`、两份独立配置及按键残留；没有专用 KJS 脚本可删。旧 JAR 仅归档到 `mods/backup`，活动模组目录不再加载它。
+- 验证与部署详情见 `docs/review/2026-11-15-lockon-combat-team-markers.md`；新增 Java API 需要完整重启客户端，未代重启或热重载。

@@ -7,7 +7,8 @@ function event(data, player) {
 }
 function reset() {
   state = { time: 0, range: 64, mode: 'EXTERNAL', scans: 0, policyCalls: 0, c2s: [], s2c: [], ticks: {},
-    network: { server: {}, client: {} }, events: { server: {}, client: {} }, filter: null, entities: [] };
+    network: { server: {}, client: {} }, events: { server: {}, client: {} }, filter: null, visibility: null,
+    combat: false, entities: [] };
   var level = { dimension: 'minecraft:overworld', getGameTime: function() { return state.time; },
     getEntitiesOfClass: function(type, box) { state.scans++; state.scanRange = box; return list(state.entities); } };
   state.level = level;
@@ -26,6 +27,16 @@ function reset() {
       }
     },
     'net.minecraft.client.Minecraft': { getInstance: function() { return state.mc; } },
+    'dev.xkmc.youkaishomecoming.compat.stg.YHStgApi': {
+      isInDanmakuSession: function(p) {
+        assert(p === state.serverPlayer, 'Combat state is read from authoritative server player');
+        return state.combat;
+      }
+    },
+    'tfar.lockon.TargetMarkers': {
+      setExternalVisibility: function(fn) { state.visibility = fn; },
+      clearExternalVisibility: function() { state.visibility = null; }
+    },
     'java.util.Objects': { equals: function(a, b) { return a === b; } },
     'tfar.lockon.LockOnTargeting': {
       clearExternalTargetFilter: function() { state.filter = null; },
@@ -70,7 +81,15 @@ serverTick(); assert(state.scans === 0, 'No subscription means no entity scan');
 connect();
 assert(allowed(fairy) && !allowed(maiden) && !allowed(far), 'Snapshot uses YH verdict and range');
 assert(state.scanRange === 64, 'Range comes from configured lock range');
+assert(state.visibility !== null && !state.visibility(state.clientPlayer), 'Noncombat targets remain lockable without hostile markers');
 serverTick(); assert(state.s2c.length === 0, 'Unchanged targets send no repeat snapshot');
+state.combat = true; serverTick();
+assert(state.s2c.length === 1, 'Combat transition sends snapshot even when target set is unchanged');
+route('client', state.s2c);
+assert(state.visibility(state.clientPlayer) && allowed(fairy), 'Combat enables display without changing target policy');
+assert(!state.visibility({ uuid: 'pilot' }), 'Display callback is bound to the actual local player instance');
+state.combat = false; serverTick(); route('client', state.s2c);
+assert(!state.visibility(state.clientPlayer) && allowed(fairy), 'Leaving combat hides markers while preserving manual target eligibility');
 maiden.eligible = true; serverTick(); route('client', state.s2c);
 assert(allowed(maiden), 'New combat relation becomes eligible');
 maiden.eligible = false; serverTick(); route('client', state.s2c);
@@ -109,6 +128,7 @@ assert(allowed(fairy), 'Server reload refresh restores subscription without hear
 state.events.server.logout({ player: state.serverPlayer });
 var scans = state.scans; serverTick(); assert(state.scans === scans, 'Logout removes server scan state');
 state.events.client.logout(); assert(state.filter === null, 'Logout releases native callback');
+assert(state.visibility === null, 'Logout releases native marker visibility callback');
 
 reset(); state.entities = [fairy]; state.mode = 'HOSTILE'; connect();
 assert(state.scans === 0 && state.filter === null, 'Native-only policy does not start server scans');
@@ -116,6 +136,7 @@ state.mode = 'EXTERNAL'; connect(); assert(allowed(fairy), 'External mode activa
 state.mode = 'ALL_LIVING'; connect();
 scans = state.scans; serverTick();
 assert(state.scans === scans && state.filter === null, 'Leaving external mode unsubscribes and releases callback');
+assert(state.visibility === null, 'Leaving external mode releases marker visibility callback');
 state.mode = 'EXTERNAL'; connect(); assert(allowed(fairy), 'External mode can be enabled again');
 
 var TEST_RESULT = 'LockOn/YH snapshot integration: ' + count + ' checks passed';
