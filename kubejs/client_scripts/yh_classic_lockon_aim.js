@@ -1,8 +1,5 @@
-// Classiccam / LockOn glue. Only physical Z permits locking in this camera.
-// Target choice lives here (or in a creator callback), never in the camera script.
-// No yaw/pitch, projectile direction, XZ sector or height limit is imposed here.
-// The current lock is forwarded to YH's server-validated spell aim interface.
-// Native spell focus API release: YH HCDRS 0.36.4; restart after replacing YH.
+// Camera / spell-aim glue. LockOn 0.3.0 owns key input, selection and continuous locking.
+// Reserve camera mouse controls and forward the current lock to YH only in classic mode.
 (() => {
   let aimConsole = typeof console !== 'undefined' ? console : null;
   try {
@@ -18,7 +15,6 @@
   }
 
   let minecraft = null;
-  let inputConstants = null;
   let lockOn = null;
   let objects = null;
   let apisAttempted = false;
@@ -27,7 +23,6 @@
     apisAttempted = true;
     try {
       minecraft = Java.loadClass('net.minecraft.client.Minecraft');
-      inputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants');
       objects = Java.loadClass('java.util.Objects');
       var yhClassicLockOnHandler = Java.loadClass('tfar.lockon.LockOnHandler');
       // Check the optional integration before acquiring any temporary state.
@@ -54,6 +49,9 @@
     return a === b || objects !== null && objects.equals(a, b);
   }
   function syncSpellAimTarget(target) {
+    // Independent camera use must not implicitly activate STG spell aiming.
+    if (target !== null && !(typeof global.yhClassicCameraIsActive === 'function'
+        && global.yhClassicCameraIsActive())) target = null;
     var mc = minecraft ? minecraft.getInstance() : null;
     var previous = session.spellAimTarget || null;
     if (sameReference(previous, target) && (target === null
@@ -80,33 +78,15 @@
   function rememberTarget() {
     if (lockOn.isLockedOn()) {
       var target = lockOn.getLockedTarget();
-      if (target !== null) session.target = target;
       syncSpellAimTarget(target);
     } else {
-      delete session.target;
       syncSpellAimTarget(null);
     }
-  }
-
-  function unlockInCamera() {
-    if (lockOn.isLockedOn()) lockOn.forceUnlock();
-    delete session.target;
-    syncSpellAimTarget(null);
   }
 
   function releaseSession() {
     syncSpellAimTarget(null);
     if (!lockOn) return;
-    // Outside classiccam, only release the last lock adopted by this session.
-    try {
-      if (session.target && lockOn.isLockedOn()
-          && objects.equals(session.target, lockOn.getLockedTarget())) {
-        lockOn.forceUnlock();
-      }
-      delete session.target;
-    } catch (error) {
-      warnOnce('Could not release classic lock', error);
-    }
     if (session.mouseSuppressed) {
       try {
         lockOn.setMouseMovementTempEnabled(session.savedMouseEnabled);
@@ -122,10 +102,9 @@
     if (mapping) while (mapping.consumeClick()) {}
   }
 
-  function firingAllowed(mc) {
+  function inputAllowed(mc) {
     return !!(mc.player && mc.level && mc.player.isAlive() && !mc.player.isSpectator()
-      && !Client.paused && !mc.isPaused() && mc.screen === null && mc.isWindowActive()
-      && inputConstants.isKeyDown(mc.getWindow().getWindow(), 90));
+      && !Client.paused && !mc.isPaused() && mc.screen === null && mc.isWindowActive());
   }
 
   // Called before LockOn's START/END ticks and render START by the startup bridge.
@@ -138,8 +117,9 @@
     try {
       var mc = minecraft.getInstance();
       var inCamera = !!(mc && mc.player && mc.level
-        && typeof global.yhClassicCameraIsActive === 'function'
-        && global.yhClassicCameraIsActive());
+        && (typeof global.yhFollowCameraIsActive === 'function'
+          ? global.yhFollowCameraIsActive()
+          : typeof global.yhClassicCameraIsActive === 'function' && global.yhClassicCameraIsActive()));
       if (!inCamera) {
         releaseSession();
         return false;
@@ -155,10 +135,8 @@
       drainClicks(lockOn.TOGGLE_MOUSE_MOVEMENT);
       drainClicks(lockOn.TOGGLE_DIRECT_MOUSE_FLIGHT);
 
-      if (!firingAllowed(mc)) {
-        drainClicks(lockOn.LOCK_ON);
-        drainClicks(lockOn.TAB);
-        unlockInCamera();
+      if (!inputAllowed(mc)) {
+        syncSpellAimTarget(null);
         return false;
       }
       rememberTarget();
@@ -170,57 +148,13 @@
     }
   }
 
-  function tryTarget(target) {
-    if (!guardInput()) return false;
-    try {
-      if (target === null) {
-        unlockInCamera();
-        return false;
-      }
-      if (lockOn.isLockedOn() && objects.equals(target, lockOn.getLockedTarget())) {
-        rememberTarget();
-        return true;
-      }
-      if (!lockOn.tryLockOnEntity(target)) return false;
-      rememberTarget();
-      return true;
-    } catch (error) {
-      warnOnce('Could not apply selected target', error);
-      return false;
-    }
-  }
-
   global.yhClassicLockOnGuardInput = guardInput;
-  global.yhClassicLockOnTryTarget = tryTarget;
-
-  ClientEvents.tick(() => {
-    if (!guardInput()) return;
-    try {
-      var mc = minecraft.getInstance();
-      var current = lockOn.isLockedOn() ? lockOn.getLockedTarget() : null;
-      var selected;
-      // Creator contract: Entity = desired lock; null = unlock; undefined = keep.
-      // A callback replaces the native selection entirely, including no-target.
-      if (typeof global.yhClassicLockOnSelectTarget === 'function') {
-        selected = global.yhClassicLockOnSelectTarget({
-          minecraft: mc, player: mc.player, currentTarget: current
-        });
-      } else if (current === null) {
-        selected = lockOn.findNearby(mc.player);
-      }
-      // Native default only acquires while unlocked; O/Tab remain usable under Z.
-      if (typeof selected !== 'undefined') tryTarget(selected);
-      rememberTarget();
-    } catch (error) {
-      warnOnce('Target selection failed; releasing classic lock', error);
-      unlockInCamera();
-    }
-  });
+  ClientEvents.tick(() => guardInput());
 
   ClientEvents.loggedOut(() => {
     if (loadApis()) releaseSession();
   });
   try {
-    if (aimConsole) aimConsole.info('[YH Classic LockOn] Script loaded (YH HCDRS 0.36.4; 2026-10-24 spell-aim-sync)');
+    if (aimConsole) aimConsole.info('[YH Classic LockOn] Camera/spell-aim glue loaded; locking is native in LockOn 0.3.0');
   } catch (ignored) {}
 })();

@@ -644,3 +644,10 @@ Unknown 根因是把 Supplier 函数传给安装版 KubeJS 的 `sendSuccess(Comp
 - LockOn `0.2.5` 将已有 `target_markers.auto_mark_targets` 明确作为整项新图标功能的开关，关闭时也隐藏已锁定目标的边缘箭头，保留原世界空间锁定准星。`/lockon markers on|off|toggle` 保存同一客户端偏好。
 - 桥接回归逐次触发真实数量的 tick，覆盖扫描周期、重订阅、普通敌对与 NPC 敌我切换；并直接核对安装版 YH 选敌策略与 Rhino Java 引用恒等行为。
 - 发布映射修复合并 amend 于同一 `0.2.5`：向 SpecialSource 继承解析提供完整 Minecraft 类路径，增加直接 SRG 正负例门禁，避免反向映射功能测试掩盖旧包的 28 个漏转成员。交付、配置与验证边界见 `docs/review/2026-11-15-lockon-client-marker-config.md`。
+
+## 2026-11-15 LockOn 0.3.0 长按连续锁定原生化
+
+- `client_scripts/yh_classic_lockon_aim.js` 移除物理 Z 判定、目标发现/重复重锁及镜头退出时解锁；只保留镜头鼠标控制协调、经典模式下的 YH 符卡瞄准同步。独立跟随镜头不启用 STG 瞄准，锁定键与目标生命周期统一归 LockOn 原生。
+- `startup_scripts/yh_classic_lockon_bridge.js` 继续在原生处理前协调鼠标与符卡瞄准；不消费锁定/Tab 按键，不自行选敌。旧的无使用方 selector/try-target 脚本包装一并删除。
+- `client_scripts/smartkey/yh_classic_camera_prompts.js` 在镜头内外读取同一实际绑定，提示短按锁定/解锁、长按连续锁定，删除固定 Z 提示。
+- 原生 0.3.0 采用约 0.5 秒长按识别；仅按住时自动重锁，松开即解锁。当前目标有效时无额外扫描，空目标每五客户端 tick 重试；敌我、范围与视线继续沿用现有接口。回归与交付边界见 `docs/review/2026-11-15-lockon-030-continuous-lock.md`。

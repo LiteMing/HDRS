@@ -9,11 +9,10 @@ function key() {
 }
 function reset(initialMouse, missingMod) {
   state = {
-    camera: true, z: false, alive: true, spectator: false, focus: true,
-    mouse: initialMouse !== false, locked: null, unlocks: 0, attempts: 0,
-    nativeScans: 0, moves: 0, cameraTurns: 0, failures: [], infos: [],
+    camera: true, alive: true, spectator: false, focus: true,
+    mouse: initialMouse !== false, locked: null, failures: [], infos: [],
     ticks: [], logouts: [], listeners: {}, registrations: 0, firstLoad: true,
-    classAttempts: 0, missingMod: !!missingMod, reject: false,
+    classAttempts: 0, missingMod: !!missingMod,
     spellAimRequests: [], missingSpellAim: false, rejectSpellAim: false
   };
   global = {};
@@ -28,31 +27,22 @@ function reset(initialMouse, missingMod) {
   state.mc = {
     player: player, level: {}, screen: null,
     isPaused: function() { return Client.paused; },
-    isWindowActive: function() { return state.focus; },
-    getWindow: function() { return { getWindow: function() { return 1; } }; },
-    options: { keyAttack: { isDown: function() { throw new Error('Attack is not Z'); } } }
+    isWindowActive: function() { return state.focus; }
   };
-  state.candidate = { id: 'native-candidate' };
   state.handler = {
     LOCK_ON: key(), TAB: key(), TOGGLE_MOUSE_MOVEMENT: key(), TOGGLE_DIRECT_MOUSE_FLIGHT: key(),
     isLockedOn: function() { return state.locked !== null; },
     getLockedTarget: function() { return state.locked; },
-    forceUnlock: function() { state.locked = null; state.unlocks++; },
+    forceUnlock: function() { throw new Error('Only native LockOn may release targets'); },
     getMouseMovementTempEnabled: function() { return state.mouse; },
     setMouseMovementTempEnabled: function(x) { state.mouse = x; },
-    tryLockOnEntity: function(entity) {
-      state.attempts++;
-      if (state.reject || entity === null) return false;
-      state.locked = entity; return true;
-    },
-    findNearby: function(player) { state.nativeScans++; return state.candidate; }
+    tryLockOnEntity: function() { throw new Error('Only native LockOn may select targets'); },
+    findNearby: function() { throw new Error('Only native LockOn may discover targets'); }
+
   };
   var classes = {
     'dev.latvian.mods.kubejs.script.ScriptType': { CLIENT: { console: console } },
     'net.minecraft.client.Minecraft': { getInstance: function() { return state.mc; } },
-    'com.mojang.blaze3d.platform.InputConstants': { isKeyDown: function(window, code) {
-      assert(code === 90, 'Only physical Z allowed'); return state.z;
-    } },
     'java.util.Objects': { equals: function(a, b) { return a === b; } },
     'dev.xkmc.youkaishomecoming.compat.stg.YHStgClient': { setSpellAimTarget: function(target) {
       if (state.rejectSpellAim) return false;
@@ -85,200 +75,122 @@ function reset(initialMouse, missingMod) {
 function reload() { state.ticks = []; state.logouts = []; eval(AIM_SCRIPT); }
 function guard(phase) { state.listeners.client({ phase: phase }); }
 // Relevant native ordering: hotkeys at START, mouse movement at END, camera at render.
-function nativeStart() {
-  var h = state.handler;
-  while (h.LOCK_ON.consumeClick()) state.locked = state.locked ? null : state.candidate;
-  while (h.TAB.consumeClick()) if (state.locked) state.locked = { id: 'manual-tab-target' };
-  while (h.TOGGLE_MOUSE_MOVEMENT.consumeClick()) state.mouse = !state.mouse;
-  while (h.TOGGLE_DIRECT_MOUSE_FLIGHT.consumeClick()) state.mouse = true;
-}
 function cycle() {
-  guard('START'); nativeStart(); guard('END');
-  if (state.mouse && state.locked) state.moves++;
+  guard('START'); guard('END');
   state.ticks.forEach(function(fn) { fn({ player: state.mc.player }); });
 }
-function render() {
-  state.listeners.render({ phase: 'START' });
-  if (state.locked) state.cameraTurns++;
-}
+function render() { state.listeners.render({ phase: 'START' }); }
 function scenario(name, fn, expectedFailures) {
   fn();
   assert(state.failures.length === (expectedFailures || 0), name + ': ' + state.failures.join('; '));
   count++;
 }
 
-scenario('Z gate, native acquisition and release before the next render', function() {
-  reset(); cycle(); assert(!state.locked && state.nativeScans === 0, 'No Z means no lock');
-  state.z = true; cycle(); assert(state.locked === state.candidate, 'Z acquires with native strategy: ' + state.failures.join('; '));
-  cycle(); assert(state.nativeScans === 1 && state.attempts === 1, 'Do not override maintained lock');
-  render(); assert(state.cameraTurns === 1 && state.moves === 0, 'Native aim without mouse movement');
-  state.z = false; render(); assert(!state.locked && state.cameraTurns === 1, 'Release precedes native camera');
-  assert(state.mouse === false, 'Mouse guard remains until camera exit');
-  state.camera = false; cycle(); assert(state.mouse === true, 'Original preference restored');
+
+scenario('No script acquisition or native hotkey interception remains', function() {
+  reset(); state.handler.LOCK_ON.clicks = 2; state.handler.TAB.clicks = 1;
+  global.yhClassicLockOnSelectTarget = function() { throw new Error('Removed selector must not run'); };
+  for (var i = 0; i < 20; i++) { cycle(); render(); }
+  assert(!state.locked && state.handler.LOCK_ON.clicks === 2 && state.handler.TAB.clicks === 1, 'Native keys untouched');
+  assert(typeof global.yhClassicLockOnTryTarget === 'undefined', 'No script targeting wrapper');
 });
-scenario('Attack does not enable lock and queued O/Tab are blocked without Z', function() {
-  reset(); state.handler.LOCK_ON.clicks = 1; state.handler.TAB.clicks = 1; cycle();
-  assert(!state.locked && state.nativeScans === 0, 'Manual keys cannot bypass firing gate');
-  state.locked = state.candidate; cycle(); assert(!state.locked, 'Pre-existing lock cannot remain without Z');
+scenario('Mouse ownership covers both phases and render', function() {
+  reset(); state.handler.TOGGLE_MOUSE_MOVEMENT.clicks = 1; state.handler.TOGGLE_DIRECT_MOUSE_FLIGHT.clicks = 1;
+  cycle(); assert(!state.mouse, 'Camera reserves mouse');
+  assert(!state.handler.TOGGLE_MOUSE_MOVEMENT.clicks && !state.handler.TOGGLE_DIRECT_MOUSE_FLIGHT.clicks, 'Only steering toggles drained');
+  state.mouse = true; render(); assert(!state.mouse, 'Before-render ownership');
 });
-scenario('T and direct flight cannot reopen mouse movement in either phase', function() {
-  reset(); state.z = true; cycle();
-  state.handler.TOGGLE_MOUSE_MOVEMENT.clicks = 1;
-  state.handler.TOGGLE_DIRECT_MOUSE_FLIGHT.clicks = 1;
-  cycle(); assert(!state.mouse && state.moves === 0, 'Suppression before native hotkeys/movement');
-  state.mouse = true; guard('END'); assert(!state.mouse, 'Other code cannot reopen mouse movement before END');
-});
-scenario('Manual Tab target remains under Z and is released on Z up', function() {
-  reset(); state.z = true; cycle(); state.handler.TAB.clicks = 1; cycle();
-  assert(state.locked.id === 'manual-tab-target' && state.nativeScans === 1, 'Manual choice retained');
-  state.z = false; cycle(); assert(!state.locked, 'Manual lock obeys camera firing gate');
-});
-scenario('Menus, pause, focus loss, death and spectator stop aiming', function() {
-  var changes = [
-    function() { state.mc.screen = {}; }, function() { Client.paused = true; },
-    function() { state.focus = false; }, function() { state.alive = false; },
-    function() { state.spectator = true; }
-  ];
-  changes.forEach(function(change) {
-    reset(); state.z = true; cycle(); change(); render(); assert(!state.locked, 'Blocked input releases lock');
-  });
-});
-scenario('Leaving camera and logout restore both original mouse states', function() {
+scenario('Camera exit and logout restore preferences without cancelling native locks', function() {
   [true, false].forEach(function(initial) {
-    reset(initial); state.z = true; cycle(); state.camera = false; cycle();
-    assert(!state.locked && state.mouse === initial, 'Exit restores original state');
-    reset(initial); state.z = true; cycle(); state.logouts[0]();
-    assert(!state.locked && state.mouse === initial, 'Logout restores original state');
+    reset(initial); state.locked = {}; cycle(); var target = state.locked;
+    state.camera = false; cycle(); assert(state.mouse === initial && state.locked === target, 'Exit releases own resource only');
+    reset(initial); state.locked = {}; cycle(); state.logouts[0](); assert(state.mouse === initial, 'Logout restores preference');
   });
 });
-scenario('No camera gate or foreign camera cannot acquire or release an external lock', function() {
-  reset(); state.camera = false; state.z = true; var external = { id: 'external' }; state.locked = external;
-  cycle(); assert(state.locked === external && state.mouse && state.attempts === 0, 'Foreign context untouched');
-  delete global.yhClassicCameraIsActive; cycle();
-  assert(state.locked === external && state.mouse, 'Missing camera gate is not a fallback to YH mode');
+scenario('Missing camera cannot claim native locks', function() {
+  reset(); delete global.yhClassicCameraIsActive; state.locked = {}; var target = state.locked;
+  cycle(); assert(state.mouse && state.locked === target && !state.spellAimRequests.length, 'No implicit mode fallback');
 });
-scenario('A lock installed outside the session is retained on exit', function() {
-  reset(); state.z = true; cycle(); state.camera = false;
-  var external = { id: 'external-replacement' }; state.locked = external; cycle();
-  assert(state.locked === external && state.mouse, 'Only adopted target is released outside camera');
-});
-scenario('Reload retains saved preference and uses a dynamic startup handler', function() {
-  reset(); state.z = true; cycle(); var target = state.locked; var oldGuard = global.yhClassicLockOnGuardInput;
-  console = { info: function() { throw new Error('UI logger'); } };
-  reload(); assert(global.yhClassicLockOnGuardInput !== oldGuard, 'New reload handler');
-  cycle(); assert(state.locked === target && state.attempts === 1, 'Reload maintains target');
-  state.camera = false; cycle(); assert(state.mouse && !state.locked, 'Reload does not snapshot suppressed false');
+scenario('Reload preserves preference and updates dynamic startup handler', function() {
+  reset(); state.locked = {}; cycle(); var old = global.yhClassicLockOnGuardInput;
+  reload(); cycle(); assert(global.yhClassicLockOnGuardInput !== old && !state.mouse, 'Dynamic handler replaced');
+  state.camera = false; cycle(); assert(state.mouse, 'Original preference recovered');
   state.firstLoad = false; eval(BRIDGE_SCRIPT); assert(state.registrations === 2, 'No duplicate listeners');
 });
-scenario('Client reload followed directly by logout still restores preference', function() {
-  reset(); state.z = true; cycle(); reload(); state.logouts[0]();
-  assert(state.mouse && !state.locked, 'Logout recovers persisted session before first new tick');
-});
-scenario('Creator selector overrides native strategy including null and undefined', function() {
-  reset(); state.z = true; var chosen = { id: 'creator-high-altitude' };
-  global.yhClassicLockOnSelectTarget = function(context) {
-    assert(context.player === state.mc.player && context.currentTarget === state.locked, 'Creator context');
-    return chosen;
-  };
-  cycle(); assert(state.locked === chosen && state.nativeScans === 0, 'Independent creator selection');
-  chosen = undefined; cycle(); assert(state.locked.id === 'creator-high-altitude', 'Undefined retains target');
-  chosen = null; cycle(); assert(!state.locked && state.nativeScans === 0, 'Null releases without fallback');
-  cycle(); assert(!state.locked, 'Explicit opt-out remains unlocked');
-});
-scenario('Creator direct target API cannot bypass Z and preserves native validation', function() {
-  reset(); var chosen = { id: 'creator' };
-  assert(!global.yhClassicLockOnTryTarget(chosen) && state.attempts === 0, 'API gated without Z');
-  state.z = true; state.reject = true;
-  assert(!global.yhClassicLockOnTryTarget(chosen) && !state.locked, 'Native distance/LOS rejection respected');
-  state.reject = false; assert(global.yhClassicLockOnTryTarget(chosen), 'Valid choice allowed under Z');
-  state.camera = false; assert(!global.yhClassicLockOnTryTarget(chosen) && state.mouse, 'API gated outside camera');
-});
-scenario('Dead-target native unlock allows the next target to be acquired', function() {
-  reset(); state.z = true; cycle(); state.locked = null; state.candidate = { id: 'next' }; cycle();
-  assert(state.locked.id === 'next' && state.nativeScans === 2, 'Independent native reacquisition');
-});
-scenario('Missing optional LockOn warns once without repeated classloading or input mutations', function() {
-  reset(true, true); state.z = true; for (var i = 0; i < 20; i++) { cycle(); render(); }
-  assert(state.classAttempts === 1 && state.mouse && !state.locked, 'Optional integration fails independently');
-}, 1);
-scenario('Selector exceptions unlock and do not flood logs', function() {
-  reset(); state.z = true; cycle(); global.yhClassicLockOnSelectTarget = function() { throw new Error('selector'); };
-  cycle(); cycle(); assert(!state.locked && !state.mouse, 'Failed strategy cannot keep a stale lock');
-  state.camera = false; cycle(); assert(state.mouse, 'Failure does not lose preference');
-}, 1);
-scenario('Camera gate exceptions clean up managed state', function() {
-  reset(); state.z = true; cycle();
-  global.yhClassicCameraIsActive = function() { throw new Error('camera'); };
-  cycle(); cycle(); assert(!state.locked && state.mouse, 'Gate failure releases managed resources');
-}, 1);
-scenario('Java global map and Objects support reload identity', function() {
+scenario('Java global map preserves reload identity', function() {
   reset(); REAL_GLOBAL.clear(); global = REAL_GLOBAL;
   global.yhClassicCameraIsActive = function() { return state.camera; };
-  var original = Java.loadClass;
-  Java.loadClass = function(name) { return name === 'java.util.Objects' ? REAL_OBJECTS : original(name); };
-  reload(); state.z = true; cycle(); reload(); cycle();
-  state.camera = false; cycle(); assert(state.mouse && !state.locked, 'Real Java global map retains session');
+  var load = Java.loadClass;
+  Java.loadClass = function(name) { return name === 'java.util.Objects' ? REAL_OBJECTS : load(name); };
+  reload(); cycle(); reload(); state.logouts[0](); assert(state.mouse, 'Installed Rhino Java map session restored');
 });
-scenario('Spell aim follows acquisition and deduplicates ticks, renders and reload', function() {
-  reset(); state.z = true; cycle();
-  assert(state.spellAimRequests.length === 1 && state.spellAimRequests[0] === state.locked, 'Forward acquired entity');
+scenario('Native changes forward once with tick/render/reload deduplication', function() {
+  reset(); state.locked = {}; cycle(); var first = state.locked;
+  assert(state.spellAimRequests.length === 1 && state.spellAimRequests[0] === first, 'Forward native target');
   for (var i = 0; i < 10; i++) { cycle(); render(); }
-  reload(); cycle();
-  assert(state.spellAimRequests.length === 1, 'Unchanged lock must not flood packets, including reload');
-  state.z = false; render(); cycle();
-  assert(state.spellAimRequests.length === 2 && state.spellAimRequests[1] === null, 'Release exactly once before render');
+  reload(); cycle(); assert(state.spellAimRequests.length === 1, 'No duplicate focus');
+  state.locked = {}; cycle(); assert(state.spellAimRequests.length === 2 && state.spellAimRequests[1] === state.locked, 'Retarget forwarded');
+  state.locked = null; render(); cycle(); assert(state.spellAimRequests.length === 3 && state.spellAimRequests[2] === null, 'Release forwarded once');
 });
-scenario('Manual and creator retargeting update the server aim target', function() {
-  reset(); state.z = true; cycle(); state.handler.TAB.clicks = 1; cycle();
-  assert(state.spellAimRequests.length === 2 && state.spellAimRequests[1] === state.locked, 'Tab forwards new entity');
-  var chosen = { id: 'creator-aim' };
-  global.yhClassicLockOnSelectTarget = function() { return chosen; }; cycle();
-  assert(state.spellAimRequests[2] === chosen, 'Creator forwards new entity');
-  chosen = null; cycle();
-  assert(state.spellAimRequests[3] === null, 'Creator null clears native spell focus');
-});
-scenario('All input and session exits release the spell aim target', function() {
-  var changes = [
-    function() { state.mc.screen = {}; }, function() { Client.paused = true; },
-    function() { state.focus = false; }, function() { state.alive = false; },
-    function() { state.spectator = true; }, function() { state.camera = false; }
-  ];
-  changes.forEach(function(change) {
-    reset(); state.z = true; cycle(); change(); render();
-    assert(state.spellAimRequests.length === 2 && state.spellAimRequests[1] === null, 'Blocked context clears native focus');
+scenario('Blocked contexts clear spell focus without writing lock state', function() {
+  [function() { state.mc.screen = {}; }, function() { Client.paused = true; },
+   function() { state.focus = false; }, function() { state.alive = false; },
+   function() { state.spectator = true; }].forEach(function(change) {
+    reset(); state.locked = {}; cycle(); var target = state.locked; change(); render(); cycle();
+    assert(state.locked === target, 'Native target ownership');
+    assert(state.spellAimRequests.length === 2 && state.spellAimRequests[1] === null, 'Focus cleared once');
   });
-  reset(); state.z = true; cycle(); reload(); state.logouts[0]();
-  assert(state.spellAimRequests.length === 2 && state.spellAimRequests[1] === null, 'Logout after reload clears focus');
 });
-scenario('World or player replacement invalidates the spell aim send cache', function() {
-  reset(); state.z = true; cycle(); state.mc.level = {}; cycle();
-  assert(state.spellAimRequests.length === 2, 'New level resends even if entity wrapper is retained');
-  var oldPlayer = state.mc.player;
-  state.mc.player = { isAlive: oldPlayer.isAlive, isSpectator: oldPlayer.isSpectator }; cycle();
-  assert(state.spellAimRequests.length === 3, 'New player resends');
+scenario('Same target in a replaced world/player is sent again', function() {
+  reset(); state.locked = {}; cycle(); state.mc.level = {}; cycle();
+  assert(state.spellAimRequests.length === 2, 'World identity changed');
+  state.mc.player = { isAlive: function() { return true; }, isSpectator: function() { return false; } }; cycle();
+  assert(state.spellAimRequests.length === 3, 'Player identity changed');
 });
-scenario('Equivalent Java wrappers do not resend an unchanged spell aim', function() {
-  reset(); var original = Java.loadClass;
-  Java.loadClass = function(name) {
-    return name === 'java.util.Objects' ? { equals: function(a, b) {
-      return a === b || !!(a && b && a.javaIdentity && a.javaIdentity === b.javaIdentity);
-    } } : original(name);
-  };
-  state.candidate = { javaIdentity: 'same-entity' }; state.z = true; cycle();
-  state.locked = { javaIdentity: 'same-entity' }; cycle(); render();
-  assert(state.spellAimRequests.length === 1, 'Java identity survives wrapper replacement');
+scenario('Rejected focus send is retried', function() {
+  reset(); state.rejectSpellAim = true; state.locked = {}; cycle();
+  assert(!state.spellAimRequests.length && state.locked, 'Rejected send does not change lock');
+  state.rejectSpellAim = false; cycle(); assert(state.spellAimRequests.length === 1, 'Retry pending target');
 });
-scenario('Rejected client send retries without poisoning the cache', function() {
-  reset(); state.rejectSpellAim = true; state.z = true; cycle();
-  assert(state.locked && state.spellAimRequests.length === 0, 'Lock is independent of send availability');
-  state.rejectSpellAim = false; cycle();
-  assert(state.spellAimRequests.length === 1 && state.spellAimRequests[0] === state.locked, 'Retry once connection is available');
-});
-scenario('Old YH API warns once and preserves client lock and cleanup', function() {
-  reset(); state.missingSpellAim = true; state.z = true;
-  for (var i = 0; i < 10; i++) { cycle(); render(); }
-  assert(state.locked && state.spellAimRequests.length === 0, 'Optional API degrades independently');
-  state.camera = false; cycle();
-  assert(!state.locked && state.mouse, 'Old API still releases client resources');
+scenario('Missing optional LockOn warns only once', function() {
+  reset(true, true); for (var i = 0; i < 10; i++) cycle();
+  assert(state.classAttempts === 1 && state.mouse, 'No repeated loading or ownership');
 }, 1);
-var TEST_RESULT = count + ' classic LockOn scenarios passed (installed Rhino, Java global map/Objects, native tick ordering fixture)';
+scenario('Missing YH API leaves native lock intact and restores mouse', function() {
+  reset(); state.missingSpellAim = true; state.locked = {}; for (var i = 0; i < 10; i++) cycle();
+  state.camera = false; cycle(); assert(state.mouse && state.locked, 'Independent optional API cleanup');
+}, 1);
+scenario('Standalone camera does not activate spell focus', function() {
+  reset(); state.camera = false; global.yhFollowCameraIsActive = function() { return true; }; state.locked = {}; cycle();
+  assert(!state.mouse && !state.spellAimRequests.length, 'Only camera mouse resource');
+  global.yhFollowCameraIsActive = function() { return false; }; cycle(); assert(state.mouse && state.locked, 'Native lock persists');
+});
+scenario('Classic to standalone clears spell focus once', function() {
+  reset(); global.yhFollowCameraIsActive = function() { return true; }; state.locked = {}; cycle();
+  state.camera = false; cycle(); cycle();
+  assert(state.locked && state.spellAimRequests.length === 2 && state.spellAimRequests[1] === null, 'Local lock preserved, STG focus released');
+});
+scenario('SKP always uses the current native key, including follow-camera mode', function() {
+  reset(); var entries = [], binding = 'remapped-lock-key', load = Java.loadClass;
+  state.mc.mouseHandler = { isMouseGrabbed: function() { return true; } };
+  var prompts = {
+    addDesc: function() {
+      var builder = { forKey: function() { return this; }, withKeyAlias: function() { return this; },
+        withCustom: function() { return this; }, toGroup: function() { return this; } };
+      return builder;
+    },
+    custom: function(group, key, description) { entries.push({ key: key, description: description }); }
+  };
+  Java.loadClass = function(name) {
+    if (name === 'com.mafuyu404.smartkeyprompts.SmartKeyPrompts') return prompts;
+    if (name === 'com.mafuyu404.smartkeyprompts.init.Utils') return { getKeyByDesc: function() { return binding; } };
+    return load(name);
+  };
+  eval(PROMPTS_SCRIPT); cycle();
+  assert(entries.length === 1 && entries[0].key === binding, 'Camera hint follows remapping');
+  assert(entries[0].description.indexOf('长按连续锁定') >= 0, 'Hint explains continuous locking');
+  state.camera = false; binding = 'another-mouse-or-key-binding'; entries = []; cycle();
+  assert(entries.length === 1 && entries[0].key === binding, 'Ordinary hint follows live remapping too');
+  state.mc.screen = {}; entries = []; cycle(); assert(!entries.length, 'Menus hide the shared hint');
+});
+var TEST_RESULT = count + ' camera/LockOn glue and prompt scenarios passed (installed Rhino, native target ownership)';

@@ -12,7 +12,7 @@ $testClasspath = $cpParts -join ';'
 if ($LASTEXITCODE -ne 0) { throw 'LockOn test harness compilation failed' }
 Push-Location -LiteralPath $outputDir
 try {
-    & java -cp $testClasspath CheckClassicLockOn (Join-Path $instanceRoot 'kubejs\client_scripts\yh_classic_lockon_aim.js') (Join-Path $instanceRoot 'kubejs\startup_scripts\yh_classic_lockon_bridge.js') (Join-Path $PSScriptRoot 'scenarios.js')
+    & java -cp $testClasspath CheckClassicLockOn (Join-Path $instanceRoot 'kubejs\client_scripts\yh_classic_lockon_aim.js') (Join-Path $instanceRoot 'kubejs\startup_scripts\yh_classic_lockon_bridge.js') (Join-Path $PSScriptRoot 'scenarios.js') (Join-Path $instanceRoot 'kubejs\client_scripts\smartkey\yh_classic_camera_prompts.js')
     if ($LASTEXITCODE -ne 0) { throw 'Classic LockOn regression failed' }
 } finally {
     Pop-Location

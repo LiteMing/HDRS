@@ -1,5 +1,5 @@
 // Restart once to register these guards. Their client handler is reloadable.
-// Companion bridge for yh_classic_lockon_aim.js / YH HCDRS 0.36.4.
+// Companion bridge for yh_classic_lockon_aim.js; LockOn 0.3.0 owns lock input.
 (() => {
   const kubeJS = Java.loadClass('dev.latvian.mods.kubejs.KubeJS');
   if (!kubeJS.getStartupScriptManager().firstLoad) return;
@@ -22,6 +22,6 @@
   // LockOn uses NORMAL priority. Guard both phases before it consumes hotkeys
   // (START) or applies accumulated mouse movement (END), regardless of mod order.
   ForgeEvents.eventBus().addListener(priority.HIGHEST, false, clientTick, event => guard());
-  // Release Z before LockOn changes yaw/pitch for the next rendered frame.
+  // Update camera mouse ownership and spell focus before native camera steering.
   ForgeEvents.eventBus().addListener(priority.HIGHEST, false, renderTick, event => guard());
 })();
