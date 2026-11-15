@@ -11,6 +11,16 @@
 	#Range: 0.0 ~ 10.0
 	height = 0.25
 
+[target_markers]
+	#自动标记符合现有锁定筛选规则的敌人，不接管锁定和镜头。
+	auto_mark_targets = true
+	#目标离开画面后，在屏幕边缘显示相对视角方向箭头。
+	offscreen_indicators = true
+	#普通敌机颜色；当前锁定目标沿用 rendering.color，并使用双箭头。
+	color = "#D9FF6655"
+	#GUI 缩放后的像素边距。
+	edge_padding = 24
+
 [lock_on]
 	#Lock on range
 	#Range: 1 ~ 100
