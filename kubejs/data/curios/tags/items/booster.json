@@ -4,6 +4,7 @@
     "kubejs:booster_empty",
     "kubejs:booster_fast",
     "kubejs:booster_slow",
-    "kubejs:booster_standard"
+    "kubejs:booster_standard",
+    "kubejs:windcut"
   ]
 }

@@ -1,0 +1,6 @@
+{
+  "item.kubejs.windcut": "Windcut Flight Rig",
+  "hud.kubejs.spirit": "Spirit",
+  "tooltip.kubejs.windcut.slot": "Equip in the booster slot to glide. Use the booster key; thrust consumes spirit.",
+  "tooltip.kubejs.windcut.test": "The item bar shows spirit. Fitted Reimu supports worn visuals and flight trails."
+}

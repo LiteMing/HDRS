@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "kubejs:booster_standard",
+    "kubejs:booster_fast",
+    "kubejs:booster_slow",
+    "kubejs:windcut"
+  ]
+}

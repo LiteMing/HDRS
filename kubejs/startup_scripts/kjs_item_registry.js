@@ -63,6 +63,8 @@ StartupEvents.registry('item', event => {    // 弹幕战斗常用物品
         .maxStackSize(1)
         .rarity('uncommon')
         .texture('kubejs:item/booster_standard')
+        .barWidth(stack => global.yhSpiritItemBarWidth())
+        .barColor(stack => global.yhSpiritItemBarColor())
         .unstackable();
 
     event.create('booster_fast')
@@ -70,6 +72,8 @@ StartupEvents.registry('item', event => {    // 弹幕战斗常用物品
         .maxStackSize(1)
         .rarity('rare')
         .texture('kubejs:item/booster_fast')
+        .barWidth(stack => global.yhSpiritItemBarWidth())
+        .barColor(stack => global.yhSpiritItemBarColor())
         .unstackable();
 
     event.create('booster_slow')
@@ -77,6 +81,8 @@ StartupEvents.registry('item', event => {    // 弹幕战斗常用物品
         .maxStackSize(1)
         .rarity('uncommon')
         .texture('kubejs:item/booster_slow')
+        .barWidth(stack => global.yhSpiritItemBarWidth())
+        .barColor(stack => global.yhSpiritItemBarColor())
         .unstackable();
 })
 StartupEvents.registry('item', event => {

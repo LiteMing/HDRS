@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "item_bar_enabled": true,
+  "width": 182,
+  "height": 5,
+  "x_offset": -91,
+  "bottom_offset": 42,
+  "show_numbers": false
+}

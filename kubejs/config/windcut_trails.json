@@ -1,0 +1,15 @@
+{
+  "model": "HCDRS/「博丽灵梦」/main",
+  "enabledParameter": "v.hcdrs_windcut_trail",
+  "boostParameter": "v.hcdrs_windcut_boost",
+  "texture": "kubejs:textures/particle/windcut_ribbon.png",
+  "breakDistance": 32,
+  "vanillaBloom": false,
+  "smoothing": {"minVertexDistance": 0.1, "maxSubdivisions": 64},
+  "anchors": [
+    {"bone": "HcdrsWindcut_main_right_blade_middle", "x": -19.94, "y": 26.7, "z": 5.4},
+    {"bone": "HcdrsWindcut_main_left_blade_middle", "x": 19.94, "y": 26.7, "z": 5.4}
+  ],
+  "glide": {"lifetime": 8, "width": 0.12, "red": 0.68, "green": 0.9, "blue": 1, "alpha": 0.9},
+  "boost": {"lifetime": 14, "width": 0.23, "red": 0.82, "green": 0.96, "blue": 1, "alpha": 1}
+}

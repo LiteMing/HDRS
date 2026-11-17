@@ -6,5 +6,9 @@
   "item.kubejs.booster_empty": "空推进器",
   "item.kubejs.booster_standard": "标准推进器",
   "item.kubejs.booster_fast": "短爆发推进器",
-  "item.kubejs.booster_slow": "长续航推进器"
+  "item.kubejs.booster_slow": "长续航推进器",
+  "item.kubejs.windcut": "风切·飞行灵装",
+  "hud.kubejs.spirit": "灵力",
+  "tooltip.kubejs.windcut.slot": "装入推进器槽即可滑翔；使用原推进器按键启停，推进消耗灵力。",
+  "tooltip.kubejs.windcut.test": "物品条显示灵力；「博丽灵梦」已适配穿戴外观和飞行尾迹。"
 }

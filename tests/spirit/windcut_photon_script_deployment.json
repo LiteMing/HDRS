@@ -1,0 +1,104 @@
+{
+  "date": "2026-11-18T00:41:25.059778+08:00",
+  "status": "deployed",
+  "implementation": "KJS + original registered Photon TrailEmitter(); native Catmull-Rom with adaptive spacing; pack particle shader when shaders enabled",
+  "photon": "mods\\[光子] photon-forge-1.20.1-1.1.17.jar",
+  "photon_sha256": "3bd09a759744e9e3b3e7315eaafa9dcd27945ef13331148e8b8169950560e5fb",
+  "withdrawn_jar": "D:\\.Minecraft\\mchxx\\.minecraft\\versions\\归家之梦ReSt\\mods\\backup\\[光子] photon-forge-1.20.1-1.1.17.withdrawn-bone-trails-20261117-231925.jar",
+  "withdrawn_sha256": "7562c809d642239da8be0c39d5311adf4578363ea69f041f83dc3456f91efb0b",
+  "oysm_sha256_unchanged": "67d83937f9caefd767b90b11eb09a58aa0b755984777bc869813ba7b3c42bcb0",
+  "native_model_resources_changed": false,
+  "resources": [
+    {
+      "path": "kubejs/client_scripts/windcut_model_state.js",
+      "sha256": "fa74b82b6b88964f41427ffc779b084c5809fa20e51d2aa5bd7a535d12be3781"
+    },
+    {
+      "path": "kubejs/client_scripts/windcut_photon_trails.js",
+      "sha256": "5637a2ef0975d082d11d5b1c9476a40110ca924737319e68c00fb04c519b3d03"
+    },
+    {
+      "path": "kubejs/startup_scripts/windcut_photon_events.js",
+      "sha256": "79ff0c89ccfb37be8a7838ed36f4df07a211d00a353cb5121923f534b8bad51c"
+    },
+    {
+      "path": "kubejs/config/windcut_trails.json",
+      "sha256": "de96aeaac218f20cab4ef9523cb48c1e503ccd0efd9ca18624a7f33faa74186f"
+    },
+    {
+      "path": "kubejs/assets/kubejs/textures/particle/windcut_ribbon.png",
+      "sha256": "c7ac1c85c39efe3e4c1a3ad95f1035279bf195f7b5cf9c71ab83685695612009"
+    },
+    {
+      "path": "kubejs/startup_scripts/booster_gliding.js",
+      "sha256": "d002febf89e035d7ee2cf409eb4d0cc98344029cc362af66adfc9baaa2a0e210"
+    },
+    {
+      "path": "kubejs/client_scripts/keybind.js",
+      "sha256": "a3ed6ecda29e8cf95d14798bd75b793ccb1cfe708d963004eecf4aca7649099b"
+    },
+    {
+      "path": "kubejs/client_scripts/yh_dabr_dodge.js",
+      "sha256": "aa477fed3fe42d9ee5d88aefe27125cbca90a5c763ebfe0c92683fd693c0ccd1"
+    }
+  ],
+  "native_photon_ldlib_rhino_integration_cases": 47,
+  "ldlib": "1.0.52",
+  "spirit_scenarios": 51,
+  "rhino_state_cases": 10,
+  "restart_required": false,
+  "game_restarted": true,
+  "shader_visual_test": "User confirmed Helian ribbon visible (screenshot); confirmed no-shader black screen gone and trail visible after disabling full-screen Bloom; no quantified smoothing/FPS receipt",
+  "bdfl_review": "Passed: independent installed Photon/Oculus framebuffer-route inspection, before-deferred stage and depth trade-offs; 47 real native integration cases and SRG regression passed; console.info removed; no blocking findings; native JARs unchanged",
+  "startup_class_filter_fix": {
+    "reported_error": "windcut_photon_events.js#26: java.lang.Class is not allowed by class filter",
+    "implementation": "Remove reflected startup resource listener; use ClientEvents.highPriorityAssets and Minecraft.execute(Runnable)",
+    "class_filter_changed": false,
+    "validation": "Installed KubeJS BuiltinKubeJSPlugin rules and ClassFilter reject java.lang.Class before loading all deployed scripts; actual Runnable SAM into client queue fixture",
+    "asset_event_verified": "Installed ClientEvents.HIGH_ASSETS and GeneratedClientResourcePack.generate bytecode",
+    "full_runner": "python tests/spirit/run-trails.py: 47 passed; world/events/engine are fixtures; no game/GL startup"
+  },
+  "production_srg_coordinate_regression": {
+    "report": "crash-reports/crash-2026-11-17_23.51.56-client.txt",
+    "cause": "SRG Vec3 x/y/z fields share mapped names with coordinate methods; Rhino FieldAndMethods field coercion has an unbound receiver",
+    "fix": "Explicit camera.x()/y()/z() and JOML point.x()/y()/z()",
+    "validation": "CheckWindcutSrg.java: installed SRG Minecraft plus installed Rhino mm.jsmappings reproduce old FieldAndMethods.getDefaultValue NPE; deployed coordinate expression passes all three expected world coordinates",
+    "prior_test_gap": "Named camera fixture returned JOML rather than native Minecraft Vec3; named fixture now uses native Vec3 and separate SRG JVM tests production mappings"
+  },
+  "innate_glide_overload_fix": {
+    "reported_error": "booster_gliding.js#24: ItemStack.is(TagKey) ambiguous with is(Item)",
+    "fix": "Use existing KubeJS hasTag(ResourceLocation); Java default method resolves the native TagKey overload",
+    "contract_verified": "Installed ItemStackKJS @RemapPrefixForJS(kjs$), kjs$hasTag(ResourceLocation) bytecode",
+    "validation": "tests/spirit/run.ps1: 51 Node + installed Rhino scenarios and shared-player two-tick-order integration passed"
+  },
+  "transform_member_fix": {
+    "cause": "Photon exposes both transform field and transform() method; Rhino field chain fails",
+    "fix": "Explicit transform().position(...) at creation and update",
+    "validation": "Actual native Photon object regression reproduces old chain failure and validates deployed setter; user reload restored trails"
+  },
+  "client_velocity_fix": {
+    "fix": "Both client receivers pass new Vec3(x,y,z) to setDeltaMovement",
+    "validation": "SRG Minecraft + installed Rhino mapping regression; booster 72 and dodge 57 Node/Rhino scenarios passed"
+  },
+  "smoothing": {
+    "api": "TrailEmitter() enables native CPU Catmull-Rom",
+    "history_rate_hz": 20,
+    "head_updates": "each rendered frame",
+    "min_vertex_distance": 0.1,
+    "subdivision_budget": 64,
+    "adaptive_spacing": "max(min spacing, max tick total render-sample travel / (sqrt(budget)-2)); separate config per strip, maximum retained for lifetime",
+    "validation": "Actual native tick/history/curve at 150 blocks per second, turns and 4 render samples per tick; finite and bounded output",
+    "tradeoff": "Faster movement permanently increases spacing for current strip; not 60Hz history; no public GPU smoothing update path used"
+  },
+  "rendering": {
+    "with_shaders": "No Photon Bloom; native pack particle shader/framebuffer, Opaque before deferred, depth writes; user confirmed Helian visible",
+    "without_shaders": "vanillaBloom=false; native fullbright/additive soft ribbon, no full-screen Bloom; user confirmed black-screen fix and visible trail",
+    "tradeoffs": [
+      "Helian overrides additive blend; depth writes affect background entity/translucent occlusion and harden alpha cutout/fade",
+      "No postprocess Bloom in non-shader mode",
+      "Still uses Photon particle shader/FBO in non-shader mode"
+    ],
+    "native_compositor_investigation": "Independent review found shared-texture destruction hazard in resetBloomTarget; not proven as this black-screen root cause; no mod patch",
+    "console_fix": "Removed optional console.info which ApricityUI Console lacked; fixture deliberately omits info"
+  }
+}

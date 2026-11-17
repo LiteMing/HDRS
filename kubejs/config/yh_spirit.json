@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "max_spirit": 100,
+  "regen_per_second": 10,
+  "regen_delay_ticks": 20,
+  "booster_per_second": 20,
+  "dodge_cost": 20,
+  "strong_attack_cost": 30,
+  "food_saturation_multiplier": 5,
+  "food_overrides": {},
+  "creative_consumption": false,
+  "sync_interval_ticks": 5
+}

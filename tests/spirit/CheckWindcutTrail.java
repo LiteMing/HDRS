@@ -1,0 +1,324 @@
+import dev.latvian.mods.rhino.*;
+import dev.latvian.mods.rhino.mod.util.MinecraftRemapper;
+import com.lowdragmc.photon.client.gameobject.emitter.trail.*;
+import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
+import com.lowdragmc.lowdraglib.gui.editor.ui.sceneeditor.data.Transform;
+import com.elfmcys.yesstevemodel.resource.*;
+import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
+import dev.latvian.mods.kubejs.BuiltinKubeJSPlugin;
+import dev.latvian.mods.kubejs.util.ClassFilter;
+import org.joml.*;
+import com.mojang.blaze3d.vertex.PoseStack;
+import java.nio.file.*;
+import java.util.*;
+import static java.lang.Math.max;
+
+/** Real constructors/history; world, entity, GUI and events are fixtures. No game/GL startup. */
+public class CheckWindcutTrail {
+    static int checks;
+    static void check(boolean value, String message) { checks++; if (!value) throw new AssertionError(message); }
+    public static class World { public long gameTime; }
+    public static class Player {
+        public World level;
+        public String uuid = "player-a";
+        public boolean alive = true, removed;
+        public boolean isAlive() { return alive; }
+        public boolean isRemoved() { return removed; }
+        public boolean isSpectator() { return false; }
+        public boolean isInvisibleTo(Player player) { return false; }
+    }
+    public static class Model {
+        final GeoModel mesh;
+        final float[] params;
+        Model(GeoModel mesh) {
+            this.mesh = mesh; params = new float[mesh.bakedBones.size() * 12];
+            for (int i = 0; i < mesh.bakedBones.size(); i++) {
+                var bone = mesh.bakedBones.get(i);
+                params[i*12] = bone.rotX; params[i*12+1] = bone.rotY; params[i*12+2] = bone.rotZ;
+                params[i*12+6] = params[i*12+7] = params[i*12+8] = 1;
+            }
+        }
+        public GeoModel getGeoModel() { return mesh; }
+        public float[] getMatrixData() { return params; }
+    }
+    public static class Presentation {
+        public final Map<String, Float> values = new HashMap<>();
+        public Map<String, Float> parameters() { return values; }
+    }
+    public static class Cap {
+        static Cap instance;
+        public String id = "HCDRS/「博丽灵梦」";
+        public Model model;
+        final Presentation presentation = new Presentation();
+        public static Optional<Cap> get(Player p) { return Optional.of(instance); }
+        public boolean isModelReady() { return true; }
+        public Model getCurrentModel() { return model; }
+        public String getModelId() { return id; }
+        public Presentation presentation() { return presentation; }
+        public float getHeightScale() { return .7f; }
+        public float getWidthScale() { return .9f; }
+    }
+    public static class Renderer { public Matrix4f renderEarlyMat = new Matrix4f().translate(1, 2, 3); }
+    public static class Surface { static boolean gui; public static boolean isGui() { return gui; } }
+    public static class Oculus { static boolean shadow; public static boolean isRenderingShadowPass() { return shadow; } }
+    public static class Photon { static boolean shaders; public static boolean isUsingShaderPack() { return shaders; } }
+    public static class Preview { static boolean preview; public static boolean isPreviewPlayer(Player p) { return preview; } }
+    public static class Stage { public static final Stage AFTER_SKY = new Stage(); }
+    public static class Camera {
+        public net.minecraft.world.phys.Vec3 getPosition() { return new net.minecraft.world.phys.Vec3(1700, 100, 1000); }
+    }
+    public static class View {
+        public Stage getStage() { return Stage.AFTER_SKY; }
+        public PoseStack getPoseStack() { return new PoseStack(); }
+        public Camera getCamera() { return new Camera(); }
+    }
+    public static class Post {
+        public Player getEntity() { return MC.client.player; }
+        public Renderer getRenderer() { return renderer; }
+        public float getPartialTick() { return .3f; }
+    }
+    // Exercise exact native Photon constructors, Transform and history; replace only Level/engine wiring.
+    public static class Emitter {
+        public final TrailEmitter nativeEmitter;
+        public final TrailConfig config;
+        public final Transform transform;
+        public boolean stopped, forced;
+        public Emitter(TrailConfig config) {
+            nativeEmitter = new TrailEmitter(config); // This MUST be the registered native class.
+            this.config = nativeEmitter.config;
+            transform = nativeEmitter.transform;
+        }
+        public Emitter() {
+            nativeEmitter = new TrailEmitter();
+            config = nativeEmitter.config;
+            transform = nativeEmitter.transform;
+        }
+        public Transform transform() { return nativeEmitter.transform(); }
+        public void setLevel(World world) {}
+        public void setRGBAColor(Vector4f color) { nativeEmitter.setRGBAColor(color); }
+        public void remove(boolean force) { stopped = true; forced |= force; nativeEmitter.remove(force); }
+        public int getParticleAmount() { return nativeEmitter.getParticleAmount(); }
+    }
+    public static class Engine {
+        public List<Emitter> all = new ArrayList<>();
+        public void add(Emitter emitter) { all.add(emitter); }
+    }
+    public static class Client {
+        public World level = new World();
+        public Player player = new Player();
+        public Engine particleEngine = new Engine();
+        final Queue<Runnable> tasks = new ArrayDeque<>();
+        public void execute(Runnable task) { tasks.add(task); }
+        void runTasks() { while (!tasks.isEmpty()) tasks.remove().run(); }
+        public boolean isPaused() { return false; }
+    }
+    public static class MC { static final Client client = new Client(); public static Client getInstance() { return client; } }
+    public static class Startup { public boolean firstLoad = true; }
+    public static class KubeJS { static Startup startup = new Startup(); public static Startup getStartupScriptManager() { return startup; } }
+    public static class Phase { public String phase; Phase(String phase) { this.phase = phase; } }
+    static final Renderer renderer = new Renderer();
+    static Context cx;
+    static Scriptable scope;
+    static Object js(String source) { return cx.evaluateString(scope, source, "probe", 1, null); }
+    static void load(String path) throws Exception { cx.evaluateString(scope, Files.readString(Path.of(path)), path, 1, null); }
+    static void call(String method, Object arg) {
+        var bridge = (Scriptable) ScriptableObject.getProperty((Scriptable)ScriptableObject.getProperty(scope, "global", cx), "windcutPhoton", cx);
+        var fn = (Function)ScriptableObject.getProperty(bridge, method, cx);
+        fn.call(cx, scope, bridge, new Object[]{Context.javaToJS(cx, arg, scope)});
+    }
+    static TrailParticle particle(Emitter e) throws Exception {
+        var field = TrailEmitter.class.getDeclaredField("trailParticle"); field.setAccessible(true);
+        return (TrailParticle) field.get(e.nativeEmitter);
+    }
+    public static void main(String[] args) throws Exception {
+        // Regression for the reported crash: construct the ACTUAL native emitter with LDLib 1.0.52.
+        var direct = new TrailEmitter(new TrailConfig());
+        check(direct.name().equals("trail"), "Native TrailEmitter registration/name failed");
+        direct.remove(true);
+        var files = new HashMap<String,byte[]>();
+        var root = Path.of("config/yes_steve_model/custom/HCDRS/「博丽灵梦」");
+        try (var walk = Files.walk(root)) {
+            for (Path p : walk.filter(Files::isRegularFile).toList()) files.put(root.relativize(p).toString().replace('\\','/'), Files.readAllBytes(p));
+        }
+        var raw = new YSMFolderDeserializer(files).deserialize();
+        Cap.instance = new Cap();
+        Cap.instance.model = new Model(YSMClientMapper.buildParsedBundle(raw, "probe").getMainModelData().getModels().get(0));
+        Cap.instance.presentation.values.put("v.hcdrs_windcut_trail", 1f);
+        Cap.instance.presentation.values.put("v.hcdrs_windcut_boost", 0f);
+        MC.client.player.level = MC.client.level;
+        cx = Context.enter();
+        try (var mappings = new java.util.zip.GZIPInputStream(Context.class.getResourceAsStream("/mm.jsmappings"))) {
+            cx.setRemapper(MinecraftRemapper.load(mappings, false));
+        }
+        scope = cx.initStandardObjects();
+        var types = new HashMap<String,Class<?>>();
+        types.put("com.lowdragmc.photon.Photon", Photon.class);
+        types.put("net.minecraft.client.Minecraft", MC.class);
+        types.put("net.minecraft.world.entity.player.Player", Player.class);
+        types.put("com.elfmcys.yesstevemodel.capability.PlayerCapability", Cap.class);
+        types.put("com.elfmcys.yesstevemodel.client.renderer.CustomPlayerRenderer", Renderer.class);
+        types.put("com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity", Preview.class);
+        types.put("rip.ysm.api.client.PresentationRenderContext", Surface.class);
+        types.put("rip.ysm.compat.oculus.OculusCompat", Oculus.class);
+        types.put("net.minecraftforge.client.event.RenderLevelStageEvent$Stage", Stage.class);
+        types.put("com.lowdragmc.photon.client.gameobject.emitter.trail.TrailEmitter", Emitter.class);
+        types.put("dev.latvian.mods.kubejs.KubeJS", KubeJS.class);
+        var filter = new ClassFilter();
+        // Installed registerClasses ignores ScriptType; avoid its game-path static initializer in this headless test.
+        new BuiltinKubeJSPlugin().registerClasses(null, filter);
+        check(!filter.isAllowed("java.lang.Class"), "Actual KubeJS filter did not reject the reported class");
+        js("var global={},Java={},hooks={},assetCallback=null, errors=[]; var console={error:function(e){errors.push(String(e));}}; var ForgeEvents={onEvent:function(n,f){hooks[n]=f;}};var ClientEvents={highPriorityAssets:function(f){assetCallback=f;}};");
+        Scriptable java = (Scriptable)ScriptableObject.getProperty(scope,"Java",cx);
+        ScriptableObject.putProperty(java,"loadClass",new BaseFunction() {
+            @Override public Object call(Context context, Scriptable s, Scriptable self, Object[] a) {
+                try {
+                    String name = context.toString(a[0]);
+                    if (!filter.isAllowed(name)) throw Context.reportRuntimeError("Class is not allowed by class filter: " + name, context);
+                    return new NativeJavaClass(context,s,types.containsKey(name)?types.get(name):Class.forName(name));
+                }
+                catch (ClassNotFoundException e) { throw new RuntimeException(e); }
+            }
+        },cx);
+        ScriptableObject.putProperty(scope,"configJson",Files.readString(Path.of("kubejs/config/windcut_trails.json")),cx);
+        js("var JsonIO={read:function(p){return JSON.parse(configJson);}};");
+        boolean rejected = false;
+        try { js("Java.loadClass('java.lang.Class');"); }
+        catch (EvaluatorException e) { rejected = e.getMessage().contains("Class is not allowed by class filter"); }
+        check(rejected, "Script loader bypassed the actual KubeJS filter");
+        // Test the actual Photon object, including its same-named transform field AND method.
+        ScriptableObject.putProperty(scope, "emitter", Context.javaToJS(cx, direct, scope), cx);
+        var probePosition = new Vector3f(12, 34, 56);
+        ScriptableObject.putProperty(scope, "position", Context.javaToJS(cx, probePosition, scope), cx);
+        boolean fieldChainRejected = false;
+        try { js("emitter.transform.position(position);"); }
+        catch (EcmaError e) { fieldChainRejected = e.getMessage().contains("Cannot find function position"); }
+        check(fieldChainRejected, "Actual Photon transform field/method collision was not reproduced");
+        String transformWrite = Files.readAllLines(Path.of("kubejs/client_scripts/windcut_photon_trails.js")).stream()
+                .map(String::trim).filter(s -> s.startsWith("emitter.transform")).findFirst().orElseThrow();
+        js(transformWrite);
+        check(direct.transform().position().equals(probePosition), "Deployed transform write failed on actual Photon object");
+        load("kubejs/startup_scripts/windcut_photon_events.js");
+        KubeJS.startup.firstLoad = false;
+        load("kubejs/startup_scripts/windcut_photon_events.js");
+        check(cx.toNumber(js("Object.keys(hooks).length")) == 4, "Startup duplicated hooks");
+        load("kubejs/client_scripts/windcut_photon_trails.js");
+        call("view",new View()); call("post",new Post());
+        check(MC.client.particleEngine.all.size()==2,"Package/main matching did not emit both wings");
+        var right = MC.client.particleEngine.all.get(0);
+        var left = MC.client.particleEngine.all.get(1);
+        float initialAlpha = right.nativeEmitter.getRGBAColor().w;
+        check(right.nativeEmitter.config.isSmoothInterpolation(),"Native Catmull-Rom smoothing disabled");
+        check(right.nativeEmitter.config != left.nativeEmitter.config,"Adaptive spacing leaked between wings");
+        check(right.nativeEmitter.config.getTime()==8,"Glide lifetime wrong");
+        check(!right.nativeEmitter.config.renderer.isBloomEffect(), "Default trail still runs the reported fullscreen black-screen compositor");
+        check(particle(right).getRealLight(.5f)==net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,"Disabling bloom lost native fullbright lighting");
+        check(right.nativeEmitter.config.material.getBlendMode().getDstColorFactor() == com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE,
+                "Trail darkens the background instead of adding emission");
+        right.nativeEmitter.tick(); left.nativeEmitter.tick();
+        Vector3f old = particle(right).getTails().getPosition(0);
+        MC.client.level.gameTime=1; renderer.renderEarlyMat.translate(2,0,0);
+        call("view",new View()); call("post",new Post()); right.nativeEmitter.tick();
+        check(particle(right).getTails().size()==2,"Native history not accumulating");
+        check(particle(right).getTails().getPosition(0).equals(old),"Old world point moved with player");
+        check(particle(right).getTails().getPosition(1).x > old.x+1.9,"Wing did not follow model transform");
+        Surface.gui=true; call("post",new Post()); Surface.gui=false;
+        Oculus.shadow=true; call("post",new Post()); Oculus.shadow=false;
+        Preview.preview=true; call("post",new Post()); Preview.preview=false;
+        check(MC.client.particleEngine.all.size()==2,"GUI/shadow/preview spawned effects");
+        Cap.instance.presentation.values.put("v.hcdrs_windcut_boost",1f); call("post",new Post());
+        check(MC.client.particleEngine.all.size()==4 && right.stopped && left.stopped,"Boost transition did not freeze old emitters");
+        check(MC.client.particleEngine.all.get(2).nativeEmitter.config.getTime()==14,"Boost lifetime wrong");
+        Vector3f frozen=right.transform.position();
+        renderer.renderEarlyMat.translate(2,0,0); call("post",new Post());
+        check(right.transform.position().equals(frozen),"Stopped native head was dragged");
+        MC.client.level.gameTime=2; call("tick",null);
+        check(right.nativeEmitter.getRGBAColor().w < initialAlpha,"Stopped trail did not fade");
+        Cap.instance.id="other"; call("post",new Post());
+        check(MC.client.particleEngine.all.get(2).stopped,"Wrong model continued emitting");
+        Cap.instance.id="HCDRS/「博丽灵梦」"; call("post",new Post());
+        int before=MC.client.particleEngine.all.size();
+        renderer.renderEarlyMat.translate(1000,0,0); call("post",new Post());
+        check(MC.client.particleEngine.all.size()==before+2,"Teleport did not split strips");
+        js("var clearCalls=0, clearOriginal=global.windcutPhoton.clear; global.windcutPhoton.clear=function(){clearCalls++;clearOriginal();};");
+        js("assetCallback();");
+        check(cx.toNumber(js("clearCalls")) == 0, "Asset generation mutated particles off the client thread");
+        MC.client.runTasks();
+        check(cx.toNumber(js("clearCalls")) == 1, "Resource asset callback did not dispatch clear");
+        check(MC.client.particleEngine.all.stream().allMatch(e -> e.forced),"Resource reload leaked emitters: " + js("JSON.stringify(errors)") + "; forced=" + MC.client.particleEngine.all.stream().map(e -> e.forced).toList());
+        call("view",new View()); call("post",new Post());
+        load("kubejs/client_scripts/windcut_photon_trails.js");
+        check(MC.client.particleEngine.all.stream().allMatch(e -> e.forced),"Client script reload leaked emitters");
+        call("view",new View()); call("post",new Post());
+        MC.client.level = new World(); MC.client.player.level = MC.client.level; call("tick",null);
+        check(MC.client.particleEngine.all.stream().allMatch(e -> e.forced),"World switch leaked emitters");
+        call("view",new View()); call("post",new Post());
+        int lastPair = MC.client.particleEngine.all.size()-2;
+        Cap.instance.presentation.values.put("v.hcdrs_windcut_trail",0f); call("post",new Post());
+        check(MC.client.particleEngine.all.get(lastPair).stopped && MC.client.particleEngine.all.get(lastPair+1).stopped,"Unequip/landing kept emitting");
+        Cap.instance.presentation.values.put("v.hcdrs_windcut_trail",1f);
+        var bones=Cap.instance.model.mesh.bakedBones;
+        int gate=-1;
+        for(int i=0;i<bones.size();i++) if(bones.get(i).name.startsWith("HcdrsWindcut_visible_") && bones.get(i).name.contains("main_right")) { gate=i;break; }
+        check(gate>=0,"Real visibility gate not found");
+        for(int j=6;j<9;j++) Cap.instance.model.params[gate*12+j]=0;
+        int oldCount=MC.client.particleEngine.all.size(); call("post",new Post());
+        check(MC.client.particleEngine.all.size()==oldCount+1,"Hidden ancestor emitted a native trail");
+        for(int j=6;j<9;j++) Cap.instance.model.params[gate*12+j]=1;
+        call("post",new Post());
+        var newest=MC.client.particleEngine.all.get(MC.client.particleEngine.all.size()-1);
+        // No world rendering for several client ticks: a stale endpoint must stop following.
+        call("tick",null);call("tick",null);call("tick",null);
+        check(newest.stopped,"Offscreen stream did not stop");
+        call("view",new View());call("post",new Post());
+        newest=MC.client.particleEngine.all.get(MC.client.particleEngine.all.size()-1);
+        MC.client.player.alive=false;call("tick",null);MC.client.player.alive=true;
+        check(newest.stopped,"Dead player kept emitting");
+        // Deferred packs need their own particle shader, before deferred lighting,
+        // and a written depth to distinguish the ribbon from sky/background pixels.
+        Photon.shaders=true;
+        call("beginFrame",null); call("view",new View()); call("post",new Post());
+        var shaderRight=MC.client.particleEngine.all.get(MC.client.particleEngine.all.size()-2);
+        check(newest.forced,"Shader toggle retained particles from the old render pipeline");
+        check(!shaderRight.config.renderer.isBloomEffect(),"Shader pack still forced Photon's incompatible MRT shader");
+        check(shaderRight.config.renderer.getLayer()==com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting.Layer.Opaque,
+                "Deferred pack particle pass runs after lighting");
+        check(shaderRight.config.material.isDepthMask(),"Deferred pack ribbon omitted depth writes");
+        check(particle(shaderRight).getRealLight(.5f)==net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,"Shader ribbon lost fullbright lighting");
+        shaderRight.nativeEmitter.tick();
+        boolean subdivided=false, bounded=true, finite=true;
+        int maxCurvePoints=0;
+        for(int n=0;n<40;n++) {
+            // Actual native ticks, 150 blocks/second, sharp turns and multiple render
+            // samples per tick. No copied interpolation algorithm in the test.
+            for(int frame=0;frame<4;frame++) {
+                renderer.renderEarlyMat.translate(n%2==0 ? 1.875f : -1.875f, (n%3-1)*.5f, .2f);
+                call("view",new View()); call("post",new Post());
+            }
+            shaderRight.nativeEmitter.tick();
+            var p=particle(shaderRight);
+            subdivided |= p.getTails().size()>p.getRawTails().size();
+            bounded &= p.getTails().size()<=64*max(1,p.getRawTails().size());
+            maxCurvePoints=max(maxCurvePoints,p.getTails().size());
+            for(int j=0;j<p.getTails().size();j++) finite &= p.getTails().getPosition(j).isFinite();
+            call("tick",null);
+        }
+        check(subdivided,"Actual native curve never subdivided a turn");
+        check(bounded,"Native squared-distance interpolation exceeded the configured budget: "+maxCurvePoints);
+        check(finite,"Native curve generated non-finite coordinates");
+        check(shaderRight.config.getMinVertexDistance()>.1f,"High-speed strip did not adapt interpolation spacing");
+        var lastRaw=particle(shaderRight).getRawTails().getPosition(particle(shaderRight).getRawTails().size()-1);
+        renderer.renderEarlyMat.translate(.1f,.1f,0);call("post",new Post());
+        check(particle(shaderRight).getHeadPosition(.5f).distance(lastRaw)>.05f,"Native per-frame head failed to update between history ticks");
+        Photon.shaders=false; call("view",new View()); call("post",new Post());
+        newest=MC.client.particleEngine.all.get(MC.client.particleEngine.all.size()-1);
+        check(shaderRight.forced,"Disabling shaders retained deferred particles");
+        check(!newest.config.renderer.isBloomEffect() && !newest.config.material.isDepthMask(),"Vanilla safe compositor/depth settings were not restored");
+        call("view",new View());
+        renderer.renderEarlyMat=null;
+        ScriptableObject.putProperty(scope,"badEvent",Context.javaToJS(cx,new Post(),scope),cx);
+        js("hooks['net.minecraftforge.client.event.RenderLivingEvent$Post'](badEvent);");
+        check(cx.toBoolean(js("global.windcutPhoton.failed")),"Event failure was allowed to crash/loop");
+        check(cx.toNumber(js("errors.length"))==1,"Error log was not once-only");
+        System.out.println("Installed Rhino + native Photon/LDLib constructors/history: "+checks+" integration cases passed. World/events are fixtures; game/GL not run.");
+    }
+}

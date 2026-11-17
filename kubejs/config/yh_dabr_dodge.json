@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "window_ms": 500,
+  "angle_degrees": 270,
+  "cooldown_ticks": 20,
+  "protection_ticks": 4,
+  "lateral_impulse": 0.75,
+  "booster_lateral_impulse": 7.5,
+  "start_speed_degrees": 180,
+  "quiet_speed_degrees": 20,
+  "rearm_idle_ms": 150,
+  "reverse_tolerance_degrees": 20,
+  "axis_dominance": 1.35
+}
