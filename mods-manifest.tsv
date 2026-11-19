@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 295 个文件 / 1834.6 MiB
+# 共 304 个文件 / 1916.7 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 da51f120828907da27e13a1f355be46922c1ec3cb595e06e506a2d559469fdaf	25235	mods/.backup/cchat_voicechat_bridge-20261025_104147.jar
@@ -245,9 +245,18 @@ f21114e754dc45b09ea46af1e405b9be5a14c5201258017f98b83958ecbdc5dc	9272139	mods/ba
 732fb7e5a9faacf2b533d45415474f8a012f6b98d305028e9989d3bcb3383bc8	9306980	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.37.3-before-projectile-emission-20261115-120601.jar
 bbae0d90c9a8b0180d14f63c86c169a16fe626376c9009a21500020a2ec7f4bc	9355624	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.37.3-before-shader-emission-config-20261115-124822.jar
 d4826889939ce4ada7b79b4e576c986fe947103f37ed7a271ff42cd7ef458af7	9271845	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.37.3-before-spell-circle-amend-20261114-234502.jar
+1f8a6dacb99416fa6fbcff86d1543510a3b7dc1e4d97523c3fbc6c704085cf8d	9616215	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-city-combat-20261119-012853305.jar
+26e2638e0fc47ad001988945f0d7e393f54154a8eae0b0c375fca780eac18b3a	9503727	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-combat-curves-20261119-102522031.jar
+dbf64cea89024e501a0c8cd88da54dda5e67f6018230251b190b78b1b93bf1cf	9571353	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-flight-scenarios-20261118-160804044.jar
+3b6eb9e1b222b88a35c5a3bb8406cec8f89f60e93975741d86dd53ffbb738149	9616395	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-flight-speed-20261119-004751646.jar
 f98d78743827b12ccc572a91185c36ffbc75832d9f5612d18a609dbcd6c0c7a9	9368404	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-ground-start-20261115-144247.jar
+2aea831ed227ff790f119ab784a086bb8f9c02aade091701a82873c4ad350f21	9496467	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-photon-authoring-20261119-013152311.jar
+53ea334aba9192b5ef68177a558dd944233814443e255c361eaea4549ce25cd0	9514947	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-retreat-flight-20261119-105335.jar
+a38a1888464d03cb00fc0e558f1ba694a863d905ff7e1935fdf8e88e5a193ae2	9623942	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-rounded-flight-20261119-092553608.jar
 01f977e248ec6019c1a5fae16aabb96ce0af11eddc3d0e9ce19985d6a089c8c7	9368430	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-route-obstacle-20261115-154522.jar
 13802c1d187e79b5f28219c48888d957f6aad5ad3c2d27729e55f4a9b30586af	9492527	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-route-pacing-20261115-141351.jar
+9ac7d212c67435884d55f7a57d89cbae00b99cb53cbde00b7850b4120b2cfb80	9612833	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-world-danmaku-lifecycle-20261119-001225.jar
+2453e28325bf5056d72fa3fb87ebcad68d105c8a8d1de89c5337a8036809368a	9600505	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-yh-danmaku-photon-20261118-231113.jar
 67ce2d71a351e8ed4111a84a973e1f51ff7433307884f1fa23cba37edec814b4	25565202	mods/backup/ysm-binding-fixes-20261012-193522/openysm-forge-2.6.6.2-HCD-0.4.2.jar
 e9624882a32a70c4a71e1af5d33e85279249a4c8c0dd7bf420335b9f9521a970	9428094	mods/backup/ysm-binding-fixes-20261012-193522/youkaishomecoming-2.7.0+HCDRS_0.34.1.jar
 3fec58e5ec1da5de3d0621a3c6829421fda3e7a0d8ca6e04a394df2345e62035	25584878	mods/backup/ysm-entity-contract-20261012-232123/openysm-forge-2.6.6.2-HCD-0.4.3.jar
@@ -296,7 +305,7 @@ bd4023e4618333f3e6020a7d6f4db3ae7e8fe41b39a43f47e6a1da4fbd80bc1b	773448	mods/par
 a824178bdb3bf8a4b27a0615760d7059817ad92172c13227238948e40cf94180	79425	mods/viewpoint_radar-1.4.3.jar
 e5ab84de791ae6bbc28ce5d8e9de2e06f02e110d74de3fe2e96364043946151d	12603166	mods/voxy-0.2.14-alpha-HDRS-0.0.9-dd562d53.jar
 bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/yet_another_config_lib_v3-3.6.6+1.20.1-forge.jar
-92de19d58362421d0f1a4a0ef56cf3b592bca47f1321a21c6da1679354d31315	9567647	mods/youkaishomecoming-2.7.0+HCDRS_0.38.0.jar
+4310981829deb9c8fccf3778b13a6e2525e9a9e12579fe5b80fb5f2c9b0b0ca4	9516344	mods/youkaishomecoming-2.7.0+HCDRS_0.38.0.jar
 739b8e1125b20f1540cd23438ec48545386e2accc09e008507123430e196705f	5100314	mods/ywzj_decoration-1.20.1-0.1.0.jar
 406bb8165142e9e72b35898470cebe4936d7b4f4a35f4499887beae6db25fa28	8652147	mods/zstdnet-1.20.1-forge-1.5.0.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar

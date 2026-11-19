@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "priority": -100,
+  "match": {
+    "entity_type": [
+      "youkaishomecoming:item_danmaku",
+      "youkaishomecoming:item_laser",
+      "youkaishomecoming:text_danmaku"
+    ]
+  },
+  "spawn": "rest:danmaku/birth",
+  "trail": "rest:danmaku/trail",
+  "remove": "rest:danmaku/vanish"
+}

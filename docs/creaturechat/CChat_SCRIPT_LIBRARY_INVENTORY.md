@@ -1,5 +1,9 @@
 # CreatureChat / 灵梦 KubeJS 脚本库实况清册
 
+## 2026-11-19 YH 弹幕 Photon 特效
+
+- `client_scripts/yh_danmaku_photon.js` 接收 YH 0.38.0 的真实和虚拟弹幕事件，按客户端资源中的 JSON 规则播放诞生、拖尾和消散。资源重载后只恢复现存弹幕的拖尾。创作流程见 [Photon 弹幕指南](../yh-danmaku-photon-prototype.md)。
+
 ## 2026-11-17 独立灵力、风切与推进器自带滑翔（KJS 测试版）
 
 - 新增 `server_scripts/battle/00_yh_spirit.js`：服务端独立玩家账户，100 上限、10/秒恢复、消耗后 20 tick 延迟；推进 20/秒、闪避 20、强攻 30 仅 API 预留。食物读取实际 FoodProperties 的理论饱和度增量 ×5 补灵，不读写 FoodData；余额/等待/成长上限持久化，脚本重载与重生不重填。公开 `global.yhSpirit` 和 `/yhspirit` 状态/OP 管理指令，只有限频客户端握手，无客户端资源写入口。
