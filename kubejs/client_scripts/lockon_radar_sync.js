@@ -1,8 +1,8 @@
-// Sync LockOn flight-control mode with Viewpoint Radar display mode.
-// Client-only and intentionally quiet: missing mods should not block startup.
+// Keep Viewpoint Radar aligned with the YH mouse plane and confirmed combat target.
 (() => {
   let radarApi = null;
-  let lockOnHandler = null;
+  let radarTarget = null;
+  let yhStgClient = null;
   let apisReady = false;
   let lastLockVertical = null;
 
@@ -13,19 +13,22 @@
       if (radarApi === null) {
         radarApi = Java.loadClass("com.liteming.viewpoint_radar.api.RadarAPI");
       }
-      if (lockOnHandler === null) {
-        lockOnHandler = Java.loadClass("tfar.lockon.LockOnHandler");
+      if (yhStgClient === null) {
+        yhStgClient = Java.loadClass("dev.xkmc.youkaishomecoming.compat.stg.YHStgClient");
       }
     } catch (ignored) {
       return false;
     }
 
+    try {
+      radarTarget = Java.loadClass("com.liteming.viewpoint_radar.compat.LockOnCompat");
+    } catch (ignored) {}
     apisReady = true;
     return true;
   }
 
   function getLockVertical() {
-    return !!lockOnHandler.getFlyingVerticalMode();
+    return String(yhStgClient.getEffectiveMouseMovementMode()) === 'vertical';
   }
 
   function setRadarVertical(vertical) {
@@ -51,5 +54,13 @@
     }
 
     lastLockVertical = lockVertical;
+    if (radarTarget !== null) {
+      radarTarget.setExternalTarget(yhStgClient.getPlayerLockTarget());
+    }
+  });
+
+  ClientEvents.loggedOut(() => {
+    if (radarTarget !== null) radarTarget.setExternalTarget(null);
+    lastLockVertical = null;
   });
 })();

@@ -1,5 +1,5 @@
 // Mode-aware Smart Key Prompts; independent of Curios and player equipment.
-// Camera controls use physical middle/WASD; LockOn always follows its binding.
+// CMDCam owns camera input; YH owns combat target lock and mouse displacement.
 (() => {
   let prompts, keyUtils, minecraft;
   try {
@@ -53,8 +53,10 @@
           : typeof global.yhClassicCameraIsActive === 'function' && global.yhClassicCameraIsActive()) {
         showClassicHints();
       }
-      // The same remappable key works with or without the follow camera.
-      prompts.custom('lock_on', keyUtils.getKeyByDesc('key.lockon.lock_on'), '短按锁定/解锁，长按连续锁定');
+      // YH owns combat target selection; all three bindings stay configurable in Controls.
+      prompts.custom('lock_on', keyUtils.getKeyByDesc('key.youkaishomecoming.target_lock'), '锁定 / 解除战斗目标');
+      prompts.custom('lock_on', keyUtils.getKeyByDesc('key.youkaishomecoming.target_cycle'), '切换战斗目标');
+      prompts.custom('combat_mouse', keyUtils.getKeyByDesc('key.youkaishomecoming.mouse_move_cycle'), '切换鼠标移动平面');
     } catch (error) {
       if (!failureLogged) {
         failureLogged = true;
