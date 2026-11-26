@@ -442,17 +442,17 @@ KubeJS 同目录按 `priority` 升序、同名按文件名字典序加载。**�
 
 ## 5. startup_scripts / client_scripts 关联件
 
+2026-11-26 起由 YH 负责弹幕战锁定、标记和鼠标位移。ReSt 已移除独立 LockOn 及其四个桥接脚本，CMDCam 负责镜头，Viewpoint Radar 通过 YH 状态同步。
+
 | 脚本 | 作用 |
 |---|---|
 | `startup_scripts/graze.js`（priority 10） | 擦弹/中弹判定；经 `player.persistentData.cchat_live_graze` 与 `global.onDanmakuGraze` 把计数同步进服务器脚本上下文 |
 | `startup_scripts/reimu_feed_bridge.js` | 反射读取 `ReimuEntity.feedCD`（这些 API 只在 startup 环境可用，server 侧经 `global.reimuFeedBridge` 消费） |
 | `startup_scripts/stage_dimension_state.js` | dstage 维度进出状态持久化（特训/冒险跨维度判定依赖） |
 | `startup_scripts/danmaku_no_knockback.js`、`mob_battle_music_marker_firework.js`、`llmcore_purpose_registry.js`、`kjs_item_registry.js`、`register_sounds.js`、`keybind.js`、`yh_classic_control_camera_scroll.js` | 弹幕击退、MBM 时间线 marker、LLMCore Purpose 注册、物品/音效注册、按键与相机监听（Forge 监听需重启客户端）。`achievement.js` 为空占位文件，不参与加载逻辑 |
-| `startup_scripts/yh_classic_lockon_bridge.js` | 首次加载注册 HIGHEST 的客户端 tick / render tick 输入守卫，在 LockOn NORMAL 监听前调用可重载 `global.yhClassicLockOnGuardInput`；新增或修改注册后需重启客户端 |
 | `client_scripts/creaturechat_fsm_diag_client.js` | FSM 面板客户端（LDLib UI + 三个网络通道的发起/回传） |
 | `client_scripts/lockon_radar_sync.js`、`danmaku_radar.js`、`yh_classic_control_camera.js`、`smartkey/smartkeytest.js`、`dim_sync.js`、`keybind.js`、`mob_battle_music_marker_test.js` | Viewpoint Radar 读取 YH 的有效鼠标平面及确认锁定目标，登出清除雷达目标。其他脚本负责弹幕雷达（Curios memory 物品缺失时禁用）、经典控制相机、维度同步等客户端表现。 |
 | `client_scripts/smartkey/yh_classic_camera_prompts.js` | 根据当前绑定显示 YH 弹幕战锁定、切换目标和切换鼠标平面的提示，另提供 CMDCam 镜头操作提示。 |
-| `client_scripts/yh_classic_lockon_aim.js` | classiccam 自有镜头下仅物理 Z 允许锁定；松键/菜单/失焦/死亡释放；临时禁止鼠标位移与 T/直接鼠标飞行切换，退出镜头/登出恢复原开关，重载保留会话。独立选敌默认使用 LockOn `findNearby`，创作者可用 `global.yhClassicLockOnSelectTarget(context)` 完全替换，或调用受 Z 门控的 `global.yhClassicLockOnTryTarget(entity)`。2026-10-24：将当前锁定实体通过 `YHStgClient.setSpellAimTarget(entity/null)` 同步为服务端校验的符卡瞄准目标；切换目标同步、释放清除、重载去重，缺接口警告一次并保留客户端锁定。不实现屏幕连线/XZ/高差筛选，固定方向弹型不被强制改写 |
 
 ---
 

@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 114 个文件 / 310.8 MiB
+# 共 113 个文件 / 310.7 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 4efd5d0250167a29f3b9cabe42e81c1d33ba186d4b4d06cddd673dfe15c816d8	47142832	mods/Axiom-6.1.5-for-MC1.20.1.jar
@@ -99,7 +99,6 @@ ad5b9e206f14a5aa3ad9fa96031d2ee61c6b6d9fb7cac0c4dec25f5b127d64f0	1060577	mods/im
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 436bbd58bec3225940a15ca662ea83d56f00e0e24c27f07632887af04d84c174	692591	mods/llmcore-1.7.2.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-6c3078b4a4687a42c27e2491406b19de18a1de3077ed9fe4b582cdf667c9fcb9	45995	mods/lockon-1.20.1-4.0.0_HDRS0.3.0.jar
 2f16a7b516588e635bd5ce8b4646e76f548c78b6096ccbd7b51a4876381874cd	4370271	mods/mmdskin-forge-1.0.5-1.20.1.jar
 9d205a6139f5a2d60a6a08942e7ac62b0a57d60095d3e3dc4f3a03c187a912eb	4884268	mods/mobbattlemusic-HCDRS_0.5.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
