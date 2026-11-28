@@ -25,10 +25,13 @@
     // Installed CChat dev13 allows 16384 characters per fragment, 32 per
     // registry-wide. Keep modest chunks while retaining every listed definition.
     var MAX_FRAGMENT_TEXT_CHARS = 2000;
-    var dialogueConfig = JsonIO.read('kubejs/config/cchat_ysm_dialogue.json');
+    var dialogueConfig = null;
+    try { dialogueConfig = JsonIO.read('kubejs/config/cchat_ysm_dialogue.json'); }
+    catch (error) { warn('dialogue config unavailable: ' + error); }
     var dialogueModels = Object.create(null);
-    if (dialogueConfig && dialogueConfig.enabled === true) {
-        (dialogueConfig.models || []).forEach(function (model) {
+    if (dialogueConfig && dialogueConfig.enabled === true && dialogueConfig.models &&
+        typeof dialogueConfig.models.forEach === 'function') {
+        dialogueConfig.models.forEach(function (model) {
             dialogueModels[String(model)] = true;
         });
     }

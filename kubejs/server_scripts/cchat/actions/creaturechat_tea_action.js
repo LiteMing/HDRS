@@ -74,7 +74,7 @@
             // The panel exposes a separate stand-up button while this state
             // is active. Keep this handler one-way so a stale/double click
             // cannot accidentally cancel a wait that the player just set.
-            entity.tags.add('cchat_waiting');
+            setManualWait(entity);
             if (entity.navigation) entity.navigation.stop();
             return '好的，我就在原地等你，不乱跑。';
         },
@@ -114,13 +114,10 @@
             if (!isCreatureChatNpc(entity)) return 'CCHAT_IDENTITY_REQUIRED';
 
             // 1. 先快速在物理世界解除就座/乘骑
-            makeStandUp(entity);
+            if (!makeStandUp(entity, null, true)) return '暂时无法从当前载具起身。';
 
             // 2. 清除等待标签，恢复导航
-            if (entity.tags) {
-                if (entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
-                if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
-            }
+            if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
 
             console.info('[CreatureChat-Seat] 玩家通过互动面板触发 NPC ' + npcId + ' 快速起立');
             // 3. 先起身，再生成气泡对话回复
@@ -308,12 +305,8 @@
                         if (!protection.success) continue;
                         // 友谊 >= 2：先保护再说话！
                         // 1. 若在就座/骑乘，先解除就座站起
-                        if (isEntityRiding(mob)) {
-                            makeStandUp(mob);
-                        }
-                        if (mob.tags.contains('cchat_waiting')) {
-                            mob.tags.remove('cchat_waiting');
-                        }
+                        if (isEntityRiding(mob)) makeStandUp(mob);
+                        clearManualWait(mob);
 
                         // Target selection belongs to PROTECT; never fabricate an attack on the guard.
                         try {
@@ -605,15 +598,107 @@
         return false;
     }
 
+    const SEAT_LEASE_KEY = 'cchat_seat_lease';
+    const SEAT_OWNER_KEY = 'cchat_seat_owner';
+    const WAITING_OWNER_KEY = 'cchat_waiting_owner';
+    const SEATING_NAVIGATION_KEY = 'cchat_seating_navigation_id';
+
+    function currentVehicle(entity) {
+        return typeof entity.getVehicle === 'function' ? entity.getVehicle() : entity.vehicle;
+    }
+
+    function readSeatLease(entity) {
+        try {
+            var value = String(entity.persistentData.getString(SEAT_LEASE_KEY));
+            return value ? JSON.parse(value) : null;
+        } catch (error) { return null; }
+    }
+
+    function hasSeatLease(entity) {
+        return String(entity.persistentData.getString(SEAT_LEASE_KEY)).length > 0;
+    }
+
+    function findSeatEntity(entity, uuid) {
+        var server = getServer();
+        if (server && uuid) {
+            try {
+                for (var level of server.getAllLevels()) {
+                    var seat = level.getEntity(UUID.fromString(String(uuid)));
+                    if (seat && !seat.isRemoved()) return seat;
+                }
+            } catch (error) {}
+        }
+        var vehicle = currentVehicle(entity);
+        return vehicle && String(vehicle.uuid) === String(uuid) ? vehicle : null;
+    }
+
+    function seatLeaseMatches(vehicle, lease) {
+        if (!vehicle || String(vehicle.uuid) !== String(lease.seat_uuid)) return false;
+        if (!lease.created) return true;
+        try {
+            return vehicle.tags.contains('cchat_seat') &&
+                String(vehicle.persistentData.getString(SEAT_OWNER_KEY)) === String(lease.token);
+        } catch (error) { return false; }
+    }
+
+    function observeSeat(entity, owner) {
+        if (!isEntityRiding(entity)) return 'unseated';
+        var lease = readSeatLease(entity);
+        if (!lease || !seatLeaseMatches(currentVehicle(entity), lease)) return 'external_vehicle';
+        if (owner !== undefined && lease.owner !== String(owner)) return 'seat_owned_elsewhere';
+        return 'seated';
+    }
+
+    function recordSeatLease(entity, seat, request, created) {
+        var lease = {
+            actor_uuid: String(entity.uuid), seat_uuid: String(seat.uuid), token: String(UUID.randomUUID()),
+            owner: request ? String(request.owner) : '', created: !!created,
+            waiting_added: !entity.tags.contains('cchat_waiting')
+        };
+        if (lease.created) seat.persistentData.putString(SEAT_OWNER_KEY, lease.token);
+        entity.persistentData.putString(SEAT_LEASE_KEY, JSON.stringify(lease));
+        lease.vehicle = seat;
+        if (request) request.lease = lease;
+        return lease;
+    }
+
     function clearSeatAttempt(entity) {
         if (!entity) return;
         try {
-            if (entity.tags) {
-                if (entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
-                if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
-            }
-            if (entity.navigation) entity.navigation.stop();
+            if (pendingSeatByNpc[String(entity.uuid)] && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
+            if (!pendingSeatByNpc[String(entity.uuid)]) entity.persistentData.remove(SEATING_NAVIGATION_KEY);
         } catch (e) {}
+    }
+
+    function cancelPendingSeatNavigation(entity) {
+        var id = String(entity.uuid), pending = pendingSeatByNpc[id];
+        if (!pending) {
+            var persisted = String(entity.persistentData.getString(SEATING_NAVIGATION_KEY) || '');
+            if (persisted) pending = { navigation_id: persisted };
+        }
+        if (!pending) return true;
+        if (!pending.navigation_id || !KubeJSEventHelper || !KubeJSEventHelper.getActiveNavigationId) return false;
+        try {
+            var active = KubeJSEventHelper.getActiveNavigationId(id);
+            if (active && String(active) === pending.navigation_id) {
+                var result = KubeJSEventHelper['stopGoto(java.lang.String,java.lang.String)'](id, pending.navigation_id);
+                if (!result || !result.isSuccess()) return false;
+                active = KubeJSEventHelper.getActiveNavigationId(id);
+                if (active && String(active) === pending.navigation_id) return false;
+            }
+            delete pendingSeatByNpc[id];
+            entity.persistentData.remove(SEATING_NAVIGATION_KEY);
+            entity.tags.remove('cchat_seating_nav');
+            return true;
+        } catch (error) { return false; }
+    }
+
+    function setManualWait(entity) {
+        if (!entity.tags.contains('cchat_waiting')) {
+            entity.tags.add('cchat_waiting');
+            entity.persistentData.putString(WAITING_OWNER_KEY, 'stand_still');
+        }
+        return entity.tags.contains('cchat_waiting');
     }
 
     function setupSeatArmorStand(seat, x, y, z) {
@@ -643,36 +728,64 @@
         } catch (eNbt) {}
     }
 
-    function mountSeat(entity, seat, label) {
+    function mountSeat(entity, seat, label, request) {
         if (!entity || !seat) return false;
+        var lease = recordSeatLease(entity, seat, request, true);
         try {
             // KubeJS may expose spawn() as void. The passenger relation after
             // startRiding is the authoritative success signal.
             seat.spawn();
-            try { if (entity.navigation) entity.navigation.stop(); } catch (navE) {}
             entity.startRiding(seat, true);
-            if (isEntityRiding(entity)) {
-                try {
-                    let w = entity.level || entity.world;
-                    let t = w ? (typeof w.getGameTime === 'function' ? w.getGameTime() : (typeof w.getTime === 'function' ? w.getTime() : 0)) : 0;
-                    entity.persistentData.putLong('cchat_seat_mount_time', t);
-                } catch (pe) {}
-                return true;
-            }
-            try { if (seat.discard) seat.discard(); } catch (discardError) {}
-            console.warn('[CreatureChat-Seat] ' + (label || 'seat') + ' mount rejected by entity');
-            return false;
+            if (!isEntityRiding(entity) || !seatLeaseMatches(currentVehicle(entity), lease)) throw new Error('MOUNT_REJECTED');
+            confirmSeatMount(entity, lease);
+            return true;
         } catch (e) {
-            try { if (seat.discard) seat.discard(); } catch (discardError2) {}
-            console.warn('[CreatureChat-Seat] ' + (label || 'seat') + ' mount failed: ' + e);
+            if (!makeStandUp(entity, lease)) throw new Error('SEAT_MOUNT_CLEANUP_UNCONFIRMED');
+            console.warn('[CreatureChat-Seat] ' + (label || 'seat') + ' mount rejected: ' + e);
             return false;
         }
     }
 
-    function sitOnGround(entity) {
+    function confirmSeatMount(entity, lease) {
+        try {
+            var w = entity.level || entity.world;
+            var t = w ? (typeof w.getGameTime === 'function' ? w.getGameTime() : (typeof w.getTime === 'function' ? w.getTime() : 0)) : 0;
+            entity.persistentData.putLong('cchat_seat_mount_time', t);
+        } catch (pe) {}
+        if (lease.waiting_added) {
+            entity.persistentData.putString(WAITING_OWNER_KEY, lease.token);
+            entity.tags.add('cchat_waiting');
+        }
+        entity.persistentData.remove(SEATING_NAVIGATION_KEY);
+        entity.tags.remove('cchat_seating_nav');
+    }
+
+    function acquireSeat(entity, owner, priorLease) {
+        owner = String(owner || '');
+        if (priorLease) {
+            var current = readSeatLease(entity);
+            if (!current || current.token !== priorLease.token || current.owner !== owner ||
+                observeSeat(entity, owner) !== 'seated') throw new Error('SEAT_LEASE_UNCONFIRMED');
+            current.vehicle = priorLease.vehicle;
+            return current;
+        }
+        if (isEntityRiding(entity)) throw new Error('EXTERNAL_VEHICLE_OCCUPIED');
+        if (hasSeatLease(entity)) throw new Error('SEAT_CLEANUP_UNCONFIRMED');
+        var request = { owner: owner };
+        if (!sitAtCurrent(entity, 3.0, null, request) && !sitOnGround(entity, request))
+            throw new Error('SEAT_UNAVAILABLE');
+        if (!request.lease || observeSeat(entity, owner) !== 'seated') throw new Error('SEAT_MOUNT_UNCONFIRMED');
+        return request.lease;
+    }
+
+    function releaseSeat(entity, expected) {
+        return makeStandUp(entity, expected);
+    }
+
+    function sitOnGround(entity, request) {
         if (!isCreatureChatNpc(entity)) return false;
-        if (!entity) return false;
-        if (isEntityRiding(entity)) return true;
+        if (isEntityRiding(entity)) return !request && observeSeat(entity, '') === 'seated';
+        if (hasSeatLease(entity)) throw new Error('SEAT_CLEANUP_UNCONFIRMED');
         try {
             let seat = entity.block.createEntity('minecraft:armor_stand');
             if (seat) {
@@ -694,28 +807,21 @@
                 seat.setNoGravity(true);
                 seat.setInvulnerable(true);
                 seat.tags.add('cchat_seat');
-                if (mountSeat(entity, seat, 'ground seat')) {
-                    if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
-                    entity.tags.add('cchat_waiting');
-                    return true;
-                }
+                if (mountSeat(entity, seat, 'ground seat', request)) return true;
             }
         } catch (e) {
+            if (readSeatLease(entity)) throw e;
             console.warn('[CreatureChat-Seat] sitOnGround 异常: ' + e);
         }
         clearSeatAttempt(entity);
         return false;
     }
 
-    function actuallySitOn(entity, tx, ty, tz, surfaceOffset) {
+    function actuallySitOn(entity, tx, ty, tz, surfaceOffset, request) {
         if (!isCreatureChatNpc(entity)) return false;
-        if (!entity) return false;
-        if (isEntityRiding(entity)) return true;
+        if (isEntityRiding(entity)) return !request && observeSeat(entity, '') === 'seated';
+        if (hasSeatLease(entity)) throw new Error('SEAT_CLEANUP_UNCONFIRMED');
         try {
-            if (entity.navigation) entity.navigation.stop();
-            if (entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
-            entity.tags.add('cchat_waiting');
-
             let level = entity.level;
             let targetPos = new BlockPos(tx, ty, tz);
             let blockState = level.getBlockState(targetPos);
@@ -727,15 +833,22 @@
                 for (let m of blockClass.getMethods()) {
                     if (m.getName() === 'sitDown' && m.getParameterCount() === 3) {
                         m.invoke(null, level, targetPos, entity);
-                        sat = isEntityRiding(entity);
                         console.info('[CreatureChat-Seat] 成功调用家具 sitDown 原生入座');
                         break;
                     }
                 }
             } catch (e) {}
 
+            if (isEntityRiding(entity)) {
+                var furnitureSeat = currentVehicle(entity);
+                if (!furnitureSeat) throw new Error('SEAT_MOUNT_UNCONFIRMED');
+                var furnitureLease = recordSeatLease(entity, furnitureSeat, request, false);
+                confirmSeatMount(entity, furnitureLease);
+                return true;
+            }
+
             // 通用隐形座鞍兜底
-            if (!sat && !isEntityRiding(entity)) {
+            {
                 let seat = entity.block.createEntity('minecraft:armor_stand');
                 if (seat) {
                     // 坐在座位方块顶面上：座鞍 Y = 座位表面高度 - 骑乘偏移(1.48125)，
@@ -757,15 +870,13 @@
                     seat.setNoGravity(true);
                     seat.setInvulnerable(true);
                     seat.tags.add('cchat_seat');
-                    sat = mountSeat(entity, seat, 'chair fallback');
+                    sat = mountSeat(entity, seat, 'chair fallback', request);
                     if (sat) console.info('[CreatureChat-Seat] 生成隐形座鞍入座成功');
                 }
             }
-            if (sat) {
-                entity.tags.add('cchat_waiting');
-                return true;
-            }
+            if (sat) return true;
         } catch (e) {
+            if (readSeatLease(entity)) throw e;
             console.warn('[CreatureChat-Seat] actuallySitOn 异常: ' + e);
         }
         clearSeatAttempt(entity);
@@ -777,12 +888,17 @@
         KubeJSEventHelper.onArrival(event => {
             try {
                 let npcId = event.entityId();
-                let targetSeat = pendingSeatByNpc[npcId];
-                if (!targetSeat) return;
+                let pending = pendingSeatByNpc[npcId];
+                if (!pending || String(event.navigationId()) !== pending.navigation_id) return;
                 delete pendingSeatByNpc[npcId];
-
                 let entity = getEntityByUuid(npcId);
+                if (entity && String(entity.persistentData.getString(SEATING_NAVIGATION_KEY) || '') === pending.navigation_id)
+                    entity.persistentData.remove(SEATING_NAVIGATION_KEY);
+                let targetSeat = pending.target;
+
+                entity = entity || getEntityByUuid(npcId);
                 if (!entity) return;
+                if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
                 if (!isCreatureChatNpc(entity)) { clearSeatAttempt(entity); return; }
 
                 console.info('[CreatureChat-Seat] NPC ' + npcId + ' 已寻路到位，入座: ' + targetSeat.summary);
@@ -797,13 +913,16 @@
         KubeJSEventHelper.onNavigationFailed(event => {
             try {
                 let npcId = event.entityId();
-                if (pendingSeatByNpc[npcId]) {
+                let pending = pendingSeatByNpc[npcId];
+                if (pending && String(event.navigationId()) === pending.navigation_id) {
                     console.warn('[CreatureChat-Seat] NPC ' + npcId + ' 寻路未到达，就地坐下兜底');
                     delete pendingSeatByNpc[npcId];
                     let entity = getEntityByUuid(npcId);
                     if (entity) {
-                        if (!isCreatureChatNpc(entity)) { clearSeatAttempt(entity); return; }
+                        if (String(entity.persistentData.getString(SEATING_NAVIGATION_KEY) || '') === String(event.navigationId()))
+                            entity.persistentData.remove(SEATING_NAVIGATION_KEY);
                         if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
+                        if (!isCreatureChatNpc(entity)) { clearSeatAttempt(entity); return; }
                         if (!sitOnGround(entity)) {
                             clearSeatAttempt(entity);
                             console.warn('[CreatureChat-Seat] 寻路失败后的就地入座也失败');
@@ -824,23 +943,16 @@
 
     function dispatchWalkAndSit(npcId, entity, targetSeat) {
         if (!targetSeat || !isCreatureChatNpc(entity)) return false;
-        makeStandUp(entity);
-        if (entity.tags) {
-            if (entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
-            entity.tags.add('cchat_seating_nav');
-        }
+        if (!makeStandUp(entity, null, false)) return false;
+        if (!clearManualWait(entity)) return false;
         let distSq = seatDistanceSquared(entity, targetSeat);
         // 如果就在椅子身边 1.2 格内，直接坐下
         if (distSq <= 1.44) {
             console.info('[CreatureChat-Seat] NPC 距目标椅子极近，直接坐下');
-            if (!actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z, seatSurfaceOffset(targetSeat.kind))) {
-                clearSeatAttempt(entity);
-            }
-            return;
+            return actuallySitOn(entity, targetSeat.x, targetSeat.y, targetSeat.z, seatSurfaceOffset(targetSeat.kind));
         }
 
         // 否则进入高优先级寻路状态机：寻路 -> 到位 -> 坐下
-        pendingSeatByNpc[npcId] = targetSeat;
         console.info('[CreatureChat-Seat] 发起 gotoPosition 寻路到椅子: ' + targetSeat.summary);
         let navRes = KubeJSEventHelper.gotoPosition(
             npcId,
@@ -851,60 +963,101 @@
             1.2,  // arrivalRadius
             200   // timeoutTicks (10s)
         );
-        if (navRes && !navRes.isSuccess()) {
-            console.warn('[CreatureChat-Seat] gotoPosition 失败: ' + navRes.getMessage() + '，直接尝试移动');
-            if (entity.navigation) {
-                entity.navigation.moveTo(targetSeat.x + 0.5, targetSeat.y, targetSeat.z + 0.5, 1.0);
+        if (!navRes || !navRes.isSuccess()) return false;
+        var navigationId = navRes.getPayload();
+        if (!navigationId) return false;
+        try {
+            if (typeof KubeJSEventHelper.getActiveNavigationId === 'function') {
+                var activeNavigationId = KubeJSEventHelper.getActiveNavigationId(String(npcId));
+                if (!activeNavigationId || String(activeNavigationId) !== String(navigationId)) return false;
             }
-        }
+        } catch (navigationCheckError) { return false; }
+        pendingSeatByNpc[npcId] = { target: targetSeat, navigation_id: String(navigationId), deadline: serverTick(getServer()) + 200 };
+        entity.persistentData.putString(SEATING_NAVIGATION_KEY, String(navigationId));
+        entity.tags.add('cchat_seating_nav');
+        return true;
     }
 
-    function makeStandUp(entity) {
+    function makeStandUp(entity, expected, allowExternal) {
         if (!entity) return false;
-        // Cleanup remains callable after revocation and cancels pending seating.
-        delete pendingSeatByNpc[String(entity.uuid)];
-        if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
         try {
-            let vehicle = null;
-            if (typeof entity.getVehicle === 'function') {
-                vehicle = entity.getVehicle();
-            } else if (entity.vehicle) {
-                vehicle = entity.vehicle;
-            }
-
-            if (isEntityRiding(entity) || vehicle) {
-                entity.stopRiding();
-                if (vehicle) {
-                    try {
-                        if (vehicle.tags && vehicle.tags.contains('cchat_seat')) {
-                            vehicle.discard();
-                        } else if (String(vehicle.type).includes('seat') || String(vehicle.type).includes('chair') || String(vehicle.type).includes('armor_stand')) {
-                            vehicle.discard();
+            var lease = readSeatLease(entity);
+            if (expected && String(entity.uuid) !== String(expected.actor_uuid)) return false;
+            if (lease && (String(entity.uuid) !== lease.actor_uuid ||
+                (expected && (expected.token !== lease.token || expected.owner !== lease.owner)) ||
+                (!expected && lease.owner))) return false;
+            if (!lease && hasSeatLease(entity)) return false;
+            if (!cancelPendingSeatNavigation(entity)) return false;
+            if (!lease) {
+                if (expected) {
+                    if (isEntityRiding(entity)) return false;
+                    var recorded = String(entity.persistentData.getString(SEAT_LEASE_KEY));
+                    if (recorded) {
+                        var newer = readSeatLease(entity);
+                        if (!newer || newer.token !== expected.token) return false;
+                    }
+                    if (expected.created) {
+                        var ownedSeat = findSeatEntity(entity, expected.seat_uuid) || expected.vehicle;
+                        if (ownedSeat && !ownedSeat.isRemoved()) {
+                            if (!seatLeaseMatches(ownedSeat, expected) || typeof ownedSeat.getPassengers !== 'function' ||
+                                !ownedSeat.getPassengers().isEmpty()) return false;
+                            ownedSeat.discard();
+                            if (!ownedSeat.isRemoved()) return false;
                         }
-                    } catch (ev) {}
+                    }
+                    if (expected.waiting_added && String(entity.persistentData.getString(WAITING_OWNER_KEY)) === expected.token) {
+                        entity.tags.remove('cchat_waiting');
+                        entity.persistentData.remove(WAITING_OWNER_KEY);
+                    }
+                    entity.persistentData.remove('cchat_seat_mount_time');
+                    if (recorded) entity.persistentData.remove(SEAT_LEASE_KEY);
+                    return !isEntityRiding(entity) && (!expected.created || !findSeatEntity(entity, expected.seat_uuid));
+                }
+                if (isEntityRiding(entity)) {
+                    if (!allowExternal) return false;
+                    entity.stopRiding();
+                    if (isEntityRiding(entity)) return false;
+                }
+                return clearManualWait(entity);
+            }
+            var vehicle = currentVehicle(entity);
+            if (isEntityRiding(entity)) {
+                if (!seatLeaseMatches(vehicle, lease)) return false;
+                entity.stopRiding();
+                if (isEntityRiding(entity)) return false;
+            }
+            if (lease.created) {
+                var seat = vehicle || findSeatEntity(entity, lease.seat_uuid) || (expected && expected.vehicle);
+                if (!seatLeaseMatches(seat, lease)) return false;
+                if (!seat.isRemoved()) {
+                    if (typeof seat.getPassengers !== 'function' || !seat.getPassengers().isEmpty()) return false;
+                    seat.discard();
+                    if (!seat.isRemoved()) return false;
                 }
             }
-
-            if (entity.tags && entity.tags.contains('cchat_waiting')) {
+            if (lease.waiting_added && String(entity.persistentData.getString(WAITING_OWNER_KEY)) === lease.token) {
                 entity.tags.remove('cchat_waiting');
+                entity.persistentData.remove(WAITING_OWNER_KEY);
             }
-
-            // 微调位置脱离碰撞箱，恢复自由行动
-            try {
-                if (typeof entity.setPos === 'function') {
-                    entity.setPos(entity.x, entity.y + 0.1, entity.z);
-                }
-                if (entity.navigation) {
-                    entity.navigation.stop();
-                }
-            } catch (ep) {}
-
-            console.info('[CreatureChat-Seat] NPC ' + entity.uuid + ' 已成功执行 makeStandUp 起身脱困');
-            return !isEntityRiding(entity);
+            entity.persistentData.remove('cchat_seat_mount_time');
+            var current = readSeatLease(entity);
+            if (current && current.token === lease.token) entity.persistentData.remove(SEAT_LEASE_KEY);
+            delete pendingSeatByNpc[String(entity.uuid)];
+            entity.tags.remove('cchat_seating_nav');
+            return !isEntityRiding(entity) && (!lease.created || !findSeatEntity(entity, lease.seat_uuid));
         } catch (e) {
             console.warn('[CreatureChat-Seat] makeStandUp 异常: ' + e);
             return false;
         }
+    }
+
+    function clearManualWait(entity) {
+        if (!cancelPendingSeatNavigation(entity)) return false;
+        if (entity.persistentData && String(entity.persistentData.getString(WAITING_OWNER_KEY)) === 'stand_still') {
+            entity.tags.remove('cchat_waiting');
+            entity.persistentData.remove(WAITING_OWNER_KEY);
+        }
+        return !entity.tags.contains('cchat_waiting');
     }
 
     // Scheduled meal scripts reuse the same seat implementation as the
@@ -912,7 +1065,7 @@
     // armor-stand fallback continue to have one owner.
     if (typeof global !== 'undefined') {
         global.creatureChatSeat = global.creatureChatSeat || {};
-        global.creatureChatSeat.sitAtCurrent = function (entity, radius, position) {
+        global.creatureChatSeat.sitAtCurrent = function (entity, radius, position, request) {
             if (!isCreatureChatNpc(entity) || isEntityRiding(entity)) return false;
             var candidates = searchSeatCandidates(entity, radius || 8.0);
             if (!candidates || candidates.length === 0) return false;
@@ -923,15 +1076,31 @@
                     && seat.z === Math.floor(position.z);
             })[0] : candidates[0];
             if (!target || seatDistanceSquared(entity, target) > 1.44) return false;
-            return actuallySitOn(entity, target.x, target.y, target.z, seatSurfaceOffset(target.kind));
+            return actuallySitOn(entity, target.x, target.y, target.z, seatSurfaceOffset(target.kind), request);
         };
-        global.creatureChatSeat.sitOnGround = function (entity) {
-            if (!isCreatureChatNpc(entity)) return false;
-            if (isEntityRiding(entity)) return true;
-            return sitOnGround(entity);
-        };
+        global.creatureChatSeat.sitOnGround = sitOnGround;
         global.creatureChatSeat.standUp = makeStandUp;
-        global.creatureChatSeat.isSitting = isEntityRiding;
+        global.creatureChatSeat.standUpExternal = function (entity) { return makeStandUp(entity, null, true); };
+        global.creatureChatSeat.acquire = acquireSeat;
+        global.creatureChatSeat.release = releaseSeat;
+        global.creatureChatSeat.observe = observeSeat;
+        global.creatureChatSeat.cancelNavigation = cancelPendingSeatNavigation;
+        global.creatureChatSeat.releaseWaiting = function (entity) {
+            if (!entity || !entity.persistentData || String(entity.persistentData.getString(WAITING_OWNER_KEY)) !== 'stand_still') return true;
+            entity.tags.remove('cchat_waiting');
+            if (entity.tags.contains('cchat_waiting')) return false;
+            entity.persistentData.remove(WAITING_OWNER_KEY);
+            return true;
+        };
+        global.creatureChatSeat.requestSit = function (entity) {
+            if (!isCreatureChatNpc(entity)) return { success: false, reason: 'CCHAT_IDENTITY_REQUIRED' };
+            if (observeSeat(entity) === 'seated') return { success: true, reason: 'ALREADY_SEATED' };
+            var candidates = searchSeatCandidates(entity, 10.0);
+            if (candidates && candidates.length) return { success: dispatchWalkAndSit(String(entity.uuid), entity, candidates[0]), reason: 'SEATING_REQUEST' };
+            var sat = sitOnGround(entity);
+            return { success: sat, reason: sat ? 'GROUND_SEAT_REQUEST' : 'SEAT_MOUNT_REJECTED' };
+        };
+        global.creatureChatSeat.isSitting = function (entity) { return observeSeat(entity) === 'seated'; };
         global.cchatSeatBridge = global.creatureChatSeat;
         global.ensureStandUp = makeStandUp;
         console.info('[CreatureChat-Seat] 已导出定时用餐座位桥');
@@ -958,12 +1127,7 @@
                 for (let mob of npcs) {
                     if (!mob || mob.isRemoved()) continue;
                     if (isEntityRiding(mob)) {
-                        let vehicle = mob.getVehicle ? mob.getVehicle() : mob.vehicle;
-                        let isCchatSeat = vehicle && (
-                            (vehicle.tags && vehicle.tags.contains('cchat_seat')) ||
-                            String(vehicle.type).includes('armor_stand')
-                        );
-                        if (!isCchatSeat) continue;
+                        if (observeSeat(mob) !== 'seated') continue;
 
                         let mountTime = 0;
                         try {
@@ -1058,7 +1222,7 @@
 
                 if (targetSeat) {
                     console.info('[CreatureChat-Seat] 现场扫描成功命中目标椅子: ' + targetSeat.summary + '，发起寻路入座状态机！');
-                    dispatchWalkAndSit(entityId, entity, targetSeat);
+                    if (!dispatchWalkAndSit(entityId, entity, targetSeat)) return result(false, 'seat request rejected');
                     return result(true, 'moving to seat', '走向并坐到 ' + targetSeat.summary);
                 } else {
                     console.info('[CreatureChat-Seat] 周围未扫描到可用椅子方块，就地坐下休息');
@@ -1083,7 +1247,7 @@
             let entity = getEntityByUuid(entityId);
             if (entity) {
                 if (!isCreatureChatNpc(entity)) return result(false, 'CCHAT_IDENTITY_REQUIRED');
-                makeStandUp(entity);
+                if (!makeStandUp(entity, null, true)) return result(false, 'STAND_REJECTED');
                 return result(true, 'stood up', '站起身准备自由行动');
             }
             return result(false, 'entity not found');
@@ -1100,7 +1264,7 @@
             let entity = getEntityByUuid(entityId);
             if (entity) {
                 if (!isCreatureChatNpc(entity)) return result(false, 'CCHAT_IDENTITY_REQUIRED');
-                entity.tags.add('cchat_waiting');
+                setManualWait(entity);
                 if (entity.navigation) entity.navigation.stop();
                 return result(true, 'standing still', '在原地等待中');
             }

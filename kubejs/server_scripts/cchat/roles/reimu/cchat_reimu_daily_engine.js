@@ -155,69 +155,14 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
     }
 
     function sitDown(entity) {
-        if (!entity) return false;
-        try {
-            if (entity.isPassenger()) return true;
-        } catch (e) {}
-
+        if (!entity || entity.isPassenger()) return false;
         try {
             var seat = global.creatureChatSeat || global.cchatSeatBridge;
-            if (seat) {
-                // Navigation/recovery already selected the rest location.
-                // Seating must not search again and move to another piece of
-                // furniture (possibly on a different floor).
-                if (typeof seat.sitOnGround === 'function' && seat.sitOnGround(entity)) {
-                    return true;
-                }
-            }
-        } catch (e) {
-            log('sitDown via seat bridge failed: ' + e);
+            return !!(seat && typeof seat.sitOnGround === 'function' && seat.sitOnGround(entity));
+        } catch (error) {
+            log('sitDown via seat bridge failed: ' + error);
+            return false;
         }
-
-        // 实体就地就座兜底（创建隐形坐垫 ArmorStand）
-        try {
-            if (entity.block) {
-                var stand = entity.block.createEntity('minecraft:armor_stand');
-                if (stand) {
-                    // 原版 Entity.positionRider(): 乘客脚底 Y = 座鞍 Y + 盔甲架骑乘偏移(bbHeight 1.975 * 0.75 = 1.48125)
-                    // （灵梦为 PathfinderMob，getMyRidingOffset() 取默认 0）。
-                    // 座鞍下沉一个骑乘偏移，骑乘后脚底正好回到 entity.y 的地面高度，不再埋进地板方块。
-                    stand.setPos(entity.x, entity.y - 1.6, entity.z);
-                    stand.setInvisible(true);
-                    stand.setNoGravity(true);
-                    stand.setInvulnerable(true);
-                    // 不使用 Small: true（Small 偏移仅 0.740625，会把乘客抬得过高/座鞍过浅导致碰撞推挤脱离）
-                    // 使用标准尺寸（Small: false），骑乘偏移 1.48125 与 -1.48125 挪移刚好抵消，脚底与地面齐平
-                    try {
-                        if (typeof stand.setSmall === 'function') stand.setSmall(false);
-                        else if (typeof stand.m_7169_ === 'function') stand.m_7169_(false);
-                    } catch (e2) {}
-                    try {
-                        if (stand.nbt) {
-                            stand.nbt.putBoolean('Small', false);
-                            stand.nbt.putBoolean('Invisible', true);
-                            stand.nbt.putBoolean('NoGravity', true);
-                            stand.nbt.putBoolean('Invulnerable', true);
-                        } else if (stand.mergeNbt) {
-                            stand.mergeNbt('{Small:0b,Invisible:1b,NoGravity:1b,Invulnerable:1b}');
-                        }
-                    } catch (eNbt) {}
-                    stand.tags.add('cchat_seat');
-                    stand.tags.add('cchat_routine_seat');
-                    stand.spawn();
-                    entity.startRiding(stand, true);
-                    try {
-                        var w = entity.level || entity.world;
-                        var t = w ? (typeof w.getGameTime === 'function' ? w.getGameTime() : (typeof w.getTime === 'function' ? w.getTime() : 0)) : 0;
-                        entity.persistentData.putLong('cchat_seat_mount_time', t);
-                    } catch (pe) {}
-                    return true;
-                }
-            }
-        } catch (e2) {
-            log('sitDown fallback failed: ' + e2);
-        }
-        return false;
     }
 
     function ensureState(id, dayKey) {
@@ -237,29 +182,14 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
 
     function standUp(entity) {
         if (!entity) return false;
-        var bridgeResult = null;
         try {
             var seat = global.creatureChatSeat || global.cchatSeatBridge;
-            if (seat && typeof seat.standUp === 'function') {
-                bridgeResult = seat.standUp(entity);
-                // The bridge result is advisory; the passenger relation is the
-                // authoritative postcondition used by the routine cleanup.
-                if (!entity.isPassenger()) return bridgeResult !== false;
-            }
-        } catch (e) {
-            log('standUp via seat bridge failed: ' + e);
+            if (!seat || typeof seat.standUp !== 'function') return !entity.isPassenger();
+            return seat.standUp(entity) === true && !entity.isPassenger();
+        } catch (error) {
+            log('standUp via seat bridge failed: ' + error);
+            return false;
         }
-        try {
-            if (entity.isPassenger()) {
-                var vehicle = entity.getVehicle ? entity.getVehicle() : entity.vehicle;
-                entity.stopRiding();
-                if (vehicle && vehicle.tags && vehicle.tags.contains('cchat_seat')) {
-                    vehicle.discard();
-                }
-                return true;
-            }
-        } catch (e2) {}
-        try { return !entity.isPassenger(); } catch (ignored) { return bridgeResult === true; }
     }
 
     function getStoredLocation(id, name) {
@@ -631,27 +561,29 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
         sound: function (entity, id, pitch) { if (!playSound(entity, id, pitch)) throw new Error('SOUND_REJECTED'); },
         activity: function (entity, summary, key) { notifyActivity(entity, summary, key); },
         presentation: function (entity, a) {
-            var receipt = { routineMovementLocked: false, seated: false };
+            var receipt = { routineMovementLocked: false };
             try {
-                if (a.lock_movement) { setRoutineMovementLock(entity, receipt, true); if (!receipt.routineMovementLocked) throw new Error('MOVE_LOCK_REJECTED'); }
-                if (a.posture === 'sit' && !entity.isPassenger()) { sitDown(entity); receipt.seated = entity.isPassenger(); }
-                if (a.posture === 'stand' && entity.isPassenger() && (!standUp(entity) || entity.isPassenger())) throw new Error('STAND_REJECTED');
+                if (a.lock_movement) {
+                    setRoutineMovementLock(entity, receipt, true);
+                    if (!receipt.routineMovementLocked) throw new Error('MOVE_LOCK_REJECTED');
+                }
                 return receipt;
-            } catch (error) { adapter.releasePresentation(entity, receipt); throw error; }
+            } catch (error) {
+                adapter.releasePresentation(entity, receipt);
+                throw error;
+            }
         },
         maintainPresentation: function (entity, a, receipt, tick) {
-            if (a.retry_sit_ticks && !entity.isPassenger() && !isExternallyOccupied(entity, { phase: 'resting' }) && (receipt.lastSitTick == null || tick - receipt.lastSitTick >= a.retry_sit_ticks)) {
-                receipt.lastSitTick = tick; sitDown(entity); receipt.seated = entity.isPassenger();
-            }
             if (a.yaw_interval_ticks && tick % a.yaw_interval_ticks === 0 && receipt.lastYawTick !== tick) {
-                receipt.lastYawTick = tick; setEntityYaw(entity, (getEntityYaw(entity) + a.yaw_step) % 360);
+                receipt.lastYawTick = tick;
+                setEntityYaw(entity, (getEntityYaw(entity) + a.yaw_step) % 360);
             }
         },
         releasePresentation: function (entity, receipt) {
-            var errors = [];
-            if (receipt.seated && entity.isPassenger() && (!standUp(entity) || entity.isPassenger())) errors.push('STAND_REJECTED');
-            if (receipt.routineMovementLocked) { setRoutineMovementLock(entity, receipt, false); if (receipt.routineMovementLocked) errors.push('MOVE_RELEASE_REJECTED'); }
-            if (errors.length) throw new Error(errors.join(';'));
+            if (receipt.routineMovementLocked) {
+                setRoutineMovementLock(entity, receipt, false);
+                if (receipt.routineMovementLocked) throw new Error('MOVE_RELEASE_REJECTED');
+            }
         },
         start: function (entity, a, context) {
             if (!isReimu(entity) && a.operation !== 'release_native') throw new Error('CCHAT_IDENTITY_REQUIRED');
@@ -688,7 +620,7 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
                 if (entity.isPassenger()) throw new Error('STAND_REJECTED');
                 stopYsmPreset(entity); restoreRoutineMovementControl(entity);
                 if (entity.navigation) entity.navigation.stop();
-                if (entity.tags) { entity.tags.remove('cchat_waiting'); entity.tags.remove('cchat_reimu_resting'); }
+                if (entity.tags) entity.tags.remove('cchat_reimu_resting');
             } else if (a.operation === 'idle_look') {
                 state.duration = a.duration_ticks + (a.random_ticks ? Math.floor(Math.random() * a.random_ticks) : 0);
             } else throw new Error('UNKNOWN_DAILY_OPERATION:' + a.operation);
@@ -751,9 +683,9 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
         var controller = global.cchatReimuEngine;
         if (!controller || typeof controller.start !== 'function') return { success: false, message: '日常动作图尚未加载。' };
         cancelDaily(entity, 'MANUAL_RESTART');
-        standUp(entity); stopYsmPreset(entity);
+        if (!standUp(entity)) return { success: false, message: 'Seat release not confirmed.' };
+        stopYsmPreset(entity);
         if (global.reimuFeed && typeof global.reimuFeed.stop === 'function') global.reimuFeed.stop(entity);
-        if (entity.tags) entity.tags.remove('cchat_waiting');
         try {
             var result = controller.start(sourceId, entity, { manual: true, server: server, entry: rest ? 'LOCATION' : 'MANUAL_LOCATION' });
             if (!result || result.success === false) return result || { success: false, message: '日常动作图未受理。' };

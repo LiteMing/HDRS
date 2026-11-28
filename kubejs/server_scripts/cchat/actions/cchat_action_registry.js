@@ -614,6 +614,16 @@
         if (d.id.indexOf('cmdcam_') === 0) return { contexts:d.id === 'cmdcam_start_bound' ? ['fsm','scene','story'] : ['fsm'], actor:'none', resources:['camera'] };
         return { contexts:['fsm','scene','story'], actor:'required', resources:['speak','play_sound','record_activity'].indexOf(d.id) >= 0 ? ['display'] : ['body'] };
     }
-    root.CchatCapabilityContract = { createRegistry: createRegistry, checkDescriptor: checkDescriptor, normalize: normalize, acceptsVersion: acceptsVersion, defaults: defaults, parameterIntegration: parameterIntegration, cameraOptions: cameraOptions, talkOptions: talkOptions, executionProfile:executionProfile, checkValue:checkValue, parseWaypoints:parseWaypoints };
+    function preconditions(action) {
+        var id = typeof action === 'string' ? action.toLowerCase() : String(action && (action.type || action.action_id || action.id) || '').toLowerCase();
+        var movement = ['approach_target','approach_location','talk_to_npc','cchat_goto_saved_position','cchat_lead_to_saved_position','yh_flight_companion','cchat_follow_player','cchat_protect_entity','cchat_spar','cchat_flee_player','follow','protect','spar','flee','tea_walk_and_sit'].indexOf(id) >= 0;
+        var empty = ['yh_flight_companion','cchat_flight_companion'].indexOf(id) >= 0 || !!(action && action.requires_empty_hand === true);
+        var presentation = id === 'hold_presentation' || id === 'play_animation';
+        var stand = id === 'stand_up' || presentation && action && action.posture === 'stand';
+        var sit = id === 'sit_down' || presentation && action && action.posture === 'sit';
+        return { action_id:id, movement:movement, standing:movement || stand || !!(action && action.required_posture === 'standing'),
+            waiting_free:movement || stand || !!(action && action.waiting_policy === 'release'), empty_hand:empty, seat_compatible:sit };
+    }
+    root.CchatCapabilityContract = { createRegistry: createRegistry, checkDescriptor: checkDescriptor, normalize: normalize, acceptsVersion: acceptsVersion, defaults: defaults, parameterIntegration: parameterIntegration, cameraOptions: cameraOptions, talkOptions: talkOptions, executionProfile:executionProfile, preconditions:preconditions, checkValue:checkValue, parseWaypoints:parseWaypoints };
     root.cchatCapabilities = createRegistry();
 })(typeof global !== 'undefined' ? global : globalThis);

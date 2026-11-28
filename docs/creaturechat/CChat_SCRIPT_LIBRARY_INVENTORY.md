@@ -709,6 +709,7 @@ KubeJS 同目录按 `priority` 升序、同名按文件名字典序加载。**�
 ### 2.7 `creaturechat_backpack_action.js` — 手持物管理
 - **面板按钮**：`cchat:stow_hand_btn`「收起手持物」。
 - **导出**：`global.cchatBackpack`。是 JEV `STOW_ITEM` / `HOLD_ITEM` 的物理落地处。
+- 可见序号按物品 ID 与附魔列表去重，和 JEV 菜单一致。整合包默认关闭通用对话的 `hold_item`、`stow_item`、`drop_item` 注册。
 
 ### 2.8 `creaturechat_tea_action.js` — 就座 / 饮茶 / 驻留 / 紧急保护（**物理就座唯一实现方**）
 - **扩展动作（B）**：`cchat:sit_down`（参数 `A`~`F` 座位选项或 `NONE` 就地坐）、`cchat:stand_up`、`cchat:stand_still`。
@@ -724,7 +725,7 @@ KubeJS 同目录按 `priority` 升序、同名按文件名字典序加载。**�
 - **扩展动作（B）**：`ysm:apply_presentation`（参数 = OYSM 完整预设 ID）。
 - OYSM HCD 0.4.0 的 `ExternalPresetAPI.catalogJson(model)` 是服务端目录真源，返回数组形式的完整 ID/clip/ticks/parameters；实体应用走 YH 0.34.0 的 `YHModel.applyPreset`，**不读 `.ysm` 客户端资产**。
 - `cchat_ysm_adapter.js` 同样读取 OYSM registry，World Director 的应用/查询/释放继续走 OYSM EntityPresentationAPI owner 契约；`creaturechat_fsm_diag_server.js` 读取同一原生目录。旧 profileJson 调用已经移除，CChat 模组代码未改。
-- YH 来源 ID 为 `youkaishomecoming:<key>`，editor 新建为 `editor:<key>`；sit/sleep 等状态机独占项按完整 ID 门控。原有 persona 注入开关和隐藏诊断目录行为保持当前脚本配置。
+- YH 来源 ID 为 `youkaishomecoming:<key>`，editor 新建为 `editor:<key>`。普通对白的 persona 片段、动作候选和执行均按 `kubejs/config/cchat_ysm_dialogue.json` 的模型白名单筛选，仅开放有限时长的纯参数表情。
 - `EntityEvents.spawned` 新 NPC 挂载；`global.cchatYsm`。
 
 ### 2.10 `creaturechat_reimu_promise_task.js` — 承诺任务控制器
@@ -1362,3 +1363,69 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - 原生角色资源使用独立装备骨骼和并行 pose/visibility controllers。v02 两人装甲改为侧置、外饰面朝外，并以 4 秒原生轨道错相浮动；v03 移除灵梦盾与角色之间 8 个内侧扶手方块。魔理沙扫帚继承原 `Broom`，浮游装甲独立继承 `DownBody`，保留骑坐飞行/滑翔动作。旧几何 gate 仅包住 `AllBroom`；地面扫帚 scale 增加装备显隐分支，未穿戴时保留原选项语义。无新鞋、无 JAR 修改。
 - `config/valkyrie_trails.json` 重新从两套 v02 原生导出 locator 生成：魔理沙的扫帚喷口与浮游装甲使用各自运动链；JS 渲染和光影材质路径沿用已有实现。
 - 已写入两个实际角色包；物品首次注册需完整重启。原生模型二进制往返、Rhino22项、Photon59项、SRG坐标和两物品玩法集成通过；游戏/GL 未实测。详见 [装备说明](../valkyrie-flight-gear.md)。
+## 2026-11-28 阶段一座位租约与 Run 内坐姿连续性
+
+- 窄同步六份脚本到整合包 `kubejs/server_scripts/cchat/`。Tea 现在记录 actor UUID、座位 UUID、seat token 和 run owner，只有精确租约且载具带匹配 `cchat_seat` / `cchat_seat_owner` 才允许销毁。未知外部载具只返回 `external_vehicle`，不执行 `discard()`。
+- Action Runtime 在同一 Run 的相邻姿态、`speak`、`wait` 和 `wait_condition` 阶段移交座位租约。标签和 YSM preset request 仍按 Stage 边界释放。移动、导航、显式站立、Run 结束、取消、抢占和脚本重载继续走严格的座位释放确认，失败保留旧 owner 并报告 `CLEANUP_FAILED` / `PREEMPT_CLEANUP_UNCONFIRMED`。
+- Tea 入座导航现在保存并按 navigation ID 处理到达、失败和取消，避免只按 NPC UUID 清理迟到回调。Daily / Feed / YSM 的旧直接拆乘与按类型销毁回退已收口到座位桥，并保留各自等待标签的来源归属。
+- 自动化验证：阶段一新增 `tests/seat_presentation_handoff.test.cjs`，共 8 项阶段一断言。定向 Node/Rhino 与既有运行时集合通过。整合包安装版 Feed Rhino 互操作检查通过，Daily Stroll Rhino 检查通过。测试使用 host doubles，尚无游戏内 `/reload` 与真实世界座位回执。
+
+| 整合包文件 | SHA256 |
+| --- | --- |
+| `kubejs/server_scripts/cchat/actions/cchat_action_host.js` | `4c07fe0c332797e8be7b4033de549f59278ac861f75f9ec4abba074525e91c86` |
+| `kubejs/server_scripts/cchat/actions/cchat_action_runtime.js` | `f3ef2d94e7460d139bb02fae55f3dbaea208f75aeb9eb757965268e4ee5317e6` |
+| `kubejs/server_scripts/cchat/actions/creaturechat_tea_action.js` | `c7cfc9ba7cfd9bc36065a8cd26c4f94fb5ab45f1df48626d7472ea8a9db78e02` |
+| `kubejs/server_scripts/cchat/roles/reimu/cchat_reimu_daily_engine.js` | `058dfb0cf0f97deb7bd91d9eeb209f42c4bb3ba98e2b976ec405e50353d53955` |
+| `kubejs/server_scripts/cchat/roles/reimu/cchat_reimu_feed_engine.js` | `5136394ed91ec52af73f94c2d5751c15775f51ca259257107ebad5725cbd9ac7` |
+| `kubejs/server_scripts/cchat/integrations/creaturechat_ysm_presentation.js` | `eacc26021a19e91bb087e005a24f6dbe55e6b2262f639a29f9e49dfeef4f9d77` |
+
+## 2026-11-28 阶段二主手物品租约与事务化
+
+- `creaturechat_backpack_action.js` 现在统一提供 `global.cchatBackpack.beginHandTransaction`、`commitHandTransaction`、`rollbackHandTransaction` 和 `getHandTransaction`。事务记录包含 `tx_id`、owner、actor UUID、精确主手指纹、借出记录、原主手暂存记录与一次性归池标记，并持久化到实体 `persistentData.cchat_hand_transaction`。主手指纹包含物品 ID、数量和 SNBT 摘要。
+- JEV `HOLD_ITEM` / `STOW_ITEM` 与面板收纳入口都先处理异主手事务。回滚只在当前主手仍匹配租约或主手为空时恢复旧主手；检测到后续外部物品时保留新物品并只归还旧租约账面，避免陈旧快照覆盖或重复入池。
+- `cchat_reimu_feed_engine.js` 移除 `originalHeldItem`、`restoreMealItem` 和直接礼物池扣减路径。取餐、等待、消费、受击中断、停止、Director 抢占和脚本重载统一通过主手事务 API，保留 200 tick 品尝等待、灵力/饱食度结算与离线投喂增量记录。
+- `tests/run_cchat_checks.ps1` 的 Singleton Transit 解析优先使用 `server_scripts/cchat/behavior/cchat_singleton_transit.js`，并回退旧扁平路径；`cchat_presence_cycles.js` 同样按实际分层路径解析。FSM 检查器保留源仓库扁平文件的回退兼容。
+- 自动化验证：`backpack_handheld_management.test.cjs` 12/12、`hand_item_transaction.test.cjs` 5/5、JEV/脚本控制/座位/Feed 相关 Node 回归通过；安装版 Feed Rhino 互操作通过；总 CChat 检查器 Rhino 编译 67 文件、失败组 0，Singleton Transit 检查通过。新增事务测试覆盖正常恢复、取消归池、外部替换、`/reload` 持久化恢复和主手被抽空后的 `HAND_ITEM_CHANGED`。
+- 已同步并回读源/整合包 SHA-256 一致：
+
+| 整合包文件 | SHA256 |
+| --- | --- |
+| `kubejs/server_scripts/cchat/actions/creaturechat_backpack_action.js` | `6971B6FC11A687E5655E7E4AB6063A6CAF9B806C622087986F26A9AA7FBA496F` |
+| `kubejs/server_scripts/cchat/roles/reimu/cchat_reimu_feed_engine.js` | `8E9BAD0CDD24FCFAEE94D87C5093C394765EB409240FF2F019F42458790F09FA` |
+| `kubejs/server_scripts/cchat/dialogue/creaturechat_jev_intent_engine.js` | `F0738EFD5BE653C0DD6BC47CA1D9DA6B5329E171C5D420E6EB24B0928452D446` |
+
+- 本阶段只做磁盘部署和离线验证，未代执行 `/reload`、未启动游戏世界，也未取得实时主手事务回执。未更换 JAR，未改动存档、Web 成品或用户物品数据。
+
+## 2026-11-28 阶段三只读状态观察器、前置条件协调与 Tea 寻路收口
+
+- 新增 `cchat_action_00_precondition_reconciler.js`，由 `CchatCapabilityContract.preconditions` 声明动作要求，并只在事实与目标动作冲突时执行最小过渡。座位、waiting 锁和主手事务均通过已有 owner/句柄 API 回执确认，外部载具返回 `EXTERNAL_VEHICLE_OCCUPIED`，失败保留错误状态并阻断后续动作。
+- `cchat_action_host.js` 扩展 `observeActorFacts(uuid)` 和 `reconcilePreconditions(...)`。快照汇总精确座位租约、外部载具、主手事务、导航句柄、ExternalGoals、waiting owner、Director owner、Feed 事务与 NativeCapability 事实，并通过 `runtime.actorState.actor_facts` 暴露只读结果。
+- `cchat_action_runtime.js` 在所有 Stage 动作共同启动点执行前置条件门禁，回执写入 Stage snapshot；`creaturechat_jev_intent_engine.js` 的全局动作转移复用同一协调器，SIT/Stand 走 `cchatSeatBridge`，不再依赖旧 `reimuTea` 或任意直接拆乘兜底。
+- `creaturechat_tea_action.js` 保留 navigation ID 精确匹配，持久化 `cchat_seating_navigation_id`，导出 `cancelNavigation`、`releaseWaiting`、`requestSit` 桥接 API，并为入座寻路记录 deadline。未知/外部载具不由协调器拆卸。
+- 自动化验证：阶段三定向协调器 4/4、阶段一座位/Tea/JEV 回归、主手事务与 Feed 回归通过；Node 定向集合 81/81；安装版总检查器 81 个脚本编译通过、failure groups 0；Feed Rhino 互操作通过；FSM 定向生命周期、导航、伴飞、Tea 检查通过。测试仍为 host doubles / installed Rhino，未执行实机 `/reload` 或真实世界动作回执。
+- 已同步并回读源/整合包 SHA-256 一致：
+
+| 整合包文件 | SHA256 |
+| --- | --- |
+| `kubejs/server_scripts/cchat/actions/cchat_action_00_precondition_reconciler.js` | `730589E4EA6FC7657CFF2F8BBDE7AA3AE8EC4679F9A0B874FF8F79E140AC4323` |
+| `kubejs/server_scripts/cchat/actions/cchat_action_host.js` | `97232FDA1D0A6475C73F6B3F18D550EA463EBE819249D99E400C2BE91E6AE889` |
+| `kubejs/server_scripts/cchat/actions/cchat_action_runtime.js` | `7CF2E34C9CC159B546C3C331E638085624342CD82A8F85DD715B0DDAE9C22407` |
+| `kubejs/server_scripts/cchat/actions/cchat_action_registry.js` | `D2F0E9C9EF2F67E73104E0813470031003671BA0091EBA2828B30AB52E78DA28` |
+| `kubejs/server_scripts/cchat/actions/creaturechat_tea_action.js` | `6DACAC3F5F371D68426AF45763487D1A2D0DBB3E69AD742A1F9DD1D4F1A1CAF3` |
+| `kubejs/server_scripts/cchat/dialogue/creaturechat_jev_intent_engine.js` | `6478408F857DE0D76C0130A1736712AB68F299F60E1C87646DD62531775F305F` |
+| `kubejs/server_scripts/cchat/roles/reimu/cchat_reimu_feed_engine.js` | `420F40DC407231B0310C4E0899F7A3F4F45388F5215C82B13ADDC7237D2ED57A` |
+
+## GOAP 审计修复
+
+- 协调器脚本优先级为 105。Host 在首次需要协调时绑定工厂，缺少工厂时返回明确失败，工厂就绪后可直接重试。
+- 背包恢复附魔区分。通用对话动作仅在独立配方显式设置 `global.cchatBackpackChatActionsEnabled = true` 时注册，JEV 与面板沿用背包事务接口。
+- YSM 恢复配置白名单、`dialogueAvailable` 与 2000 字符分片上限。JEV 有目标动作的转移只执行一次前置条件协调，通过后才退出旧状态并进入动作。
+- 定向 Node 66 项、Rhino 加载顺序与晚绑定、导航和 YSM 互操作均通过。安装版总检查器编译 81 份脚本，失败组为 0。以下五份脚本与源码 SHA-256 一致。实机加载和 `/reload` 待验证。
+
+| 整合包文件 | SHA-256 |
+| --- | --- |
+| `kubejs/server_scripts/cchat/actions/cchat_action_00_precondition_reconciler.js` | `89E087820A03AF92AD5E1933CFA3F5FD60AF80C97395C922F64D121BFF55E45E` |
+| `kubejs/server_scripts/cchat/actions/cchat_action_host.js` | `AE77B97AA4F002C73FB3EDFF5FF235A2F207504648106D29253300E0E82E0AD6` |
+| `kubejs/server_scripts/cchat/actions/creaturechat_backpack_action.js` | `94DAF4758C35BA40B76C28E89E6404D367756D27A2756DB860F98484D00359D2` |
+| `kubejs/server_scripts/cchat/dialogue/creaturechat_jev_intent_engine.js` | `3E8825D4485864FC40320E7CFD8E6206C0F9D0E244F500CE4F5F852B7812284C` |
+| `kubejs/server_scripts/cchat/integrations/creaturechat_ysm_presentation.js` | `B5D9DDC4E0D93C2A7254F45F36A305B29084993292F8DF5D90D9D2938E748E8B` |

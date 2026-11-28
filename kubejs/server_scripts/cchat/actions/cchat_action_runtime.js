@@ -191,6 +191,7 @@
                 focused_conversation: r.focusedConversation || null,
                 operation_result: r.operationContext.result ? JSON.parse(JSON.stringify(r.operationContext.result)) : null,
                 presentation: r.task && r.task.presentation && host.presentationStatus ? host.presentationStatus(r.bindings.actor_uuid, r.task.presentation) : null,
+                precondition: r.task ? r.task.precondition || null : null,
                 camera_execution_ids: (r.cameraExecutions || []).slice(),
                 scene_run_id: r.sceneRunId || null, scene_track_id: r.sceneTrackId || null, story_run_id: r.storyRunId || null,
                 children:(r.sceneChildren || []).map(function(id){return host.sceneInvocation.get(id);}),
@@ -202,33 +203,52 @@
                 last_failure: r.lastFailure || null, last_result: r.lastResult || null, conflict_details: r.conflictDetails || null, history: r.history.slice(), asset_id: r.asset.assetId,
                 companion: r.task && r.task.flight ? { player_uuid: r.task.flight.companion_uuid, leader_uuid: r.task.leader ? r.task.leader.uuid : null,
                     goal_running: r.task.flightRunning === true, locomotion: r.task.flight.locomotion || 'FLIGHT', active: true } : null,
-                generation: r.asset.generation, source_migration: r.asset.source_migration || null, locations: JSON.parse(JSON.stringify(r.locations)), searches: JSON.parse(JSON.stringify(r.searches)) };
+                generation: r.asset.generation, source_migration: r.asset.source_migration || null,
+                seat_lease: r.seatLease ? { actor_uuid: r.seatLease.actor_uuid, seat_uuid: r.seatLease.seat_uuid,
+                    owner: r.seatLease.owner, created: r.seatLease.created } : null,
+                locations: JSON.parse(JSON.stringify(r.locations)), searches: JSON.parse(JSON.stringify(r.searches)) };
         }
         function controlRequest(r) { return {run_id:r.id,asset:r.asset,entry:r.stageKey,bindings:r.bindings}; }
-        function cleanTask(r) {
+        function retainsSeat(action) {
+            if (!action || action.posture === 'stand') return false;
+            if (['hold_presentation', 'play_animation'].indexOf(action.type) >= 0)
+                return !action.posture || action.posture === 'sit' || action.posture === 'keep';
+            return ['speak', 'wait', 'wait_condition'].indexOf(action.type) >= 0;
+        }
+        function cleanTask(r, nextAction) {
             var t = r.task;
-            if (!t) return r.taskCleanupError || '';
+            var keepSeat = !!r.seatLease && retainsSeat(nextAction);
+            if (!t && !r.seatLease) return r.taskCleanupError || '';
             r.task = null;
             // Keep failed operations with their original handles. A terminal
             // retry only repeats unfinished cleanup, never the action itself.
             var pending = r.pendingTaskCleanup || [];
             function attempt(fn) { pending.push(fn); }
-            if (t.sceneChild) attempt(function () { host.sceneInvocation.cancel(t.sceneChild, r.id); });
-            // Java supervisor, not this task, retains the original handles and polls cleanup.
-            if (t.cameraId) attempt(function () { host.cameraDetach(t.cameraId, r.reason || (r.lastResult && r.lastResult.reason) || 'action_exit'); });
-            if (t.custom) attempt(function () {
-                r.cleaningTask = t;
-                try { t.custom.executor.cleanup(t.context, t.params, t.state, r.cleanupReason || r.reason || (r.lastResult && r.lastResult.reason) || 'action_exit'); }
-                finally { r.cleaningTask = null; }
+            if (t) {
+                if (t.sceneChild) attempt(function () { host.sceneInvocation.cancel(t.sceneChild, r.id); });
+                // Java supervisor, not this task, retains the original handles and polls cleanup.
+                if (t.cameraId) attempt(function () { host.cameraDetach(t.cameraId, r.reason || (r.lastResult && r.lastResult.reason) || 'action_exit'); });
+                if (t.custom) attempt(function () {
+                    r.cleaningTask = t;
+                    try { t.custom.executor.cleanup(t.context, t.params, t.state, r.cleanupReason || r.reason || (r.lastResult && r.lastResult.reason) || 'action_exit'); }
+                    finally { r.cleaningTask = null; }
+                });
+                (t.customNavigation || []).forEach(function (id) { attempt(function () { host.cancelNavigation(r.bindings.actor_uuid, id); }); });
+                if (t.navigationId) attempt(function () { host.cancelNavigation(t.mover, t.navigationId); });
+                if (t.conversationId) attempt(function () { host.cancelConversation(t.conversationId, r.reason || 'action_exit'); });
+                if (t.focusedId) attempt(function () { r.focusedConversation = host.focusedTalk.cancel(t.focusedId); });
+                if (t.speechId) attempt(function () { host.cancelSpeech(r.id, t.speechId); });
+                if (t.presentation) attempt(function () {
+                    var retained = host.releasePresentation(r.bindings.actor_uuid, t.presentation, { retain_seat: keepSeat });
+                    r.seatLease = keepSeat ? retained : null;
+                });
+                if (host.externalGoals) attempt(function () { host.externalGoals.releaseExecution(t.executionId); });
+                else if (t.flight) attempt(function () { host.releaseYhFlightCompanion(r.bindings.actor_uuid, t.flight); });
+            }
+            if (r.seatLease && !keepSeat && !(t && t.presentation)) attempt(function () {
+                host.releasePresentation(r.bindings.actor_uuid, { seat_lease: r.seatLease });
+                r.seatLease = null;
             });
-            (t.customNavigation || []).forEach(function (id) { attempt(function () { host.cancelNavigation(r.bindings.actor_uuid, id); }); });
-            if (t.navigationId) attempt(function () { host.cancelNavigation(t.mover, t.navigationId); });
-            if (t.conversationId) attempt(function () { host.cancelConversation(t.conversationId, r.reason || 'action_exit'); });
-            if (t.focusedId) attempt(function () { r.focusedConversation = host.focusedTalk.cancel(t.focusedId); });
-            if (t.speechId) attempt(function () { host.cancelSpeech(r.id, t.speechId); });
-            if (t.presentation) attempt(function () { host.releasePresentation(r.bindings.actor_uuid, t.presentation); });
-            if(host.externalGoals)attempt(function(){host.externalGoals.releaseExecution(t.executionId);});
-            else if (t.flight) attempt(function () { host.releaseYhFlightCompanion(r.bindings.actor_uuid, t.flight); });
             r.pendingTaskCleanup = pending;
             return retryTaskCleanup(r);
         }
@@ -325,7 +345,7 @@
                 next = edge && edge.to;
             }
             if (nextOverride !== undefined) next = nextOverride;
-            var cleanupError = cleanTask(r);
+            var cleanupError = cleanTask(r, next ? r.asset.stages[next].action : null);
             if (cleanupError) { end(r, 'failed', 'CLEANUP_FAILED: ' + cleanupError); return; }
             // A proposed fallback is not a traversed edge if cleanup failed.
             r.lastResult.port = eventPort || (outcome === 'event' ? null : success ? 'success' : 'fallback');
@@ -364,6 +384,19 @@
                 r.history.push({ stage: r.stageKey, outcome: 'effect_skipped', effect: 'speak', reason: 'SPEECH_NOT_SUBMITTED', tick: host.now() });
                 if (r.history.length > 24) { r.history.shift(); r.historyDropped=(r.historyDropped || 0)+1; }
             }
+        }
+        function beginPresentation(r, t, action) {
+            try {
+                t.presentation = host.presentation(r.bindings.actor_uuid, action,
+                    { owner: r.id, seat_lease: r.seatLease });
+            } catch (error) {
+                if (error.presentation_receipt) {
+                    t.presentation = error.presentation_receipt;
+                    if (t.presentation.seat_lease) r.seatLease = t.presentation.seat_lease;
+                }
+                throw error;
+            }
+            if (t.presentation.seat_lease) r.seatLease = t.presentation.seat_lease;
         }
         function tickHooks(r, stage, t) {
             if (!stage.hooks || !stage.hooks.length) { r.eventCursor = host.eventCursor ? host.eventCursor() : r.eventCursor; return false; }
@@ -424,7 +457,8 @@
             }
             if (a.type !== 'hold_presentation') { runEffect(r, p); transition(r, true, 'EFFECT_APPLIED'); return; }
             if (t.phase === 'init') {
-                t.presentation = host.presentation(r.bindings.actor_uuid, p); t.phase = 'executing';
+                beginPresentation(r, t, p);
+                t.phase = 'executing';
                 (r.asset.stages[r.stageKey].on_enter || []).forEach(function (effect) { runEffect(r, effect, true); });
             }
             host.maintainPresentation(r.bindings.actor_uuid, p, t.presentation, host.now());
@@ -633,6 +667,7 @@
         function enterStageResources(r) {
             var oldEntities = r.entities, oldResources = r.resources;
             var resources = stageResources(r.asset, r.stageKey);
+            if (r.seatLease) resources.body = true;
             if (r.refreshDimension && (resources.actor_required || resources.body) && host.available(r.bindings.actor_uuid)) r.bindings.dimension = host.position(r.bindings.actor_uuid).dimension;
             r.entities = stageEntities(r.asset, r.stageKey, resources, r.bindings); r.resources = resources;
             try { checkClaim(r); }
@@ -714,6 +749,15 @@
                     r.observedStageKey = r.stageKey; r.observedStageTick = host.now();
                     r.task = { started: r.resumedStarted == null ? host.now() : r.resumedStarted, phase: 'init', executionId: r.id + ':' + (++serial), eventCursor: r.eventCursor };
                     r.resumedStarted = null;
+                    if (a && host.reconcilePreconditions && global.CchatCapabilityContract && typeof global.CchatCapabilityContract.preconditions === 'function') {
+                        var required = global.CchatCapabilityContract.preconditions(a);
+                        if (required && (required.standing || required.waiting_free || required.empty_hand || required.seat_compatible)) {
+                            var mover = a.type === 'talk_to_npc' && a.locomotion_mode === 'RECALL_TARGET' ? r.bindings.target_uuid : r.bindings.actor_uuid;
+                            var gate = host.reconcilePreconditions(mover, a, { owner: r.id, run_id: r.id, handoff: 'runtime', allow_preempt: true, reason: 'runtime_action_start' });
+                            r.task.precondition = { success: !!(gate && gate.success === true), reason: gate && gate.reason || 'PRECONDITION_REJECTED', transitions: gate && gate.transitions || [], detail: gate && gate.detail || '' };
+                            if (!r.task.precondition.success) { transition(r, false, r.task.precondition.reason); return; }
+                        }
+                    }
                     // Presentation entry effects describe an established pose;
                     // only emit them once its adapter has accepted the pose.
                     if (!r.resumeTask && (!a || a.type !== 'hold_presentation')) (stage.on_enter || []).forEach(function (effect) { runEffect(r, effect, true); });
@@ -950,7 +994,9 @@
                 if (a.guard && !condition(r, a.guard)) { transition(r, false, 'CONDITION_LOST'); return; }
                 if (['wait', 'meal_action', 'play_animation'].indexOf(a.type) >= 0) {
                     if (t.phase === 'init') {
-                        if (a.type === 'play_animation') t.presentation = host.presentation(r.bindings.actor_uuid, a);
+                        if (a.type === 'play_animation') {
+                            beginPresentation(r, t, a);
+                        }
                         t.phase = 'executing';
                     }
                     if (host.now() - t.started >= a.duration_ticks) transition(r, true, 'DURATION_ELAPSED');
@@ -1107,7 +1153,7 @@
                 started: host.now(), entered: null, lifecycle: lifecycle, nextTick: host.now(), history: [], task: null,
                 locations: {}, searches: {}, remembered: [], hookTicks: {}, immediate: options.immediate === true,
                 numeric: usesNumeric || options.numeric_inputs ? global.CchatFsmNumeric.create(options.numeric_inputs) : null, finalVariables: {},
-                runCleanup: typeof options.cleanup === 'function' ? options.cleanup : null,
+                runCleanup: typeof options.cleanup === 'function' ? options.cleanup : null, seatLease: null,
                 refreshDimension: options.refresh_dimension === true, operationContext: options.context || {}, eventCursor: host.eventCursor ? host.eventCursor() : 0 };
             // Old assets retain synchronous admission and ownership. Lifecycle
             // assets are accepted without touching native AI until entry succeeds.

@@ -452,40 +452,43 @@
         },
 
         // 原子操作 2：进入指定的全新动作
-        enterAction: function (entity, player, actionId) {
+        enterAction: function (entity, player, actionId, exitCurrent) {
             if (!entity || !actionId) return { success: false, reason: 'invalid_action_target' };
             if (!hasCchatIdentity(entity.uuid)) return { success: false, reason: 'CCHAT_IDENTITY_REQUIRED' };
             if (bodyBusy(entity)) return { success: false, reason: 'body_owned' };
-            log('Executing enterAction [' + actionId + '] on entity: ' + entity.uuid);
-
             var actionDef = globalActionRegistry[actionId];
-            if (actionDef && typeof actionDef.onEnter === 'function') {
-                try {
-                    var result = actionDef.onEnter(entity, player);
-                    return result === undefined ? { success: false, reason: 'missing_execution_receipt' } : result;
-                } catch (e) {
-                    console.warn('[cchatFSM] enterAction error for ' + actionId + ': ' + e);
-                    return { success: false, reason: 'handler_exception', detail: String(e) };
-                }
+            if (!actionDef || typeof actionDef.onEnter !== 'function') return { success: false, reason: 'handler_missing' };
+            if (global.cchatPreconditionReconciler && typeof global.cchatPreconditionReconciler.reconcile === 'function') {
+                var precondition = global.cchatPreconditionReconciler.reconcile(String(entity.uuid), String(actionId).toLowerCase(), {
+                    owner: 'jev:' + String(entity.uuid), run_id: 'jev:' + String(entity.uuid),
+                    handoff: 'jev',
+                    allow_preempt: ['FOLLOW', 'PROTECT', 'SPAR', 'FLEE'].indexOf(String(actionId).toUpperCase()) >= 0,
+                    reason: 'jev_enter_action'
+                });
+                if (!precondition || precondition.success !== true) return precondition || { success: false, reason: 'PRECONDITION_REJECTED' };
             }
-
-            log('No handler found for action: ' + actionId);
-            return { success: false, reason: 'handler_missing' };
+            if (exitCurrent) {
+                if (!this.exitCurrentState(entity) || bodyBusy(entity)) return { success: false, reason: 'body_owned' };
+                if (!hasCchatIdentity(entity.uuid)) return { success: false, reason: 'CCHAT_IDENTITY_REQUIRED' };
+            }
+            log('Executing enterAction [' + actionId + '] on entity: ' + entity.uuid);
+            try {
+                var result = actionDef.onEnter(entity, player);
+                return result === undefined ? { success: false, reason: 'missing_execution_receipt' } : result;
+            } catch (e) {
+                console.warn('[cchatFSM] enterAction error for ' + actionId + ': ' + e);
+                return { success: false, reason: 'handler_exception', detail: String(e) };
+            }
         },
 
         // 正交状态转移执行器
         applyTransition: function (entity, player, plan) {
             if (!plan || !plan.need_transition) return { success: true, reason: 'no_transition' };
-            if (plan.enter_action && (!entity || !hasCchatIdentity(entity.uuid)))
-                return { success: false, reason: 'CCHAT_IDENTITY_REQUIRED' };
             log('Applying Transition: exit_current=' + plan.exit_current + ', enter_action=' + plan.enter_action);
-
-            if (plan.exit_current) {
-                if (!this.exitCurrentState(entity)) return { success: false, reason: 'body_owned' };
-            }
             if (plan.enter_action) {
-                return this.enterAction(entity, player, plan.enter_action);
+                return this.enterAction(entity, player, plan.enter_action, plan.exit_current);
             }
+            if (plan.exit_current && !this.exitCurrentState(entity)) return { success: false, reason: 'body_owned' };
             return { success: true };
         }
     };
@@ -552,18 +555,18 @@
     });
 
     cchatFSM.registerGlobalAction("SIT_DOWN", "在附近寻找椅子就座休息喝茶，或就地坐下", function (entity, player) {
-        if (global.reimuTea && typeof global.reimuTea.sitDown === 'function') return global.reimuTea.sitDown(entity, player);
-        return { success: false, reason: 'sit_api_unavailable' };
+        var seat = global.creatureChatSeat || global.cchatSeatBridge;
+        if (!seat || typeof seat.requestSit !== 'function') return { success: false, reason: 'sit_api_unavailable' };
+        return seat.requestSit(entity, player);
     });
     cchatFSM.registerGlobalAction("STAND_UP", "站起身恢复自由行动", function (entity) {
         var released = releaseOwnedWaiting(entity);
         if (!released.success) return released;
         if (released.released_wait && !(typeof entity.isPassenger === 'function' && entity.isPassenger())) return released;
-        if (global.reimuTea && typeof global.reimuTea.standUp === 'function') return global.reimuTea.standUp(entity);
-        if (typeof entity.isPassenger === 'function' && entity.isPassenger()) {
-            entity.stopRiding(); return { success: !entity.isPassenger() };
-        }
-        return { success: false, reason: 'not_sitting_or_api_unavailable' };
+        var seat = global.creatureChatSeat || global.cchatSeatBridge;
+        if (!seat || typeof seat.standUp !== 'function') return { success: false, reason: 'not_sitting_or_api_unavailable' };
+        var stood = seat.standUp(entity);
+        return stood === true && !entity.isPassenger() ? { success: true, reason: 'stood_up' } : { success: false, reason: 'STAND_UP_UNCONFIRMED' };
     });
     cchatFSM.registerGlobalAction("STAND_STILL", "原地停留驻留等待，停止四处走动", function (entity) {
         // Never adopt an old/shared waiting tag whose producer is unknown.

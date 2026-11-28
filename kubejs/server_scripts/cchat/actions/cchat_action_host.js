@@ -188,6 +188,153 @@
         if (typeof CChat.getBehaviorStateJson !== 'function') throw new Error('MOD_UPDATE_REQUIRED');
         return JSON.parse(String(CChat.getBehaviorStateJson(String(actorUuid))));
     }
+
+    function persistentString(entity, key) {
+        try { return entity && entity.persistentData ? String(entity.persistentData.getString(key) || '') : ''; }
+        catch (ignored) { return ''; }
+    }
+
+    function handItemId(stack) {
+        if (!stack) return '';
+        try { if (typeof stack.isEmpty === 'function' && stack.isEmpty()) return ''; } catch (ignoredEmpty) {}
+        try { if (stack.id !== undefined) return String(stack.id); } catch (ignoredId) {}
+        try {
+            if (typeof stack.getItem === 'function') {
+                var item = stack.getItem();
+                if (item && typeof item.getId === 'function') return String(item.getId());
+                if (item) return String(item);
+            }
+        } catch (ignoredItem) {}
+        return '';
+    }
+
+    function getMainHandFacts(entity) {
+        var stack = null;
+        try {
+            if (global.cchatBackpack && typeof global.cchatBackpack.getMainHandItem === 'function') stack = global.cchatBackpack.getMainHandItem(entity);
+            else if (typeof entity.getMainHandItem === 'function') stack = entity.getMainHandItem();
+        } catch (ignoredHand) {}
+        var itemId = handItemId(stack), tx = null;
+        try { if (global.cchatBackpack && typeof global.cchatBackpack.getHandTransaction === 'function') tx = global.cchatBackpack.getHandTransaction(entity); }
+        catch (ignoredTx) {}
+        if (tx && tx.tx_id) return { kind: 'transaction_leased', item_id: itemId, transaction: tx };
+        return { kind: itemId ? 'occupied_unmanaged' : 'empty', item_id: itemId, transaction: null };
+    }
+
+    function waitingFacts(entity) {
+        var tags = [], owners = [];
+        ['cchat_waiting', 'cchat_seating_nav', 'cchat_reimu_cooking', 'cchat_reimu_resting', 'cchat_promise_task'].forEach(function (tag) { if (has(entity, tag)) tags.push(tag); });
+        ['cchat_waiting_owner', 'cchat_jev_wait_owner', 'cchat_feed_wait_owner', 'cchat_daily_wait_owner'].forEach(function (key) {
+            var value = persistentString(entity, key);
+            if (value) owners.push({ key: key, owner: value });
+        });
+        return { locked: has(entity, 'cchat_waiting'), tags: tags, owners: owners };
+    }
+
+    function observeActorFacts(uuid) {
+        var entity = find(uuid);
+        if (!entity) return { unavailable: true, entity_uuid: String(uuid), error: 'ENTITY_UNAVAILABLE' };
+        var actorUuid = id(entity), vehicle = null, riding = false;
+        try { riding = typeof entity.isPassenger === 'function' ? !!entity.isPassenger() : !!entity.vehicle; } catch (ignoredRide) {}
+        try { vehicle = typeof entity.getVehicle === 'function' ? entity.getVehicle() : entity.vehicle; } catch (ignoredVehicle) {}
+        var lease = null;
+        try { var leaseText = persistentString(entity, 'cchat_seat_lease'); lease = leaseText ? JSON.parse(leaseText) : null; } catch (ignoredLease) {}
+        var seatApi = global.creatureChatSeat || global.cchatSeatBridge;
+        var seatState = 'unseated';
+        try { if (seatApi && typeof seatApi.observe === 'function') seatState = String(seatApi.observe(entity)); }
+        catch (ignoredObserve) {}
+        var posture = !riding ? 'standing' : (seatState === 'seated' && lease && vehicle && String(vehicle.uuid) === String(lease.seat_uuid) ? 'sitting_owned' : 'mounted_external');
+        var seat = lease ? { owner: lease.owner || '', token: lease.token || '', seat_uuid: lease.seat_uuid || '', lease: lease,
+            vehicle_uuid: vehicle && vehicle.uuid ? String(vehicle.uuid) : '', vehicle_type: vehicle && vehicle.type ? String(vehicle.type) : '' } : null;
+        var hand = getMainHandFacts(entity), waiting = waitingFacts(entity), navigationId = null;
+        try { if (typeof CChat.getActiveNavigationId === 'function') { var active = CChat.getActiveNavigationId(actorUuid); navigationId = active == null ? null : String(active); } } catch (ignoredNavigation) {}
+        var activeGoals = [];
+        try { activeGoals = (externalGoals.active ? externalGoals.active() : []).filter(function (row) { return String(row.actor_uuid) === actorUuid; }); } catch (ignoredGoals) {}
+        var behavior = null;
+        try { if (typeof CChat.getBehaviorStateJson === 'function') behavior = behaviorState(actorUuid); } catch (ignoredBehavior) {}
+        var locomotion = waiting.locked ? 'waiting_locked' : activeGoals.length ? 'external_goal' : navigationId ? 'navigating' : 'idle';
+        var nativeStatus = { available: !!NativeApi, capabilities: nativeCapabilities.slice(), behavior_state: behavior };
+        return {
+            entity_uuid: actorUuid,
+            posture: posture,
+            seat: seat,
+            main_hand: hand.kind,
+            main_hand_item_id: hand.item_id,
+            main_hand_transaction: hand.transaction,
+            locomotion: locomotion,
+            navigation_id: navigationId,
+            external_goals: activeGoals,
+            waiting_locked: waiting.locked,
+            waiting_tags: waiting.tags,
+            waiting_owners: waiting.owners,
+            native_control: nativeStatus,
+            director_owner: claims[actorUuid] || '',
+            director_body_owner: persistentString(entity, 'cchat_director_body_owner')
+        };
+    }
+
+    function releaseWaitingForReconcile(actorUuid, facts, options) {
+        var entity = find(actorUuid), opts = options || {};
+        if (!entity || !facts || !facts.waiting_locked) return { success: true, owner: '' };
+        // Seat leases own the waiting tag through the lease token. Leave it for
+        // the strict seat release path below, which can verify the exact token.
+        if (facts.posture === 'sitting_owned' && facts.seat && facts.seat.lease && facts.seat.lease.waiting_added)
+            return { success: true, owner: facts.seat.lease.token, deferred_to_seat: true };
+        var ownerEntry = facts.waiting_owners && facts.waiting_owners[0], owner = ownerEntry ? String(ownerEntry.owner) : '';
+        var preempt = opts.allow_preempt === true;
+        try {
+            if (preempt && (owner === 'reimu_feed' || owner === 'feed') && global.reimuFeed && typeof global.reimuFeed.stop === 'function') {
+                var stopped = global.reimuFeed.stop(entity);
+                if (!stopped || stopped.success !== true) return { success: false, reason: 'FEED_WAITING_CLEANUP_UNCONFIRMED' };
+            } else if (preempt && ownerEntry && ownerEntry.key === 'cchat_jev_wait_owner') {
+                entity.tags.remove('cchat_waiting'); entity.persistentData.remove(ownerEntry.key);
+            } else if (owner === 'stand_still' && String(opts.owner || '').indexOf('jev:') === 0) {
+                entity.tags.remove('cchat_waiting'); entity.persistentData.remove(ownerEntry.key);
+            } else if (owner && String(opts.owner || '') !== owner && String(opts.run_id || '') !== owner) {
+                return { success: false, reason: 'WAITING_LOCK_CONFLICT', owner: owner };
+            } else {
+                entity.tags.remove('cchat_waiting'); if (ownerEntry) entity.persistentData.remove(ownerEntry.key);
+            }
+        } catch (error) { return { success: false, reason: 'WAITING_CLEANUP_UNCONFIRMED', detail: String(error.message || error) }; }
+        return has(entity, 'cchat_waiting') ? { success: false, reason: 'WAITING_CLEANUP_UNCONFIRMED', owner: owner } : { success: true, owner: owner };
+    }
+
+    function rollbackHandForReconcile(actorUuid, transaction, options) {
+        var entity = find(actorUuid), api = global.cchatBackpack;
+        if (!entity || !api || typeof api.rollbackHandTransaction !== 'function' || !transaction || !transaction.tx_id)
+            return { success: false, reason: 'HAND_TRANSACTION_API_UNAVAILABLE' };
+        try { return api.rollbackHandTransaction(entity, transaction.tx_id, options && options.reason || 'precondition_reconcile'); }
+        catch (error) { return { success: false, reason: 'HAND_TRANSACTION_ROLLBACK_UNCONFIRMED', detail: String(error.message || error) }; }
+    }
+
+    function releaseSeatForReconcile(actorUuid, lease) {
+        var entity = find(actorUuid), seat = global.creatureChatSeat || global.cchatSeatBridge;
+        if (!entity || !seat || typeof seat.release !== 'function') return { success: false, reason: 'SEAT_RECONCILER_UNAVAILABLE' };
+        try {
+            var ok = seat.release(entity, lease);
+            return ok === true && !(typeof entity.isPassenger === 'function' && entity.isPassenger())
+                ? { success: true } : { success: false, reason: 'SEAT_CLEANUP_UNCONFIRMED' };
+        } catch (error) { return { success: false, reason: 'SEAT_CLEANUP_UNCONFIRMED', detail: String(error.message || error) }; }
+    }
+
+    var stateReconciler = null;
+    function reconcilePreconditions(actorUuid, action, options) {
+        if (!stateReconciler && typeof global.createCchatPreconditionReconciler === 'function') {
+            stateReconciler = global.createCchatPreconditionReconciler({
+                observeActorFacts: observeActorFacts,
+                releaseWaiting: releaseWaitingForReconcile,
+                rollbackHand: rollbackHandForReconcile,
+                releaseSeat: releaseSeatForReconcile
+            });
+        }
+        if (!stateReconciler) return { success: false, reason: 'PRECONDITION_RECONCILER_UNAVAILABLE' };
+        options = options || {};
+        var currentOwner = claims[String(actorUuid)] || '';
+        var storyOwner = global.cchatStoryTaskLeases && global.cchatStoryTaskLeases[String(actorUuid)] || '';
+        if (currentOwner && currentOwner !== String(options.owner || '')) return { success: false, reason: 'BODY_OWNER_CONFLICT', owner: currentOwner };
+        if (storyOwner && options.handoff === 'jev') return { success: false, reason: 'STORY_OWNER_CONFLICT', owner: storyOwner };
+        return stateReconciler.reconcile(String(actorUuid), action, options);
+    }
     function entityTargetUuid(actorUuid) {
         var entity = find(actorUuid), target = entity && entity.getTarget ? entity.getTarget() : null;
         return target && target.getUuid ? String(target.getUuid()) : '';
@@ -504,6 +651,7 @@
         resolveTarget: resolveTarget,
         executeBehavior: executeBehavior, behaviorState: behaviorState, entityTargetUuid: entityTargetUuid,
         observeEntityState: observeEntityState, readEntityState: readEntityState,
+        observeActorFacts: observeActorFacts, reconcilePreconditions: reconcilePreconditions,
         environmentMatches: function (actorUuid, condition) {
             var actor = find(actorUuid);
             if (!actor) throw Error('ENVIRONMENT_ACTOR_UNAVAILABLE');
@@ -716,9 +864,11 @@
         conversation: function (executionId) { return global.cchatHybridTalk ? global.cchatHybridTalk.status(executionId) : null; },
         cancelConversation: function (executionId, reason) { if (global.cchatHybridTalk) global.cchatHybridTalk.cancel(executionId, reason); },
         focusedTalk: focusedTalk,
-        presentation: function (actorId, a) {
+        presentation: function (actorId, a, options) {
+            options = options || {};
             var e = find(actorId), result = { seated: false, tags: [], source_adapter: a.source_adapter || '' };
             try {
+                if (!e || !claims[actorId]) throw new Error('PRESENTATION_BODY_OWNER_REQUIRED');
                 if (a.source_adapter) {
                     var provider = sourceAdapter(a.source_adapter, e);
                     Object.defineProperty(result, 'source_provider', { value: provider });
@@ -726,13 +876,22 @@
                 } else {
                     if (a.lock_movement) throw new Error('MOVEMENT_LOCK_REQUIRES_SOURCE_ADAPTER');
                     if (a.yaw_interval_ticks) throw new Error('YAW_CONTROL_REQUIRES_SOURCE_ADAPTER');
-                    var seat = global.creatureChatSeat || global.cchatSeatBridge;
-                    if (a.posture === 'sit' && !e.isPassenger()) {
-                        if (!seat || (!seat.sitAtCurrent(e, 3.0) && !seat.sitOnGround(e))) throw new Error('SEAT_UNAVAILABLE');
-                        result.seated = true;
-                    } else if (a.posture === 'stand' && e.isPassenger()) {
-                        if (!seat || seat.standUp(e) === false) throw new Error('STAND_REJECTED');
-                    }
+                }
+                var seat = global.creatureChatSeat || global.cchatSeatBridge;
+                if (a.posture === 'sit') {
+                    if (!seat || typeof seat.acquire !== 'function') throw new Error('SEAT_LEASE_API_UNAVAILABLE');
+                    result.seat_lease = seat.acquire(e, options.owner, options.seat_lease || null);
+                    result.seated = true;
+                } else if (a.posture === 'keep' && options.seat_lease) {
+                    if (!seat || typeof seat.acquire !== 'function') throw new Error('SEAT_LEASE_API_UNAVAILABLE');
+                    result.seat_lease = seat.acquire(e, options.owner, options.seat_lease);
+                    result.seated = true;
+                } else if (a.posture === 'stand' && options.seat_lease) {
+                    if (!seat || !seat.release(e, options.seat_lease)) throw new Error('STAND_REJECTED');
+                    result.seated = false;
+                } else if (a.posture === 'stand' && e.isPassenger()) {
+                    if (!seat || typeof seat.standUpExternal !== 'function' || !seat.standUpExternal(e))
+                        throw new Error('STAND_REJECTED');
                 }
                 result.tags = (a.tags || []).filter(function (tag) { return !e.tags.contains(tag); });
                 result.tags.forEach(function (tag) { e.tags.add(tag); });
@@ -743,11 +902,16 @@
                 return result;
             } catch (err) {
                 try { host.releasePresentation(actorId, result); }
-                catch (cleanupError) { throw new Error(String(err.message || err) + '; CLEANUP_FAILED:' + cleanupError); }
+                catch (cleanupError) {
+                    var failure = new Error(String(err.message || err) + '; CLEANUP_FAILED:' + cleanupError);
+                    failure.presentation_receipt = result;
+                    throw failure;
+                }
                 throw err;
             }
         },
-        releasePresentation: function (actorId, p) {
+        releasePresentation: function (actorId, p, options) {
+            options = options || {};
             var e = find(actorId);
             var request = p.preset_request || (p.source && p.source.preset_request);
             var errors = [];
@@ -755,15 +919,20 @@
                 if (!global.cchatYsmExternal) throw new Error('YSM_ADAPTER_UNAVAILABLE');
                 global.cchatYsmExternal.release(e, request);
             } catch (error) { errors.push('PRESET_RELEASE_REJECTED:' + error); } }
-            if (!e || !claims[actorId]) { if (errors.length) throw new Error(errors.join(';')); return; }
+            if (!e || !claims[actorId]) {
+                if (request || p.tags && p.tags.length || p.source || p.seat_lease) errors.push('PRESENTATION_OWNER_UNAVAILABLE');
+                if (errors.length) throw new Error(errors.join(';'));
+                return null;
+            }
             (p.tags || []).forEach(function (tag) { e.tags.remove(tag); });
             if (p.source_adapter && p.source) { try { (p.source_provider || sourceAdapter(p.source_adapter, e)).releasePresentation(e, p.source); }
                 catch (error) { errors.push(String(error.message || error)); } }
-            if (p.seated && e.isPassenger()) { try {
+            if (p.seat_lease && !options.retain_seat) { try {
                 var seat = global.creatureChatSeat || global.cchatSeatBridge;
-                if (!seat || seat.standUp(e) === false || e.isPassenger()) throw new Error('STAND_REJECTED');
+                if (!seat || typeof seat.release !== 'function' || !seat.release(e, p.seat_lease)) throw new Error('STAND_REJECTED');
             } catch (error) { errors.push(String(error.message || error)); } }
             if (errors.length) throw new Error(errors.join(';'));
+            return options.retain_seat ? p.seat_lease || null : null;
         }
     };
     host.presentationStatus = function (actorId, receipt) {
@@ -775,9 +944,12 @@
     host.maintainPresentation = function (actorId, a, state, tick) {
         var e = find(actorId);
         if (a.source_adapter) (state.source_provider || sourceAdapter(a.source_adapter, e)).maintainPresentation(e, a, state.source, tick);
-        else if (a.retry_sit_ticks && !e.isPassenger() && (state.last_sit == null || tick - state.last_sit >= a.retry_sit_ticks)) {
-            state.last_sit = tick; var seat = global.creatureChatSeat || global.cchatSeatBridge;
-            if (!seat || (!seat.sitAtCurrent(e, 3.0) && !seat.sitOnGround(e))) throw new Error('SEAT_UNAVAILABLE');
+        if (a.retry_sit_ticks && !e.isPassenger() && (state.last_sit == null || tick - state.last_sit >= a.retry_sit_ticks)) {
+            state.last_sit = tick;
+            var seat = global.creatureChatSeat || global.cchatSeatBridge;
+            if (!seat || typeof seat.acquire !== 'function') throw new Error('SEAT_LEASE_API_UNAVAILABLE');
+            if (state.seat_lease && !seat.release(e, state.seat_lease)) throw new Error('SEAT_CLEANUP_UNCONFIRMED');
+            state.seat_lease = seat.acquire(e, state.seat_lease ? state.seat_lease.owner : '', null);
             state.seated = true;
         }
     };
@@ -814,6 +986,13 @@
     }) : null;
     if (deploymentRegistry) host.checkDeployment = deploymentRegistry.assertAsset;
     var runtime = global.createCchatActionRuntime(host);
+    runtime.observeActorFacts = observeActorFacts;
+    runtime.reconcilePreconditions = reconcilePreconditions;
+    global.cchatPreconditionReconciler = {
+        observeActorFacts: observeActorFacts,
+        requirements: global.CchatCapabilityContract.preconditions,
+        reconcile: reconcilePreconditions
+    };
     runtime.deployments = deploymentRegistry;
     var diagnosticHost = Object.assign({}, host, { cameraStart: function (execution, bindings, action) {
         return cameraStart(execution, bindings, action, true);
@@ -891,7 +1070,8 @@
             cchat_initialized: initialized,
             controllers:controllers, outer_mode: mode,
             routine_phase: phase || '', conflict: conflict(uuid, ''),
-            tags: tags };
+            tags: tags,
+            actor_facts: observeActorFacts(uuid) };
     };
     function cleanupReceipt(runner, runId) {
         var done = runner.get(runId);

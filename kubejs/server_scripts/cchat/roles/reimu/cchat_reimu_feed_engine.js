@@ -436,6 +436,30 @@ const HUNGRY_EMPTY_QUOTES = [
         return one;
     }
 
+    function handTransactionApi() {
+        try {
+            if (typeof global !== 'undefined' && global.cchatBackpack) return global.cchatBackpack;
+        } catch (e) {}
+        return null;
+    }
+
+    function activeHandTransaction(entity) {
+        let api = handTransactionApi();
+        if (!api || typeof api.getHandTransaction !== 'function') return null;
+        try { return api.getHandTransaction(entity); } catch (e) { return null; }
+    }
+
+    function rollbackFeedHandTransaction(entity, state, reason) {
+        if (!state || !state.handTxId) return { success: true, skipped: true };
+        let api = handTransactionApi();
+        if (!api || typeof api.rollbackHandTransaction !== 'function') {
+            return { success: false, reason: 'HAND_TRANSACTION_API_UNAVAILABLE' };
+        }
+        let result = api.rollbackHandTransaction(entity, state.handTxId, reason || 'feed_abort');
+        if (result && result.success) state.handTxId = null;
+        return result;
+    }
+
 
     function getDynamicMealQuotes(fallbackArr, varName) {
         if (activeFeedBarks !== null && activeFeedBarks !== undefined) return activeFeedBarks;
@@ -653,30 +677,6 @@ function randomChoice(arr) {
         };
     }
 
-    // 扣减灵梦礼物背包中的 1 个食物
-    function consumeOneFoodFromPool(reimuUuid, slotIndex, server) {
-        if (!GiftPoolManager) return false;
-        try {
-            let pool = GiftPoolManager.getInstance().getOrCreatePool(reimuUuid);
-            if (!pool || slotIndex < 0 || slotIndex >= pool.size()) return false;
-
-            let rec = pool.get(slotIndex);
-            if (rec) {
-                if (rec.count > 1) {
-                    rec.count--;
-                    rec.lastModifiedAt = Date.now();
-                } else {
-                    pool.remove(slotIndex);
-                }
-                GiftPoolManager.getInstance().save(server);
-                return true;
-            }
-        } catch (e) {
-            console.error('[ReimuFeed] 扣减礼物库存失败: ' + e);
-        }
-        return false;
-    }
-
     // 挑选最佳投喂食物。新类别与本餐未吃过的食物获得最高偏好，
     // 同时保留幻想乡食物、在线赠送者和未完成投喂图鉴的加分。
     function selectBestFoodFromPool(reimuUuid, reimu, server, mealState) {
@@ -779,6 +779,7 @@ function randomChoice(arr) {
 
         let taskStack = oneFoodStack(hand);
         if (!taskStack) return false;
+        let activeTx = activeHandTransaction(reimu);
         reimuFeedTasks[reimuUuid] = {
             preparing: true,
             reimuUuid: reimuUuid,
@@ -795,6 +796,7 @@ function randomChoice(arr) {
             mealCategoryMap: {},
             spiritSettled: false,
             pending: null,
+            handTxId: activeTx ? activeTx.tx_id : null,
             finishTick: currentTick + FOOD_TASTE_WAIT_TICKS
         };
         delete manualFeedHints[reimuUuid];
@@ -835,14 +837,13 @@ function randomChoice(arr) {
         }
         if (reimuFeedTasks[reimuUuid]) {
             let previous = reimuFeedTasks[reimuUuid];
-            if (previous.pending) {
-                restoreMealItem(server, reimuUuid, previous.pending);
-                previous.pending = null;
-            }
+            if (previous.pending) rollbackFeedHandTransaction(reimu, previous, 'new_manual_hold');
+            previous.pending = null;
             delete reimuFeedTasks[reimuUuid];
         }
 
         let hint = {
+            tx_id: record && record.tx_id ? record.tx_id : (activeHandTransaction(reimu) || {}).tx_id,
             itemId: itemId,
             snbt: (record && record.snbt) || '',
             displayName: (record && record.displayName) || stack.getHoverName().getString(),
@@ -1108,37 +1109,37 @@ function randomChoice(arr) {
         return null;
     }
 
+    function setFeedWaiting(entity) {
+        if (!entity || !entity.tags || !entity.persistentData || entity.tags.contains('cchat_waiting')) return;
+        entity.tags.add('cchat_waiting');
+        if (entity.persistentData) entity.persistentData.putString('cchat_waiting_owner', 'reimu_feed');
+    }
+
+    function clearFeedWaiting(entity) {
+        if (!entity || !entity.persistentData ||
+            String(entity.persistentData.getString('cchat_waiting_owner')) !== 'reimu_feed') return false;
+        entity.tags.remove('cchat_waiting');
+        entity.persistentData.remove('cchat_waiting_owner');
+        return !entity.tags.contains('cchat_waiting');
+    }
+
     function stopAndStand(entity) {
-        // 显式清除 0 生命周期动画，解除坐姿/持物动作
         try {
-            let YsmPresentation = Java.loadClass('rip.ysm.api.entity.EntityPresentationAPI');
-            if (YsmPresentation && YsmPresentation.supports && YsmPresentation.supports(entity)) {
+            var YsmPresentation = Java.loadClass('rip.ysm.api.entity.EntityPresentationAPI');
+            if (YsmPresentation && YsmPresentation.supports && YsmPresentation.supports(entity))
                 YsmPresentation.stop(entity);
-            }
-        } catch (e) {}
-        let helper = seatBridge();
-        try {
-            if (helper && helper.standUp) {
-                helper.standUp(entity);
-            }
-        } catch (e) {}
-        try {
-            let isPass = (typeof entity.isPassenger === 'function' ? entity.isPassenger() : !!entity.isPassenger);
-            let veh = (typeof entity.getVehicle === 'function' ? entity.getVehicle() : entity.vehicle);
-            if (isPass || veh) {
-                entity.stopRiding();
-                if (veh && typeof veh.discard === 'function') {
-                    let vType = String(veh.type || "");
-                    let isSeat = (veh.tags && veh.tags.contains('cchat_seat')) || vType.includes('seat') || vType.includes('chair') || vType.includes('armor_stand');
-                    if (isSeat) veh.discard();
-                }
-            }
-        } catch (eDismount) {}
-        try {
-            if (entity.tags && entity.tags.contains('cchat_waiting')) entity.tags.remove('cchat_waiting');
-            if (entity.tags && entity.tags.contains('cchat_seating_nav')) entity.tags.remove('cchat_seating_nav');
-            if (entity.navigation) entity.navigation.stop();
-        } catch (ignored) {}
+        } catch (error) {}
+        var helper = seatBridge();
+        if (helper && typeof helper.standUp === 'function') {
+            if (helper.standUp(entity) !== true || entity.isPassenger())
+                throw new Error('SEAT_RELEASE_UNCONFIRMED');
+        } else if (entity.isPassenger()) {
+            throw new Error('SEAT_LEASE_API_UNAVAILABLE');
+        }
+        clearFeedWaiting(entity);
+        if (entity.tags) entity.tags.remove('cchat_seating_nav');
+        if (entity.navigation) entity.navigation.stop();
+        return true;
     }
 
     function sitAtMealLocation(entity, position) {
@@ -1155,13 +1156,11 @@ function randomChoice(arr) {
     function sitFallback(entity) {
         let helper = seatBridge();
         try {
-            if (helper && helper.sitOnGround && helper.sitOnGround(entity)) return true;
-        } catch (e) {}
-        try {
-            if (entity.tags) entity.tags.add('cchat_waiting');
-            if (entity.navigation) entity.navigation.stop();
-        } catch (ignored) {}
-        return true;
+            return !!(helper && helper.sitOnGround && helper.sitOnGround(entity));
+        } catch (error) {
+            console.warn('[ReimuFeed] Fallback seat was not confirmed: ' + error);
+            return false;
+        }
     }
 
     function mealSpeech(entity, text, label, mode) {
@@ -1242,12 +1241,6 @@ function randomChoice(arr) {
         } else {
             setActivityPerception(state.reimuUuid, '到饭点在餐桌前坐下了，却发现没有吃的，空腹挨饿，有点委屈和抱怨。', 180000);
             mealSpeech(entity, '在桌前坐下了才发现根本没有吃的……好饿啊，只能先回去了。', '叹气');
-        }
-        if (state.originalHeldItem) {
-            try {
-                entity.setItemInHand(InteractionHand.MAIN_HAND, state.originalHeldItem);
-            } catch (eHeld) {}
-            state.originalHeldItem = null;
         }
         stopAndStand(entity);
         delete reimuFeedTasks[state.reimuUuid];
@@ -1495,7 +1488,7 @@ function randomChoice(arr) {
                 state.seated = false;
                 state.fallback = true;
                 try {
-                    if (entity.tags) entity.tags.add('cchat_waiting');
+                    if (entity.tags) setFeedWaiting(entity);
                     if (entity.navigation) entity.navigation.stop();
                 } catch (e) {}
                 return true;
@@ -1508,7 +1501,7 @@ function randomChoice(arr) {
                 state.seated = false;
                 state.fallback = true;
                 try {
-                    if (entity.tags) entity.tags.add('cchat_waiting');
+                    if (entity.tags) setFeedWaiting(entity);
                     if (entity.navigation) entity.navigation.stop();
                 } catch (e) {}
                 return true;
@@ -1527,28 +1520,16 @@ function randomChoice(arr) {
         if (id && PublishHelper && PublishHelper.stopGoto) {
             try { PublishHelper.stopGoto(id); } catch (eStop) {}
         }
-        let pending = state.pending;
-        if (pending) {
-            let held = null;
-            try { held = entity.getItemInHand(InteractionHand.MAIN_HAND); } catch (e) {}
-            if (held && !held.isEmpty() && stackItemId(held) === pending.itemId) {
-                try { entity.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY); } catch (e2) {}
-            }
-            restoreMealItem(server, state.reimuUuid, pending);
+        if (state.pending || state.handTxId) {
+            rollbackFeedHandTransaction(entity, state, reason || 'feed_abort');
             state.pending = null;
         }
 
         if ((state.eatenCount || 0) > 0) settleSpiritMeal(entity, state, server, 'aborted');
-        if (state.originalHeldItem) {
-            try {
-                entity.setItemInHand(InteractionHand.MAIN_HAND, state.originalHeldItem);
-            } catch (eHeld) {}
-            state.originalHeldItem = null;
-        }
         stopAndStand(entity);
         try {
             if (entity.tags) {
-                entity.tags.remove('cchat_waiting');
+                clearFeedWaiting(entity);
                 entity.tags.remove('cchat_reimu_cooking');
             }
         } catch (ignored) {}
@@ -2180,36 +2161,12 @@ function settleSpiritMeal(entity, state, server, reason) {
         return summary;
     }
 
-    function restoreMealItem(server, reimuUuid, selected) {
-        if (!server || !selected || !selected.itemId || !GiftPoolManager || selected.fromHand) return false;
-        try {
-            let pool = GiftPoolManager.getInstance().getOrCreatePool(reimuUuid);
-            if (!pool || pool.size() >= GiftPoolManager.MAX_POOL_SIZE) return false;
-            let restored = null;
-            if (GiftRecordClass) {
-                restored = new GiftRecordClass(
-                    selected.itemId, 1, selected.displayName || selected.itemId,
-                    (selected.record && selected.record.snbt) || '',
-                    selected.giverUuid || 'ui', Date.now());
-            } else {
-                restored = selected.record;
-                if (restored) restored.count = 1;
-            }
-            if (!restored) return false;
-            pool.add(restored);
-            GiftPoolManager.getInstance().save(server);
-            return true;
-        } catch (e) {
-            console.warn('[ReimuFeed] 归还等待中的食物失败 item=' + selected.itemId + ': ' + e);
-            return false;
-        }
-    }
-
     function startNextMealItem(entity, state, server, currentTick, selected) {
         let held = null;
         try { held = entity.getItemInHand(InteractionHand.MAIN_HAND); } catch (e) {}
 
-        // 手动背包用餐只吃礼物池物品；原主手物品暂存并在结束时归还。
+        // A hand lease already owns the current item. Reuse it across the
+        // waiting/eating stages instead of taking a second snapshot.
         if (held && !held.isEmpty()) {
             if (!state.backpackOnly && held.isEdible() && !isFleshFood(held)) {
                 let hItemId = stackItemId(held);
@@ -2233,6 +2190,8 @@ function settleSpiritMeal(entity, state, server, reason) {
 
                 state.handBlockedSinceTick = 0;
                 state.phaseDeadline = 0;
+                let activeTx = activeHandTransaction(entity);
+                if (activeTx) state.handTxId = activeTx.tx_id;
                 state.pending = handCandidate;
                 state.phase = 'holding';
                 state.finishTick = currentTick + FOOD_TASTE_WAIT_TICKS;
@@ -2241,22 +2200,6 @@ function settleSpiritMeal(entity, state, server, reason) {
                 console.info('[ReimuFeed] ' + state.label + '优先品尝手上现有食物 reimu=' + state.reimuUuid
                     + ' item=' + hItemId + ' finishTick=' + state.finishTick);
                 return true;
-            } else {
-                // 暂存原主手物品，腾空主手拿取背包食物。
-                if (!state.originalHeldItem) {
-                    try {
-                        state.originalHeldItem = held.copy();
-                    } catch (eCopy) {
-                        state.originalHeldItem = held;
-                    }
-                }
-                try {
-                    entity.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                } catch (eClear) {
-                    console.warn('[ReimuFeed] 暂存主手物品失败: ' + eClear);
-                }
-                state.handBlockedSinceTick = 0;
-                state.phaseDeadline = 0;
             }
         }
 
@@ -2266,35 +2209,36 @@ function settleSpiritMeal(entity, state, server, reason) {
         state.handBlockedSinceTick = 0;
         state.phaseDeadline = 0;
 
-        if (!consumeOneFoodFromPool(state.reimuUuid, selected.slotIndex, server)) {
-            if (!state.handBlockedSinceTick) state.handBlockedSinceTick = currentTick;
-            state.phaseDeadline = state.handBlockedSinceTick + MEAL_HAND_WAIT_TIMEOUT;
-            state.nextActionTick = currentTick + 20;
-            return false;
-        }
-
         let heldStack = oneFoodStack(selected.itemStack);
         if (!heldStack) {
-            restoreMealItem(server, state.reimuUuid, selected);
             if (!state.handBlockedSinceTick) state.handBlockedSinceTick = currentTick;
             state.phaseDeadline = state.handBlockedSinceTick + MEAL_HAND_WAIT_TIMEOUT;
             state.nextActionTick = currentTick + 20;
             return false;
         }
 
-        try {
-            entity.setItemInHand(InteractionHand.MAIN_HAND, heldStack);
-        } catch (e) {
-            restoreMealItem(server, state.reimuUuid, selected);
+        let api = handTransactionApi();
+        let txResult = api && typeof api.beginHandTransaction === 'function'
+            ? api.beginHandTransaction(entity, 'feed:' + state.reimuUuid, {
+                poolIndex: selected.slotIndex,
+                sourceRecord: selected.record,
+                stackToHold: heldStack,
+                count: 1,
+                sourcePlayer: selected.giverUuid || 'ui'
+            })
+            : { success: false, reason: 'HAND_TRANSACTION_API_UNAVAILABLE' };
+        if (!txResult || !txResult.success) {
             if (!state.handBlockedSinceTick) state.handBlockedSinceTick = currentTick;
             state.phaseDeadline = state.handBlockedSinceTick + MEAL_HAND_WAIT_TIMEOUT;
             state.nextActionTick = currentTick + 20;
-            console.warn('[ReimuFeed] 将食物放入主手失败 item=' + selected.itemId + ': ' + e);
+            console.warn('[ReimuFeed] 主手事务启动失败 item=' + selected.itemId + ': ' + (txResult && txResult.reason));
             return false;
         }
 
+        state.handTxId = txResult.tx_id;
         state.pending = selected;
         state.pending.itemStack = heldStack;
+        state.pending.tx_id = txResult.tx_id;
         state.phase = 'holding';
         state.finishTick = currentTick + FOOD_TASTE_WAIT_TICKS;
         state.nextActionTick = state.finishTick;
@@ -2365,6 +2309,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         try { held = entity.getItemInHand(InteractionHand.MAIN_HAND); } catch (e) {}
         if (!held || held.isEmpty() || stackItemId(held) !== selected.itemId) {
             console.warn('[ReimuFeed] 等待结束时主手食物已不存在 item=' + selected.itemId);
+            if (state.handTxId) rollbackFeedHandTransaction(entity, state, 'hand_item_changed');
             return false;
         }
 
@@ -2374,16 +2319,16 @@ function settleSpiritMeal(entity, state, server, reason) {
             entity.playSound(sound, 1.0, 1.0);
         } catch (ignored) {}
 
-        try {
-            let count = held.getCount();
-            if (count > 1) {
-                let remainder = held.copy();
-                remainder.setCount(count - 1);
-                entity.setItemInHand(InteractionHand.MAIN_HAND, remainder);
-            } else {
-                entity.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            }
-        } catch (ignoredHand) { return false; }
+        let api = handTransactionApi();
+        let commit = state.handTxId && api && typeof api.commitHandTransaction === 'function'
+            ? api.commitHandTransaction(entity, state.handTxId, 1)
+            : { success: false, reason: 'HAND_TRANSACTION_API_UNAVAILABLE' };
+        if (!commit || !commit.success) {
+            console.warn('[ReimuFeed] 主手事务结算失败 item=' + selected.itemId + ' reason=' + (commit && commit.reason));
+            if (state.handTxId) rollbackFeedHandTransaction(entity, state, 'commit_failed');
+            return false;
+        }
+        if (commit.remaining === 0) state.handTxId = null;
 
         let props = foodProperties(stack, entity);
         let nutrition = props ? props.getNutrition() : 0;
@@ -2694,7 +2639,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         let id = state.reimuUuid;
         try {
             if (entity.tags) {
-                entity.tags.remove('cchat_waiting');
+                clearFeedWaiting(entity);
                 entity.tags.remove('cchat_reimu_cooking');
             }
         } catch (e) {}
@@ -2742,7 +2687,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         let pot = state.potPos;
         try {
             if (entity.navigation) entity.navigation.stop();
-            if (entity.tags) entity.tags.add('cchat_waiting');
+            if (entity.tags) setFeedWaiting(entity);
         } catch (e) {}
         state.phase = 'cooking_standstill';
         state.cookStartTick = currentTick;
@@ -2779,7 +2724,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         try {
             if (entity && entity.tags) {
                 entity.tags.remove('cchat_reimu_cooking');
-                entity.tags.remove('cchat_waiting');
+                clearFeedWaiting(entity);
             }
             if (entity && entity.navigation) entity.navigation.stop();
         } catch (e) {}
@@ -2793,7 +2738,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         let id = state.reimuUuid;
         try {
             if (entity.tags) {
-                entity.tags.remove('cchat_waiting');
+                clearFeedWaiting(entity);
                 entity.tags.remove('cchat_reimu_cooking');
             }
         } catch (e) {}
@@ -3346,30 +3291,20 @@ function settleSpiritMeal(entity, state, server, reason) {
             getTasks: function () {
                 return reimuFeedTasks;
             },
+            releaseWaiting: clearFeedWaiting,
             stop: function (entity) {
                 let id = entityUuidString(entity);
                 let state = reimuFeedTasks[id];
                 if (!state && !isReimuEntity(entity)) return { success: true, message: '无进食任务需要清理' };
-                if (state && state.pending) {
-                    let held = null;
-                    try { held = entity.getItemInHand(InteractionHand.MAIN_HAND); } catch (ignored) {}
-                    if (held && !held.isEmpty() && stackItemId(held) === state.pending.itemId) {
-                        try { entity.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY); } catch (ignored2) {}
-                    }
-                    restoreMealItem(getServer(), id, state.pending);
+                if (state && (state.pending || state.handTxId)) {
+                    rollbackFeedHandTransaction(entity, state, 'feed_stop');
                     state.pending = null;
                 }
                 if (state && (state.eatenCount || 0) > 0) settleSpiritMeal(entity, state, getServer(), 'stopped');
-                if (state && state.originalHeldItem) {
-                    try {
-                        entity.setItemInHand(InteractionHand.MAIN_HAND, state.originalHeldItem);
-                    } catch (eHeld) {}
-                    state.originalHeldItem = null;
-                }
                 delete reimuFeedTasks[id];
                 stopAndStand(entity);
                 if (entity.tags) {
-                    entity.tags.remove('cchat_waiting');
+                    clearFeedWaiting(entity);
                     entity.tags.remove('cchat_reimu_cooking');
                 }
                 return { success: true, message: '已停止进食任务' };
@@ -3428,7 +3363,7 @@ function settleSpiritMeal(entity, state, server, reason) {
                 delete reimuFeedTasks[id];
                 setMealMarker(entity, '');
                 if (entity.tags) {
-                    entity.tags.remove('cchat_waiting');
+                    clearFeedWaiting(entity);
                     entity.tags.remove('cchat_reimu_cooking');
                 }
                 return { success: true, message: '已重置灵梦进食与烹饪任务状态！' };
@@ -3478,7 +3413,7 @@ function settleSpiritMeal(entity, state, server, reason) {
             backpackOnly: !!request.backpackOnly, phase: 'traveling', fallback: false, maxItems: MEAL_ITEM_LIMIT,
             eatenCount: 0, foodNames: [], mealItems: [], mealCategoryMap: {}, spiritSettled: false,
             nextActionTick: currentTick, travelDeadline: currentTick + MEAL_TRAVEL_TIMEOUT,
-            pending: null, seated: false, milestone: false, udumbara: false, deadline: currentTick + MEAL_TOTAL_TIMEOUT,
+            pending: null, handTxId: null, seated: false, milestone: false, udumbara: false, deadline: currentTick + MEAL_TOTAL_TIMEOUT,
             seatDeadline: 0, handBlockedSinceTick: 0, phaseDeadline: 0,
             lastCheckX: Number(entity.x), lastCheckY: Number(entity.y), lastCheckZ: Number(entity.z), stuckCheckTick: currentTick, stuckCount: 0
         };
@@ -3529,7 +3464,7 @@ function settleSpiritMeal(entity, state, server, reason) {
     function maintainPot(entity, state, currentTick) {
         if (cookingDistanceSquared(entity, state) > 7) return false;
         var pot = state.potPos;
-        if (entity.tags) entity.tags.add('cchat_waiting');
+        if (entity.tags) setFeedWaiting(entity);
         if (entity.navigation) entity.navigation.stop();
         var dm = entity.getDeltaMovement ? entity.getDeltaMovement() : null;
         if (dm) {
@@ -3578,7 +3513,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         navigate_meal: function (e,s,server,now,params) { return navigateMeal(e,s,params.timeout_ticks); },
         seat_table: function (e,s) { var result=sitAtMealLocation(e,s.targetPos); if(result) s.seatPos=s.targetPos; return !!result; },
         seat_fallback: function (e,s,server,now) { useFallbackMeal(e,s,now,'饭桌不可达或无法入座'); return true; },
-        begin_eating: function (e,s,server,now) { if(e.tags) e.tags.add('cchat_waiting'); if(e.navigation) e.navigation.stop(); startMealEating(e,s,now); return true; },
+        begin_eating: function (e,s,server,now) { if(e.tags) setFeedWaiting(e); if(e.navigation) e.navigation.stop(); startMealEating(e,s,now); return true; },
         seat_disturbance: function (e,s,server,now) { checkDisturbanceDuringMeal(e,s,server,now); return true; },
         select_food: function (e,s,server) { s.selected=selectBestFoodFromPool(s.reimuUuid,e,server,s); return !!s.selected; },
         reserve_food: function (e,s,server,now) { return startNextMealItem(e,s,server,now,s.selected); },
