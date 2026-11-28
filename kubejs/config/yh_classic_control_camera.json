@@ -13,10 +13,10 @@
 		"pitch_offset": 0
 	},
 	"gliding": {
-		"height": 0.7,
+		"height": 3.7,
 		"offset_x": 1.1,
-		"offset_z": -1.5,
-		"yaw_offset": 0,
-		"pitch_offset": -58.57043438516149
+		"offset_z": -1.3500000000000005,
+		"yaw_offset": -4.949999999999932,
+		"pitch_offset": -47.32043438516149
 	}
 }
