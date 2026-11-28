@@ -9,6 +9,8 @@
   const movementInputEvent = Java.loadClass('net.minecraftforge.client.event.MovementInputUpdateEvent');
   let scrollFailureLogged = false;
   let movementFailureLogged = false;
+  let mouseFailureLogged = false;
+  let dragFailureLogged = false;
 
   ForgeEvents.onEvent('net.minecraftforge.client.event.InputEvent$MouseScrollingEvent', event => {
     try {
@@ -20,6 +22,34 @@
       if (!scrollFailureLogged) {
         console.error(`[YH Classic Camera] Could not handle mouse wheel: ${error}`);
         scrollFailureLogged = true;
+      }
+    }
+  });
+
+  ForgeEvents.onEvent('net.minecraftforge.client.event.InputEvent$MouseButton$Pre', event => {
+    try {
+      if (typeof global.yhClassicCameraHandleMouseButton === 'function'
+          && global.yhClassicCameraHandleMouseButton(event.getButton(), event.getAction())) {
+        event.setCanceled(true);
+      }
+    } catch (error) {
+      if (!mouseFailureLogged) {
+        console.error('[YH Classic Camera] Could not handle middle mouse: ' + error);
+        mouseFailureLogged = true;
+      }
+    }
+  });
+
+  ForgeEvents.onEvent('net.minecraftforge.event.TickEvent$RenderTickEvent', event => {
+    if (String(event.phase) !== 'START') return;
+    try {
+      if (typeof global.yhClassicCameraHandleMouseFrame === 'function') {
+        global.yhClassicCameraHandleMouseFrame(false);
+      }
+    } catch (error) {
+      if (!dragFailureLogged) {
+        console.error('[YH Classic Camera] Could not handle camera drag: ' + error);
+        dragFailureLogged = true;
       }
     }
   });

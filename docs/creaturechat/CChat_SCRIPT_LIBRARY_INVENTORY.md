@@ -1,8 +1,84 @@
-# CreatureChat / 灵梦 KubeJS 脚本库实况清册
+> 2026-11-07 dev+9 空间判定撤回版已部署：两份空间脚本已删除，普通请求期 observer 与其他感知保留。2026-11-07 19:24:20 +08:00 确认游戏已退出后完成修订 JAR 替换及 SHA-256 回读（`cab3c37780b38d719e89559caf084658cfff47f9b7a200aded3c3cb970a48bee`），旧件归档到 `mods/backup`；未代启动，加载／实机待验收。下方 dev+7 部署信息仅为历史记录。
 
-## 2026-11-19 YH 弹幕 Photon 特效
+## 2026-11-23 Photon 尾迹渲染帧采样
 
-- `client_scripts/yh_danmaku_photon.js` 接收 YH 0.38.0 的真实和虚拟弹幕事件，按客户端资源中的 JSON 规则播放诞生、拖尾和消散。资源重载后只恢复现存弹幕的拖尾。创作流程见 [Photon 弹幕指南](../yh-danmaku-photon-prototype.md)。
+- `client_scripts/windcut_photon_trails.js` 在每次人物渲染后更新 Photon `TrailEmitter` 的翼尖 Transform，并调用新增的 `TrailEmitter.sampleHead(partialTicks)`。KJS 以固定 `0.01` 格间距写入渲染帧历史点，粒子寿命仍按客户端 tick 衰减。Photon CPU Catmull–Rom 现按线段长度细分，避免快速移动时平方级顶点增长；曲线插值间距下限为 `0.05` 格。
+- Photon 基准仓库 `D:\IdeaProjects\Photon` 仅修改已注册的 `TrailEmitter` / `TrailParticle`，没有新增 emitter 类型、反射或 JavaAdapter。活动 `mods/[光子] photon-forge-1.20.1-1.1.17.jar` SHA256 为 `20A6C31590DDA1153F26614B954DAA2CD4BB4BF68103EF646290B60BBE09AD6E`；旧 JAR 已移入 `mods/backup`，旧 SHA256 为 `3BD09A759744E9E3B3E7315EAAFA9DCD27945EF13331148E8B8169950560E5FB`。
+- `python tests/spirit/run-trails.py` 通过 72 项安装 Rhino、原生 Photon/LDLib 构造、历史节点、曲线、SRG 坐标和清理回归。当前只有离线和夹具验证，没有高刷新率 GPU、光影或性能实机回执。加载新 Photon JAR 需要完整重启客户端，之后脚本参数修改仍可用 `/kubejs reload client_scripts`。
+
+## 2026-11-19 Booster 短按接入翻滚动量
+
+2026-11-22：`server_scripts/battle/yh_dabr_dodge.js` 为所有获准的纯上下翻滚接入 YH 的范围消弹。在起手位置仅调用一次，默认 3 格，可设 `vertical_erase_radius=0` 关闭；左右、斜向和冷却拒绝不调用。耗尽灵力的成功翻滚同样消弹但没有弹幕保护；认证试炼由 YH 跳过。没有改写弹幕归属或速度。
+
+2026-11-22：`client_scripts/windcut_photon_trails.js` 为滑翔中未匹配专属模型的风切、灵梦装甲和魔理沙装甲保留一条 Photon 尾迹。YSM 后备挂点相对 Root 枢轴向后偏移 1.25 格（缩放前），跟随整条父骨链；缺命名 Root 时选 AllBody、唯一顶层骨或渲染原点。无模型时按玩家朝向取后方位置。装备样式读 Booster 槽物品与 Active，专属模型沿用原骨骼挂点，切换时旧轨迹淡出。
+
+2026-11-22：`server_scripts/battle/yh_dabr_dodge.js` 按起手时的 DABR 机体方向区分灵梦 Booster 翻滚：纯 W/S 沿上下轴做碰撞扫掠并闪移，保留三轴速度；A/D 沿侧轴用 `setDeltaMovement` 追加一次冲量（推进中 7.5，普通滑翔 0.75）。斜向输入只取侧向冲量。按键和鼠标手势共用这项判定。
+
+`client_scripts/keybind.js` 在首次检测到 Booster 按下时立即启动推进，松开停推。推进中按方向键即可翻滚。`client_scripts/smartkey/smartkeytest.js` 同步显示“按住推进”。
+
+`server_scripts/battle/yh_dabr_dodge.js` 为所有成功翻滚提供普通伤害保护（当前 4 tick），不拦绕过无敌的伤害；弹幕保护仍需足额灵力。
+
+2026-11-20：`client_scripts/yh_dabr_dodge.js` 与 `server_scripts/battle/yh_dabr_dodge.js` 允许装备推进器时照常使用 DABR 鼠标翻滚手势。两种输入在起手时采样 DABR 的 yaw、pitch、roll，共用机体方向换算、装备位移、碰撞、灵力与冷却。只有按键触发额外的客户端旋转播放。
+
+2026-11-20：`client_scripts/yh_roll_playback.js` 收到成功回执后，在渲染帧开始时用 DABR 三参数 `changeElytraLook` 转动本地玩家 400 ms。OpenYSM 通过 `hcdrs_flight_follow.js` 读取姿态，CMDCam 在滑翔跟随时从同一玩家采样并防抖。支持客户端脚本重载。`battle/yh_dabr_dodge.js` 让灵梦沿输入方向扫掠玩家碰撞箱至首个方块遮挡前，传送后同步原三轴速度。
+
+2026-11-20：`client_scripts/smartkey/ui_toggle.js` 转发已注册的键盘按下事件，`client_scripts/keybind.js` 捕获两个 tick 间的短促方向输入，与轮询去重。`client_scripts/yh_dabr_dodge.js` 记录请求和回执，三者可用客户端脚本重载。
+
+2026-11-20：快速翻滚 W/S 始终为上翻/下翻，A/D 左右翻。`yh_dodge_events.js` 在第一人称相机事件叠加俯仰或侧滚；`battle/keybinds.js` 在翻滚后的首个推进 tick 保留实际闪避速度。
+
+2026-11-20：客户端翻滚姿态 `global.yhDodgePose` 在启动、切换世界、退出和动画结束时统一写 `false`，供 Forge 玩家渲染事件安全读取。
+
+2026-11-20：`startup_scripts/yh_dodge_events.js` 使用 KubeJS 内置 `Platform.isClientEnvironment()` 判断物理端，避免启动类过滤器阻断注册。在客户端 END 最低优先级读取本 tick 的最终路线预测，只有 PREDICTED_HIT 且装备可用推进器并正在滑翔时请求救援。角色翻滚由成功回执触发。`battle/yh_dabr_dodge.js` 让灵梦 Booster 的 W/S 分量转为向上/下冲量；`battle/00_yh_spirit.js` 统一按风切 75% 消耗、150% 自然恢复结算。不足额翻滚清零、照常冷却，不授予弹幕保护。
+
+2026-11-20 更新。`client_scripts/keybind.js` 支持长按 Booster 推进期间新按方向键触发一次闪避，`smartkey/smartkeytest.js` 显示对应提示。`battle/yh_dabr_dodge.js` 将旧 DABR 手势限定为未装备可用 Booster。`client_scripts/yh_dabr_dodge.js` 收到快速闪避成功回执后播放本地角色一圈翻滚。
+
+- `server_scripts/battle/keybinds.js` 把已验证的 Curios 槽位、Forge 物品 ID 和 `Active` 读取结果提供给 `server_scripts/battle/yh_dabr_dodge.js`；扫描有效装备所在槽位，不依赖旧 `inboost` 标记。
+- `server_scripts/battle/yh_dabr_dodge.js` 通过共同入口完成灵力扣除、保护、追加冲量与速度同步。WASD 短按用旧翻滚的 0.75 / 7.5 两档，原速度保留，对角线归一化；两种闪避继续共用 10 tick 冷却。`tests/dabr-dodge/run.ps1` 对照两档同方向冲量、非首槽装备和客户端速度回执。
+
+## 2026-11-19 Booster 门槛与灵力条低值显示
+
+- `client_scripts/keybind.js` 把 Booster 启动门槛改为 200 毫秒，`client_scripts/smartkey/smartkeytest.js` 同步为 0.2 秒。滑翔中的短按方向闪避和长按松键停推沿用原逻辑。SKP 随状态切换短提示：未滑翔只显示长按推进，滑翔时补充短按方向闪避，推进时提示松开停推；有飞行权限时才额外显示跳跃组合。0.2 秒的操作说明保留在 `docs/yh-spirit-windcut.md`。
+- `client_scripts/yh_spirit_hud.js` 修正 30% 及以下的琥珀色和 15% 及以下的红色取样。旧偏移取到了两行空槽；正确填充位于 Y=10 和 Y=20。少量剩余灵力仍显示填充，归零时保留空槽，位置不变。`tests/spirit/run.ps1` 读取实际贴图像素验证低值颜色。
+
+## 2026-11-19 Booster 长短按边界修复
+
+- `client_scripts/keybind.js` 按单调时钟记录按键持续时间。按住满 750 毫秒即发启动请求，松开停推。滑翔中短按读取重绑定的移动键，方向键提前松开时保留本次按键内最后的有效方向。
+- `server_scripts/battle/keybinds.js` 收到启动请求后立即核对装备、灵力与原生滑翔资格，并应用首个推进冲量。同一服务端 tick 不重复扣费，紧接着收到松键时仍保留首个冲量。推进中按住跳跃再松开 Booster 时，继续按原有飞行资格切回自由飞行。
+- `client_scripts/smartkey/smartkeytest.js` 显示 0.75 秒启动、松开停推和滑翔短按闪避的操作。
+- 从 `c14b662` 恢复长按触发时的客户端原生滑翔入口及包顺序，再发推进请求。Forge 按键状态漏更新时读取当前已绑定键，保留重绑定和修饰键。成功启动和拒绝原因分别写入 KubeJS 日志，拒绝时同时在动作栏显示原因。
+- 实机日志显示客户端请求发出后服务端未启动，长按改回 `c14b662` 的无载荷 `global.boosterKey.press`。松键按是否切回自由飞行分为两个无载荷事件。推进仍使用原火焰弹音效、按 tick 扣灵力和 `setDeltaMovement`，启动时记录首个冲量前后的速度和剩余灵力。
+- 存档核对确认 `kubejs:reimu_valkyrie` 在 Booster 槽第 0 格。服务端推进改从 Curios 的槽位接口读取实际装备，用 Forge 注册表识别物品，并直接读写字节类型的 `Active`。日志区分读取失败、空槽与不支持的物品。
+- 09:09:03 服务端已收到长按请求，Rhino 随即在读取装备时报 `redeclaration of var inventory`。修复 `server_scripts/battle/keybinds.js` 的块内变量声明，覆盖装备扫描、飞行权限同步及启动日志。`tests/spirit/run.ps1` 用安装版 Rhino 和 Java Optional 对同一份已加载脚本重复触发服务端按键和 tick；修复前复现原异常，修复后通过装备识别、启动音效、首个冲量、持续扣费及松键停推。游戏内需 `/reload` 后复测。
+
+## 2026-11-19 Booster 滑翔回调崩溃修复
+
+- `startup_scripts/booster_gliding.js` 处理 Fabric Elytra 回调触发的 Rhino `FAILED ASSERTION`：入口通过启动脚本的 Rhino Context 对资格检查执行一次 `callSync`，移除手工 top-call 与嵌套重入。安装版 Rhino 回调跨线程回归通过；需完整重启客户端实测飞行 tick。跨 Java 桥传入的实体仍在作用域内重新包装后校验玩家类型。
+- 上一版把 Java 类型存入 KubeJS 的 `global` 后，Java Map 解包导致玩家类型判断失败。滑翔资格依赖现保留在启动脚本作用域。装备判定仍读取 Curios 槽和物品标签。
+- `server_scripts/battle/yh_dabr_dodge.js` 修复短按闪避的 `getYRot()` 映射错误。优先读取服务端玩家 `yaw`，映射缺失时按服务端视线的水平投影确定方向。
+- `client_scripts/yh_dabr_dodge.js` 修复 00:37:51 的 `applyCameraModifiers` 崩溃。DABR 从原生鼠标处理调用无闭包的入口，在客户端 Rhino Context 内恢复作用域再观察转动。
+- `tests/spirit/run.ps1` 在安装版 Rhino 和 Java Map 下验证滑翔资格，并通过推进、灵力与切回飞行集成回归。`tests/dabr-dodge/run.ps1` 验证服务端短按方向、共享冷却及原生 DABR 直接回调。00:49 重启加载通过。00:51 的单人存档快照显示灵梦女武神已装备、胸甲槽为空、玩家仍在原生滑翔。长按推进和短按闪避已有集成回归，当前日志没有操作成功回执。
+
+## 2026-11-18 灵力条低值提示与 Booster 短按方向闪避
+
+- `client_scripts/yh_spirit_hud.js`：灵力填充低于 30% 改为琥珀色、低于等于 15% 改为红色；固定叠放在经验条槽位，不修改原版 HUD 行布局。配置底部锚点为 H-29。
+- `client_scripts/keybind.js`：以第一个按键 tick 起算 15 tick；短按只在有 WASD 方向时调用 `global.yhDabrDodgeQuick`，长按仍通过服务端 Booster 会话启停推进。
+- `startup_scripts/keybind.js`：Booster 按键映射直接在 startup 阶段交给 Architectury 缓存，确保早于 Forge `RegisterKeyMappingsEvent`；不再通过过晚的 `ClientEvents.init` 注册。
+- `server_scripts/battle/keybinds.js`：装备有效推进器时授予生存飞行权限，卸下时仅撤销自身授予且避开关卡飞行；推进滑翔中的 Booster 松键包携带重绑定跳跃键状态，服务端校验有效装备/会话后退出滑翔切回飞行。
+- `client_scripts/smartkey/smartkeytest.js`：SKP 的 Booster 提示区显示长按推进、短按方向闪避；推进滑翔期间显示跳跃键组合提示。
+- `client_scripts/yh_dabr_dodge.js`：新增 `quick` C2S 请求发送器，绑定当前玩家/维度、滑翔、YH 移动限制、共享冷却和未完成请求；手动请求在 YH 正接管速度或中键镜头调整时让路，未来 YH 明确信号可用 `source='auto'` 进入同一服务端扣费入口。方向由服务端按玩家朝向重新计算，服务端仍负责推进器资格、20 灵力、10 tick 冷却及弹幕保护。
+- Auto Dodge 讨论：YH 0.38.0 尚无最终路径失败事件；`foundAlive == false` 还会混合预算/超时结果，不能直接视作无安全路径。建议新增可区分完整无解与搜索不确定的状态，仅对连续危险状态边沿发本地客户端事件，并由 YH 为已接受的服务端闪避让出短暂速度控制；事件/交接接口需在 `Youkai-Homecoming-hd-stable` 实现，KubeJS 不以轮询预测。
+- 验证入口：`tests/spirit/run.ps1`、`tests/dabr-dodge/run.ps1`；新增飞行权限授予/回收、关卡状态保留、松键切换与 SKP 提示检查。大冲量快捷斜向的全精度速度回执已覆盖。实机重载与方向手感尚待验收。
+
+## 2026-11-19 CMDCam 非滑翔自动镜头要求经典操作模式
+
+- `client_scripts/yh_classic_control_camera.js`：非滑翔自动跟随要求客户端实际读到 YH 经典模式，并且已有服务端同步的弹幕会话。切到现代模式或读取失败时释放非滑翔自动镜头。滑翔仍独立触发并优先使用原滑翔视角；Shift+F5 手动开关不受模式限制。
+
+## 2026-11-18 CMDCam 按滑翔 / 弹幕会话自动启停
+
+- `client_scripts/yh_classic_control_camera.js`：自动入口改为玩家 `isFallFlying()` 或已同步的 YH 弹幕会话，现代 / 经典操作模式都可触发；两条件重叠时保持同一镜头，最后一个条件退出后才释放自动镜头。保留 normal / gliding 双视角、中键编辑、避障、近身隐藏和现有配置。
+- 新增 `server_scripts/battle/yh_follow_camera_state.js`：每 5 tick 查询 `YHStgApi.isInDanmakuSession(ServerPlayer)`，仅状态变化同步；登录、服务端重载及客户端握手强制发当前快照。客户端按玩家 UUID 校验，首次进入 / 客户端重载后握手，未同步时每 20 tick 重试，滑翔入口无需等待服务端。
+- Shift+F5 仍可手动开关；手动关闭抑制当前整轮自动触发，直到滑翔和会话均结束。`/yhstg classiccam on|off` 兼容旧名称，只控制新的自动入口；`global.yhClassicCameraIsActive()` 仍严格要求经典模式，仅用于符卡瞄准权限。
+- 验证与重载步骤见 [自动跟随镜头说明](../review/2026-11-18-cmdcam-auto-follow-triggers.md)。本轮只更新脚本，不替换模组或重置玩家镜头设置；游戏内尚未重载验收。
 
 ## 2026-11-17 独立灵力、风切与推进器自带滑翔（KJS 测试版）
 
@@ -16,11 +92,365 @@
 - 本轮验证：`tests/spirit/run.ps1` 51项Node/安装Rhino和共享玩家集成通过；`tests/spirit/run-native.ps1` 部署资源原像素/骨骼对照、真实OYSM解码（1081骨/6917cubes、extendedMesh=false、五动画/双控制器/四皮肤）与10种真实Snapshot/Float/Rhino/SAM状态桥场景通过。装备动画合并到标准main槽，真实二进制同步往返后原动画和新动画均保留，避免未知类型0键与dialog_gestures相互覆盖。Blockbench候选原生导出等价，多视角/倒置/隐藏检查完成；实机光影、联机和过渡待验收。见 [实现、配置和测试流程](../yh-spirit-windcut.md)。
 - OpenYSM恢复原0.6.1，SHA-256 `67d83937f9caefd767b90b11eb09a58aa0b755984777bc869813ba7b3c42bcb0`；被撤回JAR仅放 `mods/backup`。当前部署回执 `tests/spirit/windcut_native_deployment.json`，旧附件回执仅为已撤回历史。必须完整重启加载回退JAR；未代启动或更改光影配置。
 
+## 2026-11-16 CMDCam 近身隐藏模型（near-player-visibility-v14 / 0.2.5 amend）
+
+- `client_scripts/yh_classic_control_camera.js`：normal/gliding 和自有活动场景重载显式开启独立的 `hidePlayerWhenClose`；旧 0.2.5 缺字段时明确要求更新最新修订、完整重启。保留当前 JSON 视角、滤波参数和输入方式。
+- 原生 `LevelRenderer.renderEntity` HEAD 仅在自有 TrackingMode playing 且 localPlayer 时判定，用本帧 cameraXYZ 与按 xOld 插值的身体包围盒；外扩 0.25 格进入隐藏、外扩 0.40 格之外恢复。取消在 dispatcher 前，原版/custom/YSM 和附属层一起跳过；背包预览、其他玩家/NPC 不受影响。状态在 start/finish/禁用时清零，不改实体隐身或透视/DBR。
+- 取舍：硬隐藏而非透明渐变，存在显隐跳变，附属层与该次实体影子一起跳过；原生身体包围盒不代表巨大自定义饰品的真实 mesh。能力默认关闭，调用方选择开启；不增加位置平滑、第一人称切换或 tick 轮询。
+- 完整构建 **206 JUnit**、**71 相机场景 + 6 SKP 场景**、真实 Java/Rhino 和安装 DBR API 通过；真实 Forge 目标/回调签名字节码契约与最终 SRG refmap 检查通过，只读 BDFL 复核通过。图形实机未代验收。
+- 0.2.5 提交已 amend 为 `792d5eb7e6c5582341872aadd0dfcb15883842e2`；已部署同名 `mods/cmdcam-0.2.5.jar`，SHA-256 `597d98817faf49bc5c5e0d304317ce0ccb31fdf4d5ae5f888a4b3954036f7cc7`。旧修订只进 `mods/backup/cmdcam-0.2.5-before-near-player-20261116-134709.jar`，哈希回读一致，活动 CMDCam 仅一份。**已经运行的 0.2.5 也必须完整重启客户端**，未代重启或重载。详见 [设计、取舍、验证与部署](../review/2026-11-16-cmdcam-near-player-visibility.md)。
+
+## 2026-11-15 CMDCam 跟随镜头方块避让（block-collision-v13 / 0.2.5）
+
+- `client_scripts/yh_classic_control_camera.js`：normal/gliding 两套自有跟随视角显式启用 `TrackingOptions.blockCollision`，客户端重载更新原活动场景，要求 CMDCam 0.2.5+；没有改动用户当前视角 JSON 或快速桶滚 540/360/120 ms 参数。
+- 原生在最终飞行整架变换后，沿目标锚点→镜头连线检查视觉方块形状，遇墙缩近，无遮挡立即恢复原目标位置；中心加八角探针留小间距，不改变角度、roll、FOV 或保存的镜头距离。退出过渡也检查遮挡，原 DBR 四元数插值保留。默认关闭，剧情镜头只有显式开启才受影响。
+- 取舍：不新增位置阻尼、侧向绕障或 tick 轮询；人物大小随距离变化，几何变化可使距离立即跳变；极窄空间/锚点在块内不保证存在无遮挡点，可缩到零距离。液体和实体不触发避让。
+- 完整构建 189 JUnit、70 相机场景、6 SKP 场景、真实 Java/Rhino 和已安装 DABR API 全通过，只读 BDFL 复核通过；贴墙观感待实机验收。
+- 源码提交 `21838f7dd3b87200cd2350f6f23d044cbe651e5d`；已部署 `mods/cmdcam-0.2.5.jar`，SHA-256 `511355d3341fe1d0327089f20d63c4c5ce5e126260b3d5a2054c7c4c67a16b33`。旧 0.2.4 仅移入 `mods/backup/cmdcam-0.2.4-before-block-collision-20261115-234832.jar`，活动 JAR 仅一份，哈希回读一致。**需完整重启客户端**，未代启动或重载。详见 [实现、取舍、验证和部署](../review/2026-11-15-cmdcam-block-collision.md)。
+
+## 2026-11-15 CMDCam 滑翔快速翻滚滤波（flight-rotation-filter-v12 / 0.2.4）
+
+- 用户后续参数试调：实际 `config/yh_classic_control_camera.json` 改为 540°/s 触发、360°/s 镜头预算、120 ms 半衰期。只改 JSON，不改原生 / 脚本缺省值或两套视角；读取生效需客户端 `/kubejs reload client_scripts`，未代执行重载。本次仅 JSON 解析 / 定向回读，不把初版回归计作此参数的实机验收。
+- `client_scripts/yh_classic_control_camera.js` / `config/yh_classic_control_camera.json`：在自有滑翔 profile 显式开启原生快速姿态滤波，默认半衰期 120 ms、输入超过 360°/s 触发、快速阶段镜头预算 180°/s；普通 profile 关闭，位置 damping 仍零。保留用户两套视角，编辑 / 双击复位保留滤波参数，重载应用到自有活动场景，状态反馈显示参数。
+- CMDCam 原生整架四元数滤波，同时作用镜头相对位置和朝向，锚点即时跟随玩家；快速结束后衰减修正并组合实时目标，不回到旧快照或强制水平。新增显式参数默认关闭，copy / NBT / 命令 / JSON 一致，无对整合包、闪避或推进器状态的硬编码。
+- 取舍：快速手动转向也滤波，整圈快速翻转变为受限倾斜；阻尼设 0 可关闭。恢复预算只限制修正，普通转向可叠加；超过 250 ms 的渲染间隔重新采样，可能跳过残余缓动。手感待实机验收。
+- CMDCam 全量 169 JUnit、68 相机场景、6 提示、真实 Java/Rhino nullable 字段与嵌套 Map 自定义参数 / 生命周期、安装 DABR API 通过；覆盖多 FPS / 三轴 / 极点 / wrap / 即时锚点平移与构图。只读 advisor 审查通过。
+- 原生仓库提交 `2f2f07502509641c1e265b91d17899f1da089a93`，提交后干净；已部署 `mods/cmdcam-0.2.4.jar`，SHA-256 `951b4199f1cafabc089f3d96b8473e87bfa51f80ed7e1d2eabd14339bc753252`。旧 0.2.3 只进 `mods/backup/cmdcam-0.2.3-before-flight-rotation-20261115-142239.jar`，新旧哈希回读一致。**需完整重启客户端**；未代启动或重载，后续仅配置变化可 `/kubejs reload client_scripts`。详见 [实现、取舍、参数和部署](../review/2026-11-15-cmdcam-flight-rotation-filter.md)。
+
+## 2026-11-14 SKP 切换分类时底部漂移修复（scaled-anchor-v1 / 1.1.3-hotfix.2）
+
+- 用户截图确认切换分类时常驻两条提示随总条目数上下漂移。根因是原生 HUD 用 `promptCount * 14` 估算整块高度，绘制却用 `16 * scale` 行距；当前 `scale=0.8` 时两套高度不一致。
+- 仅修改 SKP 原生 `HUD.java` 的坐标计算：每行都按同一缩放行距相对于屏幕锚点定位。底部布局先计算距列表末尾的行数，再一次取整，最后两行固定为剩余 1、2 行，消除小数缩放取整造成的逐像素漂移。普通提示向上展开；中置布局同步按实际缩放行高居中，顶部与准星坐标保持原公式。不新增脚本、配置、动画或逐帧补偿状态。
+- 取舍：之前使用错误块高度的底部／中部布局会一次性落到修正位置；其后底部两条坐标不随分类条目数变化。继续沿用固定基准的源码覆盖构建，上游完整 Gradle 构建的外部 Curse/OELib 依赖解析问题未在本轮扩改。
+- 模组仓库 `D:\IdeaProjects\SmartKeyPrompts` 独立提交 `aa95019d164413f0e3502165e2420bf815029a41`（`Fix scaled HUD anchors when prompt counts change`），源码工作区已干净。源码说明与覆盖构建工具、Gradle 测试入口同步更新。
+- 验证：1,244 项真实原生坐标断言和既有 10 项排序／身份检查，分别在 named 编译类与最终 SRG JAR 上通过；覆盖两种底部布局、不同条目数量、0／0.1／0.625／0.8／0.875／1／1.25／2／10 缩放、不同窗口高度、顶部／居中／准星布局。38 项安装版 Rhino 分类／隐藏／生命周期／底部优先级场景、Java 集合／Config 互操作及真实 JAR API 检查通过；30 个未修改方法 ABI／符号字节码和其余 JAR entry payload 校验通过。Advisor 审查通过；未代启动或进行图形实机验收。
+- 已部署 `mods/[灵活按键提示] smartkeyprompts-forge-1.20.1-1.1.3-hotfix.2-all.jar`，SHA-256：`6534c92605fe50fb54c2c56a5131517202d1a29bb7a400a59bd7363c4bd96bc2`；旧件移入 `mods/backup/smartkeyprompts-1.1.3-hotfix.1-before-layout-20261114-230737.jar`，SHA-256：`611d7331df0a4a1f57aa852c790a58970b53e5fc34378f18502196d8d6f1dc08`。哈希回读一致，活动 SKP JAR 仅一份。
+- **需要完整重启客户端加载修复**；脚本重载无法替换已加载的 HUD 类。SKP 缩放／位置／黑名单配置和分类偏好文件未修改。
+- 上游交付：已提交 [Tower-of-Sighs/SmartKeyPrompts PR #13](https://github.com/Tower-of-Sighs/SmartKeyPrompts/pull/13)「支持提示显示顺序并修复缩放布局漂移」，目标为上游 `master`。独立工作树 `D:\IdeaProjects\SmartKeyPrompts-upstream-pr` 的 `feat/stable-prompt-order-layout` 分支提交 `8a3e40214f41cee947fee3b9a34bb4dbc2996818`，仅 6 个文件（两份生产源码、两份测试、Gradle 检查入口、通用文档），不包含本地覆盖构建／部署文件或版本号修改。PR 已回读核对正文、文件列表、提交 SHA 和 OPEN／非草稿状态，未自动合并。PR 分支重新编译并通过 10 项排序与 1,244 项坐标断言；离线 Gradle 因 JEI／Curse／OELib 等依赖未缓存而未完成的限制已在正文披露。
+
+## 2026-11-14 SKP 控制提示固定置底（display-order-v1 / 1.1.3-hotfix.1）
+
+- 当前分类内其他提示顺序保留；「Tab + 滚轮 / 提示分类」固定为倒数第二条，「Tab + F / 显示/隐藏按键提示」为最后一条。分类、隐藏、布局、缩放和玩家黑名单的行为不变。
+- `client_scripts/smartkey/ui_toggle.js`：两种复用 builder 分别调用 `withOrder(2147483646)`、`withOrder(2147483647)`。各分类新建与重载后的 builder 都设置优先级；不增加 tick/render 排序监听、不改公共列表、不使用私有反射，不放宽 KubeJS 类过滤。
+- 模组基准仓库 `D:\IdeaProjects\SmartKeyPrompts` 基于上游 `master` 的 `f54f99580d2d2a4bc27062f25ede2e35fd6045a3`（与已安装 1.1.3-hotfix 同版），新增通用 `KeyPrompt.order` / `withOrder(int)`。默认零，数值升序、同序稳定；原生 HUD 只对复制的绘制快照在计算缓存 hash 前排序。原提示身份、去重、输入、布局、crosshair 分区和提交集合不变，模组中没有整合包组名或快捷键硬编码。
+- 部署 `mods/[灵活按键提示] smartkeyprompts-forge-1.20.1-1.1.3-hotfix.1-all.jar`，SHA-256：`611d7331df0a4a1f57aa852c790a58970b53e5fc34378f18502196d8d6f1dc08`；旧件在 `mods/backup/smartkeyprompts-1.1.3-hotfix-before-order-20261114-225358.jar`，旧件哈希回读为 `e27139471830c700b6d461274651fdaa377944814bb34fe7062037c671e530d4`。
+- 构建取舍：上游部分 Curse/OELib 依赖已不可解析，未为此替换依赖版本。专属仓库的 `tools/build-source-overlay.ps1` 用真实两份源码、固定 SHA 的基准 JAR / 官方 Forge 47.3.0 API / MC 1.20.1→SRG 映射 / FART 1.0.2 进行可复现覆盖构建。验证另外 33 个方法的符号化字节码/ABI一致，仅更新两类和版本 metadata，其余 JAR entry（含兼容类与内嵌依赖）payload 字节完全相同；无反编译文件。构建说明见源码仓库 `docs/display-order.md`，回执位于 `build/local-overlay/build-receipt.json`。
+- 验证：10 项真实原生快照/身份检查分别在 named 编译与最终 SRG JAR 上以 `-Xverify:all` 通过；38 项安装版 Rhino 分类/隐藏/生命周期/底部优先级场景通过。另验证真实 Java 集合及当前已部署 JAR 的 `withOrder` / MAX_INT 转换，测试启用了禁止 `java.lang.Class` 和反射类的过滤。脚本 Node 语法检查通过，图形实机尚待复测。
+- **需要完整重启客户端加载新 SKP JAR**；仅重载 client_scripts 会继续使用 JVM 中旧版 SKP，旧版没有 `withOrder` 接口。
+
+## 2026-11-14 SKP 分类与中键滚轮高度（分类初版，排序扩展见上）
+
+- `client_scripts/yh_classic_control_camera.js`：高度调整改为按住物理中键滚轮，普通滚轮继续切换快捷栏；Tab+滚轮交给 SKP 分类，即使 Tab 与中键同时按住也优先切分类。沿用 -2～20 高度范围、normal/gliding 独立保存及原输入门控。滚动（包括顶到高度边界）不计入双击复位；切换滑翔状态后须释放并重按中键才能继续编辑。
+- `client_scripts/smartkey/yh_classic_camera_prompts.js`：高度提示改为「中键 + 滚轮」，指令帮助同步。中键拖动、中键+WASD、双击中键复位及 Shift+F5 开关保持可用。
+- `client_scripts/smartkey/ui_toggle.js`：Tab+滚轮循环切换「全部 → 镜头 → 战斗 → 飞行与载具 → 交互与工具 → 其他」；向下下一类、向上上一类。默认全部，HUD 常驻显示当前分类，切换时用操作栏确认；Tab+F 与分类操作为各类共有提示。隐藏期间切分类不自动显示 HUD。
+
+| 分类 | 原生 SKP group / 内容 |
+| --- | --- |
+| 镜头 | `yh_follow_camera`、`yh_classic_camera`：开关、平移、转向、高度、复位 |
+| 战斗 | `lock_on`、`tacz_skp`、`slashblade_skp`：锁定、经典 Z 瞄准、枪械、拔刀剑 |
+| 飞行与载具 | `do_a_barrel_roll`、`yh_booster`、`parcool`、`immersive_aircraft_skp`、`iceandfire_skp`：桶滚、助推器、跑酷、飞机、龙骑乘 |
+| 交互与工具 | `diligentstalker`、`jei_skp`、`emi_skp`：遥控/无人机、配方查看器；用户原有 JEI/EMI 黑名单仍优先 |
+| 其他 | 后续从 SKP 公共提示缓存/列表发现的未知 group |
+| 各类共有 | `skp_ui`、`smartkeyprompts`：显示/隐藏、分类与原生 SKP 配置控制提示 |
+
+- 使用安装版公开 `Config.UNIT.setValue` / `save` 与原生 group 黑名单统一过滤脚本、兼容与数据包提示，不改私有绘制缓存或目标 JAR。`kubejs/config/smartkey_ui.json` 保存分类、上次显示位置和脚本自动追加的过滤组；切类先移除自身追加项，再合并当前用户黑名单，切回全部仅还原用户基线。缩放、布局与 Tab+F 隐藏状态保留。每 tick 仅查看现有提示集合、复用提示对象；只在操作、首次恢复需要修正或发现新过滤组时保存，不在空闲 tick 写盘。
+- `client_scripts/smartkey/smartkeytest.js`：助推器提示从泛用 `kubejs` 组拆为 `yh_booster`，避免把未来其他 KubeJS 提示混入飞行分类；原助推器与 Curios 条件不变。
+- `startup_scripts/smartkey_ui_toggle.js`：新增一次注册的 Forge `MouseScrollingEvent` 桥，调用可重载的 `global.skpUiHandleScroll`，已接受 Tab 组合时取消快捷栏滚动。沿用游戏内、存活、有世界、无菜单、未暂停、窗口激活和鼠标捕获门控；注册变更需要完整重启客户端一次。
+- 验证：37 项安装版 Rhino SKP 场景、64 项相机场景、6 项镜头提示场景、26 项经典锁定场景通过；另通过真实 Java List/Set、Config 同签名 List 构造器与 Java Map 偏好的 Rhino 互操作，以及既有 CMDCam 原生选项/回读测试。涵盖分类循环、数据包组、用户黑名单恢复、未知分组、重载、隐藏状态、普通滚轮、中键滚动后不误复位、两修饰键优先级及跨滑翔手势隔离。相关客户端/启动脚本 Node 语法检查通过；未进行图形实机验收。
+
+## 2026-11-14 Smart Key Prompts UI 开关（Tab + F，以下为初版记录）
+
+- `client_scripts/smartkey/ui_toggle.js`：新增独立「Tab + F 显示/隐藏按键提示」提示与开关，控制全部 SKP 提示，包括数据包、相机、LockOn 和推进器提示；隐藏后仍可用同一组合恢复，并用一次操作栏消息提示。与 Curios、镜头模式无关。
+- 通过安装版公开 `Config.UNIT.setValue` / `save` 切换原生隐藏布局 position=2；原生 drawHud 在 position=2/6 直接返回。恢复原显示位置，保留缩放、黑名单；上次显示位置仅在隐藏时保存到 `kubejs/config/smartkey_ui.json`，不逐 tick 写盘。隐藏状态由 SKP 原生配置持久化，无第二套显示状态。
+- `startup_scripts/smartkey_ui_toggle.js`：注册一次 Forge `InputEvent$Key` 桥接，客户端脚本可重载。仅游戏内按住 Tab 后按 F 触发，长按不重复切换；接受组合时消费匹配的原版交换副手按键队列，普通 F 保留。聊天、菜单、暂停、失焦、鼠标未捕获、死亡及无世界时不触发。
+- `tests/smartkey-ui/run.ps1`：20 项安装版 Rhino 回归通过，涵盖提示对象复用、原版 F、组合键消费、重复事件、隐藏恢复、原布局/缩放/黑名单保留、重载、上下文门控及可选模组缺失；Node 语法检查通过。公开配置 API 和隐藏布局分支已核对安装版字节码，未遗留反编译或临时库文件；图形实机尚未验收。
+- 初次加载新增 startup 监听需要完整重启客户端；无 JAR 更换，无需服务端重载。
+
+## 2026-11-09 非滑翔 / 滑翔双视角（dual-view-v11 / CMDCam 0.2.2）
+
+- `client_scripts/yh_classic_control_camera.js`：根据原生 `isFallFlying()` 自动选择 normal / gliding；悬浮飞行仍用 normal。沿用同一自有场景，切换不重启相机、不改变玩家朝向。默认 normal 俯视，gliding 为后背越肩并跟随完整飞行俯仰及可选桶滚。
+- 两套独立保存高度、平移与角度，中键拖动 / 中键+WASD / Tab+滚轮只编辑当前视角，双击仅恢复当前默认值。切换清除上套手势与双击历史，按住中键必须松开重按后才能编辑新视角。Smart Key Prompts 的复位提示同步为「恢复当前视角默认值」。
+- 保存文件仍为 `kubejs/config/yh_classic_control_camera.json`，新结构包含 enabled、normal、gliding；现有单套自定义读入 normal，首次真正保存后写新结构，未手动覆盖运行中玩家配置。切换时只读玩家状态，未编辑不写盘；没有新增偏好切换指令。
+- CMDCam 新显式 API `TrackingOptions.alignToFlight`（默认 false）负责四元数整架绝对姿态，脚本仅选择配置；滑翔关闭时立即清除绝对飞行变换。补修精确竖直朝向的 Euler 极点转换。自有镜头即时入场，避免平滑入口叠加飞行姿态造成短暂翻转；退出仍 450ms。原生模组不识别 Booster 或整合包模式。
+- 63 项相机、6 项提示、26 项锁定场景及原生 Java Map/选项互操作通过；Booster 的 51 项场景在 Node 与安装 Rhino 均通过。CMDCam 定向 32 项 JUnit 和构建通过。源码 `de2c74d`；已部署 0.2.2，新旧哈希回读通过，旧件只进 `mods/backup`，manifest 仅更新目标记录。需要完整重启客户端，图形实机待验收。详见 `docs/review/2026-11-09-follow-camera-dual-views.md`。
+
+## 2026-11-09 Booster 空中启用滑翔修复
+
+- `client_scripts/keybind.js`：仅实际按下 Booster 键且装有未激活的可用推进器时准备滑翔。先退出悬浮飞行并同步 abilities，再调用原生 `tryToStartFallFlying()`，成功后先发 `START_FALL_FLYING` 包，再发原有启停请求；停用、空槽及无效装备不触发滑翔，空闲 tick 不新增 Curios 扫描。日志捕获加载时的 console，缺失/替换/异常不阻断请求，不加载 KubeJS 内部类。
+- `server_scripts/battle/keybinds.js`：通过原生入口及实际滑翔状态确认后才激活；不能滑翔时不播放成功音效、不推进，并给出提示。只修改当前 `flying`，保留 `mayfly`；尝试失败时恢复原悬浮状态并同步。结束滑翔、落地、入水、攀爬、骑乘、旁观、死亡或恢复悬浮时停用，保留三种推进器原有速度公式和运动同步。
+- `tests/booster/run.ps1`：51 项行为夹具分别在 Node 与安装版 Rhino 通过，含真实 Java Byte 的 NBT 数字转换、禁止内部类加载时仍注册监听及日志缺失/异常/被替换。旧服务端脚本可复现飞行权限误改，旧客户端脚本可复现缺少滑翔启动包。不代表已完成游戏内联机/动画验收。
+- 12:27:09 实机日志补修：此前直接加载 `dev.latvian.mods.kubejs.script.ScriptType` 被类过滤器拒绝，导致整个客户端按键脚本未加载；原 46 项夹具错误地允许该类，未覆盖此环境限制。本次已移除该依赖，补测可先复现该加载失败再验证修复；当前实例 Booster 绑定为 Caps Lock，不改玩家绑定。本次热修只需客户端 `/kubejs reload client_scripts`，尚未取得修复后的实机加载回执。
+- 仅两份运行脚本及文档/定向回归，无 JAR 更新。需服务端 `/reload` 和客户端 `/kubejs reload client_scripts`；未代执行重载。详见 `docs/review/2026-11-09-booster-glide-entry.md`。
+
+## 2026-11-09 独立跟随镜头与桶滚（independent-flight-v10 / CMDCam 0.2.1）
+
+- `client_scripts/yh_classic_control_camera.js`：Shift+F5 独立启停，不依赖 classicmode；保留自动绑定及配置。分离 `yhFollowCameraIsActive` 和严格 classic 门控，手动关闭抑制本轮自动重启，手动开启跨模式保留，重载保持会话、死亡/登出清理，外部场景占用不被抢占。
+- `client_scripts/yh_classic_lockon_aim.js`：两种跟随入口共用 Z 锁定和临时鼠标操纵保护；独立入口不启用 YH 符卡瞄准，从 classic 转独立清空服务端符卡目标，退出恢复原 LockOn 偏好。
+- `client_scripts/smartkey/yh_classic_camera_prompts.js`：新增 Shift+F5 开关提示，按独立镜头状态提交原有镜头操作提示，避免在镜头运行时显示冲突的中键锁定提示。
+- CMDCam 模组层处理热键消费、编辑时鼠标隔离、可选桶滚公开接口采样及四元数整架姿态组合。脚本仅设置 `gameplayControls` / `barrelRollFollow`，不逐帧重算底层飞行。
+- 安装 Rhino：51 项镜头、6 项提示、26 项 LockOn 及真实原生互操作/安装桶滚接口检查通过；原生 147 项 JUnit 和完整 test/build 通过。已部署 CMDCam 0.2.1（源码 fe9ebc6），旧件仅移入 mods/backup，新旧哈希回读与 manifest 同步。需完整重启客户端，实机画面与组合 mixin 加载待验收。详见 `docs/review/2026-11-09-independent-follow-camera-barrel-roll.md`。
+
+## 2026-11-08 经典镜头无阻尼跟随（rigid-follow-v9）
+
+- client_scripts/yh_classic_control_camera.js 将原跟随阻尼 dampingMs 从 90 改为 0；CMDCam 原生 SmoothedTargetPose 在此值下直接采用当前玩家姿态，不再指数平滑追赶。进出镜头过渡保持原设置，中键操作、Tab 滚轮和保存的高度/偏移保留。
+- client_scripts 重载时也把已保存的自有场景引用的 dampingMs 设为 0，无需重启/重建场景才能更新。加载标记为 2026-11-08 rigid-follow-v9。
+- 46 项安装版 Rhino 场景回归及真实 CMDCam/Java 互操作通过，包含新建场景为零阻尼、旧场景重载消除阻尼；原生滤波器实测位置/角度立即跟随且停止后无追赶尾巴。未代执行游戏重载或进行屏幕位置实机验收。
+
+## 2026-11-08 Tab 滚轮与低位镜头（tab-wheel-v8）
+
+- client_scripts/yh_classic_control_camera.js：只有物理 Tab 按住时滚轮才调整高度并取消原滚动事件；未按 Tab 时不改镜头、不写设置，原版物品栏滚轮继续处理。保留原菜单/暂停/失焦/鼠标未捕获/外部镜头输入门控，不改 Tab 的原有按键绑定。
+- 高度范围由 4～20 放宽为 -2～20（相对角色 55% 身高跟随锚点），允许镜头低于角色；默认高度 9、滚轮步长 1 和双击中键默认复位保留。负高度配置读写、原生选项和 client_scripts 重载均支持，未手动重置玩家配置。
+- client_scripts/smartkey/yh_classic_camera_prompts.js 的高度提示改为 Tab + 滚轮，底层按键为 key.keyboard.tab；命令帮助和操作说明同步。46 项安装版 Rhino 相机回归、真实 CMDCam 负高度/重载/复位与 Java 命令及事件互操作通过；未做图形实机验收。
+- 本次只改 client_scripts，无新增 startup 监听；原中键监听已加载的实例可用 /kubejs reload client_scripts 更新。未代执行游戏指令。
+
+## 2026-11-08 Smart Key Prompts 经典镜头提示
+
+- 新增 client_scripts/smartkey/yh_classic_camera_prompts.js，复用现有 CMDCam 的 global.yhClassicCameraIsActive 自有镜头门控。启用时通过 Smart Key Prompts 原生 KeyPrompt builder/withKeyAlias 显示四条：中键 + WASD「按住平移镜头」、中键 + 鼠标「按住转动镜头」、双击中键「恢复默认俯视与距离」、Tab + 滚轮「调整镜头高度」；存在经典 LockOn 胶水时另显示 Z「按住锁定瞄准」。
+- client_scripts/smartkey/smartkeytest.js 的原「开启/关闭锁定」调用移入新脚本，由模式决定显示。普通模式仍读取 key.lockon.lock_on 的当前绑定，经典自有镜头不再显示冲突的中键锁定开关提示。桶滚/助推器逻辑保留；新提示独立于 Curios、饰品槽及装备。
+- 固定提示对象首次使用时构建，按 Smart Key Prompts 的原生每 tick 缓存契约重新提交；不进行磁盘轮询、不重建渲染结构。菜单/暂停/失焦/鼠标未捕获/死亡/无世界时不提交，停用自有镜头时恢复普通锁定提示。提示组为 yh_classic_camera，沿用模组现有布局/缩放/黑名单。
+- 安装 JAR 的 javap 核对了 builder、别名渲染和缓存接口，未写出反编译文件；安装版 Rhino 冒烟检查通过（相机/普通模式切换、改键、无 Curios 处理器、对象复用、上下文门控、异常恢复和可选模组缺失），Node 语法检查通过。HUD 布局和真实游戏显示待实机确认。
+- 本次仅 client_scripts，/kubejs reload client_scripts 可加载提示；若前轮中键相机的 startup 监听尚未重启加载，仍需完整重启一次。未替换 JAR、改按键配置或代执行重载。
+
+## 2026-11-08 经典 CMDCam 中键操作（当前 rigid-follow-v9）
+
+- client_scripts/yh_classic_control_camera.js：平移修饰键由左 Shift 改为物理鼠标中键；中键 + WASD 保持原有 3 格/秒平移。按住中键拖动鼠标，通过 CMDCam 原生 TrackingOptions.yawOffset/pitchOffset 调整朝向，跟随游戏灵敏度及反转 Y 设置；松开停止调整并保存。
+- 双击中键恢复原脚本默认俯视角、高度 9、后距 5.5 和零平移/旋转偏移。两次按下间隔不超过 300ms、首击不超过 250ms；超过 3px 的拖动或 WASD 平移不算首击。复位后的第二次按住不再调整镜头，仍吸收 WASD，防止误走动。
+- startup_scripts/yh_classic_control_camera_scroll.js：新增 InputEvent$MouseButton$Pre 和 START RenderTickEvent 桥接，继续调用可重载的 client handler。中键原版选取只在脚本自有经典镜头中拦截；其他镜头、菜单、失焦、暂停、鼠标未捕获、死亡和退出均释放/清理手势。高度调整现需 Tab + 滚轮；原 HIGHEST 移动输入监听保留。
+- 设置新增可选 yaw_offset/pitch_offset，旧配置兼容；客户端脚本重载从原生场景恢复未保存的角度与平移。拖动期间不逐帧写盘，松开或上下文退出保存；本轮未手动修改玩家现有配置。修复安装 Rhino 缺少 Math.PI 导致角度上限 NaN，以及快速 off/on 后旧退出标记阻断新镜头输入的问题。
+- tests/camera/run.ps1：44 个安装版 Rhino 场景通过；真实 CMDCam 场景/nullable Double 角度/Java Map 重载、双击复位、Brigadier/Component、Java 鼠标 Consumer 与渲染 phase 回调通过。开发 classpath 自动跳过失效条目并补用现存映射 Forge JAR。tests/classic-lockon/run.ps1 24 项通过。
+- 已写入实例脚本，**需完整重启客户端一次**以注册新增 startup 监听；服务端 /reload 或单独重载 client_scripts 不足以首次启用。未替换 JAR、代重启或执行游戏指令；画面手感、真实鼠标及 Z 锁定并用待实机验收。详见 docs/review/2026-11-08-classic-camera-middle-mouse.md。
+
+## 2026-11-07 dev7 按需空间感知部署
+
+- 部署时间：2026-11-07 13:39:14 +08:00；CChat 源码 `8c7b1aad`，安装 `mods/creaturechat-forge-1.4.0-dev+7+1.20.1.jar`，SHA256 `73636343F4BE1B3B14E956C1892AF91F072ADCFF98304F50E836F5FD54F010BB`。
+- 新增 `kubejs/server_scripts/cchat/perception/cchat_space_engine.js`（priority 105，SHA256 `37A9EFF9B2ABE7B6B5A607EBAF37D2F6D83B2115D54A252A752A4F4696B36C15`）及 `cchat_space_host.js`（priority 104，SHA256 `85A4F00B017BC86430E54E6A40428DC3633369B2D42BFEEFD5FA416C3BD57ECC`）。两者与新 JAR 配套；没有部署临时测试脚本。
+- engine 提供有界连通空间采样、精确列区间成员关系、共享预算和 LRU 缓存；host 注册 `cchat:current_space` 请求期 observer。开始生成对话、组装感知上下文时按需核对已采样区块令牌；稳定结果复用，没有几何 TTL 或后台定时重扫。
+- 冷缓存/失效当次返回未确认，仅已排队扫描跨 tick 推进；所有 NPC、玩家及维度共享每 tick 256 次读取、512 步、2ms 协作预算。空队列直接返回。门开关及区块内无关/无效写入会保守失效；直接 section/palette 写及方块实体内部动态形状需作者显式失效。没有地点命名、导航接管或特定角色 ID。
+- payload：`enclosure`、`roof`、`sky`、`reason`、`localDoors`；仅天空、实体遮蔽、封闭性与未确认等几何事实。producer 权限 P1_LOCAL_ENHANCED、fixture TTL 2000ms（与几何缓存寿命无关），MINIMAL 延续禁用非 grounding observer 的策略。
+- 1841 项 common 测试、27 项 Node、安装版 Rhino、客户端编译和 Forge/Fabric 构建通过。固定模拟场景静态房间方块读取 34650→630；并非实机 TPS 结果。
+- 替换前两次核实游戏未运行；旧 dev6 移入 `mods/backup/creaturechat-forge-1.4.0-dev+6+1.20.1-before-dev7-20261107-133914.jar`，SHA256 `54D2E20983EE4C0D189B4D04AED3902FA7908FB60A138495C7A490689F978075`。三个安装文件和旧 JAR 均已回读校验，mods 直接目录仅一份活动 CChat JAR。
+- 未代启动游戏；下次完整启动加载新 JAR 和脚本，`/reload` 不能装载新 JAR。加载回执、户外/屋内/改墙/活塞/远离重返及多人/TPS 实机验收待确认。Web、Bridge、OpenYSM、音频缓存和存档未修改。
+
+## 2026-11-07 dev6 Action 筛选与聊天按钮九宫格
+
+- 部署完成：2026-11-07 11:46:51 +08:00；源码 fb2e476e（Action predicate）及 d10d03c7（九宫格）。
+- 安装 mods/creaturechat-forge-1.4.0-dev+6+1.20.1.jar；SHA-256 54d2e20983ee4c0d189b4d04aed3902fa7908fb60a138495c7a490689f978075。
+- Action 注册可选 availability／eligibility，提供只读实体 UUID／类型／维度／标签及关系快照；执行前重验，重载拒绝旧回调。
+- 候选项、互动、发送按钮按原 75×21 素材九宫格绘制，保留边角、描边和高光；普通／悬停及原淡入淡出保持同一素材体系。
+- 1837 项 common 测试、安装版 Rhino 实际接口联调、客户端编译、Forge/Fabric 构建及离线切片像素核对通过。
+- 替换前两次确认目标游戏未运行；旧 dev5 JAR 位于 mods/backup/creaturechat-forge-1.4.0-dev+5+1.20.1-before-dev6-20261107-114651.jar，SHA-256 49e3422174e2d21b3afce9a3bd59e1138f6b035e1ef0f7a00b024c800c2791cd。
+- 本次只替换 CChat JAR，未修改脚本、Bridge、OpenYSM、Web、音频缓存或存档。未代启动；新版本加载与功能／视觉实机验收待回执。
+
+## 2026-11-07 dev5 底部对话栏输入
+
+- 源码 5c1e3eb9；CChat 1.4.0-dev+5 JAR SHA-256 49e3422174e2d21b3afce9a3bd59e1138f6b035e1ef0f7a00b024c800c2791cd。
+- T 将输入框、互动和发送展开在既有底栏；目标锁定、Enter 发送收起、Esc 保存草稿，建议只填入草稿。NPCtalk/Scene 继续原选择协议，公共聊天和礼物入口保留。
+- 删除旧居中私聊窗口；修复光标模式 T 字符混入草稿，以及编辑器重开时旧临时注视阻塞当前呈现。
+- 1826 项测试、客户端编译、Forge/Fabric 构建及 Fabric 客户端打包通过，BDFL advisor 终审通过。真实输入法、GUI 比例、渲染和游戏交互待实机验收。
+- 仅退出目标游戏后替换 CChat JAR；旧 JAR 位于 mods/backup。Bridge 1.0.2、固定台词 helper、旧音频缓存及其他脚本保留。
+
+## 2026-11-07 dev5 头像框与对话关注补修
+
+- CChat 源码 cc701666（对话关注）及 5a5238a1（头像框）；JAR SHA-256 29c70ba5cffcc8f336566a96995c0eb2da9d8669e262f4a5add6d0a07568b17e。
+- AUTO 缺素材及 HIDDEN 同时隐藏问号/像素头像和贴图内左上角外框，复用现有资源包标题切片。
+- 普通定向聊天在玩家持续直视且角色空闲时限次走近并回望；已有任务、战斗及作者控制优先；身体随真实文字/语音呈现完成释放。固定 BARK / NPCtalk 和脚本默认 KEEP_TASK 保持既有契约。
+- 1821 项测试、客户端编译、Forge/Fabric 构建及 Fabric 客户端打包通过。旧 UI 注视交接、自身路径重算退回静止和外来路径保护均有实际 Goal 宿主回归。
+- 只在目标游戏退出后替换 CChat JAR，旧件位于 mods/backup。Bridge 1.0.2、固定台词 helper 及旧音频缓存不变；新加载和画面/路径实机验收待回执。
+
+## 2026-11-07 语音缓存策略更新（CChat dev5 / Bridge 1.0.2）
+
+- 自动 LLM 语音改为有界临时内存播放，不读取或写入磁盘音频缓存；旧 cchat_audio_cache 保留。
+- 固定剧情台词通过 voiceCacheTag 显式选择可复用语音资产；未标记台词维持原文本路径。磁盘缓存总开关关闭时，标记台词仍可临时播放。
+- 配套脚本：kubejs/server_scripts/cchat/dialogue/cchat_fixed_speech.js；SHA-256 55aa03fc5f25e8d44178f3e16106a8ccf700ceaf89ded83536d0e9ef5bdc3430。
+- CChat 源码 d96eab2a，JAR SHA-256 cd0ddb9fb4b960377bb917e188f778067d0f52b21df766fe165a7b8f88df6fb6；Bridge 源码 444f3389438de475d88ad06cd79d40b31a0fba01，JAR SHA-256 70da73d9689e7f79dfb4cf53653e36657ad5350d70752b38b44f7244118d1d87。
+- 隔离构建：1812 项 common 测试、Forge/Fabric 构建通过；Bridge 210 项测试、11 项部署守卫测试及 Forge 构建通过；脚本 4 项测试及安装版 Rhino 验证通过。运行加载与固定剧情实际语音播放单独记录于部署回执。
+
+- dev+5 新增本机像素头像 AUTO / FULL / HIDDEN，默认 AUTO 缺素材隐藏；部署时游戏已退出，未代启动，下一次加载与实机视觉/语音待验收。
+
+## 2026-11-07 碎の帆灵梦对话手势接线
+
+
+
+
+- 修改 `kubejs/config/cchat_speech_gestures.json`，新增精确模型键 `HCDRS/博丽灵梦ysm-yakumo-v1.3.7（源）/main`；复用 `client_scripts/creaturechat_speech_gestures.js`，其他四个模型配置保持原值。
+- 普通实际发言轮换 extra76–extra80，时长分别为 72/53/76/58/68 ticks；骨骼白名单从当前模型动画源文件提取，包括原生 Mouth 与 Mouth1–12。无台词、未显示文字、已完成阅读窗口不触发；逐字/音频未完成时持续衔接。沿用现有受击、战斗、睡眠、游泳、使用物品、骑乘等取消规则及叠层优先级。
+- extra75、extra81–extra87 保留手动轮盘使用，本轮未接入语义情绪判断。仅当前客户端实际接收的 NPC 台词生效，未安装客户端脚本的其他玩家需同步该脚本与配置；不自动替换 NPC 的模型绑定。
+- 通过已安装 Rhino 引擎执行生产客户端脚本（目标模型专用配置、完整五模型配置各一轮），覆盖续播、完成撤下、中断、换模、重载、断线和禁用。配置与动画时长、工程骨骼核对通过；已部署配置，未执行游戏重载，尚无实机画面回执。
+- 客户端配置在脚本求值时读取；需重载客户端脚本或重启客户端后生效，单独服务端 `/reload` 不足。
+
+# CreatureChat / 灵梦 KubeJS 脚本库实况清册
+
+## 2026-11-19 YH 弹幕 Photon 特效
+
+- `client_scripts/yh_danmaku_photon.js` 接收 YH 0.38.0 的真实和虚拟弹幕事件，按客户端资源中的 JSON 规则播放诞生、拖尾和消散。资源重载后只恢复现存弹幕的拖尾。创作流程见 [Photon 弹幕指南](../yh-danmaku-photon-prototype.md)。
+
+## 2026-11-06 说话三方生命周期同步
+
+- CChat 源码 33ab5860：请求身体 Goal 绑定实际 utterance 完成回执，取消/恢复清理；不再按 3.5 秒或 LLM 生成完成提前释放。
+- 客户端 creaturechat_speech_gestures.js 持续衔接有限动画，snapshot.complete 后撤下并自然淡出，重载只恢复未完成句子。
+- server_scripts/cchat/dialogue/cchat_embodied_dialogue.js 使用 generated / presenting 事实；生成完成不等于逐字/语音结束。显式 RELEASE 仍释放身体，KEEP_TASK 与战斗继续优先。
+- 1810 common 测试、客户端编译、Forge/Fabric 构建及安装版 Rhino 回归通过。进程退出后部署 CChat dev4 JAR 和两份脚本，OpenYSM 与素材配置不变；下一次启动及长句实机同步待验收。JAR 构建包含已有工作区基线改动。
+## 2026-11-06 客户端说话手势及实机映射修复
+
+- `kubejs/client_scripts/creaturechat_speech_gestures.js` 监听 ClientEvents.tick，只遍历 CChat 实际接收并呈现的台词快照；未完成的逐字文本/语音期间连续轮换既有手势，完成后的阅读停留不再播放；私聊旁观占位不触发。
+- `kubejs/config/cchat_speech_gestures.json` 默认 enabled=true；四模型、20 个既有说话片段的真实时长和骨骼由源资产生成。通过 OpenYSM 骨骼叠层保留基础动作，显式剧情/锁定/休息表现优先，活动中断规则由脚本决定。
+- 首次实机 ClientLevel.getGameTime 在 Rhino 不可调用，导致每 tick 报错、动画完全不触发。改经 OpenYSM `gameTime(Level)` 与只读 `Activity`，由平台 JAR 承担 Minecraft 方法映射；不使用原版方法别名猜测或 SRG 反射。
+- 配套 CChat dev4 与修复版 OpenYSM 0.6.1；安装版 Rhino 回归、OpenYSM common check、既有表现测试及 Forge/Fabric 构建通过。游戏已退出后替换 OpenYSM JAR 和客户端脚本，旧件位于 mods/backup；下次启动后的实际手势画面待验收。
+
+## 2026-11-04 三月精关卡 Loquat 脚本化
+
+- 新增 server_scripts/battle/danmaku_battle/sangetsusei_stage2_loquat.js，runtime=2026-11-04.1。原 22 个球形触发器（含 2 个清怪点）简化为 9 地面遭遇区、1 树屋区与独立中央战；保留 64 个妖精生成槽位和三月精/露米娅原始生成坐标。三位各自登场后回中央集合，优先复用仍存活未败北的 Boss，缺失/败北再补生成。
+- touhou:level2 新增单个 Loquat 实例区域，旧 301 个命令/红石/结构方块显式改 air，其他 2,420,299 条记录及其他根字段原字节保留。原件 backups/sangetsusei/level2.original.nbt，活动 SHA-256 39c06aaf809f7f7ed9ea165dbe7975b7458e6d22b90d77e20eecca50f4a8ddbb。
+- 修正错误维度、跨实例/随机选怪、全范围治疗/清怪和无效命令；妖精仇视本实例最近有效玩家。中央三人全部 isBeaten/普通死亡确认后，仅给胜利时同实例存活非旁观玩家返回物品及绿色通关 tellraw；满包掉落、失败补发、重载防重。区域 attached data 逐槽持久化，重建自然重置。
+- 修正旧设计只改原版生命、未同步 YH 弹幕血量上限的问题：中央用现有 combatProgress.maxProgress / setCombatProgress / validateData 公共接口设 50 并补满，不重置复用者原生 session/法术相位。
+- 安装版 Rhino 16 组行为回归和全量 NBT 审计通过，Node 语法通过。未改 JAR、startup、入口或 Cirno；未代重载/重建，尚待新实例 Forge 实测。几何、阶段条件、替代时序与验证入口见 docs/review/2026-11-04-sangetsusei-loquat-migration.md。保留本地 full/数据包 overlay 的现有模板设置。
+
+## 2026-11-04 训练关卡与灵梦分叉教官规范化
+
+- 六项已定向部署：server_scripts/cchat_stage_sessions.js、cchat_training_session.js、同路径替换 creaturechat_reimu_training.js、training/reimu_training.json、training/reimu_training_barks.json，新增 startup_scripts/cchat_training_events.js。规则与台词沿用旧配置，未改 graze.js、关卡模板/NBT 或任何 JAR。
+- 教官仅由主灵梦原生 forkNpc 创建，主身日常保留；事件限本轮 membership/instanceId/arena。先确认 MERGED，再结算和退出；付款/奖励不确定时进入恢复，不重放。
+- 真实命令为 /cchat_script training status、cancel、start <NPC实体选择器> <stage_id>。start 要权限 2，status/cancel 仅本人；保留原训练下拉入口，旧 /hcdrs、/cchat training 注册已移除。
+- 前两关模板、首领 NBT 和 LOD 来源存在；第三关缺本地模板，拒绝且不扣费。第二关原快照带弹幕实体，倒计时体验待实测。
+- 根源码 b41fa95a62128748ab8dc49d88a8e196e7599b2c，独立 Web 部署清单 473ae17b0c78134dca9cb017890e0d178444df31，六项哈希回读一致。Node 150/150、部署 4/4，安装版 Rhino 编译 60 脚本无失败组；均非游戏回执。
+- 新 startup 桥需完整启动游戏，/reload 不足。本轮未启动游戏、发布草稿或执行训练。详见源工程 docs/scripting/stage-training.md 与 docs/review/2026-11-04-training-script-deployment.md。Dynamic Stage 源码缺口仅报告、未改。
+
+## 2026-11-02 时令 v5：精简提示正文并去除活动重复
+
+- 修改 seasons/cchat_seasons_bridge.js 的摘要格式：仅保留纪年、季节/亚季、节气日期及当日节庆名称；无节庆写“今日无节庆”，配置异常写“节庆未知”。删除优先级指令、原版 Day 解释及活动防御说明。
+- 当前日历与感知摘要不再复制 knowledge_statement；完整活动背景只通过 gensokyo_active_festival 注入一次。原模组 API 数据来源、v4 无轮询机制、九条配置规则和文案均保持原实现。
+- README 补齐事实来源、配置匹配、WORLD upsert/delete 与空关键词检索流程。明确 suggested_topics 未执行，当前只是知识注入，没有场景生成、NPC 调度或发奖。
+- Node 44/44 与安装版 Rhino/感知缓冲/共享合并/六条渲染窗口/知识检索联测通过；新增精简正文精确断言与活动全文不重复回归。加载标记 calendar-brief-context-v5；未代执行 /reload，尚待实机加载。
+
+## 2026-11-02 时令 v4：去除定时轮询
+
+- 修改 seasons/cchat_seasons_bridge.js：删除 ServerEvents.tick 每 100 tick 回调和每 60 秒知识文件复核；保留原模组 API 数据来源。
+- 新语义：世界加载/运行中脚本重载初始化，玩家消息事件在生成请求前按需读取；仅日期、节气、节庆或配置签名变化才核对并更新 WORLD 知识，同日不因时间经过而复核文件。无人交互时保留上次知识快照；NPC 自主对话无玩家消息钩子，不承诺其启动前刷新。
+- 已核对 Ecliptic Seasons 的 SolarTermChangeEvent 与 SolarDataManager.sendAndUpdate：事件只在换节气时发布，不能当逐日事件。没有新增 tick/重复定时器、startup 桥接或模组变更。
+- global.cchatGensokyoCalendar.syncKnowledge(server, true) 可显式强制修复编辑器中手工改动/删除的受管条目；失败在下一次玩家对话或显式同步重试。
+- 回归 Node 43/43 和安装版 Rhino/集合/感知缓冲/六条窗口/知识检索联测通过；新增空闲无读取、禁止 tick 注册、冷启动/重载初始化、同日无周期复核、日期及年长变更、按需重试。README 已同步。加载标记 calendar-on-demand-v4；待游戏 /reload，未冒用 ENTRY 13 的 v3 回执。
+
+## 2026-11-02 ENTRY 13：当前日历实机注入确认
+
+- 日志回执：19:06:19.138 已加载 calendar-world-context-v3；19:06:25.831 WORLD 当前季历同步成功（第百三十季、小寒第 4 天）；19:06:36.782 灵梦时令夹具发送并回读成功。
+- 用户提供请求 1bad155f-5e3f-4d14-b79b-875cb3a36306：Curated World Knowledge 和 cchat:seasons_environment 同时包含冬之月（季冬）、小寒第 4/7 天及今日无特殊节庆；灵梦回答“小寒”。普通日历注入及该次问答已实机确认。
+- README 同步实机证据。节日切换、跨日、其他 NPC/维度仍待相应实机回执；本轮未修改运行脚本或模组。回复遗漏 voice JSON、擅自断言屋檐结霜另列为输出质量问题。
+
+## 2026-11-02 时令第三次补修：不可变列表与六条夹具窗口
+
+- 范围：seasons/cchat_seasons_bridge.js、同目录 README.md，配套回归 kubejs/tests/seasons_bridge.test.cjs、rhino/SeasonsBridgeRhinoCheck.java；未修改模组源码或 JAR。
+- 实机证据：18:54:34 已加载 dimension-property-fix；18:54:41 WORLD 同步报 java.util.ImmutableCollections$List12 反射 IllegalAccessException。快照 entries 先复制到公开 ArrayList 再访问，避开 Rhino 对包私有集合实现的反射限制。
+- 独立根因：安装版 EntityChatData 两条渲染路径均硬编码 maxItems=6。已直接调用安装 JAR 的 RequestBoundFixtureFilter、ContextBuilder 复现七条候选中的共享日历被淘汰；PerceptionBuffer 接受夹具不等于最终请求包含夹具。
+- 修复：新增 WORLD 常驻条目 gensokyo_current_calendar；普通日也提供当前主世界季历，消息事件在请求前更新，心跳每 100 tick 核对。gensokyo_active_festival 保持按期插拔；无效配置只更新可靠日历，不删除旧节日。顺序写入使用每次返回的新 revision。
+- 夹具保留，summary 限长 256，首次发送后经 listPerceptionFixturesForPlayer 回读确认并记录；集合回读同样复制到 ArrayList。加载标记 calendar-world-context-v3。已核对根目录及两个存档知识开关 enabled=true、maxInjectedEntries=8。
+- 验证：Node 38/38；安装版 Rhino、OperationResult、PerceptionBuffer、请求共享合并、六条渲染窗口及 KnowledgeRetriever 联测通过。Minecraft 与知识落盘仍为宿主替身，不能视为真实 NPC 验收。
+- 实机待验：/reload 后日志出现新标记及“当前季历 WORLD 知识同步成功”；新请求的 Curated World Knowledge 必须出现“世界时令”及当前季历。不能再以 cchat:seasons_environment 是否挤进六条窗口作为唯一验收标准。本轮未代执行游戏 reload/重启。
+
+## 2026-11-02 时令夹具缺失：dimension 属性补修
+
+- 实机日志：18:47:35 已加载上轮脚本，18:47:42 起持续出现 Cannot call property dimension ... it is "object"。上轮 32 项离线测试缺少 KubeJS 维度属性形状，未证明时令实际进入请求。
+- 修复 seasons/cchat_seasons_bridge.js：直接 Level 的识别不再要求 dimension 必须是函数；兼容 ResourceLocation 属性与原生 ResourceKey 方法，维度元数据读取失败不再使有效日历整体失效。加载标记为 dimension-property-fix。
+- 已参考 D:/IdeaProjects/Ecliptic-Seasons 的 EclipticSeasonsApi、EclipticUtil、SolarDataManager，以及 D:/IdeaProjects/creature-chat 的 EntityChatData 和 PerceptionApi；已安装 KubeJS 的 LevelKJS#kjs$getDimension 确认为维度属性来源。无需修改或替换模组 JAR。
+- 新增两项补修前失败、补修后通过的 Node 回归；现共 34/34。Rhino 检查同时覆盖 Java getter 属性和原生方法形式，以及实际 OperationResult/集合调用。测试宿主仍为替身，未模拟完整 Minecraft。
+- 补修已写入当前整合包，README 已更新；本轮未主动游戏 reload/重启。需重载后确认新的 LLM 请求出现 cchat:seasons_environment，不能仅凭离线测试宣称实机成功。
+
+## 2026-11-02 四季节气桥接修复
+
+- 脚本：kubejs/server_scripts/seasons/cchat_seasons_bridge.js；配表：同目录 gensokyo_festivals.json；交接：同目录 README.md。
+- 使用内置 JsonIO.readString 读取配置，避开服务端 java.io/java.nio 类过滤；校验重复 ID、节气/季节矛盾和非法日期，失败缓存到显式重载，配置异常不按普通日删除持久化知识。
+- 感知夹具删除不受支持的 timestamp，补齐 observedAt、subject、observerNpcId、authority、dimension；检查注册和发送的 OperationResult，失败不再冒报成功。直接 Level 保留原维度，无四季的维度回退主世界，对话优先取 NPC 的 Level。
+- WORLD 作用域仅管理 gensokyo_active_festival：启动/重载按持久化快照清理残留，写入失败保留重试，同 ID 文案修改可更新；相同状态避免反复写盘，60 秒复核。配置重载会重置同步缓存。
+- 盂兰盆保留 END_OF_HEAT 第 2/3 天，季节改为 AUTUMN；日期数组支持 -1。API 首年 1、节气日零基的换算经已安装黄道四季 0.15.5 字节码核对。
+- 回归入口：kubejs/tests/run_seasons_bridge_checks.ps1；Node 32 项和已安装 Rhino/OperationResult 的 Java 集合、夹具、失败重试及重载清理检查通过。Minecraft、JsonIO 宿主入口和知识持久化在 Rhino 检查中为替身，未据此宣称实机验收。
+- 本次仅文件修复，未主动执行游戏 reload/重启、替换 JAR 或提交；需 /reload 后做实际对话和节期切换验收。
+
+## 2026-10-29 CChat 1.2.7 固定台词与 Web Editor 配套部署
+
+09:04:15 +08:00 安装 CChat 1.2.7+1.20.1、11 份必要配套 server_scripts 和匹配实际安装来源的 Web Editor 单 HTML。根源码 4478b975097ddd392c8d25a78d5a4e6c2c0403e4，独立 Web c51c3d873a012a38900a6a0ff9aa649bf352680f。固定台词支持 TALK/BARK；共享入口透传第七参数，环境台词 BARK，既有明确玩家交互对白保持 TALK。原台词、距离和数值常量不改写。
+
+JAR：mods/creaturechat-forge-1.2.7+1.20.1.jar，SHA-256 876836b56ffc37534a4e6b8f5fefa660ca72dba11bbb7855414b382a3e5ba594。旧 JAR 已移至 mods/backup/creaturechat-forge-1.2.6+1.20.1.20261029-fixedspeech.4a374c264be4.jar。Web：kubejs/cchat_web_studio/dist/index.html，4,732,160 字节、两个内嵌 Worker，SHA-256 4c91b122985c46e189b720100d8bb3d29d27d66176169c54e24b2887608756f4；5200 首页响应 200、字节及哈希均一致，无 Web 备份。
+
+| 脚本（相对 kubejs/server_scripts） | SHA-256 |
+| --- | --- |
+| cchat_fixed_speech.js | d3bbe407322b2fd19d70a4702ae1120146430569511f32bad48e6ed1f07e4113 |
+| cchat_focused_talk_engine.js | 3d1b69dc2616a398e745e3e1a63e16ab23e714ecf415a581e48cbd56121673cd |
+| cchat_action_registry.js | 331f7e2ede09fc78bbab85b5541145ec174f0f92c1aa798640055f01d49f3c25 |
+| cchat_action_runtime.js | 4031899d11e03e714bee83191c3deed13215b74be364a5036aafe2752b3ecc3b |
+| cchat_action_host.js | dd99a441e993af73975132ddc8672902cc95b3383a2d4b283c5cbf0b1b08f828 |
+| cchat_action_tests.js | af09934359b2fcb1f76ac66eabe363f58caf853760384b113f797fd791eb906a |
+| cchat_scene_contract.js | c0b28ba8f7dc9ea57ff4837e86ad293038ca741ca44ef1a20f41230af0ff50c1 |
+| cchat_scene_host.js | 82caa9d0837883718a5829016b02c6f4f664ff9437f50efe18507e26b5503b44 |
+| cchat_reimu_daily_engine.js | a93e6c86306ca17e7a08a75bfc404d0545f94f25bbdcb576b7bd8a01c3d881d7 |
+| cchat_reimu_feed_engine.js | 246de26c8f254a409ab721efda65212b4899aff1dabc429e115ec400c82aa7b2 |
+| cchat_reimu_speech_engine.js | 20f8805226899a0a260a9465e54ce76e3e4d18dcde9ce957dea7960779e619d1 |
+
+65 份实际来源与正式生成器清单逐项核验一致，snapshot 3a141861a1efe588b88e40a89ba0736f9e7fcc388ae237df3edb715c6b5618bf；保留 7 个 reviewed flow、8 个 unreviewed reference set 和 source_spar incomplete 提示，不放宽门禁。安装组合 Node 155/155、目标 Rhino 编译 11/11、生成器 --check、单 HTML 构建与浏览器验证通过。保留实例原有 cchat_reimu_engine.js 等本轮未选脚本。
+
+09:00:08 显示真实 60 秒选择窗，09:01:08 实际超时采用规则授权的默认重启；09:01:39 请求正常关闭，09:01:41 收到 All dimensions are saved，09:01:44 确认旧 PID 58220 退出，未强杀。09:04:35 从原入口 D:/.Minecraft/主整合包/PCL/LatestLaunch.bat 启动目标 PID 77724。新日志 09:04:38 发现 1.2.7 JAR，09:04:52 核心及 Bridge 初始化，09:04:58 Bridge setup/SVC 插件初始化，09:05:03 客户端初始化完成。
+
+截至 2026-10-29T09:05:53.366090+08:00 尚未进入世界，无新 server_scripts 加载回执；脚本为磁盘部署完成，服务端加载及真实气泡、聊天栏、Urge、多人旁听和语音播放仍待进世界验收。未代用户进入世界、运行剧情、执行 reload 或调用付费模型。草稿、配置、存档和原 Bridge JAR 未更改。源工程回执：docs/plans/2026-10-29-fixed-speech-127-deployment.md；机器证据：build/deployment-127-20261029/。
+
+
 ## 2026-10-26 灵梦日常台词不进入聊天框
 
 23:45:04 +08:00 离线部署 CChat ba225536 与配套 daily/speech/util 三份脚本。publishNpcMessage 新增 showInChat（默认 true），日常引擎 reimu_daily 两条发布路径显式 false，共享 reimuSay 与其他调用默认不变；util 包装器在 NEARBY 和 PLAYERS 分支均透传该选项。只关闭左下角 ChatHud 投影，保留头顶气泡、打字机、独立发言收据、客户端历史与短期发言事实；日常 API 不可用时不再回退原版系统消息。Web 画布、生成资产、Bridge 和其他脚本未改。客户端与服务端须配套更新。
 
 已安装 SHA-256：CChat JAR 4A374C264BE43C4CCD5BBB0001E625BDC6B1187B0B2E8D4C0545F3D5627D3B62；daily AA55EECF9E829E27A96376077EED9735D4260D9F36AAB887D38591BE75D47880；speech A5182DE3C6CD4155CA61D89042BE491A814AABA332582CAA0D705067526A92A0；util 1D81EA23C792598BE038FAC0F7D998BE8A5420C53978FAB722B266376889DD1B。common:test 1577/1577、Forge build、脚本回归 5/5 与 Web 日常/handoff 20/20 通过。目标游戏未运行，未终止进程或主动启动；仅磁盘部署，加载与实机气泡/聊天框验收待下次启动。旧 JAR 在 mods/backup，详情见源工程 docs/plans/2026-10-26-reimu-routine-chatbar.md。
+
+## 2026-10-26 正式 NPCtalk 自由脚本库部署
+
+安装 kubejs/server_scripts/npc_talk_focused.js，来源 CChat 3706cd8c，SHA-256：558B89654C8E43FF6C8A2F6957444F0E8C45740DFA90F7603CAC852F77071489。它是可选自由 KubeJS 源码库，导出 global.cchatFocusedTalk；只有作者显式 start 才发起谈话，不存在定时或 tick 自动开谈。
+
+原生 CChat API 提供会话、closing、真实输入／证据与多人候选权限；该库只包装自己拥有的会话及回执。角色友谊确认和调查业务结算仍由自由脚本按需编写，不自动为全部角色启用。Web Editor 的 FSM／Scene／Story 继续通过既有节点、编译器、运行器及节点退出清理控制；本次未注册节点、descriptor 或手写 executor，也未改 Web 项目／发布图／引擎运行脚本。安装本库不代表完成可视化深谈节点集成。
+
+配套替换 CChat 1.2.6（3706cd8c，SHA-256：5500D66B7B5FEE63F96F1A984FF7F779FFB35C9C30340074671466F3DDC7A432）和 Bridge（最终补修 8a73c68，SHA-256：B3733B68B1746217FFDA4E106BEF2FB52C400EF6A4113DFF1F3BEF7E723CA1A2）；客户端与服务端须配套更新。旧 JAR 留在 mods/backup，其他 server_scripts、语音配置及 Web HTML 哈希未变。
+
+22:56:16 用户在实际重启选择窗选择立即重启；22:56:19 新日志确认世界完整保存，22:56:44 正常退出；22:58:56 离线成对替换与三文件哈希核对完成。原入口重启后，23:06:34 日志确认 npc_talk_focused.js 加载，随后进入集成服务端。
+
+部署核验补修 Bridge 的 voice 绑定入口：实际 writer 已走六参数解析器，旧五参数 hook 会被绕过；修复和字节码红绿回归完成，最终 178 测试、11 项隔离部署测试及 Forge build 通过。23:07:40 用户再次选择立即重启，23:07:49 世界正常保存退出，23:08:48 离线单独替换 Bridge；23:09:05 从原入口启动 PID 10536，23:09:21 确认 CChat／Bridge 初始化，23:09:25 setup 和 SVC 插件初始化完成。补修后 23:09:45.401 再次加载 focused 自由库，82/82 服务端脚本零错误／警告，23:09:54.547 SVC API 绑定；23:11:10 核对全部目标哈希及进程正常，无本次相关加载异常。补修未再改脚本或 Web 引擎。真实追问、多人候选和语音播放仍待玩法验收。详细记录见源工程 docs/plans/2026-10-26-focused-npctalk-deployment.md；两轮机器证据位于 build/deployment-focused-20261026 和 build/deployment-focused-voicefix-20261026。
+
+## 2026-10-25 00:01 FRP 浏览器绑定指令提示修复
+
+仅替换 cchat_web_studio/story_access.py，将退役的 /cchat-story-device bind 提示修正为已安装游戏脚本实际注册的 /cchat_script story_device bind。来源独立 Web 45b5dd994e420ff9897a979a2d23c1327e32a6fe；已装 SHA256 216fbe820885e1e7025b07c7ae0e44be211abe8671e45c47815a30cfd0d48fb7。保留远程登录、OP、一次性码、时限和撤销检查；不自动授权。
+
+通过现有接口正常重启 Web 后台并验证新 boot ID，本机与 FRP 公网页面均恢复 200，HTML 哈希未变；项目身份和 revision 保持一致。用户需重新登录、重新申请码，由游戏 OP 执行新指令；真实玩家绑定未代行。设备授权/命令树/HTTP 回归 16 项通过；分享套件有 1 项在未改动基线上复现的既有短密码失败，未删断言。未更换 JAR、游戏脚本或前端，未游戏重启/reload、未创建备份。详情：源工程 docs/plans/web-device-bind-command-deployment-20261025.md。
+
+
+## 2026-10-30 1.3.1 远离不截断脚本修复
+
+2026-10-30T20:37:33.292355+08:00，仅更新 cchat_embodied_dialogue.js，源码 0fe427d5ca21e98f6edb6735623abef383b4881a。
+普通 7.5 格 / 伴行 12 格退出改为 RELEASE：只释放移动/注视，不取消生成、逐字或语音，不追加离场断点；听众距离保持原生 hearRange / 私聊收件人规则。
+SHA-256：9e1b7ebae5c28b9db695357a714e8b2ac20091aae9892a0a6a418a849a6f8855。Node 15/15、Web 25/25、安装 Rhino 生产回调检查通过。
+游戏保持运行，只更新脚本，未替换 JAR、HTML、用户草稿或存档；其余 87 份脚本哈希保持。磁盘部署完成，待玩家 /reload 后验收。
+源工程记录 docs/plans/2026-10-30-departure-hearing-131.md；机器回执 build/deployment-departure-131-20261030/。
+
+
+## 2026-10-30 1.3.1 发言生命周期配套部署
+
+20:24:12 +08:00 离线安装本体 1.3.1-dev、Bridge 1.0.0（协议 5）、11 份既有正式脚本及单 HTML。
+根源码 973888f1ec56864f6f5f4150dbe8dcddc4512ce8；独立 Web 23e86e6832a109b193835ade7b8896c56c3b64c7；Bridge dcccfa3。
+日常忙时静默丢弃、保留台词等待实际文字/参与音频完成、interrupt_speech 显式取消并交接；不引入全局发言优先级。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| cchat_reimu_speech_engine.js | 46c78611c2923d687638b7cd62c6a94e29a0355fa3ba9c453353b9b74750df29 |
+| cchat_action_host.js | c265b5ecdd4528073aedb1485d27123dca331f426a6f48ff4dea587ae3139a4f |
+| cchat_action_registry.js | 0b9ed6a781bffea580f464f42d11c1987d2899706b20a40023eedbb011f69c27 |
+| cchat_action_runtime.js | 564b0b98508551d7833637f255fabce6283107dc0a916f2912016dc4acd04b42 |
+| cchat_action_tests.js | 698305550bba5369b6ac34f679e2db08e83858d5610e55f3a7a2c3bb1d8348d7 |
+| cchat_fixed_speech.js | 7e5679fde935f9908912ed0f8b421488f90928174e29abfc7e453501314d00d9 |
+| cchat_fsm_contract.js | e1521b7dcc05fe8864761d3407906188c2e9674c591205bd6691b1e3a15fbf77 |
+| cchat_reimu_adventure_engine.js | e184607b5fc44422dd33f837d30941f1cdf148c37ef0ff83b0983742721bc850 |
+| cchat_reimu_daily_engine.js | 6517026f55b2aaa2fefdfb8e810e691fbd28430a3808a0204a69aaedcd32781a |
+| cchat_scene_host.js | 78e2156d01639a9cceb9b9063846a972eedd1d9c448fe95a7a2060c7bfe98dce |
+| cchat_scene_runtime.js | 446e9d2584a3c47d27e80903c3f28996e4e8eed054304a8d86eae39c44978fa0 |
+| creaturechat-forge-1.3.1-dev+1.20.1.jar | 79a2a8edce50073da9abb8975ec526d235d6c4d87adb7d0fc19c0878d813b67e |
+| cchat_voicechat_bridge-forge-1.20.1-1.0.0.jar | 7e8bdbcd97f0ef7a9e2fbf0da6ac6e586d4839f8b55483b20f71b0d99dbcf4d3 |
+| index.html | c070bd471e5a490985721329ced09f3ef3f161ec9c1693040c4b802d790d53ff |
+
+正式来源生成器按 prospective 组合生成、--check 通过；base 68 份实际来源哈希均匹配，角色源包含 audited baseline，保留 source_spar incomplete 提示。
+目标 Rhino 64 文件、8 宿主场景及 singleton/reload 通过；单 HTML 构建和浏览器验证通过。HTML 4,816,264 字节，5200 首页 GET 与磁盘一致。
+旧两份 JAR 仅移入 mods/backup；活跃目录各一份。77 份未选脚本及 3870 份配置/工作区/草稿哈希不变，未写存档、无 Web 备份。
+游戏进程为 0，未启动或 reload；加载及真实气泡/语音验收待玩家启动。源工程回执 docs/plans/2026-10-30-speech-lifecycle-131-deployment.md；机器证据 build/deployment-speech-131-20261030/。
 
 ## 2026-10-24 工作区归档与清册补录
 
@@ -327,12 +757,12 @@ KubeJS 同目录按 `priority` 升序、同名按文件名字典序加载。**�
 - **导出**：`global.reimuMode`（`isShrineMode` / `isAdventureMode` / `startAdventure` / `canStartAdventure`）。**日常、特训入口都以 `isShrineMode` 为前提。**
 
 ### 3.4 `creaturechat_reimu_training.js` — 弹幕特训关卡（dstage）
-- **关卡**：`reimu_training_1/2/3`（早苗 / 魔理沙 / 蕾米莉亚），灵梦**不跨维度**，用 `dstage template start <stage_id>` 传送玩家。
+- **关卡**：`reimu_training_1/2/3`（早苗 / 魔理沙 / 蕾米莉亚配置，第三关本地缺模板）。主身留在原世界；原生分叉灵梦作为教官进入已确认的独立实例，不用命令字符串代替 provider 回执。
 - **三星（三条件完全独立）**：生存满 45 秒（`durationSeconds`）、擦弹 ≥100 次（`grazeTarget`）、击破首领；结算文案与 Actionbar 全部读 `cfg`，不再有硬编码 60/100。
 - **成长**：每星 hit_box −5%（1/2/3 星 −5/−10/−15%）、2 星起 graze_effectiveness +5%、3 星 +10%；永久 AttributeModifier，两条固定 UUID。
-- **幻影机制**：关卡维度内敌机掉落经 `EntityEvents.drops` 拦截改为直接 `give` 玩家并清空掉落表；首领击破发 `single_use` 符卡 + `vacuumStageDrops` 每 10 tick 吸附范围内 item 实体；首领自定义名 `[幻影]`。
-- **注册**：指令 `/hcdrs` 与别名 `/cchat`（`training` / `spirit` / `combat` 三棵子树）；下拉 `cchat:training_select`「弹幕特训: 请选择关卡 ▼」（好友/灵力门禁），无 dropdown API 时降级按钮 `cchat:training_stage1`。
-- **钩子**：`global.onDanmakuGraze` / `global.onBossDefeated`（由 `startup_scripts/graze.js` 与 STG 胜利事件回调）；导出 `global.reimuDanmakuTraining`。
+- **掉落与结算**：处理范围限本轮 membership/instanceId/arena，无全维度 drops 拦截。击破沿用原符卡奖励，确认原生 MERGED 后才结算、退出，完成回执防重复。
+- **注册**：统一 `/cchat_script training status|cancel|start <npc> <stage>`；保留 `cchat:training_select` 下拉，未注册旧训练顶层命令或不存在的调试子树。
+- **钩子**：`startup_scripts/cchat_training_events.js` 桥接真实 Forge 擦弹与胜利事实；`graze.js` 保留原 XP/消弹业务。`global.onBossDefeated` 兼容入口限本轮首领；导出 `global.reimuDanmakuTraining`。
 - **消耗**：单次 30 点灵力（`TRAINING_SPIRIT_COST`）。
 
 ### 3.5 `creaturechat_reimu_debug_command.js` — 开发者调试面板
@@ -451,8 +881,9 @@ KubeJS 同目录按 `priority` 升序、同名按文件名字典序加载。**�
 | `startup_scripts/stage_dimension_state.js` | dstage 维度进出状态持久化（特训/冒险跨维度判定依赖） |
 | `startup_scripts/danmaku_no_knockback.js`、`mob_battle_music_marker_firework.js`、`llmcore_purpose_registry.js`、`kjs_item_registry.js`、`register_sounds.js`、`keybind.js`、`yh_classic_control_camera_scroll.js` | 弹幕击退、MBM 时间线 marker、LLMCore Purpose 注册、物品/音效注册、按键与相机监听（Forge 监听需重启客户端）。`achievement.js` 为空占位文件，不参与加载逻辑 |
 | `client_scripts/creaturechat_fsm_diag_client.js` | FSM 面板客户端（LDLib UI + 三个网络通道的发起/回传） |
-| `client_scripts/lockon_radar_sync.js`、`danmaku_radar.js`、`yh_classic_control_camera.js`、`smartkey/smartkeytest.js`、`dim_sync.js`、`keybind.js`、`mob_battle_music_marker_test.js` | Viewpoint Radar 读取 YH 的有效鼠标平面及确认锁定目标，登出清除雷达目标。其他脚本负责弹幕雷达（Curios memory 物品缺失时禁用）、经典控制相机、维度同步等客户端表现。 |
+| `client_scripts/lockon_radar_sync.js`、`danmaku_radar.js`、`yh_classic_control_camera.js`、`smartkey/smartkeytest.js`、`dim_sync.js`、`mob_battle_music_marker_test.js` | Viewpoint Radar 读取 YH 的有效鼠标平面及确认锁定目标，登出清除雷达目标。其他脚本负责弹幕雷达（Curios memory 物品缺失时禁用）、经典控制相机、维度同步等客户端表现。 |
 | `client_scripts/smartkey/yh_classic_camera_prompts.js` | 根据当前绑定显示 YH 弹幕战锁定、切换目标和切换鼠标平面的提示，另提供 CMDCam 镜头操作提示。 |
+| `client_scripts/keybind.js` ↔ `server_scripts/battle/keybinds.js` | Booster 按已绑定按键启停（默认 K）：客户端原生滑翔准备/包顺序，服务端校验后激活与持续推进；状态切换仅一次清除三维侧向速度，保留视线轴速度，超出原版逐轴 ±3.9 时同步全精度快照；不修改飞行权限，停止滑翔即停用。注册沿用 `startup_scripts/keybind.js` |
 
 ---
 
@@ -466,6 +897,9 @@ KubeJS 同目录按 `priority` 升序、同名按文件名字典序加载。**�
 node --test kubejs/tests/creaturechat_tea_action.test.cjs      # 就座锚点/偏移断言
 node --test kubejs/tests/reimu_food_roles.test.cjs kubejs/tests/creaturechat_rhino_syntax.test.cjs
 node --test kubejs/tests/creaturechat_entity_lifecycle.test.cjs
+
+# Booster 启停/原生滑翔调用顺序（Node + 安装 Rhino 行为夹具）
+.\tests\booster\run.ps1
 ```
 
 - Rhino 套件的扫描规则：文件名含 `creaturechat` / `reimu` / `structure_location`。**新增不符合该命名的相关脚本必须同步更新 `run_cchat_checks.ps1` 的筛选规则**，否则不进回归。
@@ -639,6 +1073,248 @@ Unknown 根因是把 Supplier 函数传给安装版 KubeJS 的 `sendSuccess(Comp
 新增 `server_scripts/battle/danmaku_battle/cirno_stage1_loquat.js`：接管 `touhou:level1` 中四组独立球形接近触发、原始敌人数量和生成坐标、琪露诺开场伤害/台词以及局部 `AngryAt` 目标绑定。触发状态保存在 Loquat 区域 attached data，并按 Dynamic Stage 实例区域 UUID 加实体标签，因此不会跨实例串线，也不依赖固定世界坐标。`level1.nbt` 已移除旧命令方块、红石中继器和结构保存方块，保留场景与方块实体并新增四个 `minecraft:box` Loquat 区域。原始 NBT 备份位于 `backups/cirno_stage1/level1.original.nbt`。
 
 
+## 2026-10-25 08:37 Story 恢复脚本部署（未实机加载）
+
+目标：归家之梦ReSt/kubejs/server_scripts。来源根仓库原子修复 360abe3fe4d79fda62e49d550d67d643ad64a981 和 7e673459469d9258f2a64de72a57422f4459542b。2026-10-25 08:37:54 +08:00 仅替换下列四份脚本，复制前核对旧文件，复制后逐一验证源文件与安装文件 SHA256 相同。
+
+| 脚本 | 已安装 SHA256 |
+| --- | --- |
+| cchat_story_runtime.js | B8C91295B4DF193A573A0BDE52B7F509C3D466B1C6E849C9F581F21567EC5B29 |
+| cchat_story_tasks.js | CE390F53E541F8A2C8BDBB9F80F54552E0A39947ED3D383DE2F3387C883AA42C |
+| cchat_story_bridge.js | DBCFE231ED03F8084066E75ABC793279B70149781BA849460CAAAB236B3CFC58 |
+| creaturechat_jev_intent_engine.js | 45C9C8E4847CBCA491E41837D88B221F272A47451CF84E640D887042555EE880 |
+
+真实安装 Rhino 离线验证：61 份相关已安装脚本编译通过，8 项既有宿主替身场景通过；直接读取已部署生产依赖的 Story 恢复组合用例 23 条断言通过。引擎 rhino-forge-2001.2.3-build.10.jar，SHA256 FED2211429301BF043864183CAB9AB8E92D4CC4DBB9E488CE6C75217C54584A6。根测试仍有已复现的 5 项基线失败，未删除或改弱断言，不能称全仓全绿。
+
+部署时目标游戏未运行，唯一 Java 进程为 Gradle Daemon。当前仅确认磁盘部署；下次启动整合包并进入世界时加载，无本次 reload/游戏加载或 Story 通关回执。未更换 JAR、Web 成品或 Python，未停止任何进程，未改写草稿、Story/Scene、运行历史或实体状态。未知归属的旧等待、缺失 fallback、内嵌旧 Scene 及对话拒绝仍需分别核实。
+
+保留本清册先前未提交内容和两份 config 的修改。详细记录：源工程 docs/plans/2026-10-25-story-recovery-deployment.md。
+
+## 2026-10-25 13:18 NPCtalk topic urge 与沉默收尾配套部署
+
+来源：根源码功能 5b680e68，构建源码 f7a45aaf775795630f576b0670ca59e4b2454f54。部署 ID 20261025-131817-0f3dc116。目标游戏在构建准备期间已退出；代理未关闭或强杀，没有正常保存回执。部署时再次核实无目标游戏进程，离线安装下列四项，逐一核对 SHA256：
+
+| 安装路径 | 已安装 SHA256 |
+| --- | --- |
+| mods/creaturechat-forge-1.2.5+1.20.1.jar | 8219DB68CC75042B89919880581C048037D3CE5B2374C1FD1D02A264943C4747 |
+| kubejs/server_scripts/npc_talk_topic_urge.js | C8786B4CE2EA393F354AD6DDE447FE86D71F6B9B0452EC6B31B610600D199077 |
+| kubejs/server_scripts/npc_talk_encounters.js | 094EB993AE9F694772638CA8B7DDA64FC1C62FD2710F9075A9EED64FC654BFDE |
+| kubejs/server_scripts/npc_talk_hybrid.js | FDA039FE320C3F0BC032FE4D633C193E5B2D2C046E188287F0904FF6C141BC2E |
+
+新增 priority 2 的 topic_urge 账本／话题裁定，priority 1 的 encounters 复用真实事件门槛并保留原六项策略参数；hybrid 在 topic_closed 后停止信箱续聊。进行段固定沉默入口触发 closing 收尾，收尾不开新问题或候选；非一对一正式会话，也未实现模型主动收尾或多人发言权裁定。
+
+Node 135/135、定向 Java 138/138、安装版 Rhino 三脚本编译及生产账本／策略执行通过，Forge remapJar 成功。旧 JAR 仅备份于 mods/backup；两份旧 JS 回滚件仅在源工程 build 暂存。没有改 Bridge、其它运行脚本、用户配置、Web 成品或存档，保留本清册此前未提交内容。13:19:12 校验 gameDir 后通过原 PCL/LatestLaunch.bat 发起启动；游戏加载、真实模型话题选择和点击沉默自然收尾另待回执。详见源工程 docs/plans/2026-10-25-npctalk-topic-deployment.md。
+
+本次加载增量：新目标进程 PID 67392；实际新日志在 D:/.Minecraft/主整合包/logs，目标 JAR 于 13:19:17 被 Forge 识别。13:19:52.786～13:19:52.967 三份 NPCtalk 脚本成功加载，汇总 81/81 服务端脚本、0 errors／0 warnings；hybrid 扩展及指令树注册正常。启动后四文件哈希再次一致。没有主动触发付费模型或代替玩家提交选项；自然收尾效果与异常场景仍待实际交谈验收。
+
+
+## 2026-10-28 Story Recast Web 单 HTML 部署
+
+独立 Web 2c52359a9184c0d24f0679e04dffd8b8ebc8ba2a，根镜像 55b0710738b9a2a6dea74d5a96d1765bbb984324；仅替换 kubejs/cchat_web_studio/dist/index.html，4715216 bytes，SHA256 7951f866e1330192561bf291bbc1959d7fdeb4418d696173c76be3496ecbdbdd。真实安装来源 snapshot 1ef3cf86d661902451378cd77c85d308bc94f186bf806ff291f7d298309c2ac6，63 文件与六份契约部署前复核。没有部署源码、脚本、JAR 或备份，没有重启/reload。
+
+换角、事务保存、两项 P2、严格运行门禁、真实离线编译、生产懒加载、单 HTML、主工作区四项性能复验通过。实装组合单测 171/172，唯一失败为未安装 npc_talk_focus 的新增字段用例；原断言与失败保留，未知能力不展示为已安装且执行编译拒绝。非全库全绿。
+
+磁盘、本机 5200、FRP HTTPS 均返回同一新成品；只读真实页面已确认主页和已有 Story 的换角面板。未代替玩家应用、保存、试演或调用模型。草稿/revision 保留；实机剧情效果未验收。详见源工程 docs/plans/web-story-recast-120x-deployment-20261028.md。保留本清册原未提交内容。
+
+## 2026-10-30 1.3.1 多角色 JEV 批量仲裁部署
+
+源码：4863e797767b17d9020b34dfbfcc090ad511f496。正常保存并确认 PID 76352 退出后，配套替换本体与可选 JEV 脚本；版本仍为 1.3.1-dev。
+
+| 文件 | SHA256 |
+| --- | --- |
+| creaturechat-forge-1.3.1-dev+1.20.1.jar | a9bc032dffcccbcc1da5a0de78e752060f76e4b30c36884b0d4bb5bab8b35941 |
+| creaturechat_jev_chat_arbiter.js | 04e938261d7e3aa1abb9f4c87b798c5fd150b49416377f9a721fa5f047a77777 |
+
+单请求 candidates 数组携带全部合资格角色的人设与相对几何；结果按 UUID 支持多个 TALK/URGE。Java 1697、Node 20、Web 51 及安装 Rhino 通过。Bridge、Web、其余脚本与用户数据保持原状；旧 JAR 只放 mods/backup。加载与实际多角色行为分别验收。
+
+## 2026-10-30 npctalk_focus 可选指令脚本部署
+
+源码 a5d510412076342e1344818703673fa0ab21fb5f；仅新增 kubejs/server_scripts/cchat_npctalk_focus_command.js，SHA256 cf34d0cca3c8663f9031e997ac41ba8d015eccb5faa2654d394bf0dadb542b8e。
+
+/cchat_script npctalk_focus <玩家选择器> <NPC选择器> <话题>：单玩家/单 NPC，OP 2，沿用原生 Focus 适配器的默认值与会话所有权。依赖的 npc_talk_focused.js 与 npc_talk_hybrid.js 已核对与源码一致。
+
+Node 104/104，安装 Rhino + Brigadier 命令/Java 列表/绑定/原生默认值/权限/失败/reload 取消通过；静态 inspect-js 与来源检查通过。只完成磁盘安装，需 /reload，未主动调用真实模型。未替换 JAR、Web、其他脚本或用户数据。
+
+## 2026-10-30 npctalk_focus UUID remapping hotfix
+
+Source e13981c7e50553f9a6f19cf4d257abe50f88d60e; replace cchat_npctalk_focus_command.js only. getStringUUID() corrected to the KubeJS-exposed getUuid(). SHA256 81c4d2a3766ff2eb1084485571f868c9f5228d26f58ca389331aca5b49d89bf1. Node 104/104 and installed Rhino RemapForJS + Brigadier passed. The former host double exposed an incorrect UUID alias; corrected checks hide native aliases. Other 88 scripts unchanged. No JAR replacement or reload; game acceptance pending.
+
+
+## 2026-11-01 1.3.2 异步监视快照部署
+
+离线成对更新 CChat 1.3.2-dev 与 cchat_action_host.js、cchat_action_tests.js。Java 后台线程完成 JSON 编码和原子写盘，脚本显式管理 owner 生命周期及 published 回执；实体采集仍在主线程，保留监视 2 tick / 全量 40 tick。源码 c6160092（实现 4bc85fff）、Web 6d6e847，来源快照 53705432db5cf1eee588ac3a8cd8625221570e315c034c159c5c56fc27f5d47d。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| creaturechat-forge-1.3.2-dev+1.20.1.jar | 36bb0e2b48dec1fa921b3d52a344e21c18d463373d9167f752e3f447298e3731 |
+| cchat_action_host.js | 94e98276d1646eccbfaaff6b528606fca06a587312b117840680a35c527f21df |
+| cchat_action_tests.js | 28a54d5671355eb9c4686660249e21b88cb775b30630da19fe4307f383968c55 |
+| index.html | 2109ad15994fb7623835ad09685fa7d39d84017763e74706c549495a094b4163 |
+
+Java 14 项、Node 105 项、53 生产脚本 Rhino 编译及生命周期/Scene 回归、Forge build、单 HTML 构建和浏览器验证均通过。旧 JAR 仅移入 mods/backup；Web 无备份，用户草稿和其余 71 份脚本哈希不变。用户真实选择立即重启，世界已正常保存并退出；磁盘部署及哈希核对完成，已从目标整合包工作目录调用原 PCL 入口重启，最终 PID 16844；14:15:23 确认加载 1.3.2-dev JAR，14:15:40 确认 CreatureChat 客户端初始化完成。当前未进入世界，服务端脚本及异步发布回执、TPS 效果仍待入世界复测。机器记录：源工程 .workspace/deploy-async-snapshot-20261101.json。
+
+## 2026-11-01 1.3.2 配置复用与后台实例目录部署
+
+源码配置提交 452353bc、索引/API v3/调用脚本提交 f0e4aa72、生成来源提交 5e3b0158；Web 83bea26。来源快照 8eac8b27bd6984ac1f08265799547eff7e05d7d56d40f09d47fd79b82f8c2be3。自动发言资格查询复用既有配置；显示绑定目录的扫描、属性读取与解析移到后台，实际控制准入仍为同步当前查询。冷目录保留旧帧，后台失败保留最后完整结果，监视 2 tick / 全量及目录采样 40 tick 不变。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| creaturechat-forge-1.3.2-dev+1.20.1.jar | 3f8cc1880d1c0db34c2e4e737796959acec8f0f268295b2ce43b96402c997286 |
+| cchat_action_host.js | c7035af47a5861c115642108021edd56de61f71775ff766bb8804b7246917e4e |
+| cchat_action_tests.js | 3c0db94bff3786ed9ac3d4e455972957eff7e4a230bef2356af9804aa8d1a37d |
+| index.html | 2abc9963e3af0360d0c0302d9e57720e20c01bd369e4919bc11d6c33e6de7a99 |
+
+Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周期/Scene/Story bridge、Forge build、官方来源检查、单 HTML 构建及浏览器验证通过；独立顾问复核无阻断项。实际重启窗口 60.13 秒超时后按约定正常关闭 PID 16844，确认退出再替换；退出前未加载整合世界，无本次世界保存事件。旧 JAR 仅放 mods/backup，Web 无备份；用户草稿和其余 89 份 JS、1 份说明文件哈希不变。原 PCL 入口以目标整合包为工作目录重启至 PID 58700；14:44:18 公共初始化完成，14:44:26 客户端初始化完成，在线 5200 HTML 哈希一致。服务端脚本和后台目录回执、TPS 效果仍待进入世界验证；未主动加载世界或调用模型。机器记录：源工程 .workspace/deploy-read-path-20261101.json。
+
+## 2026-11-04 弹幕特训面板桥接版本误判修复
+
+- 仅更新 server_scripts/creaturechat_reimu_training.js；KubeJS Java-backed global 的数值标记先转 Number 再比较，修复事件桥已安装但全部关卡被误判为 TRAINING_EVENT_BRIDGE_RESTART_REQUIRED。原互动下拉选择直接启动训练，未以管理员命令替代。
+- 源提交 c82c0bd34a07d9657ec5b3108346b0874a97b0a4；SHA-256 6087f83a8092971e2e1a2bd8faf0be7c99ef7a6b8148919d339b27761fde323c；部署后源/目标逐字节哈希一致。Node 153/153、安装版 Rhino Java Map 真实边界和 60 脚本编译通过；缺桥/错误版本仍拒绝。
+- 日志确认本次游戏于 12:04:02 已加载 startup 事件桥；本补修不改 startup、JAR、模板/NBT 或规则 JSON。本轮未执行 /reload、未代启动训练，待用户 /reload 后重新打开灵梦面板验收。
+
+## 2026-11-04 弹幕特训游戏时间接口补修
+
+- 用户 12:25:30 重载无 KubeJS 错误，但 12:25:33 选关报 Cannot find function getGameTime in object ServerLevel。改为整合包映射后的 getTime，仍使用主世界持久游戏 tick，不用墙钟或重启归零的服务端计数代替。
+- 提交 bbae416959072977b1a3787ca6d1ed344dd55842，仅替换 server_scripts/creaturechat_reimu_training.js；SHA-256 090201ee656575fbde60b9768e9977464ce186d2749b145ed14670f187ad01b0，源/目标回读一致。修正 Node 宿主替身后先复现 8 项失败，修复后 153/153；安装版 Rhino 对生产时钟的 getTime-only Java 宿主检查、桥接与集合检查、60 脚本编译通过。
+- 未更换 JAR、startup 或用户数据，未代执行 /reload 或启动关卡；待用户再次重载后通过原面板验收。
+
+## 2026-11-04 训练规范化撤回、原版恢复
+
+- 用户实机验收失败（原自动开局/条件计分丢失、分叉教官未出现），按要求撤回本轮训练规范化。恢复 Git 原始 blob 的 CRLF 字节，SHA-256 1ab5f841de89e31c582a44ccc373ec19e5eaf701e96e3d2d62113efda9a942cb，与规范化前记录完全相同。
+- 新增 cchat_stage_sessions.js、cchat_training_session.js 移出 server_scripts；cchat_training_events.js 移出 startup_scripts，放入对应 disabled 目录的 .disabled 文件。规则 JSON、成绩、journal 和用户存档保留。
+- 根撤回提交 f671ee6ea70da5f62325a8888038f2bc2082c396，Web 撤回提交 782f5adc42d62247f9e9359fc6a4b5bcf71c847a，已移除自动替换训练的部署项。原版及其余脚本安装版 Rhino 编译 57 文件通过，Node 语法 104/104，部署防回归 2/2。未改 JAR、dstage 源码或关卡资源。
+- 本轮未执行 /reload 或代启动关卡；/reload 加载旧 server script。已在内存注册的 startup 监听要完整重启才卸载，其隔离计数字段不参与旧版计分。
+
+## 2026-11-04 就餐座位排序与三维距离修复
+
+- 源提交 2d920c25；仅部署下列三个 server scripts。排序为 chair → canvas rug → tatami → stair，同类比较三维距离；有效旧楼梯地点允许升级，入座保持已选目标并拒绝隔空挂载。
+- Node 座位/休息/语法 120、既有座位 13、就餐引擎 19 项通过；安装版 Rhino 座位、57 脚本编译和就餐互操作通过。未更换 JAR、startup、训练或用户数据。
+- 源/部署 SHA-256 回读一致：
+  - creaturechat_tea_action.js: 1cf36c7f9c006c3834d3f7498246aae71559ec29f9890db72627323321f612b0
+  - creaturechat_structure_location.js: 4190ab35779f67ddf65c0c3dd4b1cb5e7b78fe9f671a11b5a2ca39a72e32bf97
+  - cchat_reimu_feed_engine.js: c5aad35cccc3b133a14490cc0d0bc842faeb573511dec19cbbbff7371fbcde14
+- 未代执行 /reload，未收到本次实机就餐回执。请 /reload 后验收；本次 server scripts 无需重启。
+
+
+## 2026-11-04 1.4.0-dev 原生行为控制部署
+
+- 根提交 2159b68b，Web 96e44c1；定向部署17文件。旧JAR仅移到mods/backup，Web无备份。保留训练撤回、座位修复和用户草稿，140份其他JS哈希不变。
+- 进程40628已自行退出后替换；原PCL入口重启为38340。debug.log确认1.4.0-dev+1.20.1，Forge和客户端初始化完成；未代进入世界，服务端新脚本加载和剧情/控制/交还仍待实机验收。
+- 5200服务正常重启，新HTML在线哈希匹配；源Java1749、相关Node/Rhino/浏览器及两平台构建已通过。具体验证步骤见源工程docs/review/2026-11-04-v140-deployment.md。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| mods/creaturechat-forge-1.4.0-dev+1.20.1.jar | c1bcaf433a7c081b69f3a1134efbf665fab5a2784dfb51c9f615fe0cce49c4d4 |
+| kubejs/server_scripts/cchat_environment_sources.js | 0f00fdd17993ddece86f962637336b9c3390b2e3391c06b8776067af2b309403 |
+| kubejs/server_scripts/cchat_fsm_contract.js | 435d50c5817b78accadc3c9513d7404e09cb090816da84e1e63f4eaa0c133110 |
+| kubejs/server_scripts/cchat_action_registry.js | fff945fe4949d27cd03f9628fe9046c19948ee07161ac71e92beca974050705e |
+| kubejs/server_scripts/cchat_native_capabilities.js | 02e70174ed26208d47b5745ca50eecd1b73616999789edffbcdc35abf7741702 |
+| kubejs/server_scripts/cchat_action_runtime.js | 1897f72245b806b7778ac7890eaa12148a3ac52010549210ed1837e51eb3cfe2 |
+| kubejs/server_scripts/cchat_action_host.js | 613b1972920f76a72c2109cf906f1a426228c601f651faa2af2322d6beca1319 |
+| kubejs/server_scripts/cchat_action_tests.js | ef7f36270a2a257c33e6369741b80e0a1f397d55e60fa91086bae47116b09e8f |
+| kubejs/server_scripts/cchat_scene_contract.js | b6a848ae93b8c155f40ce642c8522fc893f5ec44783bcf17a1276f8e7a1f2bc4 |
+| kubejs/server_scripts/cchat_scene_host.js | c549a88e3788a932a3a2b5b5ca8bd201539f897a028e7cda729ac03d965d86b3 |
+| kubejs/server_scripts/seasons/cchat_seasons_bridge.js | aab1f2ce6ee0bd762d09176d939c0e5a58d981dbd20dadb3064a0d7932eeb8fa |
+| kubejs/server_scripts/cchat_reimu_feed_engine.js | eabc06537ff90b2346e5f165928c689014033f9b6f79dfb20774c41fecb47c72 |
+| kubejs/server_scripts/cchat_reimu_adventure_engine.js | e1ab5bc1785ee305b898b62b4b2679eb35f7c056731b0a0965215ffe60b83ef9 |
+| kubejs/server_scripts/cchat_reimu_engine.js | 8586f866bdc365199126a61f50204409e510b03e14c527b0d8068311a3b3ef35 |
+| kubejs/server_scripts/creaturechat_reimu_shrine_barrier.js | 9c3881b85f8301e1e083e17116e354728b65e328373f7214aececb138bd5d5ae |
+| kubejs/cchat_web_studio/studio_server.py | 74f8da3c45ad7441c4ae5193ad5aadd4aaf73d5ceb6dcd234a7eac6d0978c7f5 |
+| kubejs/cchat_web_studio/dist/index.html | 52fb984760283ad68eb1f9b4346bbddf316aef8ff2c5457d8e69d52977265050 |
+
+
+## 2026-11-09 HCDRS 滑翔与桶滚客户端姿态桥
+
+- 2026-11-15：`client_scripts/hcdrs_flight_follow.js` 改用 OpenYSM 公开的 `PresentationRenderContext.isGui()`；物品栏、模型预览和纸娃娃绘制期间只将四个飞行根姿态参数归零，不读取实时 DABR roll。世界、第一人称采样公式不变，作者飞行动画与其他表情参数保留。需要配套本次 OpenYSM HCD 0.6.1 修订 JAR 并重启客户端；没有该 API 时桥接明确禁用，不热重载旧进程。备份在 `backups/oysm-inventory-preview-20261115/`。离线输入/作用域回归与实机验收边界见 OpenYSM 的 `docs/inventory-barrel-roll-preview-investigation-2026-11-15.md`。
+- 同日启动崩溃补修：旧 OpenYSM wrapper 在 Forge 的 mouse 外层寻找实际位于 `renderEntityInInventoryFollowsAngle` 的绘制调用，导致注入 0/1；已在 OpenYSM 基准仓库按 Forge/Fabric 源集分别选择正确入口，版本保持 HCD 0.6.1。本次不改桥接脚本；作用域 19 项、两平台各 32 项 handler/真实类检查及两平台最终包各 6 项选择器检查通过，旧包在实例 Forge 47.4.16 上先复现失败。旧 JAR 移入 `mods/backup`，完整 Mixin 应用及物品栏画面仍待重启实机验收。
+
+- 新增 `client_scripts/hcdrs_flight_follow.js` 与 `config/hcdrs_flight_follow.json`，只为 HCDRS 敌机外 8 份指定角色传入自身 DABR 视角/roll 参数；使用 OpenYSM 公共客户端 presentation API，不占用动画槽、不改 JAR 或 startup。
+- 每模型新增三层无几何 Yaw/Pitch/Roll 父骨；仅 DABR 滑翔时抑制重复整体旋转及头部补偿。「博丽灵梦」的自转位移在此状态保持基位。原贴图、几何、局部/对话动作和非激活动画通路保留；敌机文件未改。
+- 8 模型各 2 文件修改，1006 组旋转矩阵、8048 组 pivot、安装版 Rhino/OpenYSM/DABR 的 269 项离线检查通过，含 57 条 Molang 门控。实机未验收，未代启动或重载游戏。加载、备份、资源 ID 与取舍详见 `docs/hcdrs-flight-follow.md`。
+
+
+### 2026-11-15 大肥鱼 V1.1 对话表现
+
+- 新模型引用 `HCDRS/大肥鱼V1.1/main`；6 个重定向手势、30 个有限预设（24 表情 + 6 显式手势），自动说话配置启用其中 5 组讲话。原客户端 speech/flight 桥不改。
+- `integrations/creaturechat_ysm_presentation.js` 通过新增 `kubejs/config/cchat_ysm_dialogue.json` 显式启用此模型普通对白：公开 API 读取 registry 完整 ID/语义；仅有限纯参数表情进入 persona 和扩展动作。原空 hint 实际不能隐藏 action，现 availability 在 offer/执行时核对实体当前模型；其他模型默认关闭普通对白注入，JEV/global 原目录和显式入口保留。
+- 删除旧强制每轮 ACT 文本及站起/标签清理分支；表情不干涉物理状态。6 手势不交给普通对白模型直接触发，沿用自动 masked overlay 的活动门控；参数表情不占 body。
+- 实装 Rhino+CChat offer/解析/执行+OYSM registry/state 132 检查通过，模型加载/往返 559 检查、完整 Head 链 25920 检查及配置/文件边界10117检查通过；测试实体/世界为fixture，未做真实LLM/游戏画面验收。
+- 新目录、脚本、preset JSON 首次加载建议完整重启；缓存/路由限制、叠加/恢复语义、备份与完整30项ID见 [适配说明](../hcdrs-dfy-v11-adaptation.md)。
+
+
+## 2026-11-15 YH 环形追逐组件补装与统一 Story 指令修复
+
+- 补装 `server_scripts/cchat/integrations/cchat_yh_ring_chase_definition.js` 和 `cchat_yh_ring_chase.js`，分别提供生成能力定义与同 owner 续接执行器；复用 YHFlight v1，不安装旧自由脚本控制器。
+- 更新 `cchat/actions/cchat_action_registry.js`（共享航点解析）、`cchat_action_runtime.js`（operation_result 快照）和 `cchat/story/cchat_story_bridge.js`（KubeJS Component 指令反馈）。五份文件 SHA-256 已与源码逐一回读一致，详见源工程 `docs/plans/yh-ring-chase-editor-delivery-20261115.md`。
+- Web 服务 `story_publication.py` 修正生成入口为 `/cchat_script story play`；未新增顶层命令。
+- 验证：16 项环形追逐、6 项 Story bridge、7 项发布/HTTP 测试通过；五份脚本通过整合包安装版 Rhino 语法编译。
+- 用户已正常 `/reload`：12:38:52 日志为 101/101 服务端脚本、零脚本错误/警告，注册 `/cchat_script story`；实时 catalog 为 `yh_ring_chase` v1、implemented:true。
+- 已选择性发布并请求加载 `animal_realm_ring_chase` 与 `animal_realm_ring_chase_story`，均为 generation 1，收到真实 ok:true / status:loaded / execution_supported:true 回执。Scene source_hash：`sha256:6c3fb110dc796f5407c603e543052015aa3fa77e58c9ec87fe3712e8b95d2453`；Story：`sha256:1c270fecdc4a0eb22bedc5c616bda28b74e3d8393a57b2344891dcbc0d36f150`。
+- 实际 5200 编辑器确认八点、维度/玩家表单、已安装状态和两个 loaded 回执；只读验证没有 API 写入或页面错误。通过“运行绑定”选择一个现有 YH Boss 和玩家后可运行；未代生成/传送 Boss、未开战或请求 start，飞行实测仍待用户验收。
+- Web 配套服务已通过官方重启接口生效；工作区/项目/草稿 revision 不变。原型 animal_realm_chase 指令不安装第二套控制器；播放配置统一生成 /cchat_script story play。
+
+
+## 2026-11-15 YH 漂浮效果与妖精翅膀
+
+- `startup_scripts/fairy_wings.js`：KJS 注册 `kubejs:fairy_wings`，背部 Curios 原生半血属性，装备事件调用可重载的效果刷新入口。
+- `server_scripts/curios/fairy_wings.js`：按服务端 tick 每 20 tick 遍历在线玩家，检查真实 back 槽并刷新 40 tick 漂浮 I；脱下后自然到期，不清理其他来源的同名效果。需要含 `youkaishomecoming:floating` 的 YH。
+- `client_scripts/fairy_wings.js`：中英翻译 tooltip；图标、背部槽 / 玩家槽分配与物品标签随包提供。物理与联机悬空资格在 YH 模组层，不在脚本推位移。
+- 原图标来源为 GensokyoLegacy `e46c262a1d013dedcedc775d8c935f46358ef812`；`assets/kubejs/licenses/gensokyolegacy-lgpl-2.1.txt` 与 `gensokyolegacy-notice.txt` 保存许可证及来源。修正初次大写文件名导致的 KJS 启动错误，资源路径已纳入校验。
+- `tests/fairy-wings/run.ps1`：Node 与整合包安装版 Rhino 各 9 个行为场景通过，另验 Java 服务端计时 getter / 在线玩家列表、玩家 level 属性、Curios Map / Optional 与跨脚本 global 回调；物理与渲染不由这些夹具模拟。
+- 21:00:53 佩戴崩溃修复：`server_scripts/curios/fairy_wings.js` 的 `player.level()` 改为 KubeJS 的 `player.level` 属性，保留世界侧检查。旧测试错误地把 level 模拟为函数，未覆盖真实属性形状；修正夹具后 Node 与安装版 Rhino 均先复现同一 TypeError，再验证修复后各 8 场景通过，新增客户端 Curios 回调/空玩家不扫描不授予效果检查。每 20 tick 刷新、40 tick 漂浮及背部半血规则不变；仅服务端脚本修复，重进存档或正常 `/reload` 后生效，未代重载/重启。
+- 22:52:44 自动授予修复：用户确认半血有效、命令授予的漂浮有效；用户 `/reload` 后的单次诊断实测 `tickCount=undefined, refresh=addEffect=true`，确认旧 `event.player.tickCount % 20` 条件永不成立，非 Curios 槽识别或漂浮物理故障。正式脚本改用 `ServerEvents.tick` 的 `event.server.tickCount`，每秒统一检查在线玩家，保留装备事件即时刷新；临时诊断已删除。夹具不再虚构玩家 tickCount，并在内存恢复旧实现后复现授予失败；修复后 Node / 安装版 Rhino 各 9 场景及 Java 多玩家遍历检查通过。22:56:00 用户再次 `/reload`，正式脚本加载成功，KJS 共 104/104 个服务端脚本、0 errors / 0 warnings；持续佩戴确认待用户回执。仅改服务端脚本，未代执行游戏命令或修改存档。
+- 仅背部饰品，暂无胸甲双槽、3D 翅膀模型或合成配方。新物品与新模组效果需要完整重启；本轮不自动启用漂浮、不修改玩家数据或重启游戏。
+- YH 实现 / 公共 API / 认证规则见基准源码仓库 `docs-dev/danmaku-protection-and-floating-0.38.0.md`。新保护窗口内避弹可维持认证，其余普通无敌不自动豁免；OP 节点准入保持默认 4 级。
+- 用户要求部署后，2026-11-15 13:13（UTC+8）已安装 `mods/youkaishomecoming-2.7.0+HCDRS_0.38.0.jar`，SHA-256：`13802c1d187e79b5f28219c48888d957f6aad5ad3c2d27729e55f4a9b30586af`。该完整构建包含源码工作区已有改动，未制作增量混合包。
+- 原 `0.37.3` 仅移入 `mods/backup/youkaishomecoming-2.7.0+HCDRS_0.37.3-before-0.38.0-20261115-131304.jar`，SHA-256：`b26b2379923bfb600aefa8e5e78b4172e3dfc71b96dbc3d892084f856461318e`。新旧哈希回读一致，mods 根目录仅一份 YH；未重启游戏、未提交代码。首次生效需完整重启；协议 3 要求联机两端同更，DABR 手势闪避不在本次部署内容中。
+
+## 2026-11-15 DABR 手势闪避首版
+
+- 新增 `client_scripts/yh_dabr_dodge.js`：复用 DABR 最终局部旋转事件并换算真实角度，500 ms 内单向 270°；反向取消、起始机体侧向、明确停手再武装，重载撤销原生 Java listener 后重绑。中键调镜头时不识别，不绑定经典模式。
+- 新增 `server_scripts/battle/yh_dabr_dodge.js` 与 `config/yh_dabr_dodge.json`：服务端配置同步、四向共享 20 tick 冷却、4 tick YH 弹幕保护、左右单次普通 0.75 / 激活 Booster 7.5 侧向速度冲量、上下无额外位移。每次成功原生 exhaustion 4，生存食物值须大于 6；创造免消耗。原生转向和 Booster 后续物理保持职责。
+- `/yhdodge status`、`debug on|off`；权限等级 2 的 `/yhdodge reload` 重新读取并同步配置。新保护通过 YH 公开 API 接入认证，保护内不失败也不擦弹；不修改认证状态或 STG 资源，不宣称服务端证明客户端完整手势。
+- `debug on` 新增成功闪避后起点及后续 10 tick 服务端坐标追踪，写入聊天记录和日志：逐次 / 累计 XYZ 位移、冻结起手侧轴的有符号侧移、冲量前后及后续速度、结束净距 / 采样路程，起点记录实际 Booster 状态和冲量。只读有界调度，无常驻实体扫描；debug 关闭不读坐标、不调度。支持关 debug、死亡 / 移除 / 维度 / 下线 / 卸载 / 重载撤销，新成功记录替换旧记录；诊断异常不影响闪避。仅服务端改动，已有两侧脚本时 `/reload` 即可加载。对照及 Booster 三倍试调见下。
+- `tests/dabr-dodge/run.ps1`：Node、安装版 Rhino + DABR 实际事件 / SAM 各 53 场景通过。包含先复现后修复的低 FPS 停手误判、AUI 控制台错误和 Rhino try 块内函数声明绑定问题，以及原生 listener 重载去重；新增轨迹范围、投影、生命周期、延时与异常隔离，及 Booster 三种物品、独立参数、缺失回退、上下不位移、防客户端伪报和 debug 实际值。另补大速度客户端完整同步和回执生命周期校验。安装 KJS 的生命周期、NetworkEventJS、命令反馈桥与 scheduleInTicks 签名已核对，调度 / 运动本身仍为测试夹具。
+- 13:40:57 起实机请求日志暴露 `FieldAndMethods.getDefaultValue` → `NativeNumber` Java NPE，导致客户端两秒确认超时；修复诊断 `Number(v.x)` 字段转换为 `v.x()/y()/z()`，仅保存冲量前 Vec3 引用，分量转换全部后置到成功回执之后。补真实 Java 同名字段 / 方法向量互操作、方法式 JS 向量、确认与诊断分量失败断言。客户端和超时门槛未改；用户重载后，13:45 / 13:47 六次日志已确认成功回执及完整轨迹。
+- 13:45 / 13:47 开关 Booster 对照：10 tick 左右侧移由 1.388 / -0.003 格变为 5.193 / 4.443 格。三倍 2.25 试调后，13:56 六次成功日志中左右侧移峰值约 1.932～6.153 格（另一次上下不追加位移）。只在验证请求时读 Curios 实际 Booster 物品和 `Active`，不依赖 inboost 标记、不改变推进公式。旧 `1.20.1归家之梦/kubejs` 查到防漂移、桶滚试炼和推进器开关，未找到可直接复用的旧侧移闪避；未启用旧控制器。
+- 本次按用户要求将 Booster 档改为十倍 `7.5`，范围 0～10；两侧闪避脚本在原版速度包之后，用成功回执补超出逐轴 ±3.9 的服务端全精度速度，只匹配当前请求 / 实体 / 会话，不重复保护或消耗。原版包截断与追踪器本人发送分支已用映射版 1.20.1 `javap` 标准输出核对，无反编译文件残留。
+- 同改 `client_scripts/keybind.js` / `server_scripts/battle/keybinds.js`：开 / 关立即清除垂直当前三维视线轴的残余速度（含倾斜闪避竖直分量），保留轴向速度；已有推进 tick 覆盖卸下 / 换型 / NBT / 自动停用，无新增轮询。UUID / 字符串状态重载保留，下线 / 卸载释放；稳定状态不反复清理，三种原推进公式不变。持续推进与切换时大速度也补全精度快照，避免后续再次截断。两处自行同步不主动设置 hurtMarked，保留已有受击标记。`tests/booster/run.ps1` 两种引擎各 65 场景通过，含真实 Java 向量、切换、保留前进分量、稳定阻尼和同步。
+- 无模组源码 / JAR 更换；脚本已落盘，未代重载或重启。本次两侧都需依次 `/reload`、`/kubejs reload client_scripts`；后续仅改 JSON 使用 `/yhdodge reload`。十倍强度、切换清理、联机 / 认证仍待实机回执。详见 [使用、参数、边界与回退](../yh-dabr-dodge.md)。
+
+
+## 2026-11-15 YH 追逐自动开战与远处接入
+
+- 源码提交 `cdbc779b`；Web 回归 `b7979ef`。更新两份 `cchat/integrations/cchat_yh_ring_chase*.js` 与单 HTML；不替换 JAR、不改作者草稿、不安装第二套控制器。
+- 点击运行时复用精确原生会话，未开战则调用公开 `setTargetAndInitSession` 一次并核对对手 UUID；仍服从原生参战限制，不使用永久强制弹幕开关，不抢其他玩家目标。停止释放飞行，原生战斗继续按原生生命周期结束。
+- 远处先飞入最近入口，再依序循环；接入段不计圈。保留符卡让步、原生碰撞与区块等待；显式航线不会自动绕障或传送。
+- 验证：48/48 Node（含 22 项组件）通过、安装版 Rhino 类型互操作和双脚本语法通过、Vue 表单和单 HTML/内联 Worker 浏览器验证通过。首次冷启动表单加载超时，重试通过。
+- `kubejs/server_scripts/cchat/integrations/cchat_yh_ring_chase.js` SHA-256：`348ec93965898f5ea74b0fc80e7e1dd506df114f27bd5e8fec7cbcc7f13dac3c`。
+- `kubejs/server_scripts/cchat/integrations/cchat_yh_ring_chase_definition.js` SHA-256：`71825967771357c5869bacfdfbf840f0bf45fa712527ab747523b508946bb970`。
+- `kubejs/cchat_web_studio/dist/index.html` SHA-256：`c08a9da59b304af86495a6253aff47f7d818e8f917824afb58c2554e72f346ea`。
+- 部署文件已回读一致，实际 HTTP HTML 哈希一致；正常 `/reload` 和真实飞行验收仍待回执。本次未代启动战斗、未发布或覆盖用户 v4 Scene/Story。
+
+
+## 2026-11-15 自定义动作运行器 Rhino 闭包修复
+
+- 实机追逐已加载新版组件，但在写入运行回执时触发 `requireExecution is not a function, it is undefined.`；已在安装版 Rhino 经生产 runner 精确复现。
+- 仅替换 `server_scripts/cchat/actions/cchat_action_runtime.js`：两个块内保护函数改为显式函数表达式，保留执行结束和 body 所有权检查。不改 JAR、HTML、动作定义或用户 v4 草稿。
+- 源码 `bc47fa3d`；SHA-256：`9dee8c42340e620dfdd77e2939067ec58280b9ed2b02b7cd4aea991aa88d5afe`，已与源码回读一致。
+- 80/80 Node 及五项安装版 Rhino 检查通过，包含真实 runner 的追逐启动/回执/清理、双 actor 交错、跨 tick 和取消后旧 context 拒绝；其中 Story task bridge 51 项断言。BDFL 审查通过。
+- 正常 `/reload` 与再次运行回执待确认；未代启动战斗。旧测试直接调用 executor 漏掉 runner 边界，本次已更正。
+
+- 后续加载确认：13:43:36 与 13:45:37 均已载入修复后的运行器，后者 102/102 脚本且零加载错误/警告。尚无新追逐 FSM run；最后快照的绑定魔理沙 body_loaded:false，现有 Story 加载缓存又被重载清空。恢复加载请求因快照过期被正常拒绝，未绕过、未启动实际战斗。需游戏继续运行并让绑定实体加载后再验收；本补丁不需要继续重载。
+
+
+## 2026-11-15 Story 重载授权清理修复
+
+- 13:54:43 Story 第 5 版成功启动；13:55:56 重载时出现 `STORY_AUTHORIZATION_REQUIRED`，已通过安装版 Rhino 复现。
+- 源码 `e96c55b6`：内部 dispose 直接取消本运行器拥有的执行，公开 cancel 保留授权及 owner 检查，子 Scene 仍按原有清理身份处理。
+- 仅替换 `server_scripts/cchat/story/cchat_story_runtime.js`，SHA-256 `aa805167e4b50c675583ddc817d52939880e75567c82440142bed59a69c62804`；与源码逐字节一致。两项根 Node、30/30 Web 及安装版 Rhino Story 53 项和追逐检查通过。
+- 此条仅证明磁盘部署，尚未正常重载；YH 航线方向修复属于另一份 Java 制品，不能以脚本重载冒充生效。未改作者草稿或 HTML，未代启动战斗。
+
+- 后续：YH 航线方向源码 `4afd199d3` 的 0.38.0 局部测试候选已于 14:13:52 安装，哈希 `f98d78743827b12ccc572a91185c36ffbc75832d9f5612d18a609dbcd6c0c7a9`。用户在真实选择窗选择立即重启，正常保存完成和旧进程退出后才替换；14:13:54 启动新目标进程。Story 脚本与 JAR 均已落盘，进入原存档后的服务端加载及实际航点推进仍待回执；无需为 Java 补丁再次重载。
+
+
 ## 2026-11-15 LockOn / YH 统一选敌筛选
 
 - 新增 `client_scripts/yh_lockon_targeting.js` 和 `server_scripts/battle/yh_lockon_targeting.js`：显式接入 LockOn EXTERNAL 筛选，服务端直接调用 YH 现有 `GrazeHelper.isUntargetedPlayerSpellTarget`，不复制敌我规则、不以查询创建战斗会话。
@@ -668,3 +1344,21 @@ Unknown 根因是把 Supplier 函数传给安装版 KubeJS 的 `sendSuccess(Comp
 - `startup_scripts/yh_classic_lockon_bridge.js` 继续在原生处理前协调鼠标与符卡瞄准；不消费锁定/Tab 按键，不自行选敌。旧的无使用方 selector/try-target 脚本包装一并删除。
 - `client_scripts/smartkey/yh_classic_camera_prompts.js` 在镜头内外读取同一实际绑定，提示短按锁定/解锁、长按连续锁定，删除固定 Z 提示。
 - 原生 0.3.0 采用约 0.5 秒长按识别；仅按住时自动重锁，松开即解锁。当前目标有效时无额外扫描，空目标每五客户端 tick 重试；敌我、范围与视线继续沿用现有接口。回归与交付边界见 `docs/review/2026-11-15-lockon-030-continuous-lock.md`。
+
+
+### 2026-11-15 大肥鱼 V1.1 可见说话嘴型修订
+
+- 新版模型 ZIP 内 6 个对话片段，以原 Mouth1/Mouth4 做“闭合—小张口—较大张口”离散切换；移除旧 DialogMouth 微缩放。有效非默认嘴型/死机表情优先，不写作者变量，片段首尾恢复底层表情。
+- 仅更新 `config/cchat_speech_gestures.json` 内该模型 5 个骨遮罩。生产 JS、普通对白配置、预设、飞行、主模型几何/动画和其他角色资源不变。
+- 安装版 OpenYSM 加载/二进制往返/Molang/pre-post/scale 合成，以及安装版 Rhino 讲话桥与新遮罩检查通过；正面/斜侧面实际嘴部几何 UV 诊断已检查。世界、controller 及语音为 fixture，未实机验收；不是音素或振幅同步。
+- 已运行客户端需 `/kubejs reload client_scripts` 与 `/ysm model reload`，或正常重启；本轮未代执行。范围、恢复/过渡限制与回退记录见 [适配说明](../hcdrs-dfy-v11-adaptation.md)。
+
+
+## 2026-11-18 灵梦女武神 / 魔理沙速度型飞行装备
+
+- 新增 `startup_scripts/valkyrie.js` 注册 `reimu_valkyrie` / `marisa_speed_gear`；新增 `client_scripts/valkyrie_model_state.js` 仅提供两角色对应物品的滑翔/推进视觉信号，新增 `client_scripts/valkyrie_items.js` 提供槽位和模型适配说明。
+- `client_scripts/windcut_photon_trails.js` 复用现有原生 Photon 事件桥与材质路径，添加两套独立 profile：灵梦双盾红色尾迹，魔理沙主喷口/侧翼紫色尾迹。profiles 来自 `config/valkyrie_trails.json`，原风切保留。
+- 修改 `client_scripts/keybind.js`、`server_scripts/battle/keybinds.js`、`server_scripts/battle/yh_dabr_dodge.js` 的装备资格表；自带滑翔 tag 和 Curios tag 增加两物品。数值复用现有独立灵力系统，不访问饥饿/饱和度。
+- 原生角色资源使用独立装备骨骼和并行 pose/visibility controllers。v02 两人装甲改为侧置、外饰面朝外，并以 4 秒原生轨道错相浮动；v03 移除灵梦盾与角色之间 8 个内侧扶手方块。魔理沙扫帚继承原 `Broom`，浮游装甲独立继承 `DownBody`，保留骑坐飞行/滑翔动作。旧几何 gate 仅包住 `AllBroom`；地面扫帚 scale 增加装备显隐分支，未穿戴时保留原选项语义。无新鞋、无 JAR 修改。
+- `config/valkyrie_trails.json` 重新从两套 v02 原生导出 locator 生成：魔理沙的扫帚喷口与浮游装甲使用各自运动链；JS 渲染和光影材质路径沿用已有实现。
+- 已写入两个实际角色包；物品首次注册需完整重启。原生模型二进制往返、Rhino22项、Photon59项、SRG坐标和两物品玩法集成通过；游戏/GL 未实测。详见 [装备说明](../valkyrie-flight-gear.md)。

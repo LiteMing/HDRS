@@ -1,6 +1,22 @@
 {
 	"enabled": true,
-	"height": 20,
-	"offset_x": 0.9665476220843934,
-	"offset_z": -5.247413408594509
+	"flight_rotation": {
+		"damping_ms": 120,
+		"trigger_degrees_per_second": 540,
+		"max_degrees_per_second": 360
+	},
+	"normal": {
+		"height": 9,
+		"offset_x": 0,
+		"offset_z": 0,
+		"yaw_offset": 0,
+		"pitch_offset": 0
+	},
+	"gliding": {
+		"height": 0.7,
+		"offset_x": 1.1,
+		"offset_z": -1.5,
+		"yaw_offset": 0,
+		"pitch_offset": -58.57043438516149
+	}
 }

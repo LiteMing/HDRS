@@ -2,18 +2,25 @@
 
 // 加载 Curios API
 const CuriosApi = Java.loadClass('top.theillusivec4.curios.api.CuriosApi');
+const BoosterForgeRegistries = Java.loadClass('net.minecraftforge.registries.ForgeRegistries');
 const ClientboundSetEntityMotionPacket = Java.loadClass('net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket');
 
+const boosterLog = console;
 const BOOSTER_SLOT = "booster";
+const BOOSTER_GRANTED_FLIGHT_KEY = 'yh_booster_granted_mayfly';
 const BOOSTER_DATA = {
     "kubejs:booster_standard": { constantVelocity: 0.1, interpolatingVelocity: 1.5, frictionFactor: 0.5 },
     "kubejs:booster_fast": { constantVelocity: 0.2, interpolatingVelocity: 2.5, frictionFactor: 0.6 },
     "kubejs:booster_slow": { constantVelocity: 0.1, interpolatingVelocity: 0.9, frictionFactor: 0.4 },
-    "kubejs:windcut": { constantVelocity: 0.1, interpolatingVelocity: 1.5, frictionFactor: 0.5 }
+    "kubejs:windcut": { constantVelocity: 0.1, interpolatingVelocity: 1.5, frictionFactor: 0.5 },
+    "kubejs:reimu_valkyrie": { constantVelocity: 0.1, interpolatingVelocity: 1.5, frictionFactor: 0.5 },
+    "kubejs:marisa_speed_gear": { constantVelocity: 0.1, interpolatingVelocity: 1.5, frictionFactor: 0.5 }
 };
 // 只保存状态值，重载保留；复用原推进 tick 检查外部 NBT 改动、卸下和换型。
 var boosterTransitions = global.yhBoosterTransitions || {};
 global.yhBoosterTransitions = boosterTransitions;
+var boosterHolds = global.yhBoosterHolds || {};
+global.yhBoosterHolds = boosterHolds;
 
 function observeBoosterState(player, next, actualBefore) {
     var id = String(player.uuid);
@@ -36,59 +43,96 @@ function clearBoosterLateralVelocity(player) {
     syncPlayerVelocity(player);
 }
 
-function getCuriosHandler(player) {
+function readBoosterAccess(player) {
+    // Installed Rhino can reject block-scoped declarations inside try on event dispatch.
     try {
-        return CuriosApi.getCuriosHelper()
-            .getCuriosHandler(player)
-            .resolve().orElse(null);
+        var equippedCurios = CuriosApi.getCuriosInventory(player).resolve().orElse(null);
+        if (!equippedCurios) return { available: false, reason: 'Curios inventory unavailable' };
+        var boosterSlot = equippedCurios.getStacksHandler(BOOSTER_SLOT).orElse(null);
+        if (!boosterSlot) return { available: true, reason: 'Booster slot missing' };
+        var boosterStacks = boosterSlot.getStacks();
+        var unsupported = [];
+        for (var index = 0; index < boosterStacks.getSlots(); index++) {
+            var stack = boosterStacks.getStackInSlot(index);
+            if (stack.isEmpty()) continue;
+            var itemId = String(BoosterForgeRegistries.ITEMS.getKey(stack.getItem()));
+            var data = BOOSTER_DATA[itemId];
+            if (data) return { available: true, inventory: equippedCurios, index: index, stack: stack, itemId: itemId, data: data };
+            unsupported.push(itemId);
+        }
+        return { available: true, reason: unsupported.length ? 'Unsupported equipment ' + unsupported.join(', ') : 'Booster slot empty' };
     } catch (error) {
-        return null;
+        return { available: false, reason: String(error) };
     }
-}
-
-function getBoosterHandler(player) {
-    const curiosHandler = getCuriosHandler(player);
-    if (!curiosHandler) return null;
-    return curiosHandler.getCurios().get(BOOSTER_SLOT);
-}
-
-function getBoosterStack(player) {
-    const boosterHandler = getBoosterHandler(player);
-    if (!boosterHandler) return null;
-
-    const stack = boosterHandler.getStacks().getStackInSlot(0);
-    return stack.isEmpty() ? null : stack;
-}
-
-function setBoosterStack(player, stack) {
-    const boosterHandler = getBoosterHandler(player);
-    if (!boosterHandler) return;
-    boosterHandler.getStacks().setStackInSlot(0, stack);
-}
-
-function getBoosterData(stack) {
-    return BOOSTER_DATA[String(stack.id)] || null;
 }
 
 function isBoosterActive(stack) {
     const nbt = stack.getNbt();
-    return !!nbt && Number(nbt.Active) === 1;
+    return !!nbt && Number(nbt.getByte('Active')) === 1;
 }
 
-function setBoosterActive(player, stack, active) {
-    var actualBefore = getBoosterData(stack) && isBoosterActive(stack) ? String(stack.id) : '';
-    const nbt = stack.getNbt() || {};
-    nbt.Active = active ? 1 : 0;
-    stack.setNbt(nbt);
-    setBoosterStack(player, stack);
+// Other flight actions use the same equipped item and Active tag as propulsion.
+// Expose only a snapshot, so callers cannot mutate the Curios stack.
+global.yhBoosterEquipment = function(player) {
+    var access = readBoosterAccess(player);
+    return access.stack ? { id: access.itemId, active: isBoosterActive(access.stack) } : null;
+};
+
+function setBoosterActive(player, access, active) {
+    const stack = access.stack;
+    const actualBefore = isBoosterActive(stack) ? access.itemId : '';
+    const nbt = stack.getOrCreateTag();
+    nbt.putByte('Active', active ? 1 : 0);
+    access.inventory.setEquippedCurio(BOOSTER_SLOT, access.index, stack);
     player.persistentData.inboost = active ? 1 : 0;
-    observeBoosterState(player, active ? String(stack.id) : '', actualBefore);
+    observeBoosterState(player, active ? access.itemId : '', actualBefore);
 }
 
 function isBoosterGliding(player) {
     return player.isAlive() && !player.isSpectator() && !player.isPassenger()
         && !player.onGround() && !player.isInWater() && !player.onClimbable()
         && !player.abilities.flying && player.isFallFlying();
+}
+
+function isStageFlightActive(player) {
+    try {
+        if (player.persistentData.getBoolean('stg_active')) return true;
+    } catch (error) {}
+    try {
+        return String(player.level.dimension).indexOf('stg_stage') >= 0;
+    } catch (error) {
+        return false;
+    }
+}
+
+function syncBoosterFlightAbility(player, hasUsableBooster) {
+    try {
+        var data = player.persistentData;
+        var grantedByBooster = data.getBoolean(BOOSTER_GRANTED_FLIGHT_KEY);
+        var stageOwnsFlight = isStageFlightActive(player);
+
+        if (hasUsableBooster) {
+            if (player.isCreative() || player.isSpectator()) return;
+            if (!player.abilities.mayfly) {
+                player.abilities.mayfly = true;
+                if (!stageOwnsFlight) data.putBoolean(BOOSTER_GRANTED_FLIGHT_KEY, true);
+                player.onUpdateAbilities();
+            }
+            return;
+        }
+
+        if (!grantedByBooster || stageOwnsFlight) return;
+        if (player.isCreative() || player.isSpectator()) {
+            data.remove(BOOSTER_GRANTED_FLIGHT_KEY);
+            return;
+        }
+        player.abilities.flying = false;
+        player.abilities.mayfly = false;
+        player.onUpdateAbilities();
+        data.remove(BOOSTER_GRANTED_FLIGHT_KEY);
+    } catch (error) {
+        // Ability reconciliation must not interrupt the propulsion tick.
+    }
 }
 
 function enterBoosterGlide(player) {
@@ -143,86 +187,124 @@ function syncPlayerVelocity(player) {
     }
 }
 
-// Booster 按键处理
-NetworkEvents.dataReceived("global.boosterKey.press", (event) => {
-    const { server, player, level } = event;
+function rejectBooster(player, reason) {
+    try { boosterLog.info('[Booster] 推进被拒绝：' + reason); } catch (ignored) {}
+    player.runCommandSilent('title @s actionbar ' + JSON.stringify({ text: reason, color: 'red' }));
+    return null;
+}
 
-    // Booster 功能
-    const boosterHandler = getBoosterHandler(player);
-    if (!boosterHandler) {
-        player.runCommandSilent(`title @s actionbar {"text":"未找到 Booster 栏位！","color":"red"}`);
-        return;
+function activateBooster(player) {
+    const access = readBoosterAccess(player);
+    if (!access.stack) {
+        try { boosterLog.info('[Booster] 装备读取结果 ' + access.reason); } catch (ignored) {}
+        return rejectBooster(player, access.available ? '请在 Booster 槽装备可用推进器' : '推进器栏读取失败');
     }
-
-    const boosterStack = getBoosterStack(player);
-    if (!boosterStack) {
-        player.runCommandSilent(`title @s actionbar {"text":"Booster 栏位中没有物品！","color":"red"}`);
-        return;
-    }
-
-    const boosterData = getBoosterData(boosterStack);
-    if (!boosterData) {
-        player.runCommandSilent(`title @s actionbar {"text":"该物品不是可用推进器！","color":"red"}`);
-        return;
-    }
-
-    if (isBoosterActive(boosterStack)) {
-        setBoosterActive(player, boosterStack, false);
-        player.runCommandSilent(`title @s actionbar {"text":"Booster 已停用！","color":"yellow"}`);
-        return;
-    }
+    if (isBoosterActive(access.stack)) return rejectBooster(player, '推进器已在推进');
 
     if (!global.yhSpirit || !global.yhSpirit.canSpendAction(player, 'boost', 1 / 20)) {
-        player.runCommandSilent(`title @s actionbar {"text":"灵力不足，或灵力系统未就绪。","color":"red"}`);
-        return;
+        return rejectBooster(player, '灵力不足，无法推进');
     }
+    if (!enterBoosterGlide(player)) return rejectBooster(player, '当前状态无法进入滑翔');
 
-    if (!enterBoosterGlide(player)) {
-        player.runCommandSilent(`title @s actionbar {"text":"无法进入滑翔，请检查滑翔装备和当前状态！","color":"red"}`);
-        return;
-    }
-
-    setBoosterActive(player, boosterStack, true);
+    setBoosterActive(player, access, true);
     player.runCommandSilent('playsound minecraft:item.firecharge.use master @s ~ ~ ~ 0.5 1.5 1');
-    player.runCommandSilent(`title @s actionbar {"text":"Booster 已激活！","color":"green"}`);
+    return access;
+}
+
+// Use the original payload-free Booster entry point. Minecraft delivers press/release in order.
+NetworkEvents.dataReceived('global.boosterKey.press', event => {
+    const player = event.player, id = String(player.uuid);
+    try { boosterLog.info('[Booster] 服务端收到长按推进请求'); } catch (ignored) {}
+    const access = activateBooster(player);
+    if (!access) return;
+    const tick = Number(player.server.getTickCount());
+    boosterHolds[id] = { activated: true, lastThrustTick: tick };
+    // Apply the first thrust even if release arrives in the same server tick.
+    const before = player.getDeltaMovement();
+    if (tickBoosterThrust(player, access)) {
+        var after = player.getDeltaMovement();
+        try {
+            var from = [before.x(), before.y(), before.z()];
+            var to = [after.x(), after.y(), after.z()];
+            boosterLog.info('[Booster] 启动推进，装备=' + access.itemId + '，速度=' + from + ' → ' + to
+                + '，灵力=' + global.yhSpirit.get(player));
+        } catch (ignored) {}
+    }
 });
+
+function releaseBooster(player, returnToFlight) {
+    const id = String(player.uuid), hold = boosterHolds[id];
+    delete boosterHolds[id];
+    if (!hold || !hold.activated) return;
+    const access = readBoosterAccess(player);
+    if (!access.stack) return;
+    if (isBoosterActive(access.stack)) setBoosterActive(player, access, false);
+
+    if (returnToFlight && player.isAlive()
+            && !player.isSpectator() && !player.isPassenger()
+            && player.abilities.mayfly && player.isFallFlying()) {
+        player.stopFallFlying();
+        player.abilities.flying = true;
+        player.onUpdateAbilities();
+    }
+}
+
+NetworkEvents.dataReceived('global.boosterKey.release', event => releaseBooster(event.player, false));
+NetworkEvents.dataReceived('global.boosterKey.releaseToFlight', event => releaseBooster(event.player, true));
+
+function tickBoosterThrust(player, access) {
+    // 每 tick 支付这一 tick 的推进；耗尽时停推，保留原生滑翔和前向速度。
+    if (!global.yhSpirit || !global.yhSpirit.spendAction(player, 'boost', 1 / 20)) {
+        setBoosterActive(player, access, false);
+        return false;
+    }
+
+    observeBoosterState(player, access.itemId);
+    var hold = boosterHolds[String(player.uuid)];
+    if (!(hold && hold.rollUntil >= Number(player.server.getTickCount()))) applyBoosterVelocity(player, access.data);
+    if (!global.yhSpirit.isFree(player) && global.yhSpirit.get(player) <= 1e-9) {
+        setBoosterActive(player, access, false);
+    }
+    return true;
+}
 
 // Booster 持续推进
 ServerEvents.tick(event => {
     event.server.players.forEach(player => {
-        const boosterStack = getBoosterStack(player);
-        if (!boosterStack || !isBoosterActive(boosterStack)) {
+        const access = readBoosterAccess(player);
+        if (!access.available) return;
+        syncBoosterFlightAbility(player, !!access.stack);
+
+        if (!access.stack || !isBoosterActive(access.stack)) {
             observeBoosterState(player, '');
             return;
         }
 
-        const boosterData = getBoosterData(boosterStack);
-        if (!boosterData) {
-            setBoosterActive(player, boosterStack, false);
-            return;
-        }
-
         if (!isBoosterGliding(player)) {
-            setBoosterActive(player, boosterStack, false);
+            setBoosterActive(player, access, false);
             return;
         }
 
-        // 每 tick 支付这一 tick 的推进；耗尽时停推，保留原生滑翔和前向速度。
-        if (!global.yhSpirit || !global.yhSpirit.spendAction(player, 'boost', 1 / 20)) {
-            setBoosterActive(player, boosterStack, false);
-            return;
-        }
-
-        observeBoosterState(player, String(boosterStack.id));
-        applyBoosterVelocity(player, boosterData);
-        if (!global.yhSpirit.isFree(player) && global.yhSpirit.get(player) <= 1e-9) {
-            setBoosterActive(player, boosterStack, false);
-        }
+        const hold = boosterHolds[String(player.uuid)];
+        const tick = Number(player.server.getTickCount());
+        if (hold && hold.lastThrustTick === tick) return;
+        if (hold) hold.lastThrustTick = tick;
+        tickBoosterThrust(player, access);
     });
 });
 
-PlayerEvents.loggedOut(event => { delete boosterTransitions[String(event.player.uuid)]; });
+PlayerEvents.loggedOut(event => {
+    const id = String(event.player.uuid), hold = boosterHolds[id];
+    if (hold && hold.activated) {
+        var access = readBoosterAccess(event.player);
+        if (access.stack && isBoosterActive(access.stack)) setBoosterActive(event.player, access, false);
+    }
+    delete boosterHolds[id];
+    delete boosterTransitions[id];
+});
 ServerEvents.unloaded(() => {
     boosterTransitions = {};
     global.yhBoosterTransitions = boosterTransitions;
+    boosterHolds = {};
+    global.yhBoosterHolds = boosterHolds;
 });

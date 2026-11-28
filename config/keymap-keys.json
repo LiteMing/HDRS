@@ -27,6 +27,20 @@
     "shift": false,
     "ctrl": true
   },
+  "gui.xaero_enlarge_map": {
+    "keyCode": 88,
+    "keyType": "KEYBOARD",
+    "alt": true,
+    "shift": false,
+    "ctrl": false
+  },
+  "key.effortless.build_mode_radial.desc": {
+    "keyCode": 342,
+    "keyType": "KEYBOARD",
+    "alt": true,
+    "shift": false,
+    "ctrl": true
+  },
   "key.do_a_barrel_roll.toggle_enabled": {
     "keyCode": 96,
     "keyType": "KEYBOARD",
@@ -34,11 +48,25 @@
     "shift": true,
     "ctrl": false
   },
-  "gui.xaero_enlarge_map": {
-    "keyCode": 88,
+  "key.viewpoint_radar.toggle": {
+    "keyCode": 86,
     "keyType": "KEYBOARD",
-    "alt": true,
-    "shift": false,
+    "alt": false,
+    "shift": true,
+    "ctrl": false
+  },
+  "key.do_a_barrel_roll.yaw_left": {
+    "keyCode": 81,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": true,
+    "ctrl": false
+  },
+  "key.do_a_barrel_roll.yaw_right": {
+    "keyCode": 69,
+    "keyType": "KEYBOARD",
+    "alt": false,
+    "shift": true,
     "ctrl": false
   }
 }

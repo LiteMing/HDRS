@@ -158,7 +158,7 @@
 
 [ai]
 	#Whether or not to enable the AI LLM feature
-	LLMEnabled = true
+	LLMEnabled = false
 	#Whether to automatically generate the maid's settings
 	AutoGenSettingEnabled = true
 	#LLM AI Proxy Address, such as 127.0.0.1:1080, empty is no proxy, SOCKS proxies are not supported
@@ -181,7 +181,7 @@
 	#Allowed Values: PLAYER2, ALIYUN, SILICONFLOW, TENCENT
 	STTType = "PLAYER2"
 	#The name of the microphone device, empty is default
-	STTMicrophone = ""
+	STTMicrophone = "主声音捕获驱动程序"
 	#The range of search when chatting with the maid
 	#Range: 1 ~ 256
 	MaidCanChatDistance = 12

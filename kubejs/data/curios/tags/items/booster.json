@@ -5,6 +5,8 @@
     "kubejs:booster_fast",
     "kubejs:booster_slow",
     "kubejs:booster_standard",
-    "kubejs:windcut"
+    "kubejs:windcut",
+    "kubejs:reimu_valkyrie",
+    "kubejs:marisa_speed_gear"
   ]
 }

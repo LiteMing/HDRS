@@ -4,6 +4,7 @@
   if (global.windcutPhoton) global.windcutPhoton.clear();
   var Minecraft = Java.loadClass('net.minecraft.client.Minecraft');
   var Player = Java.loadClass('net.minecraft.world.entity.player.Player');
+  var Curios = Java.loadClass('top.theillusivec4.curios.api.CuriosApi');
   var PlayerCapability = Java.loadClass('com.elfmcys.yesstevemodel.capability.PlayerCapability');
   var PlayerRenderer = Java.loadClass('com.elfmcys.yesstevemodel.client.renderer.CustomPlayerRenderer');
   var Preview = Java.loadClass('com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity');
@@ -25,20 +26,29 @@
   var config = JsonIO.read('kubejs/config/windcut_trails.json');
   if (!config || !config.anchors || !config.anchors.length) throw new Error('Missing windcut_trails.json anchors');
   var world = null, inverseView = null, camera = null, clock = 0, shaderPack = null;
-  var active = {}, fading = [];
-  var texture = new ResourceLocation(String(config.texture));
+  var active = {}, fading = [], gearThisTick = {}, byItem = {};
+  var rearDistance = Number(config.fallbackRearDistance);
+  if (!(rearDistance > 0 && rearDistance <= 8)) throw new Error('Invalid fallbackRearDistance (blocks)');
+  var profiles = [config].concat(JsonIO.read('kubejs/config/valkyrie_trails.json').profiles);
+  profiles.forEach(function(profile, index) {
+    profile.id = index === 0 ? 'windcut' : String(profile.id);
+    byItem[String(profile.item)] = profile;
+    profile.textureResource = new ResourceLocation(String(profile.texture || config.texture));
+    if (!profile.anchors || !profile.anchors.length) throw new Error('Missing trail anchors: ' + profile.id);
+  });
   var spacing = Number(config.smoothing.minVertexDistance);
   var subdivisionBudget = Number(config.smoothing.maxSubdivisions);
   if (!(spacing >= 0.05 && spacing <= 0.5) || !(subdivisionBudget >= 16 && subdivisionBudget <= 64)) throw new Error('Invalid trail smoothing');
   var travelDivisor = Math.sqrt(subdivisionBudget) - 2;
-  ['glide', 'boost'].forEach(function(mode) {
-    var style = config[mode];
-    if (!style || !(style.lifetime > 0 && style.lifetime <= 20) || !(style.width > 0)) throw new Error('Invalid trail style: ' + mode);
+  profiles.forEach(function(profile) {
+    ['glide', 'boost'].forEach(function(mode) {
+      var style = profile[mode];
+      if (!style || !(style.lifetime > 0 && style.lifetime <= 20) || !(style.width > 0)) throw new Error('Invalid trail style: ' + profile.id + ':' + mode);
+    });
   });
-  function createEmitter(mode) {
-    // Native default constructor enables Catmull-Rom. Each strip owns its config,
-    // so adaptive spacing cannot affect another player, wing or fading strip.
-    var emitter = new TrailEmitter(), preset = emitter.config, style = config[mode];
+  function createEmitter(profile, mode) {
+    // Native default constructor enables Catmull-Rom. Each strip owns its config.
+    var emitter = new TrailEmitter(), preset = emitter.config, style = profile[mode];
     preset.setLooping(true);
     preset.setTime(Number(style.lifetime));
     preset.setMinVertexDistance(spacing);
@@ -47,16 +57,16 @@
     width.setCurves(new Beziers(0, 0, 0.25, 0.25, 0.75, 0.75, 1, 1));
     preset.setWidthOverTrail(width);
     preset.setColorOverTrail(new Color(-1));
-    preset.material.setMaterial(new Texture(texture));
+    preset.material.setMaterial(new Texture(profile.textureResource));
     preset.material.setCull(false);
     preset.material.setDepthTest(true);
     preset.material.setDepthMask(shaderPack);
-    // With shaders, let Oculus select the pack's particle shader/framebuffer.
+    // With shaders, use the post-entity particle pass so this frame's wing sample is visible immediately.
     // The fullscreen Photon compositor is disabled by default after a live black-screen
     // report. Fullbright and additive soft edges do not need that compositor.
     preset.material.getBlendMode().setDstColorFactor(DestFactor.ONE);
     preset.renderer.setBloomEffect(!shaderPack && config.vanillaBloom === true);
-    preset.renderer.setLayer(shaderPack ? Layer.Opaque : Layer.Translucent);
+    preset.renderer.setLayer(Layer.Translucent);
     preset.renderer.setBloomColor(-1);
     preset.renderer.getCull().setEnable(false);
     return emitter;
@@ -68,7 +78,7 @@
   function clear() {
     Object.keys(active).forEach(function(key) { active[key].emitter.remove(true); });
     fading.forEach(function(stream) { stream.emitter.remove(true); });
-    active = {}; fading = []; inverseView = null;
+    active = {}; fading = []; gearThisTick = {}; inverseView = null;
   }
   function checkWorld(mc) {
     if (world === null || mc.level === null || !world.equals(mc.level)) { clear(); world = mc.level; }
@@ -82,14 +92,32 @@
     fading.push(stream);
     delete active[key];
   }
-  function chain(mesh, name) {
-    var bones = mesh.bakedBones, index = -1, result = [];
-    for (var i = 0; i < bones.size(); i++) if (String(bones.get(i).name) === name) { index = i; break; }
+  function ancestors(bones, index) {
+    var result = [];
     for (var at = index; at >= 0; at = bones.get(at).parentIdx) result.unshift(Number(at));
     return result;
   }
-  function wingPoint(root, mesh, params, indices, anchor) {
-    if (!indices.length) return null;
+  function chain(mesh, name) {
+    var bones = mesh.bakedBones;
+    for (var i = 0; i < bones.size(); i++) if (String(bones.get(i).name) === name) return ancestors(bones, i);
+    return [];
+  }
+  function rearChain(mesh) {
+    var bones = mesh.bakedBones, body = -1, top = -1, tops = 0;
+    for (var i = 0; i < bones.size(); i++) {
+      var bone = bones.get(i), name = String(bone.name).toLowerCase();
+      if (name === 'root') return ancestors(bones, i);
+      if (name === 'allbody') body = i;
+      if (bone.parentIdx < 0) { top = i; tops++; }
+    }
+    // Some rigs have separate GUI/effect trees; never pick an arbitrary first bone.
+    return ancestors(bones, body >= 0 ? body : tops === 1 ? top : -1);
+  }
+  function renderRoot(renderer, cap) {
+    return new Matrix4f(inverseView).mul(renderer.renderEarlyMat).scale(cap.getHeightScale(), cap.getWidthScale(), cap.getHeightScale());
+  }
+  // The local point is in baked model units. An empty rear chain means the renderer's root.
+  function bonePoint(root, mesh, params, indices, x, y, z) {
     var matrix = new Matrix4f(root);
     for (var i = 0; i < indices.length; i++) {
       var index = indices[i], bone = mesh.bakedBones.get(index), p = index * 12;
@@ -99,68 +127,118 @@
       matrix.scale(params[p + 6], params[p + 7], params[p + 8]);
       matrix.translate(-bone.pivotX / 16, -bone.pivotY / 16, -bone.pivotZ / 16);
     }
-    // OYSM mirrors authored Bedrock X before baking the geometry.
-    return matrix.transformPosition(new Vector3f(-Number(anchor.x) / 16, Number(anchor.y) / 16, Number(anchor.z) / 16));
+    var point = matrix.transformPosition(new Vector3f(x / 16, y / 16, z / 16));
+    // Explicit methods avoid Rhino's SRG field/method collision on camera coordinates.
+    var position = new Vector3f(camera.x() + point.x(), camera.y() + point.y(), camera.z() + point.z());
+    return position;
+  }
+  function fallbackGear(player, uuid) {
+    if (gearThisTick[uuid] !== undefined) return gearThisTick[uuid];
+    var inv = Curios.getCuriosInventory(player).resolve().orElse(null);
+    var slot = inv && inv.getCurios().get('booster'), stacks = slot && slot.getStacks();
+    for (var i = 0; stacks && i < stacks.getSlots(); i++) {
+      var stack = stacks.getStackInSlot(i);
+      var profile = !stack.isEmpty() && byItem[String(stack.id)];
+      if (profile) {
+        var tag = stack.getNbt();
+        return gearThisTick[uuid] = {profile: profile, mode: tag && tag.getByte('Active') === 1 ? 'boost' : 'glide'};
+      }
+    }
+    return gearThisTick[uuid] = null;
+  }
+  function vanillaRearPoint(player, partial) {
+    var pos = player.getPosition(partial), look = player.getViewVector(partial);
+    return new Vector3f(pos.x() - look.x() * rearDistance,
+      pos.y() + player.getBbHeight() * 0.5 - look.y() * rearDistance, pos.z() - look.z() * rearDistance);
+  }
+  function updateStream(key, stream, now, partial, player, profile, mode, position, mesh, indices, modelId) {
+    if (stream && (position.distanceSquared(stream.position) > Number(config.breakDistance) * Number(config.breakDistance) || now - stream.lastSeen > 2)) {
+      stop(key, now); stream = null;
+    }
+    if (!stream) {
+      var emitter = createEmitter(profile, mode);
+      emitter.setLevel(world);
+      emitter.transform().position(position);
+      stream = {emitter: emitter, config: emitter.config, player: player, mesh: mesh, indices: indices,
+        profile: profile, modelId: modelId, mode: mode, style: profile[mode], tickTravel: 0, maxTickTravel: 0};
+      color(stream, 1);
+      active[key] = stream;
+      Minecraft.getInstance().particleEngine.add(emitter);
+    } else {
+      // Bound native Catmull-Rom expansion using the largest complete tick path.
+      stream.tickTravel += position.distance(stream.position);
+      stream.maxTickTravel = Math.max(stream.maxTickTravel, stream.tickTravel);
+      stream.config.setMinVertexDistance(Math.max(spacing, stream.maxTickTravel / travelDivisor));
+      stream.emitter.transform().position(position);
+    }
+    stream.position = position;
+    stream.lastSeen = now;
   }
   function post(event) {
     var mc = Minecraft.getInstance(), player = event.getEntity(), renderer = event.getRenderer();
-    if (!(renderer instanceof PlayerRenderer) || !(player instanceof Player) || !mc.level || !mc.player ||
+    if (!(player instanceof Player) || !mc.level || !mc.player ||
         Surface.isGui() || Preview.isPreviewPlayer(player) || Oculus.isRenderingShadowPass()) return;
     checkWorld(mc);
     if (inverseView === null || !player.level.equals(world) || !player.isAlive() || player.isSpectator() || player.isInvisibleTo(mc.player)) return;
-    var cap = PlayerCapability.get(player).orElse(null);
-    if (!cap || !cap.isModelReady() || !cap.getCurrentModel()) return;
-    var model = cap.getCurrentModel(), mesh = model.getGeoModel(), values = cap.presentation().parameters();
-    var selected = String(cap.getModelId()) + '/main' === String(config.model);
-    var enabled = values.get(String(config.enabledParameter));
-    var boost = values.get(String(config.boostParameter));
-    var mode = Number(boost || 0) > 0.5 ? 'boost' : 'glide';
-    var now = clock + Number(event.getPartialTick());
-    var root = new Matrix4f(inverseView).mul(renderer.renderEarlyMat).scale(cap.getHeightScale(), cap.getWidthScale(), cap.getHeightScale());
+    var cap = renderer instanceof PlayerRenderer ? PlayerCapability.get(player).orElse(null) : null;
+    var model = cap && cap.isModelReady() ? cap.getCurrentModel() : null;
+    var modelId = model ? String(cap.getModelId()) + '/main' : '';
     var uuid = String(player.uuid);
-    for (var i = 0; i < config.anchors.length; i++) {
-      var key = uuid + ':' + i, stream = active[key], anchor = config.anchors[i];
-      if (!selected || Number(enabled || 0) <= 0.5) { stop(key, now); continue; }
-      if (stream && (!stream.player.equals(player) || !stream.mesh.equals(mesh) || stream.mode !== mode)) { stop(key, now); stream = null; }
-      var indices = stream ? stream.indices : chain(mesh, String(anchor.bone));
-      var point = wingPoint(root, mesh, model.getMatrixData(), indices, anchor);
-      if (!point || !point.isFinite()) { stop(key, now); continue; }
-      // SRG Vec3 fields share their JS names with x()/y()/z(); field coercion crashes Rhino.
-      var position = new Vector3f(camera.x() + point.x(), camera.y() + point.y(), camera.z() + point.z());
-      if (stream && (position.distanceSquared(stream.position) > Number(config.breakDistance) * Number(config.breakDistance) || now - stream.lastSeen > 2)) {
-        stop(key, now); stream = null;
+    var partial = Number(event.getPartialTick()), now = clock + partial;
+    var root = null, attached = false;
+    profiles.forEach(function(profile) {
+      var selected = modelId === String(profile.model);
+      var values = selected && cap.presentation().parameters();
+      var enabled = selected && values.get(String(profile.enabledParameter));
+      var boost = selected && values.get(String(profile.boostParameter));
+      var mode = Number(boost || 0) > 0.5 ? 'boost' : 'glide';
+      var mesh = null;
+      if (selected && Number(enabled || 0) > 0.5) {
+        attached = true;
+        mesh = model.getGeoModel();
+        if (!root) root = renderRoot(renderer, cap);
       }
-      if (!stream) {
-        var emitter = createEmitter(mode), nativeConfig = emitter.config;
-        emitter.setLevel(world);
-        emitter.transform().position(position);
-        stream = {emitter: emitter, config: nativeConfig, player: player, mesh: mesh, indices: indices,
-          mode: mode, style: config[mode], tickTravel: 0, maxTickTravel: 0};
-        color(stream, 1);
-        active[key] = stream;
-        mc.particleEngine.add(emitter);
-      } else {
-        // Native subdivision count grows with squared distance. Bound it by adapting
-        // spacing to the largest complete tick's path length, including wing animation.
-        // Keep the maximum while this strip lives so its older long segments stay bounded.
-        stream.tickTravel += position.distance(stream.position);
-        stream.maxTickTravel = Math.max(stream.maxTickTravel, stream.tickTravel);
-        stream.config.setMinVertexDistance(Math.max(spacing, stream.maxTickTravel / travelDivisor));
-        stream.emitter.transform().position(position);
+      for (var i = 0; i < profile.anchors.length; i++) {
+        var key = uuid + ':' + profile.id + ':' + i, stream = active[key], anchor = profile.anchors[i];
+        if (!selected || Number(enabled || 0) <= 0.5) { stop(key, now); continue; }
+        if (stream && (!stream.player.equals(player) || !stream.mesh.equals(mesh) || stream.mode !== mode)) { stop(key, now); stream = null; }
+        var indices = stream ? stream.indices : chain(mesh, String(anchor.bone));
+        // Dedicated anchors are authored in Bedrock coordinates (baked X is mirrored).
+        var position = indices.length && bonePoint(root, mesh, model.getMatrixData(), indices, -Number(anchor.x), Number(anchor.y), Number(anchor.z));
+        if (!position || !position.isFinite()) { stop(key, now); continue; }
+        updateStream(key, stream, now, partial, player, profile, mode, position, mesh, indices, modelId);
       }
-      stream.position = position;
-      stream.lastSeen = now;
+    });
+    var key = uuid + ':rear', stream = active[key];
+    var gear = !attached && player.isFallFlying() && fallbackGear(player, uuid);
+    if (!gear || modelId === String(gear.profile.model)) { stop(key, now); return; }
+    var rearMesh = model && model.getGeoModel();
+    if (stream && (!stream.player.equals(player) || stream.modelId !== modelId || (rearMesh ? !rearMesh.equals(stream.mesh) : !!stream.mesh)
+        || stream.profile !== gear.profile || stream.mode !== gear.mode)) {
+      stop(key, now); stream = null;
     }
+    var indices = null, rear;
+    if (rearMesh) {
+      indices = stream ? stream.indices : rearChain(rearMesh);
+      var pivot = indices.length ? rearMesh.bakedBones.get(indices[indices.length - 1]) : null;
+      rear = bonePoint(renderRoot(renderer, cap), rearMesh, model.getMatrixData(), indices,
+        pivot ? pivot.pivotX : 0, pivot ? pivot.pivotY : 0, (pivot ? pivot.pivotZ : 0) + 16 * rearDistance);
+    } else {
+      rear = vanillaRearPoint(player, partial);
+    }
+    if (!rear || !rear.isFinite()) { stop(key, now); return; }
+    updateStream(key, stream, now, partial, player, gear.profile, gear.mode, rear, rearMesh, indices, modelId);
   }
   function tick() {
     var mc = Minecraft.getInstance();
     checkWorld(mc);
     if (!world || mc.isPaused()) return;
+    gearThisTick = {};
     var now = ++clock; // Same unpaused client-tick unit as native Photon particle lifetimes.
     Object.keys(active).forEach(function(key) {
       var s = active[key];
-      s.tickTravel = 0;
       if (!s.player.isAlive() || s.player.isRemoved() || now - s.lastSeen > 1) stop(key, now);
+      s.tickTravel = 0;
     });
     fading = fading.filter(function(s) {
       var remaining = Math.min(1, 1 - (now - s.stopped) / Number(s.style.lifetime));

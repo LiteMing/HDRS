@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import java.nio.file.*;
 import java.util.*;
 import static java.lang.Math.max;
+import static java.lang.Math.PI;
 
 /** Real constructors/history; world, entity, GUI and events are fixtures. No game/GL startup. */
 public class CheckWindcutTrail {
@@ -22,6 +23,14 @@ public class CheckWindcutTrail {
         public World level;
         public String uuid = "player-a";
         public boolean alive = true, removed;
+        public boolean flying = true;
+        public boolean isFallFlying() { return flying; }
+        public float getBbHeight() { return .6f; }
+        public net.minecraft.world.phys.Vec3 getPosition(float partial) {
+            return new net.minecraft.world.phys.Vec3(100 + partial, 5, -2);
+        }
+        public net.minecraft.world.phys.Vec3 look = new net.minecraft.world.phys.Vec3(0, 0, 1);
+        public net.minecraft.world.phys.Vec3 getViewVector(float partial) { return look; }
         public boolean isAlive() { return alive; }
         public boolean isRemoved() { return removed; }
         public boolean isSpectator() { return false; }
@@ -74,8 +83,26 @@ public class CheckWindcutTrail {
     }
     public static class Post {
         public Player getEntity() { return MC.client.player; }
-        public Renderer getRenderer() { return renderer; }
+        public Object getRenderer() { return renderer; }
         public float getPartialTick() { return .3f; }
+    }
+    public static class Stack {
+        public String id = "";
+        public byte active;
+        public boolean isEmpty() { return id.isEmpty(); }
+        public Stack getNbt() { return this; }
+        public byte getByte(String key) { return key.equals("Active") ? active : 0; }
+    }
+    public static class GearSlot {
+        public GearSlot getStacks() { return this; }
+        public int getSlots() { return 1; }
+        public Stack getStackInSlot(int i) { return stack; }
+    }
+    static final Stack stack = new Stack();
+    public static class Curios {
+        public static Curios getCuriosInventory(Player p) { return new Curios(); }
+        public Optional<Curios> resolve() { return Optional.of(this); }
+        public Map<String,GearSlot> getCurios() { return Map.of("booster",new GearSlot()); }
     }
     // Exercise exact native Photon constructors, Transform and history; replace only Level/engine wiring.
     public static class Emitter {
@@ -130,6 +157,17 @@ public class CheckWindcutTrail {
         var field = TrailEmitter.class.getDeclaredField("trailParticle"); field.setAccessible(true);
         return (TrailParticle) field.get(e.nativeEmitter);
     }
+    static Model loadGearModel(String folder, String candidate) throws Exception {
+        var files = new HashMap<String, byte[]>();
+        for (Path root : List.of(Path.of("config/yes_steve_model/custom/HCDRS").resolve(folder), Path.of(candidate))) {
+            try (var walk = Files.walk(root)) {
+                for (Path path : walk.filter(Files::isRegularFile).toList())
+                    files.put(root.relativize(path).toString().replace('\\', '/'), Files.readAllBytes(path));
+            }
+        }
+        var raw = new YSMFolderDeserializer(files).deserialize();
+        return new Model(YSMClientMapper.buildParsedBundle(raw, "probe").getMainModelData().getModels().get(0));
+    }
     public static void main(String[] args) throws Exception {
         // Regression for the reported crash: construct the ACTUAL native emitter with LDLib 1.0.52.
         var direct = new TrailEmitter(new TrailConfig());
@@ -155,6 +193,7 @@ public class CheckWindcutTrail {
         types.put("com.lowdragmc.photon.Photon", Photon.class);
         types.put("net.minecraft.client.Minecraft", MC.class);
         types.put("net.minecraft.world.entity.player.Player", Player.class);
+        types.put("top.theillusivec4.curios.api.CuriosApi", Curios.class);
         types.put("com.elfmcys.yesstevemodel.capability.PlayerCapability", Cap.class);
         types.put("com.elfmcys.yesstevemodel.client.renderer.CustomPlayerRenderer", Renderer.class);
         types.put("com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity", Preview.class);
@@ -180,7 +219,8 @@ public class CheckWindcutTrail {
             }
         },cx);
         ScriptableObject.putProperty(scope,"configJson",Files.readString(Path.of("kubejs/config/windcut_trails.json")),cx);
-        js("var JsonIO={read:function(p){return JSON.parse(configJson);}};");
+        ScriptableObject.putProperty(scope,"valkyrieConfigJson",Files.readString(Path.of("kubejs/config/valkyrie_trails.json")),cx);
+        js("var JsonIO={read:function(p){return JSON.parse(String(p).indexOf('valkyrie_trails')>=0?valkyrieConfigJson:configJson);}};");
         boolean rejected = false;
         try { js("Java.loadClass('java.lang.Class');"); }
         catch (EvaluatorException e) { rejected = e.getMessage().contains("Class is not allowed by class filter"); }
@@ -208,7 +248,7 @@ public class CheckWindcutTrail {
         var left = MC.client.particleEngine.all.get(1);
         float initialAlpha = right.nativeEmitter.getRGBAColor().w;
         check(right.nativeEmitter.config.isSmoothInterpolation(),"Native Catmull-Rom smoothing disabled");
-        check(right.nativeEmitter.config != left.nativeEmitter.config,"Adaptive spacing leaked between wings");
+        check(right.nativeEmitter.config != left.nativeEmitter.config,"Trail configuration leaked between wings");
         check(right.nativeEmitter.config.getTime()==8,"Glide lifetime wrong");
         check(!right.nativeEmitter.config.renderer.isBloomEffect(), "Default trail still runs the reported fullscreen black-screen compositor");
         check(particle(right).getRealLight(.5f)==net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,"Disabling bloom lost native fullbright lighting");
@@ -280,22 +320,26 @@ public class CheckWindcutTrail {
         var shaderRight=MC.client.particleEngine.all.get(MC.client.particleEngine.all.size()-2);
         check(newest.forced,"Shader toggle retained particles from the old render pipeline");
         check(!shaderRight.config.renderer.isBloomEffect(),"Shader pack still forced Photon's incompatible MRT shader");
-        check(shaderRight.config.renderer.getLayer()==com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting.Layer.Opaque,
-                "Deferred pack particle pass runs after lighting");
+        check(shaderRight.config.renderer.getLayer()==com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting.Layer.Translucent,
+                "Shader trail must render after the entity's current-frame wing sample");
         check(shaderRight.config.material.isDepthMask(),"Deferred pack ribbon omitted depth writes");
         check(particle(shaderRight).getRealLight(.5f)==net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,"Shader ribbon lost fullbright lighting");
         shaderRight.nativeEmitter.tick();
         boolean subdivided=false, bounded=true, finite=true;
+        boolean tickSampled=false;
         int maxCurvePoints=0;
         for(int n=0;n<40;n++) {
-            // Actual native ticks, 150 blocks/second, sharp turns and multiple render
-            // samples per tick. No copied interpolation algorithm in the test.
+            // Multiple rendered positions feed the next native 20 Hz history sample.
+            int rawBeforeTick = particle(shaderRight).getRawTails().size();
             for(int frame=0;frame<4;frame++) {
                 renderer.renderEarlyMat.translate(n%2==0 ? 1.875f : -1.875f, (n%3-1)*.5f, .2f);
                 call("view",new View()); call("post",new Post());
             }
+            check(particle(shaderRight).getRawTails().size() == rawBeforeTick,
+                    "Render-frame transform updates entered native history before its tick");
             shaderRight.nativeEmitter.tick();
             var p=particle(shaderRight);
+            tickSampled |= p.getRawTails().size() > rawBeforeTick;
             subdivided |= p.getTails().size()>p.getRawTails().size();
             bounded &= p.getTails().size()<=64*max(1,p.getRawTails().size());
             maxCurvePoints=max(maxCurvePoints,p.getTails().size());
@@ -305,7 +349,9 @@ public class CheckWindcutTrail {
         check(subdivided,"Actual native curve never subdivided a turn");
         check(bounded,"Native squared-distance interpolation exceeded the configured budget: "+maxCurvePoints);
         check(finite,"Native curve generated non-finite coordinates");
-        check(shaderRight.config.getMinVertexDistance()>.1f,"High-speed strip did not adapt interpolation spacing");
+        check(shaderRight.config.getMinVertexDistance() > .1f,
+                "High-speed path did not adapt native interpolation spacing");
+        check(tickSampled,"Native 20 Hz history did not record the updated trail position");
         var lastRaw=particle(shaderRight).getRawTails().getPosition(particle(shaderRight).getRawTails().size()-1);
         renderer.renderEarlyMat.translate(.1f,.1f,0);call("post",new Post());
         check(particle(shaderRight).getHeadPosition(.5f).distance(lastRaw)>.05f,"Native per-frame head failed to update between history ticks");
@@ -314,6 +360,98 @@ public class CheckWindcutTrail {
         check(shaderRight.forced,"Disabling shaders retained deferred particles");
         check(!newest.config.renderer.isBloomEffect() && !newest.config.material.isDepthMask(),"Vanilla safe compositor/depth settings were not restored");
         call("view",new View());
+        // Same deployed multi-profile script on both actual native candidate meshes.
+        call("clear", null);
+        Cap.instance.presentation.values.put("v.hcdrs_windcut_trail", 0f);
+        Cap.instance.presentation.values.put("v.hcdrs_reimu_valkyrie_trail", 1f);
+        Cap.instance.presentation.values.put("v.hcdrs_reimu_valkyrie_boost", 0f);
+        Cap.instance.model = loadGearModel("「博丽灵梦」", "tests/valkyrie/_work/reimu_valkyrie/candidate");
+        Cap.instance.id = "HCDRS/「博丽灵梦」";
+        int gearStart = MC.client.particleEngine.all.size();
+        call("view", new View()); call("post", new Post());
+        check(MC.client.particleEngine.all.size() == gearStart + 2, "Reimu Valkyrie did not emit two native bone trails");
+        var reimuTrail = MC.client.particleEngine.all.get(gearStart);
+        check(reimuTrail.nativeEmitter.getRGBAColor().x > .9f && reimuTrail.nativeEmitter.getRGBAColor().y < .4f,
+            "Red Reimu profile style lost");
+        check(reimuTrail.transform().position().isFinite(), "Reimu anchor is not finite");
+        Cap.instance.presentation.values.put("v.hcdrs_reimu_valkyrie_boost", 1f);
+        call("post", new Post());
+        check(reimuTrail.stopped, "Profile mode switch did not retire old Reimu trail");
+        var reimuBoost = MC.client.particleEngine.all.get(MC.client.particleEngine.all.size() - 1);
+        check(reimuBoost.config.getTime() == 14, "Reimu boost style not used");
+        Cap.instance.presentation.values.put("v.hcdrs_marisa_speed_gear_trail", 1f);
+        Cap.instance.presentation.values.put("v.hcdrs_marisa_speed_gear_boost", 1f);
+        Cap.instance.model = loadGearModel("「雾雨魔理沙」", "tests/valkyrie/_work/marisa_speed_gear/candidate");
+        Cap.instance.id = "HCDRS/「雾雨魔理沙」";
+        int marisaStart = MC.client.particleEngine.all.size();
+        call("post", new Post());
+        check(reimuBoost.stopped, "Changing character retained Reimu active stream");
+        check(MC.client.particleEngine.all.size() == marisaStart + 3, "Marisa engine and twin pods did not all emit");
+        var marisaTrail = MC.client.particleEngine.all.get(marisaStart);
+        check(marisaTrail.nativeEmitter.getRGBAColor().z == 1 && marisaTrail.nativeEmitter.getRGBAColor().y < .8f,
+            "Purple Marisa profile style lost");
+        check(marisaTrail.transform().position().isFinite(), "Marisa engine anchor not finite");
+        int nozzle = -1;
+        for (int i = 0; i < Cap.instance.model.mesh.bakedBones.size(); i++)
+            if (Cap.instance.model.mesh.bakedBones.get(i).name.equals("HcdrsMarisaSpeed_MS_Nozzle")) nozzle = i;
+        check(nozzle >= 0, "Real Marisa moving nozzle bone missing");
+        var beforeNozzle = new Vector3f(marisaTrail.transform().position());
+        Cap.instance.model.params[nozzle * 12 + 4] += 4;
+        call("post", new Post());
+        check(marisaTrail.transform().position().distance(beforeNozzle) > .1f, "Native trail did not follow animated nozzle bone");
+        Cap.instance.presentation.values.put("v.hcdrs_marisa_speed_gear_trail", 0f);
+        call("post", new Post());
+        check(marisaTrail.stopped, "Unequipping Marisa gear did not stop engine trail");
+        // No presentation signals or per-model assets are available on the rear path.
+        var player = MC.client.player;
+        var vanilla = new Post(){ @Override public Object getRenderer(){ return this; } };
+        Cap.instance.presentation.values.clear();
+        Cap.instance.id = "other";
+        var customModel = Cap.instance.model;
+        int bodyRoot = -1;
+        for (int i=0; i<customModel.mesh.bakedBones.size(); i++)
+            if ("Root".equalsIgnoreCase(customModel.mesh.bakedBones.get(i).name)) { bodyRoot=i; break; }
+        check(bodyRoot>=0 && customModel.mesh.bakedBones.get(bodyRoot).parentIdx>=0, "Missing nested rig root in test mesh");
+        var bone = customModel.mesh.bakedBones.get(bodyRoot);
+        for (int i=bodyRoot; i>=0; i=customModel.mesh.bakedBones.get(i).parentIdx)
+            Arrays.fill(customModel.params,i*12,i*12+6,0);
+        renderer.renderEarlyMat.translation(2,3,4);
+        stack.id = "kubejs:windcut"; call("tick", null);
+        int rearStart = MC.client.particleEngine.all.size();
+        call("post",new Post()); call("post",new Post());
+        check(MC.client.particleEngine.all.size()==rearStart+1,"Unlisted YSM model needs exactly one emitter");
+        var rear = MC.client.particleEngine.all.get(rearStart);
+        var rest = new Vector3f(1702+.7f*bone.pivotX/16,103+.9f*bone.pivotY/16,1004+.7f*(bone.pivotZ/16+1.25f));
+        check(rear.transform().position().distance(rest)<.001f, "Rear point is not a child offset from the baked Root pivot");
+        player.look = new net.minecraft.world.phys.Vec3(0,1,0);
+        call("post",new Post());
+        check(rear.transform().position().distance(rest)<.001f, "Looking up dragged the root-bound point");
+        customModel.params[bodyRoot*12+1] = (float)(PI/2);
+        customModel.params[bone.parentIdx*12+4] = 8;
+        call("post",new Post());
+        check(rear.transform().position().distance(new Vector3f(rest).add(.875f,.45f,-.875f))<.001f,
+            "Final endpoint did not combine root rotation, parent translation and renderer scale");
+        Cap.instance.model = null;
+        stack.id = "kubejs:reimu_valkyrie"; stack.active=1; call("tick",null);
+        call("post",vanilla);
+        check(rear.stopped && MC.client.particleEngine.all.size()==rearStart+2,"Vanilla renderer missing or linked old strip");
+        var vanillaBoost=MC.client.particleEngine.all.get(rearStart+1);
+        check(vanillaBoost.transform().position().distance(new Vector3f(100.3f,4.05f,-2))<.001f,"Vanilla fallback lost pitch");
+        check(vanillaBoost.config.getTime()==14 && vanillaBoost.nativeEmitter.getRGBAColor().x==1,
+            "Vanilla fallback did not use equipped boost style");
+        player.flying=false; call("post",vanilla); player.flying=true;
+        check(vanillaBoost.stopped,"Landing did not retire rear emitter");
+        Cap.instance.model=customModel; Cap.instance.id="HCDRS/「博丽灵梦」";
+        stack.id="kubejs:marisa_speed_gear"; stack.active=0; call("tick",null); call("post",new Post());
+        var crossModel=MC.client.particleEngine.all.get(rearStart+2);
+        check(crossModel.config.getTime()==8 && crossModel.nativeEmitter.getRGBAColor().z==1,"Cross-equipped gear missing fallback style");
+        Cap.instance.id="HCDRS/「雾雨魔理沙」";
+        Cap.instance.presentation.values.put("v.hcdrs_marisa_speed_gear_trail",1f);
+        call("post",new Post());
+        check(crossModel.stopped && MC.client.particleEngine.all.size()==rearStart+6,"Whitelisted bones must replace, not duplicate, rear trail");
+        stack.id="minecraft:stick"; call("tick",null); call("post",vanilla);
+        check(MC.client.particleEngine.all.size()==rearStart+6,"Unsupported gear emitted a rear trail");
+        call("view", new View());
         renderer.renderEarlyMat=null;
         ScriptableObject.putProperty(scope,"badEvent",Context.javaToJS(cx,new Post(),scope),cx);
         js("hooks['net.minecraftforge.client.event.RenderLivingEvent$Post'](badEvent);");

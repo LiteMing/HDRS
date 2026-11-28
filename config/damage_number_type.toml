@@ -569,6 +569,22 @@
 			format = ""
 			append = ""
 
+	[type.flavor_immersed_daily]
+
+		[type.flavor_immersed_daily.real_damage]
+			#Color of the damage number. [NO-VALUE] to use default color.
+			color = "[NO-VALUE]"
+			priority = 0
+
+			[type.flavor_immersed_daily.real_damage.icon]
+				item = ""
+				tex = ""
+
+			[type.flavor_immersed_daily.real_damage.format]
+				prepend = ""
+				format = ""
+				append = ""
+
 	[type.starve]
 		#Color of the damage number. [NO-VALUE] to use default color.
 		color = "[NO-VALUE]"

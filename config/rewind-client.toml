@@ -43,3 +43,4 @@
 	#时间轴方向：down / right / up / left。
 	#Timeline direction: down / right / up / left.
 	treeDirection = "down"
+

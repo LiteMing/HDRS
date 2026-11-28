@@ -1,13 +1,13 @@
-var Java, JsonIO, global, console, Text, ClientEvents, PlayerEvents, ServerEvents, NetworkEvents;
+var Java, JsonIO, global, console, Text, EntityEvents, ClientEvents, PlayerEvents, ServerEvents, NetworkEvents;
 var count = 0;
 function assert(value, message) { if (!value) throw new Error(message); }
 function near(a, b, message) { assert(Math.abs(a - b) < 0.000001, message + ': ' + a + ' != ' + b); }
 function test(name, fn) { try { fn(); count++; } catch (e) { throw new Error(name + ': ' + e); } }
 function fixture(overrides) {
   var s = { time: 1000, tick: 100, rolling: true, gliding: true, config: JSON.parse(CONFIG_JSON),
-    c2s: [], s2c: [], sent: [], protects: [], motions: [], exhaustion: 0, spirit: 100, spiritSpent: 0, messages: [], warnings: [],
+    c2s: [], s2c: [], sent: [], protects: [], erases: [], motions: [], exhaustion: 0, spirit: 100, spiritSpent: 0, messages: [], warnings: [],
     chat: [], logs: [], scheduled: [], scheduleCalls: 0, positionReads: 0, position: { x: 10, y: 80, z: -5 },
-    booster: { id: 'kubejs:booster_standard', active: 0 }, curiosCalls: 0,
+    booster: { id: 'kubejs:booster_standard', active: 0 }, curiosCalls: 0, emptyBooster: true, visuals: [],
     callbacks: {}, clientHandlers: {}, serverHandlers: {}, commands: null,
     rotation: { pitch: 0, yaw: 0, roll: 0 }, velocity: { x: 0, y: -0.1, z: 1.2 },
     clientVelocity: { x: 0, y: -0.1, z: 1.2 }, clientWrites: 0, entityId: 1 };
@@ -22,6 +22,9 @@ function fixture(overrides) {
     var p = new Roll(); p.uuid = 'fixture-player'; p.username = 'fixture';
     p.abilities = { flying: false };
     p.getId = function() { return s.entityId; };
+    p.yaw = 0; p.pitch = 0;
+    p['doABarrelRoll$getRoll'] = function() { return s.rotation.roll; };
+    p.getLookAngle = function() { return { x: function() { return -1; }, z: function() { return 0; } }; };
     p.isAlive = function() { return !s.dead; }; p.isSpectator = function() { return !!s.spectator; };
     p.isCreative = function() { return !!s.creative; }; p.isPassenger = function() { return !!s.passenger; };
     p.isFallFlying = function() { return s.gliding; }; p.onGround = function() { return !!s.grounded; };
@@ -75,30 +78,45 @@ function fixture(overrides) {
   for (var i = 0; i < prior.size(); i++) events.LATE_CAMERA_MODIFIERS.unregister(prior.get(i));
   function builder(name) { return { name: name, children: [], then: function(b) { this.children.push(b); return this; },
     executes: function(fn) { this.run = fn; return this; }, requires: function(fn) { this.allowed = fn; return this; } }; }
+  var scriptContext = typeof REAL_RHINO_CONTEXT === 'undefined' ? {
+    rootScope: null,
+    hasTopCallScope: function() { return this.rootScope !== null; },
+    setTopCall: function(scope) { this.rootScope = scope; },
+    toObject: function(value) { return value; },
+    callSync: function(fn, scope, thisObj, args) { return fn.apply(thisObj, args); }
+  } : REAL_RHINO_CONTEXT;
+  var rootScope = this;
   var classes = {
-    'top.theillusivec4.curios.api.CuriosApi': { getCuriosHelper: function() { return {
-      getCuriosHandler: function(p) {
-        assert(p === s.sp, 'Read only requesting player Booster'); s.curiosCalls++;
-        if (s.curiosThrows) throw new Error('Curios unavailable');
-        return { resolve: function() { return { orElse: function() {
-          if (s.missingCuriosHandler) return null;
-          return { getCurios: function() { return { get: function(slot) {
-            assert(slot === 'booster', 'Use actual Booster slot');
-            if (s.missingBoosterSlot) return null;
-            return { getStacks: function() { return { getStackInSlot: function(index) {
-              assert(index === 0, 'Only one Booster stack'); return {
-                id: s.booster.id, isEmpty: function() { return !!s.emptyBooster; },
+    'dev.latvian.mods.kubejs.KubeJS': { getClientScriptManager: function() {
+      return { context: scriptContext, topLevelScope: rootScope };
+    } },
+    'top.theillusivec4.curios.api.CuriosApi': { getCuriosInventory: function(p) {
+      assert(p === s.sp, 'Read only requesting player Booster'); s.curiosCalls++;
+      if (s.curiosThrows) throw new Error('Curios unavailable');
+      return { resolve: function() { return { orElse: function() {
+        if (s.missingCuriosHandler) return null;
+        return { getStacksHandler: function(slot) {
+          assert(slot === 'booster', 'Use actual Booster slot');
+          return { orElse: function(fallback) {
+            if (s.missingBoosterSlot) return fallback;
+            return { getStacks: function() { return { getSlots: function() { return 2; }, getStackInSlot: function(index) {
+              return {
+                getItem: function() { return s.booster.id; },
+                isEmpty: function() { return !!s.emptyBooster || index !== (s.boosterIndex || 0); },
                 getNbt: function() { return s.noBoosterNbt ? null : { getByte: function(key) {
                   assert(key === 'Active', 'Native numeric tag getter'); return s.booster.active;
                 } }; }
               };
             } }; } };
-          } }; } };
-        } }; } };
-      }
-    }; } },
+          } };
+        } };
+      } }; } };
+    } },
+    'net.minecraftforge.registries.ForgeRegistries': { ITEMS: { getKey: function(item) { return item; } } },
     'nl.enjarai.doabarrelroll.api.event.RollEvents': events,
     'nl.enjarai.doabarrelroll.api.event.RollEvents$CameraModifiersEvent': typeof REAL_LISTENER === 'undefined' ? function(body) { return body; } : REAL_LISTENER,
+    'net.minecraft.tags.DamageTypeTags': { BYPASSES_INVULNERABILITY: 'bypass' },
+    'dev.xkmc.youkaishomecoming.init.data.YHDamageTypes': { DANMAKU_TYPE: 'danmaku' },
     'nl.enjarai.doabarrelroll.api.RollEntity': Roll,
     'net.minecraft.client.Minecraft': { getInstance: function() { return s.mc; } },
     'net.minecraft.world.phys.Vec3': typeof REAL_VEC !== 'undefined' ? REAL_VEC : function(x, y, z) {
@@ -107,9 +125,12 @@ function fixture(overrides) {
     'net.minecraft.Util': { getNanos: function() { return s.time * 1000000; } },
     'org.lwjgl.glfw.GLFW': { GLFW_MOUSE_BUTTON_MIDDLE: 2, GLFW_PRESS: 1, glfwGetMouseButton: function() { return s.middle ? 1 : 0; } },
     'dev.xkmc.youkaishomecoming.content.capability.GrazeCapability': { HOLDER: { get: function() { return { isSpellMovementRestricted: function() { return !!s.restricted; } }; } } },
-    'dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers': { isControllingVelocity: function() { return !!s.pilot; } },
+    'dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers': { routeAssessment: function() { return s.assessment || 'NOT_EVALUATED'; }, isControllingVelocity: function() { return !!s.pilot; } },
     'dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer': { restrictsManualMovement: function() { return !!s.restricted; } },
-    'dev.xkmc.youkaishomecoming.compat.stg.YHStg': { grantDanmakuProtection: function(p, source, ticks) {
+    'dev.xkmc.youkaishomecoming.compat.stg.YHStg': { eraseActiveDanmaku: function(p, radius, sessionsOnly) {
+      assert(p === s.sp && s.inServer && sessionsOnly === false, 'Use the server player and native hostility policy');
+      s.erases.push(radius); return 2;
+    }, grantDanmakuProtection: function(p, source, ticks) {
       assert(p === s.sp && s.inServer, 'Protection is server-only'); s.protects.push({ source: source, ticks: ticks });
     } },
     'net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket': function(p) {
@@ -123,24 +144,37 @@ function fixture(overrides) {
     assert(!!classes[name], 'Unexpected class ' + name); return classes[name];
   } };
   JsonIO = { read: function() { if (s.invalidJson) throw new Error('bad JSON'); return s.config; } };
-  Text = { of: function(text) { return text; } }; global = { yhSpirit: {
+  Text = { of: function(text) { return text; } }; global = { yhRollPlayback: {start:function(p,id,x,y){s.visuals.push([x,y]);}}, yhSpirit: {
     cost: function(action) { assert(action === 'dodge', 'Read authoritative dodge cost'); return 20; },
-    spendAction: function(p, action) {
-      assert(p === s.sp && s.inServer && action === 'dodge', 'Server-only spirit debit');
-      if (s.creative) return true;
-      if (s.spirit < 20) return false;
-      s.spirit -= 20; s.spiritSpent += 20; return true;
+    payDodge: function(p) {
+      assert(p === s.sp && s.inServer, 'Server-only spirit debit');
+      if (s.creative) return 'paid';
+      if (s.spirit < 20) { s.spiritSpent += s.spirit; s.spirit = 0; return 'depleted'; }
+      s.spirit -= 20; s.spiritSpent += 20; return 'paid';
     }
   } };
   console = { info: function(message) {
     if (s.logThrows) throw new Error('logger failed'); s.messages.push(String(message)); s.logs.push(String(message));
   }, warn: function(message) { s.warnings.push(String(message)); } };
   ClientEvents = { tick: function(fn) { s.clientTick = fn; }, loggedOut: function(fn) { s.clientLogout = fn; } };
+  EntityEvents = { hurt: function(type, fn) {
+    assert(type === 'minecraft:player', 'Only player damage is intercepted');
+    s.blocks = function(tag) {
+      var prevented = false;
+      fn({entity:s.sp, source:{is:function(t){return t === tag;}}, cancel:function(){prevented=true;}});
+      return prevented;
+    };
+  } };
   PlayerEvents = { loggedIn: function(fn) { s.login = fn; }, loggedOut: function(fn) { s.logout = fn; } };
-  ServerEvents = { loaded: function(fn) { s.loaded = fn; }, unloaded: function(fn) { s.unloaded = fn; },
+  ServerEvents = { tick: function() {}, loaded: function(fn) { s.loaded = fn; }, unloaded: function(fn) { s.unloaded = fn; },
     commandRegistry: function(fn) { fn({ getCommands: function() { return { literal: builder }; }, register: function(root) { s.commands = root; } }); } };
   NetworkEvents = { dataReceived: function(id, fn) { (s.loadingClient ? s.clientHandlers : s.serverHandlers)[id] = fn; } };
-  s.reloadServer = function() { s.loadingClient = false; eval(SERVER_SCRIPT); };
+  s.reloadServer = function() {
+    s.loadingClient = false;
+    delete global.yhBoosterEquipment;
+    if (!s.missingCuriosApi) eval('(function(){\n' + BOOSTER_SCRIPT + '\n})();');
+    eval(SERVER_SCRIPT);
+  };
   s.reloadClient = function(logger) { s.loadingClient = true; var previous = console; if (logger) console = logger; try { eval(CLIENT_SCRIPT); } finally { console = previous; } };
   function packetEvent(packet, server) { return { player: server ? s.sp : s.cp, getData: function() { return { getString: function(k) { return packet.data[k] || ''; } }; } }; }
   s.flush = function() {
@@ -180,6 +214,11 @@ function fixture(overrides) {
     Object.keys(data || {}).forEach(function(k) { request[k] = data[k]; });
     s.c2s.push({ channel: 'yh_dabr_dodge:request', data: { json: JSON.stringify(request) } }); s.flush();
   };
+  s.quick = function(strafe, forward) {
+    var sent = global.yhDabrDodgeQuick(strafe, forward);
+    s.flush();
+    return sent;
+  };
   s.command = function(path) {
     var node = s.commands; path.forEach(function(name) { node = node.children.filter(function(n) { return n.name === name; })[0]; assert(node, 'Command exists'); });
     s.inServer = true; node.run({ source: { playerOrException: s.sp, server: s.sp.server, sendSuccess: function(t) { s.messages.push(String(t)); } } }); s.inServer = false; s.flush();
@@ -210,17 +249,121 @@ test('slow continuous rotation cannot accumulate beyond 500ms', function() { var
 test('small reverse motion subtracts angle', function() { var s = fixture(); for (var i = 0; i < 5; i++) s.sample(30, 0, 30); s.sample(-10, 0, 30); for (var j = 0; j < 4; j++) s.sample(30, 0, 30); assert(s.requestCount() === 0, '260 net'); s.sample(10, 0, 30); assert(s.requestCount() === 1, '270 net'); });
 test('alternating 90-degree swings never sum absolute angles', function() { var s = fixture(); for (var i = 0; i < 12; i++) s.sample(i % 2 ? -90 : 90, 0, 35); assert(s.requestCount() === 0, 'No oscillation exploit'); });
 test('pitch up/down grant protection without an extra impulse', function() {
-  [1, -1].forEach(function(sign) { var s = fixture(); for (var i = 0; i < 9; i++) s.sample(0, 30 * sign); s.flush(); assert(s.protects.length === 1 && s.motions.length === 0 && (s.spiritSpent === 20 && s.exhaustion === 0), 'Pitch protects only'); near(s.velocity.z, 1.2, 'No extra pitch motion'); });
+  [1, -1].forEach(function(sign) { var s = fixture(); for (var i = 0; i < 9; i++) s.sample(0, 30 * sign); s.flush(); assert(s.protects.length === 1 && s.motions.length === 0 && (s.spiritSpent === 20 && s.exhaustion === 0), 'Pitch protects without adding velocity'); near(s.velocity.z, 1.2, 'No extra pitch motion'); assert(s.erases.join() === '3', 'Unequipped vertical gesture erases once'); });
+});
+test('only authorized pure vertical rolls pulse, also when spirit is depleted', function() {
+  var s = fixture({vertical_erase_radius: 2.5}); s.emptyBooster = false;
+  s.quick(1,0); s.tick += 10; s.time += 600;
+  s.quick(1,1); s.tick += 10; s.time += 600;
+  assert(s.erases.length === 0, 'Lateral and mixed rolls do not erase');
+  s.spirit = 1; s.quick(0,-1);
+  assert(s.spirit === 0 && s.protects.length === 2 && s.erases.join() === '2.5', 'Depleted roll still pulses but has no danmaku iframes');
+  s.manual({direction:'up', id:'cooling'}); s.tick += 10;
+  s.manual({direction:'up', id:'denied',angle_degrees:10});
+  assert(s.erases.length === 1, 'Cooldown and invalid gestures cannot erase');
+  s.config.vertical_erase_radius = 0; s.command(['reload']);
+  s.manual({direction:'up', id:'disabled',vertical_erase_radius:10});
+  assert(s.erases.length === 1 && s.spirit === 0, 'Disabled never passes zero to YH or accepts a client radius');
 });
 test('pure yaw is not a barrel-roll gesture', function() { var s = fixture(); for (var i = 0; i < 9; i++) s.sample(0, 0, 40, 30); assert(s.requestCount() === 0, 'Yaw alone ignored'); });
 test('changing dominant axis cancels original candidate', function() { var s = fixture(); for (var i = 0; i < 5; i++) s.sample(30, 0); for (var j = 0; j < 5; j++) s.sample(0, 30); assert(s.requestCount() === 0, 'Mixed axes do not combine'); });
 test('500ms window includes first sample duration', function() { var s = fixture(); s.sample(270, 0, 501); assert(s.requestCount() === 0, 'Stalled input cannot trigger'); s.sample(270, 0, 500); assert(s.requestCount() === 1, 'Exact boundary permitted'); });
 test('high frame rate input keeps the same angular threshold', function() { var s = fixture(); for (var i = 0; i < 180; i++) s.sample(1.5, 0, 2); assert(s.requestCount() === 1, 'FPS-independent angles'); });
 test('cooldown shared across axes and repeated spin does not chain', function() {
-  var s = fixture(); s.roll(); s.flush(); s.tick += 30;
+  var s = fixture(); s.roll(); s.flush(); s.tick += 10;
   for (var i = 0; i < 100; i++) s.sample(30, 0, 30);
   assert(s.requestCount() === 1, 'Continuous rotation remains latched');
   s.sample(0, 0, 200); s.clientTick(); s.roll(-1); s.flush(); assert(s.protects.length === 2, 'Idle rearms after cooldown');
+});
+test('all accepted maneuvers protect against ordinary damage for precisely four ticks', function() {
+  ['gesture','quick','auto'].forEach(function(kind) {
+    [0,100].forEach(function(spirit) {
+      var s = fixture(); s.spirit = spirit; s.emptyBooster = false;
+      if (kind === 'auto') {s.assessment = 'PREDICTED_HIT'; global.yhHasGlidingBooster = function(){return true;}; global.yhDodgeRescue(); s.flush();}
+      else if (kind === 'quick') s.quick(1,0); else s.manual();
+      assert(s.blocks('sword') && !s.blocks('bypass') && !s.blocks('danmaku'), 'Only ordinary hits are intercepted');
+      assert(s.protects.length === (spirit ? 1 : 0), 'Danmaku protection requires spirit');
+      s.tick += 3; assert(s.blocks('arrow'), 'Last protected tick');
+      s.manual(); s.tick++; assert(!s.blocks('arrow'), 'Rejected request did not renew protection');
+    });
+  });
+});
+test('server dodge cooldown is exactly ten ticks', function() {
+  var s = fixture(); s.manual({ id: 'first' });
+  s.tick += 9; s.manual({ id: 'early' }); assert(s.protects.length === 1, 'Still cooling down at nine ticks');
+  s.tick += 1; s.manual({ id: 'ready' }); assert(s.protects.length === 2, 'Available at ten ticks');
+});
+test('Mouse gestures and Booster rolls coexist with shared cooldown', function() {
+  [0, 1].forEach(function(active) {
+    var roll = fixture(); roll.emptyBooster = false; roll.booster.active = active;
+    global.yhHasGlidingBooster = function() { return true; };
+    roll.roll(-1); roll.flush();
+    assert(!roll.quick(1, 0), 'Mouse gesture starts shared cooldown');
+    var s = fixture(); s.emptyBooster = false; s.booster.active = active; s.boosterIndex = 1;
+    assert(s.quick(1, 0), 'Local left input passes client gates');
+    assert(roll.spiritSpent === 20 && roll.protects.length === 1, 'Equipped mouse gesture accepted exactly once');
+    near(roll.velocity.x, active ? 7.5 : 0.75, 'Both inputs use the equipped impulse tier');
+    assert(s.visuals.length === 1 && s.visuals[0][0] === 1 && s.visuals[0][1] === 0, 'Accepted left dodge rolls once');
+    near(s.velocity.x, active ? 7.5 : 0.75, 'Selects the active or normal impulse');
+    near(s.velocity.y, -0.1, 'Vertical motion preserved');
+    near(s.velocity.z, 1.2, 'Forward motion preserved');
+    assert(s.protects.length === 1 && s.protects[0].ticks === 4
+      && s.spiritSpent === 20 && s.exhaustion === 0, 'Server spends spirit and grants protection');
+    near(s.clientVelocity.x, s.velocity.x, 'Client receives same movement');
+    assert(s.clientWrites === active, 'Only the large impulse needs an exact correction');
+    var reply = s.sent.filter(function(p) { return p.server && p.channel === 'yh_dabr_dodge:result'; })[0];
+    var data = JSON.parse(reply.data.json);
+    assert(data.accepted && data.quick && data.direction === 'left' && data.booster === 'kubejs:booster_standard', 'Quick result identifies authorized action');
+    assert(!s.quick(0, 1), 'Shared client cooldown prevents a second request');
+    s.manual(); assert(s.protects.length === 1 && s.spiritSpent === 20, 'Server also shares the cooldown with gestures');
+  });
+});
+test('quick dodge supports diagonals and needs an actual movement direction', function() {
+  var s = fixture(); s.emptyBooster = false; s.booster.active = 1;
+  assert(!s.quick(0, 0), 'No direction does not spend resources');
+  assert(!s.quick(2, 0), 'Out-of-range input rejected locally');
+  assert(s.quick(-1, 1), 'Diagonal input accepted');
+  near(s.velocity.x, -7.5, 'Standard booster has only lateral impulse');
+  near(s.velocity.z, 1.2, 'W adds no forward impulse');
+  near(s.clientVelocity.x, s.velocity.x, 'Diagonal quick dodge is corrected after packet cap');
+  near(s.clientVelocity.z, s.velocity.z, 'Diagonal forward velocity is corrected after packet cap');
+});
+test('gesture and button follow the same banked body axis without double playback', function() {
+  [90, 180].forEach(function(bank) {
+    [false, true].forEach(function(button) {
+      var s = fixture(); s.emptyBooster = false; s.booster.active = 1;
+      s.rotation = {yaw:90, pitch:30, roll:bank}; s.mc.player.yaw = 90; s.mc.player.pitch = 30;
+      if (button) s.quick(-1,0); else { s.roll(); s.flush(); }
+      near(s.velocity.x, bank === 90 ? 3.75 : 0, 'Bank and pitch rotate lateral displacement');
+      near(s.velocity.y, -0.1 - (bank === 90 ? Math.sqrt(3)*3.75 : 0), 'Local right points below horizon');
+      near(s.velocity.z, 1.2 + (bank === 180 ? 7.5 : 0), 'Inverted side follows heading');
+      assert(s.visuals.length === (button ? 1 : 0), 'Only the button needs scripted playback');
+    });
+  });
+});
+test('quick dodge uses the server look direction when the mapped yaw property is unavailable', function() {
+  var s = fixture(); s.emptyBooster = false; delete s.sp.yaw;
+  assert(s.quick(0, 1) && s.spiritSpent === 20, 'Server-authorized forward dodge without a yaw property');
+  near(s.velocity.x, 0, 'Up roll adds no forward impulse');
+  near(s.velocity.z, 1.2, 'No sideways change');
+});
+test('quick dodge requires an equipped booster and adequate server spirit', function() {
+  var s = fixture(); s.emptyBooster = true;
+  assert(s.quick(1, 0) && s.protects.length === 0 && s.spiritSpent === 0, 'Server rejects empty slot without cost');
+  s = fixture(); s.emptyBooster = false; s.spirit = 19;
+  assert(s.quick(1, 0) && s.protects.length === 0 && s.spirit === 0 && s.spiritSpent === 19 && s.visuals.length === 1, 'Low balance rolls with no protection');
+});
+test('manual quick dodge yields to the YH pilot while an explicit rescue signal may request', function() {
+  var s = fixture(); s.emptyBooster = false; s.pilot = true; s.booster.active = 1;
+  assert(!global.yhDabrDodgeQuick(1, 0, 'manual'), 'Manual impulse does not fight active YH control');
+  global.yhHasGlidingBooster = function() { return true; };
+  global.yhDodgeRescue(); s.assessment = 'CLEAR'; global.yhDodgeRescue(); assert(!s.c2s.length, 'Unassessed and clear never rescue');
+  s.assessment = 'PREDICTED_HIT'; global.yhDodgeRescue(); global.yhDodgeRescue();
+  assert(s.c2s.length === 1, 'YH rescue request uses the same server-gated dodge channel');
+  var packet = s.sent.filter(function(p) { return !p.server && p.channel === 'yh_dabr_dodge:quick'; })[0];
+  assert(JSON.parse(packet.data.json).source === 'auto', 'Request preserves the signal origin');
+  s.flush(); assert(s.protects.length === 1 && s.spiritSpent === 20, 'Server still authorizes cost and protection');
+  near(s.clientVelocity.x, 7.5, 'Auto rescue gets the exact local velocity despite YH pilot control');
 });
 test('client reload unregisters Java listener by identity', function() { var s = fixture(); s.reloadClient(); s.clientTick(); s.flush(); s.time += 2000; s.tick += 40; s.clientTick(); s.flush(); assert(s.listenerCount() === 1, 'One native Java listener'); s.roll(); s.flush(); assert(s.protects.length === 1, 'No duplicate callbacks'); });
 test('low FPS continuous movement is not mistaken for idle', function() { var s = fixture(); s.roll(); s.flush(); for (var i = 0; i < 10; i++) { s.tick += 4; s.sample(180, 0, 200); s.flush(); } assert(s.requestCount() === 1, 'A long moving frame cannot rearm'); });
@@ -231,9 +374,9 @@ test('GUI, pause, focus, pilot and movement restrictions cancel', function() {
   }); var s = fixture(); s.mc.screen = {}; s.roll(); assert(s.requestCount() === 0, 'GUI blocked');
 });
 test('world change drops partial candidate and resynchronizes', function() { var s = fixture(); for (var i = 0; i < 5; i++) s.sample(30, 0); s.mc.level = {}; s.clientTick(); s.flush(); for (var j = 0; j < 4; j++) s.sample(30, 0); assert(s.requestCount() === 0, 'No cross-world gesture'); });
-test('server rejects cooldown and duplicate request', function() { var s = fixture(); s.manual({ id: 'one' }); s.manual({ id: 'two' }); assert(s.protects.length === 1, 'Cooldown authoritative'); s.tick += 21; s.manual({ id: 'one' }); assert(s.protects.length === 1, 'Old successful id cannot replay'); });
+test('server rejects cooldown and duplicate request', function() { var s = fixture(); s.manual({ id: 'one' }); s.manual({ id: 'two' }); assert(s.protects.length === 1, 'Cooldown authoritative'); s.tick += 10; s.manual({ id: 'one' }); assert(s.protects.length === 1, 'Old successful id cannot replay'); });
 test('server reload retains active cooldown', function() { var s = fixture(); s.manual(); s.reloadServer(); s.manual(); assert(s.protects.length === 1, 'Reload is not a cooldown reset'); });
-test('spirit replaces hunger gate; creative is free', function() { var s = fixture(); s.food = 0; s.manual(); assert(s.protects.length === 1 && s.spiritSpent === 20 && s.exhaustion === 0, 'Hunger is independent'); s = fixture(); s.spirit = 19; s.manual(); assert(s.protects.length === 0 && s.spiritSpent === 0, 'Insufficient spirit denied'); s.creative = true; s.manual(); assert(s.protects.length === 1 && s.spiritSpent === 0 && s.exhaustion === 0, 'Creative free'); });
+test('spirit replaces hunger gate; creative is free', function() { var s = fixture(); s.food = 0; s.manual(); assert(s.protects.length === 1 && s.spiritSpent === 20 && s.exhaustion === 0, 'Hunger is independent'); s = fixture(); s.spirit = 19; s.manual(); assert(s.protects.length === 0 && s.spirit === 0 && s.motions.length === 1, 'Low balance rolls'); s = fixture(); s.creative = true; s.manual(); assert(s.protects.length === 1 && s.spiritSpent === 0 && s.exhaustion === 0, 'Creative free'); });
 test('server independently rejects invalid physical state', function() {
   ['grounded', 'water', 'lava', 'beaten', 'passenger', 'spectator', 'dead', 'restricted'].forEach(function(flag) { var s = fixture(); s[flag] = true; s.manual(); assert(s.protects.length === 0, flag + ' server gate'); });
   var s = fixture(); s.rolling = false; s.manual(); assert(s.protects.length === 0, 'DABR off');
@@ -263,7 +406,7 @@ test('active standard fast and slow Boosters use tenfold lateral impulse', funct
   ['kubejs:booster_standard', 'kubejs:booster_fast', 'kubejs:booster_slow', 'kubejs:windcut'].forEach(function(id) {
     [-1, 1].forEach(function(sign) {
       var s = fixture(); s.javaVectors = true; s.booster.id = id; s.booster.active = 1;
-      s.manual({ direction: sign < 0 ? 'right' : 'left', x: sign });
+      s.emptyBooster = false; s.quick(sign, 0);
       near(s.velocity.x, sign * 7.5, 'Booster impulse'); near(s.velocity.y, -0.1, 'Y preserved'); near(s.velocity.z, 1.2, 'Forward preserved');
       assert(s.protects.length === 1 && s.protects[0].ticks === 4 && (s.spiritSpent === 20 && s.exhaustion === 0) && s.motions.length === 1, 'Same authorization cost and protection');
       var reply = s.sent.filter(function(p) { return p.server && p.channel === 'yh_dabr_dodge:result'; })[0];
@@ -291,9 +434,9 @@ test('active Booster never adds movement to up or down dodge', function() {
   });
 });
 test('Booster impulse is independently configurable reloadable and defaulted for older JSON', function() {
-  var s = fixture({ lateral_impulse: 0.6, booster_lateral_impulse: 1.8 }); s.booster.active = 1; s.manual(); near(s.velocity.x, -1.8, 'Independent Booster value');
-  s.config.booster_lateral_impulse = 2.75; s.command(['reload']); s.tick += 21; s.velocity.x = 0; s.manual(); near(s.velocity.x, -2.75, 'Reload updated value');
-  s = fixture(); delete s.config.booster_lateral_impulse; s.command(['reload']); s.booster.active = 1; s.manual(); near(s.velocity.x, -7.5, 'Older JSON uses default');
+  var s = fixture({ lateral_impulse: 0.6, booster_lateral_impulse: 1.8 }); s.emptyBooster = false; s.booster.active = 1; s.quick(-1,0); near(s.velocity.x, -1.8, 'Independent Booster value');
+  s.config.booster_lateral_impulse = 2.75; s.command(['reload']); s.tick += 21; s.time += 1100; s.velocity.x = 0; s.quick(-1,0); near(s.velocity.x, -2.75, 'Reload updated value');
+  s = fixture(); delete s.config.booster_lateral_impulse; s.command(['reload']); s.emptyBooster = false; s.booster.active = 1; s.quick(-1,0); near(s.velocity.x, -7.5, 'Older JSON uses default');
 });
 test('invalid Booster impulse disables configuration rather than applying unchecked movement', function() {
   [-0.1, 10.1, 'nan'].forEach(function(value) {
@@ -305,14 +448,14 @@ test('Booster choice cannot be spoofed by a client and is visible in debug', fun
   var s = fixture(); s.command(['debug', 'on']); s.manual({ booster: 'kubejs:booster_fast', booster_lateral_impulse: 99 });
   near(s.velocity.x, -0.75, 'Client cannot claim equipped Booster');
   assert(s.traceLines()[0].indexOf('Booster=off 冲量=0.750') >= 0, 'Ordinary trace metadata');
-  s.tick += 21; s.booster.active = 1; s.velocity.x = 0; s.manual({ booster: '', booster_lateral_impulse: 0 });
+  s.tick += 21; s.booster.active = 1; s.velocity.x = 0; s.emptyBooster = false; s.quick(-1,0);
   near(s.velocity.x, -7.5, 'Client cannot override server Booster impulse');
   assert(s.traceLines()[1].indexOf('Booster=kubejs:booster_standard 冲量=7.500') >= 0, 'Booster trace metadata');
   s.command(['status']); assert(s.chat.some(function(line) { return line.indexOf('0.75 / Booster 7.5') >= 0; }), 'Status exposes both values');
 });
 test('tenfold gesture reaches client after capped native packet with all components intact', function() {
   var s = fixture(); s.javaVectors = true; s.booster.active = 1; s.velocity.z = 8;
-  s.roll(); s.flush();
+  s.emptyBooster = false; s.quick(-1,0);
   near(s.motions[0].velocity.x, -3.9, 'Verified native component cap');
   near(s.clientVelocity.x, -7.5, 'Full lateral speed on client');
   near(s.clientVelocity.z, 8, 'Preserve uncapped forward speed');
@@ -321,7 +464,7 @@ test('tenfold gesture reaches client after capped native packet with all compone
 });
 test('banked tenfold impulse retains its full vertical component on client', function() {
   var s = fixture(); s.booster.active = 1; s.rotation.roll = 90; s.roll(); s.flush();
-  near(s.clientVelocity.y, -7.6, 'Vertical banked dodge is not clamped');
+  near(s.clientVelocity.y, -0.85, 'Ordinary banked gesture has a vertical component');
   near(s.clientVelocity.z, 1.2, 'Forward preserved');
 });
 test('ordinary dodge does not send or apply an extra full precision correction', function() {
@@ -456,3 +599,12 @@ test('exactly twenty spirit can pay for one dodge', function() {
   assert(s.spirit === 0 && s.spiritSpent === 20 && s.protects.length === 1, 'No negative balance or free second dodge');
 });
 var TEST_RESULT = 'DABR Dodge: ' + count + ' scenarios passed' + (typeof REAL_EVENTS === 'undefined' ? '' : ' (installed Rhino + DABR event/SAM)');
+
+// Leave a listener registered for a native call after Rhino leaves script evaluation.
+var nativeCameraReads = 0, nativeCameraInput;
+if (typeof REAL_EVENTS !== 'undefined') {
+  var nativeCameraProbe = fixture();
+  nativeCameraProbe.mc.isPaused = function() { nativeCameraReads++; return false; };
+  var nativeCameraRotation = REAL_ROTATION.of(0, 0, 0);
+  nativeCameraInput = REAL_CONTEXT.of(nativeCameraRotation, nativeCameraRotation, 0.04);
+}

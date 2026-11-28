@@ -9,7 +9,10 @@ for (const [key, file] of Object.entries({
   CONFIG_JSON: 'kubejs/config/yh_spirit.json',
   HUD_CONFIG_JSON: 'kubejs/config/yh_spirit_hud.json',
   GLIDE_SCRIPT: 'kubejs/startup_scripts/booster_gliding.js',
-  BAR_SCRIPT: 'kubejs/startup_scripts/00_yh_spirit_item_bar.js'
+  BAR_SCRIPT: 'kubejs/startup_scripts/00_yh_spirit_item_bar.js',
+  TOOLTIP_SCRIPT: 'kubejs/client_scripts/valkyrie_items.js',
+  KEYBIND_SCRIPT: 'kubejs/client_scripts/keybind.js',
+  SKP_SCRIPT: 'kubejs/client_scripts/smartkey/smartkeytest.js'
 })) scope[key] = fs.readFileSync(path.join(root, file), 'utf8');
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'scenarios.js'), 'utf8'), scope, { filename: 'spirit/scenarios.js' });
 console.log(scope.TEST_RESULT);
@@ -58,12 +61,21 @@ for (const id of ['kubejs:windcut', 'kubejs:booster_standard', 'kubejs:booster_f
   if (!gliding.values.includes(id)) throw Error('Missing innate gliding: ' + id);
 }
 if (gliding.values.includes('kubejs:booster_empty')) throw Error('Empty booster must not grant flight');
-for (const file of ['kubejs/client_scripts/keybind.js', 'kubejs/server_scripts/battle/keybinds.js', 'kubejs/server_scripts/battle/yh_dabr_dodge.js']) {
-  if (!fs.readFileSync(path.join(root, file), 'utf8').includes('kubejs:windcut')) throw Error('Windcut missing from ' + file);
+if (!fs.readFileSync(path.join(root, 'kubejs/client_scripts/keybind.js'), 'utf8').includes('yhDabrDodgeQuick')) throw Error('Booster key missing quick-dodge dispatch');
+if (!fs.readFileSync(path.join(root, 'kubejs/server_scripts/battle/keybinds.js'), 'utf8').includes('BOOSTER_GRANTED_FLIGHT_KEY')) throw Error('Booster flight permission is not managed');
+const boosterKeyStartup = fs.readFileSync(path.join(root, 'kubejs/startup_scripts/keybind.js'), 'utf8');
+if (!boosterKeyStartup.includes('$KeyMappingRegistry.register(global.boosterKey);') || boosterKeyStartup.includes('ClientEvents.init(()')) {
+  throw Error('Booster key must register before Forge posts RegisterKeyMappingsEvent');
 }
 for (const locale of ['zh_cn', 'en_us']) {
   const lang = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/assets/kubejs/lang', locale + '.json'), 'utf8'));
-  for (const key of ['item.kubejs.windcut', 'hud.kubejs.spirit', 'tooltip.kubejs.windcut.slot', 'tooltip.kubejs.windcut.test']) {
+  for (const key of [
+    'item.kubejs.windcut', 'hud.kubejs.spirit', 'tooltip.kubejs.booster.slot',
+    'tooltip.kubejs.booster.empty.performance', 'tooltip.kubejs.booster.standard.performance',
+    'tooltip.kubejs.booster.fast.performance', 'tooltip.kubejs.booster.slow.performance',
+    'tooltip.kubejs.booster.dodge', 'tooltip.kubejs.windcut.test',
+    'tooltip.kubejs.reimu_valkyrie.model', 'tooltip.kubejs.marisa_speed_gear.model'
+  ]) {
     if (!lang[key]) throw Error('Missing translation ' + locale + ':' + key);
   }
 }

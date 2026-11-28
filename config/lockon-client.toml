@@ -12,13 +12,14 @@
 	height = 0.25
 
 [target_markers]
-	#自动敌机图标总开关，含已锁定目标的屏外箭头；不接管锁定和镜头。
+	#Enable automatic target markers and selected-target edge arrows without acquiring a lock
 	auto_mark_targets = true
-	#目标离开画面后，在屏幕边缘显示相对视角方向箭头。
+	#Show screen-edge direction arrows for offscreen marked or locked targets
 	offscreen_indicators = true
-	#普通敌机颜色；当前锁定目标沿用 rendering.color，并使用双箭头。
+	#Automatic target marker color in #AARRGGBB format; locked targets use rendering.color
 	color = "#D9FF6655"
-	#GUI 缩放后的像素边距。
+	#Screen-edge arrow inset in GUI-scaled pixels
+	#Range: 8 ~ 128
 	edge_padding = 24
 
 [lock_on]
@@ -30,9 +31,10 @@
 	min_distance = 2.0
 	#Enable automatic unlock when too close to target
 	enable_distance_check = true
-	#HOSTILE / ALL_LIVING / EXTERNAL；本整合包由 YH 服务端符卡选敌规则提供筛选。
-	target_filter = "EXTERNAL"
-	#已锁定时可向所有方向切换，但仍使用同一套选敌规则。
+	#Shared target eligibility: HOSTILE = vanilla Enemy category, ALL_LIVING = any non-allied living target, EXTERNAL = explicitly installed API filter (no filter means no targets)
+	#Allowed Values: HOSTILE, ALL_LIVING, EXTERNAL
+	target_filter = "ALL_LIVING"
+	#Allow cycling to eligible targets in every direction while already locked
 	cycle_ignore_angle = true
 	#Enable mouse movement conversion during lock-on
 	enable_mouse_movement = true

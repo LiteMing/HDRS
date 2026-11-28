@@ -10,6 +10,5 @@ global.boosterKey = new $KeyMapping(
   "key.keybinding.booster"
 );
 
-ClientEvents.init(() => {
-  $KeyMappingRegistry.register(global.boosterKey);
-});
+// Queue before Forge posts RegisterKeyMappingsEvent; ClientEvents.init runs too late.
+$KeyMappingRegistry.register(global.boosterKey);

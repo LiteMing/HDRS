@@ -5,7 +5,8 @@ const root = path.resolve(__dirname, '../..');
 const files = {
   CLIENT_SCRIPT: 'kubejs/client_scripts/yh_dabr_dodge.js',
   SERVER_SCRIPT: 'kubejs/server_scripts/battle/yh_dabr_dodge.js',
-  CONFIG_JSON: 'kubejs/config/yh_dabr_dodge.json'
+  CONFIG_JSON: 'kubejs/config/yh_dabr_dodge.json',
+  BOOSTER_SCRIPT: 'kubejs/server_scripts/battle/keybinds.js'
 };
 const scope = {};
 for (const [key, file] of Object.entries(files)) scope[key] = fs.readFileSync(path.join(root, file), 'utf8');

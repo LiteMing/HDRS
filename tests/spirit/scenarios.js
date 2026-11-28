@@ -1,4 +1,4 @@
-var JsonIO, PlayerEvents, ServerEvents, NetworkEvents, ItemEvents, ClientEvents, Text, Java, global, console, Color;
+var JsonIO, PlayerEvents, ServerEvents, NetworkEvents, ItemEvents, ClientEvents, Text, Java, global, console, Color, SmartKeyPrompts, Client;
 var passed = 0, TEST_RESULT;
 function assert(value, message) { if (!value) throw new Error(message); }
 function near(value, expected, message) { assert(Math.abs(value - expected) < 0.00001, message + ': ' + value + ' != ' + expected); }
@@ -204,14 +204,35 @@ test('only operator commands change values capacity or settings', function() {
 });
 
 function hudFixture(config) {
-  var s = { callbacks: {}, packets: [], draws: [], config: Object.assign(JSON.parse(HUD_CONFIG_JSON), config || {}) };
+  var s = { callbacks: {}, packets: [], draws: [], equipped: true, curiosCalls: 0,
+    config: Object.assign(JSON.parse(HUD_CONFIG_JSON), config || {}) };
   s.player = { uuid: 'hud-player', isAlive: function() { return !s.dead; }, isSpectator: function() { return !!s.spectator; },
     getId: function() { return 3; }, sendData: function(channel) { s.packets.push(channel); } };
   s.mc = { player: s.player, level: {}, options: { hideGui: false },
     font: { width: function(text) { return String(text).length * 6; } },
     getWindow: function() { return { getGuiScaledWidth: function() { return s.width || 854; }, getGuiScaledHeight: function() { return s.height || 480; } }; } };
   Java = { loadClass: function(name) {
-    if (name === 'net.minecraft.resources.ResourceLocation') return function(ns, path) { this.id = ns + ':' + path; };
+    if (name === 'net.minecraft.resources.ResourceLocation') return function(ns, path) {
+      this.id = ns + ':' + path; this.toString = function() { return this.id; };
+    };
+    if (name === 'top.theillusivec4.curios.api.CuriosApi') return { getCuriosInventory: function(player) {
+      assert(player === s.player, 'Check Curios inventory for local player'); s.curiosCalls++;
+      if (s.curiosThrows) throw new Error('Curios unavailable');
+      return { resolve: function() { return { orElse: function() {
+        if (s.noInventory) return null;
+        return { getCurios: function() { return { get: function(slotName) {
+          assert(slotName === 'booster', 'Check the booster slot');
+          if (s.noBoosterSlot) return null;
+          return { getStacks: function() { return {
+            getSlots: function() { return 1; },
+            getStackInSlot: function() { return {
+              isEmpty: function() { return !!s.emptyBooster; },
+              hasTag: function(tagKey) { assert(String(tagKey) === 'kubejs:gliding_boosters', 'Use gliding booster tag'); return !!s.equipped; }
+            }; }
+          }; } };
+        } }; } };
+      } }; } };
+    } };
     assert(name === 'net.minecraft.client.Minecraft', 'Only public Minecraft classes loaded');
     return { getInstance: function() { return s.mc; } };
   } };
@@ -220,7 +241,6 @@ function hudFixture(config) {
   NetworkEvents = { dataReceived: function(channel, fn) { assert(channel === 'yh_spirit:state', 'HUD state channel'); s.receiveCallback = fn; } };
   ClientEvents = {};
   ['tick', 'loggedOut', 'paintScreen'].forEach(function(name) { ClientEvents[name] = function(fn) { s.callbacks[name] = fn; }; });
-  ItemEvents = { tooltip: function(fn) { fn({ add: function(id, lines) { assert(id === 'kubejs:windcut' && lines.length === 2, 'Windcut tooltip'); } }); } };
   eval(HUD_SCRIPT);
   s.receive = function(overrides) {
     var data = Object.assign({ uuid: 'hud-player', entity_id: 3, current: 50, max: 100, enabled: true, creative_free: false, booster_per_second: 20 }, overrides || {});
@@ -231,7 +251,7 @@ function hudFixture(config) {
     s.callbacks.paintScreen({ screen: screen || null, graphics: s.graphics || {
       blit: function(texture, x, y, w, h, u, v, sw, sh, tw, th) {
         assert(arguments.length === 11 && texture.id === 'kubejs:textures/gui/spirit_bar.png', 'Unique public texture overload');
-        assert(w > 0 && h > 0 && sw > 0 && sh === 5 && tw === 182 && th === 10, 'Valid source and destination');
+        assert(w > 0 && h > 0 && sw > 0 && sh === 5 && tw === 182 && th === 30, 'Valid source and destination');
         s.draws.push({ blit: [x, y, w, h], source: [u, v, sw, sh] });
       },
       drawString: function(font, value, x, y, color, shadow) {
@@ -242,6 +262,202 @@ function hudFixture(config) {
   };
   return s;
 }
+function boosterKeyFixture() {
+  var s = { sent: [], dodges: [], callbacks: {}, handlers: {}, time: 0, gliding: true, physicalDown: false, wire: [] };
+  var old = { Java: Java, global: global, Client: Client, ClientEvents: ClientEvents, NetworkEvents: NetworkEvents };
+  var key = { down: false, clicks: 0, isDown: function() { return this.down; },
+    isConflictContextAndModifierActive: function() { return true; },
+    getKey: function() { return { getValue: function() { return 280; }, getType: function() {
+      return { name: function() { return 'KEYSYM'; } };
+    } }; },
+    consumeClick: function() { if (!this.clicks) return false; this.clicks--; return true; } };
+  var options = {};
+  ['keyUp', 'keyDown', 'keyLeft', 'keyRight', 'keyJump'].forEach(function(name) {
+    options[name] = { down: false, isDown: function() { return this.down; } };
+  });
+  s.jump = options.keyJump;
+  s.player = { isAlive: function() { return true; }, isFallFlying: function() { return s.gliding; },
+    isSpectator: function() { return false; }, isPassenger: function() { return false; }, onGround: function() { return false; },
+    isInWater: function() { return false; }, onClimbable: function() { return false; }, abilities: { flying: false },
+    onUpdateAbilities: function() { s.wire.push('abilities'); },
+    tryToStartFallFlying: function() { s.gliding = true; return true; },
+    connection: { send: function(packet) { s.wire.push(packet.action); } },
+    sendData: function(channel, data) { s.sent.push({ channel: channel, data: data }); s.wire.push(channel); } };
+  s.mc = { player: s.player, level: {}, options: options, screen: null, isPaused: function() { return false; },
+    isWindowActive: function() { return true; }, getWindow: function() { return { getWindow: function() { return 1; } }; } };
+  Java = { loadClass: function(name) {
+    if (name === 'net.minecraft.client.Minecraft') return { getInstance: function() { return s.mc; } };
+    if (name === 'net.minecraft.world.phys.Vec3') return function(x, y, z) { this.x = x; this.y = y; this.z = z; };
+    if (name === 'net.minecraft.Util') return { getNanos: function() { return s.time * 1000000; } };
+    if (name === 'org.lwjgl.glfw.GLFW') return { GLFW_PRESS: 1, glfwGetKey: function() { return s.physicalDown ? 1 : 0; } };
+    if (name === 'top.theillusivec4.curios.api.CuriosApi') return { getCuriosHelper: function() {
+      return { getCuriosHandler: function() { return { resolve: function() { return { orElse: function() {
+        return { getCurios: function() { return { get: function() { return { getStacks: function() {
+          return { getStackInSlot: function() { return { isEmpty: function() { return false; }, hasTag: function() { return true; },
+            getNbt: function() { return null; } }; } };
+        } }; } }; } };
+      } }; } }; } };
+    } };
+    if (name === 'net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket') return function(p, action) { this.action = action; };
+    if (name === 'net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket$Action') return { START_FALL_FLYING: 'start-glide' };
+    throw new Error('Unexpected Booster key class: ' + name);
+  } };
+  global = { boosterKey: key, yhDabrDodgeQuick: function(strafe, forward) { s.dodges.push([strafe, forward]); return true; } };
+  ClientEvents = { tick: function(fn) { s.callbacks.tick = fn; }, loggedOut: function(fn) { s.callbacks.loggedOut = fn; } };
+  NetworkEvents = { dataReceived: function(channel, fn) { s.handlers[channel] = fn; } };
+  eval(KEYBIND_SCRIPT);
+  s.tick = function(elapsedMs) { s.time += elapsedMs || 0; s.callbacks.tick({ player: s.player }); };
+  s.press = function() { key.down = true; key.clicks++; s.tick(); };
+  s.release = function(elapsedMs) { key.down = false; s.tick(elapsedMs); };
+  s.tapBetweenTicks = function() { key.clicks++; s.tick(); };
+  s.dispose = function() { Java = old.Java; global = old.global; Client = old.Client; ClientEvents = old.ClientEvents; NetworkEvents = old.NetworkEvents; };
+  return s;
+}
+test('Booster thrust starts on the first down tick and retains directional taps', function() {
+  var s = boosterKeyFixture();
+  s.mc.options.keyLeft.down = true;
+  s.press(); s.tick(100);
+  s.mc.options.keyLeft.down = false;
+  s.tick(50); s.release(49);
+  assert(s.dodges.length === 1 && s.dodges[0][0] === 1 && s.dodges[0][1] === 0, 'Short tap retains overlapping left input');
+  assert(s.sent.length === 2 && s.sent[0].channel === 'global.boosterKey.press' && s.sent[1].channel === 'global.boosterKey.release', 'Short hold starts and stops thrust');
+  s.dispose();
+
+  s = boosterKeyFixture();
+  s.mc.options.keyUp.down = true;
+  s.press();
+  assert(s.sent.length === 1 && s.sent[0].channel === 'global.boosterKey.press', 'First sampled press starts thrust immediately');
+  s.tick(1);
+  assert(s.sent.length === 1 && s.sent[0].channel === 'global.boosterKey.press', 'Starts while key remains held');
+  s.tick(100);
+  assert(s.dodges.length === 0, 'Already-held W does not roll');
+  s.mc.options.keyRight.down = true; s.tick(50); s.tick(600);
+  s.jump.down = true; s.release();
+  assert(s.dodges.length === 1 && s.dodges[0][0] === -1 && s.dodges[0][1] === 0, 'Fresh D rolls once despite held W');
+  assert(s.sent.length === 2 && s.sent[1].channel === 'global.boosterKey.releaseToFlight', 'Jump selects the flight release channel');
+  assert(!s.sent[0].data && !s.sent[1].data, 'Booster control uses the original payload-free transport');
+  s.dispose();
+});
+test('A direction pressed and released between propulsion ticks still rolls once', function() {
+  var s = boosterKeyFixture();
+  ['keyUp', 'keyDown', 'keyLeft', 'keyRight'].forEach(function(name, i) {
+    s.mc.options[name].matches = function(code) { return code === 87 + i; };
+  });
+  s.press();
+  global.yhBoosterDirectionPress(87, 0, 1);
+  global.yhBoosterDirectionPress(87, 0, 0);
+  s.tick(50); s.tick(50);
+  assert(s.dodges.length === 1 && s.dodges[0][1] === 1, 'One up roll without a sampled down tick');
+  s.dispose();
+});
+test('An actual bound key hold keeps the old native glide packet before propulsion', function() {
+  var s = boosterKeyFixture();
+  s.gliding = false;
+  s.player.abilities.flying = true;
+  s.physicalDown = true;
+  s.tick(); s.tick(200);
+  assert(!s.player.abilities.flying && s.gliding, 'Client predicts the transition from hover to glide');
+  assert(s.wire.join(',') === 'abilities,start-glide,global.boosterKey.press', 'Native packets precede the propulsion request');
+  s.physicalDown = false;
+  s.tick(50);
+  assert(s.sent.length === 2 && s.sent[1].channel === 'global.boosterKey.release', 'Physical release reaches the service');
+  s.dispose();
+});
+test('Booster handles a release on the threshold without losing either input edge', function() {
+  var s = boosterKeyFixture();
+  s.press(); s.release(200);
+  assert(s.sent.length === 2 && s.sent[0].channel === 'global.boosterKey.press'
+    && s.sent[1].channel === 'global.boosterKey.release', 'Threshold release preserves activation then stop in order');
+  s.dispose();
+});
+test('Booster tap requires glide and direction and focus loss stops thrust', function() {
+  var s = boosterKeyFixture();
+  s.press(); s.release(50);
+  assert(s.dodges.length === 0, 'Tap without WASD is inert');
+  s.mc.options.keyDown.down = true;
+  s.mc.options.keyRight.down = true;
+  s.gliding = false;
+  s.tapBetweenTicks();
+  assert(s.dodges.length === 0, 'Tap outside glide is inert');
+  s.gliding = true;
+  s.tapBetweenTicks();
+  assert(s.dodges.length === 1 && s.dodges[0][0] === -1 && s.dodges[0][1] === -1, 'A tap between ticks keeps the mapped back-right direction');
+  s.press(); s.tick(200);
+  s.mc.screen = {};
+  s.jump.down = true;
+  s.tick();
+  var release = s.sent[s.sent.length - 1];
+  assert(release.channel === 'global.boosterKey.release', 'Opening a screen stops thrust');
+  s.mc.screen = null;
+  s.tick(800); s.release();
+  assert(s.dodges.length === 1 && s.sent.length === 4, 'Interrupted input stays cancelled until key-up');
+  s.dispose();
+});
+function tooltipFixture() {
+  var s = { rows: {}, keys: [] };
+  ItemEvents = { tooltip: function(fn) { s.callback = fn; } };
+  Text = { translatable: function(key) { s.keys.push(key); return { key: key }; } };
+  eval(TOOLTIP_SCRIPT);
+  s.callback({ add: function(id, lines) { s.rows[id] = lines.map(function(line) { return line.key; }); } });
+  return s;
+}
+test('every booster item tooltip describes its performance', function() {
+  var s = tooltipFixture();
+  var items = {
+    'kubejs:booster_empty': ['tooltip.kubejs.booster.empty.performance'],
+    'kubejs:booster_standard': ['tooltip.kubejs.booster.slot', 'tooltip.kubejs.booster.standard.performance', 'tooltip.kubejs.booster.dodge'],
+    'kubejs:booster_fast': ['tooltip.kubejs.booster.slot', 'tooltip.kubejs.booster.fast.performance', 'tooltip.kubejs.booster.dodge'],
+    'kubejs:booster_slow': ['tooltip.kubejs.booster.slot', 'tooltip.kubejs.booster.slow.performance', 'tooltip.kubejs.booster.dodge'],
+    'kubejs:windcut': ['tooltip.kubejs.booster.slot', 'tooltip.kubejs.booster.standard.performance', 'tooltip.kubejs.booster.dodge', 'tooltip.kubejs.windcut.test'],
+    'kubejs:reimu_valkyrie': ['tooltip.kubejs.booster.slot', 'tooltip.kubejs.booster.standard.performance', 'tooltip.kubejs.booster.dodge', 'tooltip.kubejs.reimu_valkyrie.model'],
+    'kubejs:marisa_speed_gear': ['tooltip.kubejs.booster.slot', 'tooltip.kubejs.booster.standard.performance', 'tooltip.kubejs.booster.dodge', 'tooltip.kubejs.marisa_speed_gear.model']
+  };
+  Object.keys(items).forEach(function(id) {
+    assert(JSON.stringify(s.rows[id]) === JSON.stringify(items[id]), id + ' has its expected localized performance lines');
+  });
+  assert(Object.keys(s.rows).length === Object.keys(items).length, 'No registered booster item is missing a tooltip');
+});
+function boosterPromptFixture() {
+  var s = { hints: [], active: 1, mayfly: true, gliding: true };
+  var old = { Java: Java, global: global, Client: Client, ClientEvents: ClientEvents, SmartKeyPrompts: SmartKeyPrompts };
+  var stack = { isEmpty: function() { return false; }, getNbt: function() { return { Active: s.active }; } };
+  var slot = { getStacks: function() { return { getStackInSlot: function() { return stack; } }; } };
+  var curios = { getCurios: function() { return { get: function(name) { assert(name === 'booster', 'Booster slot prompt'); return slot; } }; } };
+  var promptClass = { custom: function(group, key, action) { s.hints.push({ group: group, key: key, action: action }); } };
+  var player = { onGround: function() { return false; }, isFallFlying: function() { return s.gliding; },
+    abilities: { get mayfly() { return s.mayfly; } } };
+  Client = { paused: false };
+  SmartKeyPrompts = promptClass;
+  Java = { loadClass: function(name) {
+    if (name === 'com.mafuyu404.smartkeyprompts.SmartKeyPrompts') return promptClass;
+    if (name === 'com.mafuyu404.smartkeyprompts.init.Utils') return { getKeyByDesc: function(desc) { return { desc: desc }; } };
+    if (name === 'top.theillusivec4.curios.api.CuriosApi') return { getCuriosHelper: function() {
+      return { getCuriosHandler: function() { return { resolve: function() { return { orElse: function() { return curios; } }; } }; } };
+    } };
+    throw new Error('Unexpected SKP class: ' + name);
+  } };
+  global = {};
+  ClientEvents = { tick: function(fn) { s.tick = fn; } };
+  eval(SKP_SCRIPT);
+  s.update = function() { s.hints = []; s.tick({ player: player }); };
+  s.dispose = function() { Java = old.Java; global = old.global; Client = old.Client; ClientEvents = old.ClientEvents; SmartKeyPrompts = old.SmartKeyPrompts; };
+  return s;
+}
+test('SKP shows only Booster controls relevant to the current flight state', function() {
+  var s = boosterPromptFixture();
+  function hint(key) { return s.hints.filter(function(entry) { return entry.key.desc === key; })[0]; }
+  s.update();
+  var jump = hint('key.jump');
+  assert(jump && jump.group === 'yh_booster' && jump.action.indexOf('松推进键') >= 0, 'Bound jump key describes the flight chord in the Booster group');
+  assert(hint('key.kubejs.booster').action === '方向键翻滚 / 松开停推', 'Active propulsion shows the release instruction');
+  s.active = 0; s.update();
+  assert(!hint('key.jump') && hint('key.kubejs.booster').action.indexOf('短按') >= 0, 'Idle gliding shows the dodge instead of the flight chord');
+  s.gliding = false; s.update();
+  assert(hint('key.kubejs.booster').action === '按住推进', 'Outside gliding only propulsion is shown');
+  s.gliding = true; s.active = 1; s.mayfly = false; s.update();
+  assert(!hint('key.jump'), 'No transition hint without flight permission');
+  s.dispose();
+});
 test('HUD renders authoritative value and correct bar fraction', function() {
   var s = hudFixture(); s.receive(); s.paint();
   assert(s.draws.length === 2 && s.draws[0].blit[2] === 182, 'Native 182 pixel track and fill only');
@@ -253,43 +469,82 @@ test('HUD empty full and optional numeric display use native texture bounds', fu
   assert(s.draws.length === 2 && s.draws[1].text === '0 / 100', 'Empty track with optional string');
   s.receive({ current: 100 }); s.paint(); assert(s.draws[1].source[2] === 182 && s.draws[1].blit[2] === 182, 'Full fill stays in texture');
 });
+test('HUD fill uses the actual coloured atlas pixels at the warning boundaries', function() {
+  var s = hudFixture();
+  function checkColor(current, row, label, matches) {
+    s.receive({ current: current }); s.paint();
+    var fill = s.draws[1];
+    assert(fill && fill.source[1] === row, label);
+    if (typeof REAL_HUD_ATLAS !== 'undefined') {
+      var argb = Number(REAL_HUD_ATLAS.getRGB(fill.source[0] + 3, fill.source[1] + 2));
+      assert(argb >>> 24 === 255 && matches((argb >>> 16) & 255, (argb >>> 8) & 255, argb & 255), label + ' is opaque and visibly coloured in the shipped texture');
+    }
+  }
+  checkColor(31, 5, 'Above thirty percent is cyan', function(r, g, b) { return b > 170 && g > 170 && b > r; });
+  checkColor(30, 10, 'Thirty percent is amber', function(r, g, b) { return r > 200 && g > 100 && b < 120; });
+  checkColor(15, 20, 'Fifteen percent is red', function(r, g, b) { return r > 200 && g < 100 && b < 100; });
+  s.receive({ current: 0.01 }); s.paint();
+  assert(s.draws.length === 2 && s.draws[1].blit[2] > 0 && s.draws[1].source[1] === 20, 'A positive remainder still has a red fill');
+  s.receive({ current: 0 }); s.paint(); assert(s.draws.length === 1, 'Zero shows the empty track');
+});
 test('HUD Java overloaded graphics accept the actual runtime argument types', function() {
   if (typeof REAL_GRAPHICS === 'undefined') return;
   var s = hudFixture({ show_numbers: true }); s.graphics = new REAL_GRAPHICS(); s.receive(); s.paint();
   assert(s.graphics.blits === 2 && s.graphics.texts === 1 && String(s.graphics.text) === '50 / 100', 'Real Java overloads resolved');
 });
-test('HUD stays directly above XP instead of following occupied health rows', function() {
+test('HUD occupies the vanilla XP slot instead of the chat overlap zone', function() {
   var s = hudFixture(); s.mc.gui = { leftHeight: 82, rightHeight: 69 }; s.receive(); s.paint();
-    assert(s.draws[0].blit[1] === 438, 'Bar stays at H-42, above XP bar H-29 and level outline H-36');
+    assert(s.draws[0].blit[1] === 451, 'Bar overlays the XP slot at H-29');
     s.mc.gui = { leftHeight: 39, rightHeight: 39 }; s.paint();
-    assert(s.draws[0].blit[1] === 438, 'Extra health or air cannot move the spirit bar');
+    assert(s.draws[0].blit[1] === 451, 'Extra health or air cannot move the spirit bar');
   });
-test('HUD reserves native survival rows after the Forge frame reset', function() {
+test('HUD leaves native survival row layout unchanged', function() {
     var s = hudFixture(); s.receive(); s.mc.gui = { leftHeight: 39, rightHeight: 39 };
     global.yhSpiritReserveHud();
-    assert(s.mc.gui.leftHeight === 53 && s.mc.gui.rightHeight === 53, 'Fourteen pixels reserved before health/food/mount/armor/air');
-    assert(480 - s.mc.gui.leftHeight + 9 < 480 - 42, 'Nine-pixel hearts leave a gap above spirit');
+    assert(s.mc.gui.leftHeight === 39 && s.mc.gui.rightHeight === 39, 'No layout rows are displaced');
     s.mc.gui.leftHeight=39;s.mc.gui.rightHeight=39;global.yhSpiritReserveHud();
-    assert(s.mc.gui.leftHeight === 53, 'Forge frame reset prevents accumulation');
+    assert(s.mc.gui.leftHeight === 39, 'No reservation accumulates');
     s.mc.options.hideGui=true;s.mc.gui.leftHeight=39;global.yhSpiritReserveHud();
     assert(s.mc.gui.leftHeight===39,'F1 does not reserve invisible bar');
     s.mc.options.hideGui=false;s.mc.screen={};global.yhSpiritReserveHud();
     assert(s.mc.gui.leftHeight===39,'Menus do not move native HUD');
   });
+test('spirit HUD and layout appear only with an equipped gliding booster', function() {
+  var s = hudFixture(); s.equipped = false; s.receive(); s.paint();
+  assert(s.draws.length === 0, 'No booster means no spirit HUD');
+  s.mc.gui = { leftHeight: 39, rightHeight: 39 }; global.yhSpiritReserveHud();
+  assert(s.mc.gui.leftHeight === 39 && s.mc.gui.rightHeight === 39, 'Hidden spirit HUD leaves vanilla layout unchanged');
+  s.equipped = true;
+  for (var i = 0; i < 5; i++) s.callbacks.tick();
+  s.paint(); assert(s.draws.length === 2, 'Equipping a booster shows spirit HUD');
+  s.mc.gui = { leftHeight: 39, rightHeight: 39 }; global.yhSpiritReserveHud();
+  assert(s.mc.gui.leftHeight === 39 && s.mc.gui.rightHeight === 39, 'Visible spirit HUD overlays XP without moving rows');
+  s.equipped = false;
+  for (var j = 0; j < 5; j++) s.callbacks.tick();
+  s.paint(); assert(s.draws.length === 0, 'Removing the booster hides spirit HUD');
+  s.mc.gui = { leftHeight: 39, rightHeight: 39 }; global.yhSpiritReserveHud();
+  assert(s.mc.gui.leftHeight === 39 && s.mc.gui.rightHeight === 39, 'Unequipped state stops reserving layout');
+});
+test('empty boosters and Curios failures do not show spirit HUD', function() {
+  var s = hudFixture(); s.emptyBooster = true; s.receive(); s.paint();
+  assert(s.draws.length === 0, 'Empty booster does not qualify');
+  s = hudFixture(); s.curiosThrows = true; s.receive(); s.paint();
+  assert(s.draws.length === 0, 'Unavailable Curios fails closed without crashing');
+});
 test('Forge-shaped Java integer fields accept Rhino layout reservation', function() {
     if(typeof REAL_GUI_STATE==='undefined')return;
     var s=hudFixture();s.receive();s.mc.gui=new REAL_GUI_STATE();global.yhSpiritReserveHud();
-    assert(Number(s.mc.gui.leftHeight)===53&&Number(s.mc.gui.rightHeight)===53,'Public int field arithmetic on actual Java object');
+    assert(Number(s.mc.gui.leftHeight)===39&&Number(s.mc.gui.rightHeight)===39,'Native Java HUD rows remain unchanged');
   });
-test('custom bar height cannot overlap the native XP level', function() {
+test('custom bar height preserves its configured bottom anchor', function() {
     var s=hudFixture({height:16,bottom_offset:20});s.receive();s.paint();
-    assert(s.draws[0].blit[1]+16 <= 480-37,'Minimum offset follows bar height');
+    assert(s.draws[0].blit[1]===460,'Taller custom track retains the configured bottom anchor');
   });
 test('optional resource numbers and taller tracks leave native XP and health clear', function() {
     var s=hudFixture({show_numbers:true,height:8,bottom_offset:47});s.receive();s.mc.gui={leftHeight:39,rightHeight:39};
     global.yhSpiritReserveHud();s.paint();
-    assert(s.mc.gui.leftHeight===68,'Numeric resource label reserves ten more pixels');
-    assert(s.draws[0].blit[1]+s.draws[0].blit[3] < 480-36,'Taller custom track does not touch XP level outline');
+    assert(s.mc.gui.leftHeight===39,'Numbers do not move native HUD rows');
+    assert(s.draws[0].blit[1]===433,'Taller custom track retains the configured XP-slot anchor');
 });
 test('HUD never invents a value before server synchronization', function() {
   var s = hudFixture(); s.paint(); assert(s.draws.length === 0, 'Wait for server');
@@ -352,7 +607,7 @@ test('HUD and item-bar visibility are independent preferences', function() {
   assert(s.draws.length > 0 && global.yhSpiritClient.getBarFraction() === null, 'HUD-only display available');
 });
 function glideFixture() {
-  var s = { listeners: [], warnings: [], scans: 0, allowed: true };
+  var s = { listeners: [], warnings: [], scans: 0, allowed: true, topCalls: 0, syncCalls: 0 };
   function Player() {}
   s.player = new Player();
   var stack = { isEmpty: function() { return !!s.empty; }, hasTag: function(t) { assert(String(t) === 'kubejs:gliding_boosters', 'Native data tag'); return s.allowed; },
@@ -374,18 +629,33 @@ function glideFixture() {
           }; } };
         } }; } };
       } }; } };
-    } }
+    } },
+    'dev.latvian.mods.kubejs.KubeJS': { getStartupScriptManager: function() { return s.manager; } }
   };
   Java = { loadClass: function(name) { if (s.noApi) throw new Error('Missing native API'); assert(classes[name], name); return classes[name]; } };
   console = { warn: function(message) { s.warnings.push(String(message)); } };
   global = {}; s.global = global;
+  s.context = {
+    active: false,
+    hasTopCallScope: function() { return s.context.active; },
+    toBoolean: function(value) { return !!value; },
+    toObject: function(value) { return value; },
+    setTopCall: function(scope) {
+      if (scope === null) { s.context.active = false; return; }
+      assert(!s.context.active, 'Top-call scope must not be nested');
+      s.topCalls++; s.context.active = true;
+    },
+    callSync: function(fn, scope, thisObj, args) { s.syncCalls++; return fn.apply(thisObj, args); },
+    doTopCall: function(rootScope, fn, scope, thisObj, args) { return fn.apply(thisObj, args); }
+  };
+  s.manager = { context: s.context, topLevelScope: global };
   s.load = function() { eval(GLIDE_SCRIPT); };
   s.load(); s.check = function(tick) { return s.listeners[0].useCustomElytra(s.player, !!tick); };
   return s;
 }
 test('equipped booster grants both native entry and continued glide without a chest item', function() {
   var s = glideFixture(); assert(s.check(false) && s.check(true), 'Both native calls grant');
-  assert(s.scans === 2, 'Only native hook queries equipment');
+  assert(s.scans === 2 && !s.context.active, 'Native hook queries equipment and clears top-call scope');
 });
 test('gliding provider observes unequip empty and unsupported items', function() {
   ['noInventory', 'noSlot', 'empty'].forEach(function(flag) { var s = glideFixture(); s[flag] = true; assert(!s.check(), flag + ' denies'); });

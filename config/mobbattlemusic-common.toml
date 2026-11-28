@@ -8,3 +8,4 @@
 	#Maximum nearest living entities contributing per player per sample.
 	#Range: 1 ~ 128
 	entityLimit = 64
+

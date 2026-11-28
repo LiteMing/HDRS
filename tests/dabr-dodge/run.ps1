@@ -15,5 +15,5 @@ $dependencies = foreach ($module in @('com.google.code.gson:gson:', 'org.apache.
 $classpath = (@($jars) + @($dependencies)) -join [IO.Path]::PathSeparator
 & node (Join-Path $PSScriptRoot 'run.cjs')
 if ($LASTEXITCODE -ne 0) { throw 'Node DABR Dodge regression failed.' }
-& java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'CheckDodge.java') (Join-Path $packRoot 'kubejs/client_scripts/yh_dabr_dodge.js') (Join-Path $packRoot 'kubejs/server_scripts/battle/yh_dabr_dodge.js') (Join-Path $packRoot 'kubejs/config/yh_dabr_dodge.json') (Join-Path $PSScriptRoot 'scenarios.js')
+& java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'CheckDodge.java') (Join-Path $packRoot 'kubejs/client_scripts/yh_dabr_dodge.js') (Join-Path $packRoot 'kubejs/server_scripts/battle/yh_dabr_dodge.js') (Join-Path $packRoot 'kubejs/config/yh_dabr_dodge.json') (Join-Path $PSScriptRoot 'scenarios.js') (Join-Path $packRoot 'kubejs/server_scripts/battle/keybinds.js')
 if ($LASTEXITCODE -ne 0) { throw 'Installed Rhino/DABR Dodge regression failed.' }

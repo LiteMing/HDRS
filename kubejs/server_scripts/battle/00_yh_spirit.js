@@ -72,6 +72,10 @@
     }
     return s;
   }
+  function windcut(player) {
+    var equipment = global.yhBoosterEquipment && global.yhBoosterEquipment(player);
+    return equipment && equipment.id === 'kubejs:windcut';
+  }
   function advance(player) {
     var s = user(player), at = now(player), elapsed = Math.max(0, at - s.lastTick);
     s.lastTick = at;
@@ -80,7 +84,7 @@
     if (settings.enabled && player.isAlive() && !player.isSpectator() && elapsed > 0) {
       var recovering = Math.max(0, elapsed - s.wait);
       s.wait = Math.max(0, s.wait - elapsed);
-      s.value = Math.min(maximum(s), s.value + recovering * settings.regen_per_second / 20);
+      if (recovering && s.value < maximum(s)) s.value = Math.min(maximum(s), s.value + recovering * settings.regen_per_second / 20 * (windcut(player) ? 1.5 : 1));
     }
     if (s.value !== oldValue || s.wait !== oldWait) s.dirty = true;
     return s;
@@ -93,7 +97,7 @@
     var json = JSON.stringify({ uuid: String(player.uuid), entity_id: Number(player.getId()),
       current: Math.min(maximum(s), Math.round(s.value * 1000) / 1000), max: maximum(s),
       regen_wait_ticks: Math.ceil(s.wait), enabled: settings.enabled, creative_free: free(player),
-      dodge_cost: settings.dodge_cost, booster_per_second: settings.booster_per_second });
+      dodge_cost: cost('dodge', 1, player), booster_per_second: cost('boost', 1, player) });
     if (!force && json === s.sent) return;
     try {
       player.sendData('yh_spirit:state', { json: json });
@@ -103,10 +107,10 @@
     }
   }
   function validAmount(amount) { return typeof amount === 'number' && isFinite(amount) && amount >= 0 && amount <= 100000; }
-  function cost(action, scale) {
+  function cost(action, scale, player) {
     var key = { boost: 'booster_per_second', dodge: 'dodge_cost', strong_attack: 'strong_attack_cost' }[action];
     if (!key) return NaN;
-    return settings[key] * (typeof scale === 'undefined' ? 1 : scale);
+    return settings[key] * (player && windcut(player) ? 0.75 : 1) * (typeof scale === 'undefined' ? 1 : scale);
   }
   function canSpend(player, amount) {
     return settings.enabled && validAmount(amount) && player.isAlive() && !player.isSpectator()
@@ -133,8 +137,16 @@
     getMax: function(player) { return maximum(advance(player)); },
     getSettings: function() { return JSON.parse(JSON.stringify(settings)); },
     cost: cost, isFree: free, canSpend: canSpend, spend: spend, restore: restore,
-    canSpendAction: function(player, action, scale) { return canSpend(player, cost(action, scale)); },
-    spendAction: function(player, action, scale) { return spend(player, cost(action, scale), action); },
+    canSpendAction: function(player, action, scale) { return canSpend(player, cost(action, scale, player)); },
+    spendAction: function(player, action, scale) { return spend(player, cost(action, scale, player), action); },
+    payDodge: function(player) {
+      if (!settings.enabled || !player.isAlive() || player.isSpectator()) return 'unavailable';
+      if (spend(player, cost('dodge', 1, player), 'dodge')) return 'paid';
+      var s = advance(player);
+      s.value = 0; s.wait = settings.regen_delay_ticks;
+      save(player, s); sync(player, true);
+      return 'depleted';
+    },
     set: function(player, amount) {
       if (!validAmount(amount)) return false;
       var s = advance(player); s.value = clamp(amount, maximum(s));

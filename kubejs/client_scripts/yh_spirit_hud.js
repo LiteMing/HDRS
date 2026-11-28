@@ -3,7 +3,12 @@
   var Minecraft = Java.loadClass('net.minecraft.client.Minecraft');
   var ResourceLocation = Java.loadClass('net.minecraft.resources.ResourceLocation');
   var texture = new ResourceLocation('kubejs', 'textures/gui/spirit_bar.png');
-  var hud = { enabled: true, item_bar_enabled: true, width: 182, height: 5, x_offset: -91, bottom_offset: 42, show_numbers: false };
+  var Curios = null, boosterTag = null;
+  try {
+    Curios = Java.loadClass('top.theillusivec4.curios.api.CuriosApi');
+    boosterTag = new ResourceLocation('kubejs', 'gliding_boosters');
+  } catch (ignored) {}
+  var hud = { enabled: true, item_bar_enabled: true, width: 182, height: 5, x_offset: -91, bottom_offset: 29, show_numbers: false };
   try {
     var data = JsonIO.read('kubejs/config/yh_spirit_hud.json') || {};
     Object.keys(hud).forEach(function(key) {
@@ -17,26 +22,37 @@
     });
     hud.width = Math.max(64, Math.min(600, hud.width));
     hud.height = Math.max(3, Math.min(16, hud.height));
-    // 经验等级阴影最上沿为 H-36；即使自定义高度也保留一像素间隙。
-    hud.bottom_offset = Math.max(hud.height + 37, Math.min(1000, hud.bottom_offset));
+    hud.bottom_offset = Math.max(hud.height + 4, Math.min(1000, hud.bottom_offset));
   } catch (ignored) {}
   var state = null, playerRef = null, levelRef = null, retry = 0;
-  function reset() { state = null; playerRef = null; levelRef = null; retry = 0; }
+  var hasBooster = false, boosterCheckTicks = 0;
+  function reset() {
+    state = null; playerRef = null; levelRef = null; retry = 0;
+    hasBooster = false; boosterCheckTicks = 0;
+  }
+  function equippedBooster(player) {
+    if (!Curios || !boosterTag) return false;
+    try {
+      var inventory = Curios.getCuriosInventory(player).resolve().orElse(null);
+      var slot = inventory && inventory.getCurios().get('booster');
+      if (!slot) return false;
+      var stacks = slot.getStacks();
+      for (var i = 0; i < stacks.getSlots(); i++) {
+        var stack = stacks.getStackInSlot(i);
+        if (!stack.isEmpty() && stack.hasTag(boosterTag)) return true;
+      }
+    } catch (ignored) {}
+    return false;
+  }
   function visible(mc) {
     var p = mc.player;
-    return hud.enabled && state && state.enabled && mc.screen == null && p && mc.level
+    return hud.enabled && state && state.enabled && hasBooster && mc.screen == null && p && mc.level
       && p === playerRef && mc.level === levelRef && p.isAlive() && !p.isSpectator() && !mc.options.hideGui;
   }
   function barY(height) { return Math.max(14, Math.min(height - hud.height - 4, height - hud.bottom_offset)); }
-  // Forge 每帧先把两侧占行重置为 39，再发送 RenderGuiEvent.Pre。
-  // 留出固定灵力行；血量/护甲/饥饿/坐骑/氧气继续由原生 HUD 自行叠放。
+  // Keep vanilla status rows in place; the spirit bar occupies the XP slot.
   global.yhSpiritReserveHud = function() {
-    var mc = Minecraft.getInstance();
-    if (!visible(mc) || !mc.gui) return;
-    var height = Number(mc.getWindow().getGuiScaledHeight());
-    var reserve = Math.max(0, height - barY(height) - 28 + (hud.show_numbers ? 10 : 0));
-    mc.gui.leftHeight += reserve;
-    mc.gui.rightHeight += reserve;
+    return;
   };
   global.yhSpiritClient = {
     getBarFraction: function() {
@@ -65,6 +81,8 @@
       if (!isFinite(boosterCost) || boosterCost < 0 || boosterCost > 100000) return;
       state = { current: current, max: max, enabled: next.enabled === true,
         creativeFree: next.creative_free === true, boosterPerSecond: boosterCost };
+      hasBooster = equippedBooster(p);
+      boosterCheckTicks = 0;
     } catch (ignored) {}
   });
   ClientEvents.tick(() => {
@@ -72,6 +90,10 @@
     if (!p || !mc.level) { reset(); return; }
     if (p !== playerRef || mc.level !== levelRef) {
       reset(); playerRef = p; levelRef = mc.level;
+    }
+    if (++boosterCheckTicks >= 5) {
+      boosterCheckTicks = 0;
+      hasBooster = equippedBooster(p);
     }
     // 登录/重载/换玩家实体时握手；收到状态后不再周期轮询。
     if (!state && retry-- <= 0) { retry = 40; p.sendData('yh_spirit:hello', {}); }
@@ -83,22 +105,23 @@
     var window = mc.getWindow(), width = Number(window.getGuiScaledWidth()), height = Number(window.getGuiScaledHeight());
     var w = Math.min(hud.width, Math.max(1, width - 8));
     var x = Math.max(4, Math.min(width - w - 4, Math.floor(width / 2) + hud.x_offset));
-    // 原版经验槽 y=H-29、等级数字 y=H-35；灵力槽固定在它们上方，不随血量行跳动。
+    // The XP slot sits below the chat's final line, so chat text cannot cover this bar.
     var y = barY(height);
     var g = event.graphics, value = state.current, max = state.max;
-    // 原版经验条的 182×5 像素轮廓与层次；只将填充换为灵力青色。
-    // 11 参数 blit 无重载歧义，源尺寸与目标尺寸明确分开。
-    g.blit(texture, x, y, w, hud.height, 0, 0, 182, 5, 182, 10);
-    var sourceFill = Math.max(0, Math.min(182, Math.floor(182 * value / max)));
-    var fill = Math.floor(w * sourceFill / 182);
-    if (fill > 0) g.blit(texture, x, y, fill, hud.height, 0, 5, sourceFill, 5, 182, 10);
+    // The atlas stores cyan, amber and red at y=5, 10 and 20. Rows 15 and 25 are empty tracks.
+    g.blit(texture, x, y, w, hud.height, 0, 0, 182, 5, 182, 30);
+    if (value > 0) {
+      var fraction = value / max;
+      // Keep some of the coloured center visible even when only a fraction of a point remains.
+      var sourceFill = Math.max(3, Math.min(182, Math.floor(182 * fraction)));
+      var fill = Math.max(1, Math.floor(w * sourceFill / 182));
+      var fillRow = fraction <= 0.15 ? 20 : fraction <= 0.30 ? 10 : 5;
+      g.blit(texture, x, y, fill, hud.height, 0, fillRow, sourceFill, 5, 182, 30);
+    }
     if (hud.show_numbers) {
       var label = Math.floor(value + 1e-6) + ' / ' + max + (state.creativeFree ? '  ∞' : '');
       // 不把 MutableComponent 交给 drawString：当前 Rhino 映射会在三个文字重载间歧义。
       g.drawString(mc.font, String(label), x + Math.floor((w - Number(mc.font.width(String(label)))) / 2), y - 10, 0xFFD4F5F7 | 0, true);
     }
   });
-  ItemEvents.tooltip(event => event.add('kubejs:windcut', [
-    Text.translatable('tooltip.kubejs.windcut.slot'), Text.translatable('tooltip.kubejs.windcut.test')
-  ]));
 })();

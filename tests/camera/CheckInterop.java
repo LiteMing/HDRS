@@ -45,6 +45,18 @@ public class CheckInterop {
         public Object getEntity() { return entity; }
         public Object getInput() { return input; }
     }
+    public static class MouseButton {
+        private final int action;
+        public boolean canceled;
+        public MouseButton(int action) { this.action = action; }
+        public int getButton() { return 2; }
+        public int getAction() { return action; }
+        public void setCanceled(boolean value) { canceled = value; }
+    }
+    public enum Phase { START, END }
+    public static class RenderTick {
+        public final Phase phase = Phase.START;
+    }
     public static class Bus {
         Consumer<Object> movement;
         public void addListener(Priority priority, boolean receiveCanceled, Class<?> eventClass, Consumer<Object> consumer) {
@@ -100,11 +112,21 @@ public class CheckInterop {
         Source source = new Source();
         check(registration.dispatcher.execute("yhstg classiccam", source) == 1, "status command");
         check(registration.dispatcher.execute("yhstg classiccam on", source) == 1, "on command");
-        check(source.messages.get(0).contains("经典镜头绑定：off"), "status feedback is a component");
-        check(source.messages.get(1).contains("绑定已启用"), "on feedback is a component");
-        cx.evaluateString(scope, "assert(state.starts === 1, 'on starts'); near(state.playing.trackingOptions.offsetX, 2.5, 'Java Map offset'); keys('shift', 'w'); var actualInput = { forwardImpulse: 0.3, leftImpulse: 0.3, up: true, down: false, left: true, right: false, shiftKeyDown: true, jumping: true };", "setup input", 1, null);
+        check(source.messages.get(0).contains("自动跟随：off"), "status feedback is a component");
+        check(source.messages.get(1).contains("已启用"), "on feedback is a component");
+        cx.evaluateString(scope, "assert(state.starts === 1, 'on starts'); near(state.playing.trackingOptions.offsetX, 2.5, 'Java Map offset'); keys('middle', 'w'); var actualInput = { forwardImpulse: 0.3, leftImpulse: 0.3, up: true, down: false, left: true, right: false, shiftKeyDown: true, jumping: true };", "setup input", 1, null);
         forge.bus.movement.accept(new Movement(cx.evaluateString(scope, "Client.player", "player", 1, null), ScriptableObject.getProperty(scope, "actualInput", cx)));
         cx.evaluateString(scope, "assert(actualInput.forwardImpulse === 0 && actualInput.shiftKeyDown && actualInput.jumping, 'Java event Consumer callback');", "check input", 1, null);
+        MouseButton press = new MouseButton(1);
+        forge.listeners.get("net.minecraftforge.client.event.InputEvent$MouseButton$Pre").accept(press);
+        check(press.canceled, "Java integer mouse press consumes middle pick-block");
+        cx.evaluateString(scope, "state.mouseX += 20; state.mouseY -= 10; state.now += 0.02;", "mouse drag", 1, null);
+        forge.listeners.get("net.minecraftforge.event.TickEvent$RenderTickEvent").accept(new RenderTick());
+        cx.evaluateString(scope, "near(state.playing.trackingOptions.yawOffset, 3, 'Java render enum yaw'); near(state.playing.trackingOptions.pitchOffset, -1.5, 'Java render enum pitch');", "check render", 1, null);
+        MouseButton release = new MouseButton(0);
+        forge.listeners.get("net.minecraftforge.client.event.InputEvent$MouseButton$Pre").accept(release);
+        check(release.canceled, "Java integer mouse release is consumed");
+        cx.evaluateString(scope, "near(state.settings.normal.yaw_offset, 3, 'Java mouse release persists yaw');", "check release", 1, null);
         try {
             registration.dispatcher.execute("yhstg mode player true", source);
             throw new AssertionError("Consumed server command");
@@ -115,8 +137,8 @@ public class CheckInterop {
         check(registration.dispatcher.execute("yhstg classiccam off", source) == 1, "off command");
         cx.evaluateString(scope, "tick(3); assert(state.playing === null && state.starts === 1, 'off stays off'); assert(state.errors.length === 0, 'no bridge callback errors');", "verify off", 1, null);
         check(source.messages.size() == 3, "all Component feedback calls ran");
-        check(source.messages.get(2).contains("绑定已关闭"), "off feedback is a component");
+        check(source.messages.get(2).contains("已关闭"), "off feedback is a component");
         check(source.messages.stream().noneMatch(x -> x.contains("ArrowFunction") || x.contains("=>")), "no function text leaks");
-        System.out.println("KubeJS remapped Component feedback + real Brigadier on/off/state and event callbacks passed; old arrow leakage reproduced");
+        System.out.println("KubeJS remapped Component feedback + real Brigadier on/off/state, Java mouse Consumer and render enum callbacks passed; old arrow leakage reproduced");
     }
 }

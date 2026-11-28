@@ -1,0 +1,140 @@
+{
+  "description": "幻想乡岁时记与节日活动配置表（遵循东方Project季历，无公历与生日设定，可自由手动增删改）",
+  "matching_rules": {
+    "day_in_term_explained": "0、null 或缺省表示该节气全阶段均生效；正整数 N 表示该节气第 N 天生效（1-indexed）；数组 [1, 2] 表示在指定的多天均生效，数组中也支持 -1；-1 表示该节气的最后一天（如除夕大晦日）"
+  },
+  "festivals": [
+    {
+      "id": "setsubun",
+      "name": "节分·撒豆驱鬼",
+      "season": "SPRING",
+      "term": "BEGINNING_OF_SPRING",
+      "day_in_term": [
+        1,
+        2
+      ],
+      "knowledge_statement": "今天是节分日，人里和神社有撒豆驱鬼、吃惠方卷的习俗。但鬼族（萃香、勇仪）常常赖在博丽神社喝酒，魔理沙会拿着豆子当弹幕玩，妖梦会准备长长的惠方卷。",
+      "suggested_topics": [
+        "撒豆子",
+        "惠方卷",
+        "神社赖着的鬼族"
+      ]
+    },
+    {
+      "id": "reitaisai",
+      "name": "博丽神社例大祭",
+      "season": "SPRING",
+      "term": "SPRING_EQUINOX",
+      "day_in_term": [
+        2,
+        3
+      ],
+      "knowledge_statement": "今天是博丽神社例大祭，全幻想乡的人类和妖怪都会聚集在神社参拜、摆摊、宴饮。灵梦格外在意香油钱，同时忙着提防各路妖精把摊位掀翻。",
+      "suggested_topics": [
+        "例大祭热闹",
+        "香油钱",
+        "妖怪摊位"
+      ]
+    },
+    {
+      "id": "grain_in_ear",
+      "name": "芒种·梅雨青梅熟",
+      "season": "SUMMER",
+      "term": "GRAIN_IN_EAR",
+      "day_in_term": 0,
+      "knowledge_statement": "今天是夏之月的芒种，天空中飘着夏初连绵的梅雨。后院的青梅熟得正好可以煮酸梅汤或梅子茶，魔理沙喜欢趁雨天去魔法森林采新长出来的发光蘑菇，灵梦则在走廊下听雨喝茶。",
+      "suggested_topics": [
+        "梅雨绵绵",
+        "煮青梅茶",
+        "魔法森林采蘑菇"
+      ]
+    },
+    {
+      "id": "tanabata",
+      "name": "七夕·短册竹枝",
+      "season": "SUMMER",
+      "term": "LESSER_HEAT",
+      "day_in_term": [
+        2,
+        3
+      ],
+      "knowledge_statement": "今天是七夕，神社庭院立起了从后山砍来的翠绿竹枝。大家习惯在五色短册上写下心愿系在竹枝上祈福。",
+      "suggested_topics": [
+        "短册许愿",
+        "后山竹林",
+        "夏夜微风"
+      ]
+    },
+    {
+      "id": "obon",
+      "name": "盂兰盆节·后院线香",
+      "season": "AUTUMN",
+      "term": "END_OF_HEAT",
+      "day_in_term": [
+        2,
+        3
+      ],
+      "knowledge_statement": "今天是处暑时节的盂兰盆节，冥界幽灵活动频繁，命莲寺香火旺盛抢了神社香客。晚风吹拂时，灵梦和魔理沙喜欢坐在神社后廊点燃线香烟花，闲聊外界与往事。",
+      "suggested_topics": [
+        "后院点线香烟花",
+        "命莲寺香火",
+        "夏末的凉意"
+      ]
+    },
+    {
+      "id": "tsukimi",
+      "name": "中秋十五夜·月见酒",
+      "season": "AUTUMN",
+      "term": "AUTUMNAL_EQUINOX",
+      "day_in_term": [
+        2,
+        3
+      ],
+      "knowledge_statement": "今天是中秋十五夜，秋月清朗明亮。永远亭举办全幻想乡最盛大的月见宴席，八意永琳准备了药膳酒与月见团子，蓬莱山辉夜在长廊下静赏地上的月亮。",
+      "suggested_topics": [
+        "永远亭月见酒",
+        "月见团子",
+        "地上的月亮"
+      ]
+    },
+    {
+      "id": "halloween",
+      "name": "万圣节·魔女讨糖",
+      "season": "AUTUMN",
+      "term": "FIRST_FROST",
+      "day_in_term": -1,
+      "knowledge_statement": "今天是外界传入的万圣节，魔法使与妖精们戴着尖顶帽穿梭在空中，喊着“不给糖就捣蛋”。如果拿不出糖果，魔理沙会用八卦炉放小弹幕恶作剧，灵梦也会索要第一颗糖果。",
+      "suggested_topics": [
+        "不给糖就捣蛋",
+        "万圣糖果",
+        "奇装异服"
+      ]
+    },
+    {
+      "id": "toji",
+      "name": "冬至·暖炉与温泉",
+      "season": "WINTER",
+      "term": "WINTER_SOLSTICE",
+      "day_in_term": 0,
+      "knowledge_statement": "今天是冬至，一年中夜晚最漫长寒冷的一天。神社大家会缩在暖炉（炬燅）里不肯出来，煮热气腾腾的火锅或水饺，或者商量去旧地狱温泉驱寒。",
+      "suggested_topics": [
+        "被炉（炬燅）",
+        "热饺子与火锅",
+        "极寒冬夜"
+      ]
+    },
+    {
+      "id": "omisoka",
+      "name": "大晦日·除夕跨年荞麦面",
+      "season": "WINTER",
+      "term": "GREATER_COLD",
+      "day_in_term": -1,
+      "knowledge_statement": "今天是除夕（大晦日），也是当前季的最后一天，明日立春即迎来新一季。家家户户品尝亲手打的热气腾腾的跨年荞麦面，博丽神社早早擦亮了香油钱箱准备迎接初诣的参拜者。",
+      "suggested_topics": [
+        "跨年长寿荞麦面",
+        "新年初诣",
+        "回顾这一年"
+      ]
+    }
+  ]
+}

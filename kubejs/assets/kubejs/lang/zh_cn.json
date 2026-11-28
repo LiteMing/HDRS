@@ -7,8 +7,20 @@
   "item.kubejs.booster_standard": "标准推进器",
   "item.kubejs.booster_fast": "短爆发推进器",
   "item.kubejs.booster_slow": "长续航推进器",
+  "item.kubejs.fairy_wings": "妖精翅膀",
   "item.kubejs.windcut": "风切·飞行灵装",
   "hud.kubejs.spirit": "灵力",
-  "tooltip.kubejs.windcut.slot": "装入推进器槽即可滑翔；使用原推进器按键启停，推进消耗灵力。",
-  "tooltip.kubejs.windcut.test": "物品条显示灵力；「博丽灵梦」已适配穿戴外观和飞行尾迹。"
+  "tooltip.kubejs.booster.slot": "装入推进器槽后获得生存飞行权限与滑翔资格；推进消耗灵力。",
+  "tooltip.kubejs.booster.empty.performance": "推进性能：无；不提供飞行能力或灵力显示。",
+  "tooltip.kubejs.windcut.test": "物品条显示灵力；「博丽灵梦」已适配穿戴外观和飞行尾迹。",
+  "tooltip.kubejs.booster.standard.performance": "推进速度追加：0.85 格/刻；动量保留：50%；灵力消耗：20/秒。",
+  "tooltip.kubejs.booster.fast.performance": "推进速度追加：1.70 格/刻；动量保留：40%；灵力消耗：20/秒。",
+  "tooltip.kubejs.booster.slow.performance": "推进速度追加：0.46 格/刻；动量保留：60%；灵力消耗：20/秒。",
+  "tooltip.kubejs.booster.dodge": "翻滚闪避冷却：0.5 秒。",
+  "tooltip.kubejs.fairy_wings.floating": "背部饰品：获得漂浮 I；潜行下降，按住跳跃缓降。",
+  "tooltip.kubejs.fairy_wings.health": "最大生命值 -50%（基础倍率）",
+  "item.kubejs.reimu_valkyrie": "博丽灵梦 · 女武神装甲",
+  "item.kubejs.marisa_speed_gear": "雾雨魔理沙 · 速度型飞行装备",
+  "tooltip.kubejs.reimu_valkyrie.model": "「博丽灵梦」专用外观与红色尾迹；物品条显示灵力。",
+  "tooltip.kubejs.marisa_speed_gear.model": "「雾雨魔理沙」专用外观与紫色尾迹；物品条显示灵力。"
 }

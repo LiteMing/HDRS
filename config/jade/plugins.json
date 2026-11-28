@@ -51,12 +51,24 @@
     "painting": true,
     "chiseled_bookshelf": true
   },
+  "eclipticseasons": {
+    "greenhouse_core": true,
+    "animal": true,
+    "cauldron": true,
+    "crop": true,
+    "snowy_status": true,
+    "crop.shift_hint": true
+  },
   "exposure": {
     "lightroom": true,
     "photograph_frame": true
   },
   "yes_steve_model": {
     "model_info": true
+  },
+  "flavor_immersed_daily": {
+    "workstation_contents": true,
+    "growth": true
   },
   "touhou_little_maid": {
     "maid": true,

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "stages": {
+    "reimu_training_1": {
+      "stageKey": "stage1",
+      "bossName": "东风谷早苗",
+      "bossTypes": [
+        "youkaishomecoming:kochiya_sanae",
+        "kochiya_sanae"
+      ],
+      "spellCardItem": "youkaishomecoming:spell_sanae",
+      "grazeTarget": 100,
+      "durationSeconds": 45,
+      "name": "早苗「奇迹之夜」",
+      "spiritCost": 30,
+      "friendship": 1
+    },
+    "reimu_training_2": {
+      "stageKey": "stage2",
+      "bossName": "雾雨魔理沙",
+      "bossTypes": [
+        "youkaishomecoming:kirisame_marisa",
+        "kirisame_marisa"
+      ],
+      "spellCardItem": "youkaishomecoming:spell_marisa",
+      "grazeTarget": 100,
+      "durationSeconds": 45,
+      "name": "魔理沙「Master Spark」",
+      "spiritCost": 30,
+      "friendship": 2
+    },
+    "reimu_training_3": {
+      "stageKey": "stage3",
+      "bossName": "蕾米莉亚",
+      "bossTypes": [
+        "youkaishomecoming:remilia_scarlet",
+        "remilia_scarlet"
+      ],
+      "spellCardItem": "youkaishomecoming:spell_remilia",
+      "grazeTarget": 100,
+      "durationSeconds": 45,
+      "name": "蕾米莉亚「红色不夜城」",
+      "spiritCost": 30,
+      "friendship": 3
+    }
+  }
+}

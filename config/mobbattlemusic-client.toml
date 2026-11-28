@@ -22,7 +22,7 @@ musicTrackEmptyTime = 15
 #Specifies the time (in seconds) after there is no longer a nearby threat for the aggressive/player music tracks to stop playing. Effectively acts as the player 'calming down' after being attacked.
 #Default: 5
 #Range: 1 ~ 300
-calmDownTime = 5
+calmDownTime = 15
 #Specifies how long idle playlists remain suppressed after a higher-priority non-idle track stops.
 #Default: 15
 #Range: 0 ~ 300
@@ -32,7 +32,7 @@ idleResumeDelay = 15
 autoSilenceSeconds = 75
 #Minimum audible AUTO combat residency (seconds)
 #Range: 0 ~ 3600
-combatMinimumSeconds = 5
+combatMinimumSeconds = 15
 #Continuous ordinary aggro required to wake AUTO combat (seconds)
 #Range: 1 ~ 30
 confrontationSeconds = 10
@@ -48,7 +48,7 @@ idleRestartFromBeginning = true
 combatRestartFromBeginning = false
 #Player mode: AUTO follows live tags, MANUAL allows only user selections and CUE playback
 #Allowed Values: AUTO, MANUAL
-playerMode = "AUTO"
+playerMode = "MANUAL"
 #Song traversal inside the eligible pool: RANDOM, SEQUENTIAL or REVERSE
 #Allowed Values: RANDOM, SEQUENTIAL, REVERSE
 playbackOrder = "RANDOM"
@@ -122,11 +122,11 @@ playbackOrder = "RANDOM"
 	audioFilterFadeOutMillis = 0
 	#Player volume for MBM playback and previews (0..1), independent of Music/Jukebox, persisted across restarts
 	#Range: 0.0 ~ 1.0
-	mbmUserGain = 1.0
+	mbmUserGain = 0.30960227272727275
 	#Play server CUE (synchronized) music. Disabling only silences the CUE audio on this client; the server's authoritative marker/Boss timeline is unaffected
 	acceptServerCues = true
 	#ESC player lock: while enabled, opening/closing the ESC screen or losing window focus never pauses or mutes the music - the current playback state is held (no state switch, no gap). Manual play/pause in the player still works.
-	escPauseLock = true
+	escPauseLock = false
 	#Use server music context tags during AUTO playback. Personal manual controls remain available.
 	acceptServerMusicContexts = true
 	#Use nearby entities' music NBT and dimension/loaded-structure tags during AUTO scoring. Does not acquire playback ownership.

@@ -7,6 +7,9 @@ from pathlib import Path
 import subprocess
 
 root = Path(__file__).resolve().parents[2]
+# Multi-profile probes decode the two native equipment candidates as well.
+for gear in ('reimu_valkyrie', 'marisa_speed_gear'):
+    subprocess.run(['python', 'tools/valkyrie/build_native.py', 'tools/valkyrie/' + gear + '.json'], cwd=root, check=True)
 work = Path('tests/spirit/_work/photon-script')
 (root / work).mkdir(parents=True, exist_ok=True)
 sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
@@ -14,7 +17,7 @@ photon, = (root / 'mods').glob('*photon*.jar')
 ldlib, = (root / 'mods').glob('ldlib*.jar')
 rhino, = (root / 'mods').glob('*rhino*.jar')
 kubejs, = (root / 'mods').glob('*kubejs*.jar')
-assert sha(photon) == '3bd09a759744e9e3b3e7315eaafa9dcd27945ef13331148e8b8169950560e5fb', 'Photon must be restored'
+assert sha(photon) == '3bd09a759744e9e3b3e7315eaafa9dcd27945ef13331148e8b8169950560e5fb', 'Photon stable trail build is not deployed'
 for source, name in [(photon, 'photon-srg.jar'), (ldlib, 'ldlib-srg.jar'), (rhino, 'rhino.jar'), (kubejs, 'kubejs-srg.jar')]:
     (root / work / name).write_bytes(source.read_bytes())
 mapping = Path('D:/IdeaProjects/SmartKeyPrompts/build/createMcpToSrg/output.tsrg')

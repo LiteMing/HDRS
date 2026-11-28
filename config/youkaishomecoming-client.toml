@@ -15,7 +15,7 @@ giantSphereBaseSegments = 16
 giantSphereBaseRings = 8
 #Base side count for cylindrical laser rendering when adaptive mesh is enabled.
 #Range: 4 ~ 24
-laserCylinderBaseSegments = 12
+laserCylinderBaseSegments = 4
 #Fade factor for distant danmaku.
 #Range: 0.0 ~ 1.0
 farDanmakuFading = 0.5
@@ -50,6 +50,10 @@ feedbackCameraShakeScale = 1.0
 #Fraction of vanilla sprint speed while holding the focus key in classic controls.
 #Range: 0.0 ~ 1.0
 classicControlLowSpeedMultiplier = 0.5
+#Export spell-circle, native danmaku and laser emission to compatible shader packs. Disabling keeps normal rendering and skips supplemental emission passes.
+shaderEmissionCompatibility = false
+#Highlight the aimed living target while a usable spell/non-spell is carried in either hand, inventory or Curios, or spell output is active. Client-only; does not change targeting or PvP consent.
+spellTargetHighlightEnabled = true
 
 [hud]
 
@@ -116,6 +120,11 @@ classicControlLowSpeedMultiplier = 0.5
 		#Font and panel scale.
 		#Range: 0.5 ~ 3.0
 		scale = 1.0
+		#Show routine STG and classic/modern mode notices. Does not hide errors or duel invitations.
+		controlNotices = false
+		controlMode = true
+		autoDodge = true
+		route = true
 
 [keys]
 	#Serialized Minecraft keyboard key held with the combat toggle key to enter or leave manual danmaku combat.
@@ -139,11 +148,13 @@ classicControlLowSpeedMultiplier = 0.5
 	#Serialized Minecraft keyboard key used for focus and low-speed movement.
 	classicControlFocusKey = "key.keyboard.left.shift"
 	#Serialized Minecraft keyboard key combined with the focus key to toggle classic controls.
-	classicControlToggleKey = "key.keyboard.space"
-	#Serialized Minecraft keyboard key used to hold-fire a non-spell in classic controls.
+	classicControlToggleKey = "key.keyboard.tab"
+	#Serialized Minecraft keyboard key used to hold-fire a non-spell. Subject to classicControlSpellKeysOnlyInClassic.
 	classicControlNonSpellKey = "key.keyboard.z"
-	#Serialized Minecraft keyboard key used to cast the next spell in classic controls.
+	#Serialized Minecraft keyboard key used to cast the next spell. Subject to classicControlSpellKeysOnlyInClassic.
 	classicControlNextSpellKey = "key.keyboard.x"
+	#Restrict the configured non-spell and next-spell keys (default Z/X) to classic controls. When false, they also work outside classic controls and danmaku combat.
+	classicControlSpellKeysOnlyInClassic = false
 
 [preview]
 	#Default preview block target bottom-center X position
@@ -178,4 +189,50 @@ classicControlLowSpeedMultiplier = 0.5
 	#Duration (ticks) to display the photo overlay
 	#Range: 20 ~ 600
 	photoOverlayDuration = 80
+
+[combat_targeting]
+	#Show minimalist diamond target markers and tactical lock-on reticle during danmaku combat.
+	combatReticleEnabled = true
+	#Hide the vanilla crosshair during danmaku combat while the custom combat reticle is active.
+	combatReplaceVanillaCrosshair = true
+	#Half-size of the tactical missile lock box relative to the shorter screen dimension.
+	#Range: 0.1 ~ 0.45
+	combatLockBoxScale = 0.24
+	#Candidate diamond marker color in #AARRGGBB format.
+	combatMarkerColor = "#B8DCE8F5"
+	#Locked target solid diamond accent color in #AARRGGBB format.
+	combatLockColor = "#F2F4CA64"
+	#Display a compact distance readout next to the locked combat target.
+	combatShowTargetDistance = true
+	#Show minimalist screen-edge chevrons for offscreen combat targets.
+	combatShowOffscreenIndicators = true
+	#Inset padding in GUI pixels for offscreen target edge chevrons.
+	#Range: 8 ~ 128
+	combatMarkerEdgePadding = 24
+	#Automatically enable horizontal-plane mouse movement when entering classic controls (combines with keyboard arrows/WASD).
+	combatClassicAutoHorizontalMouse = true
+	#Pause mouse displacement while holding Middle Mouse so external camera mods (such as CMDCam) can adjust the camera.
+	combatMouseYieldOnMiddleButton = true
+	#Mouse displacement sensitivity during combat mouse movement.
+	#Range: 0.01 ~ 1.0
+	combatMouseSensitivity = 0.18
+	#Maximum per-tick ground mouse movement speed multiplier relative to base flying speed.
+	#Range: 0.1 ~ 10.0
+	combatMouseGroundSpeedMultiplier = 2.0
+	#Scale factor for ground mouse displacement.
+	#Range: 0.1 ~ 10.0
+	combatMouseGroundMovementScale = 2.2
+	#Maximum per-tick flying/floating mouse movement speed multiplier.
+	#Range: 0.1 ~ 20.0
+	combatMouseFlyingSpeedMultiplier = 4.0
+	#Scale factor for flying/floating mouse displacement.
+	#Range: 0.1 ~ 10.0
+	combatMouseFlyingMovementScale = 1.0
+	#Flying/floating mouse movement feel: NATIVE = zero-inertia displacement, SMOOTH_LEGACY = velocity accumulation.
+	#Allowed Values: NATIVE, SMOOTH_LEGACY
+	combatMouseControlStyle = "NATIVE"
+	#In vertical mouse mode with a locked target, move along a sphere around the target instead of flat screen axes.
+	combatMouseSphericalVertical = false
+	#In vertical mouse mode without WASD/arrow input, gently maintain straight-line distance to the locked target.
+	combatMouseMaintainLockDistance = true
 

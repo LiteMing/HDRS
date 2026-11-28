@@ -1,3 +1,5 @@
+> 2026-11-07 dev+9 空间判定撤回版已部署：两份空间脚本已删除，普通请求期 observer 与其他感知保留。2026-11-07 19:24:20 +08:00 确认游戏已退出后完成修订 JAR 替换及 SHA-256 回读（`cab3c37780b38d719e89559caf084658cfff47f9b7a200aded3c3cb970a48bee`），旧件归档到 `mods/backup`；未代启动，加载／实机待验收。下方 dev+7 部署信息仅为历史记录。
+
 # CreatureChat 内置与脚本级 Observer / Resolver 感知探测器 & Action 动作总目录
 
 > 2026-10-24 YH 切磋接线更新：creaturechat_yh_spar_duel.js 已替换为显式启用的可选原生战斗适配，磁盘替换完成，待 /reload 加载。切磋入口使用已有核心 SPAR / UNSPAR，不再提供旧的独立 yh:spar / yh:unspar。胜负事件通过 CreatureChatEvents.onExternalEvent 进入 settlePlayerSpar；目标容器按本次对手 UUID 精确释放，统一解除核心 SPAR 状态并触发一次战后回应。旧故事中的 yh 扩展动作须迁移，不同时启用旧脚本。

@@ -42,7 +42,7 @@
 
 [extra_player_render]
 	#Whether to display player
-	DisablePlayerRender = false
+	DisablePlayerRender = true
 	#Player position x in screen
 	#Range: > 0
 	PlayerPosX = 10

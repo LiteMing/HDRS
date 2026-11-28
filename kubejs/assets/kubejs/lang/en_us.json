@@ -1,6 +1,18 @@
 {
+  "item.kubejs.fairy_wings": "Fairy Wings",
   "item.kubejs.windcut": "Windcut Flight Rig",
   "hud.kubejs.spirit": "Spirit",
-  "tooltip.kubejs.windcut.slot": "Equip in the booster slot to glide. Use the booster key; thrust consumes spirit.",
-  "tooltip.kubejs.windcut.test": "The item bar shows spirit. Fitted Reimu supports worn visuals and flight trails."
+  "tooltip.kubejs.booster.slot": "Equip in the booster slot to gain survival flight permission and innate gliding; thrust consumes spirit.",
+  "tooltip.kubejs.booster.empty.performance": "Thrust performance: none; does not grant flight or show spirit.",
+  "tooltip.kubejs.windcut.test": "The item bar shows spirit. Fitted Reimu supports worn visuals and flight trails.",
+  "tooltip.kubejs.booster.standard.performance": "Thrust added: 0.85 blocks/tick; momentum retained: 50%; spirit: 20/s.",
+  "tooltip.kubejs.booster.fast.performance": "Thrust added: 1.70 blocks/tick; momentum retained: 40%; spirit: 20/s.",
+  "tooltip.kubejs.booster.slow.performance": "Thrust added: 0.46 blocks/tick; momentum retained: 60%; spirit: 20/s.",
+  "tooltip.kubejs.booster.dodge": "Roll dodge cooldown: 0.5 seconds.",
+  "tooltip.kubejs.fairy_wings.floating": "Back accessory: grants Floating I. Sneak to descend; hold jump to slow falling.",
+  "tooltip.kubejs.fairy_wings.health": "-50% max health (multiply base)",
+  "item.kubejs.reimu_valkyrie": "Reimu Valkyrie Armor",
+  "item.kubejs.marisa_speed_gear": "Marisa Speed Flight Gear",
+  "tooltip.kubejs.reimu_valkyrie.model": "Reimu HCDRS appearance and red trails; item bar mirrors spirit.",
+  "tooltip.kubejs.marisa_speed_gear.model": "Marisa HCDRS appearance and purple trails; item bar mirrors spirit."
 }

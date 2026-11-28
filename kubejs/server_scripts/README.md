@@ -1,144 +1,189 @@
-# KubeJS Server Scripts 重组说明
+# CreatureChat 服务端脚本库
 
-本目录包含了重新整理和优化后的 KubeJS 服务端脚本。
+这份文档由源码仓库维护，部署到整合包的 `kubejs/server_scripts/README.md`。
+实机脚本和 Java API 是行为真理源；这里说明职责、边界和维护入口，不替代实现契约。
 
-## 📁 目录结构
+## 先分清三件事
 
-```
-server_scripts/
-├── core/                    # 核心功能模块
-│   ├── entity_management.js # 实体数量管理（灵梦、露米娅、琪露诺）
-│   ├── player_events.js     # 玩家事件（重生、死亡）
-│   └── block_protection.js  # 方块保护（赛钱箱）
-│
-├── items/                   # 物品相关
-│   ├── consumables.js       # 消耗品（兔子脚、时钟）
-│   └── recipes.js           # 祭坛合成配方
-│
-├── battle/                  # 战斗系统
-│   ├── flight_mechanics.js  # 飞行机制（防漂移）
-│   ├── keybinds.js          # 按键绑定（Booster、符卡）
-│   ├── danmaku_battle/      # 弹幕战斗
-│   │   ├── graze_set_empty.js    # 擦弹计数重置
-  │   │   ├── miss_and_beaten.js    # 失败判定(已迁至YH config applyBeatenOnDefeat)
-│   │   ├── power.js              # Power 系统入口说明
-│   │   └── stg_resources.js      # 关卡内资源虚拟拾取
-│   └── boss/                # Boss 战
-│       └── kochiya_sanae/
-│
-├── curios/                  # Curios 饰品
-│   ├── obstacle_fear.js     # 障碍民之恐惧
-│   └── taoties_gourmet.js   # 饕餮美食家
-│
-```
+- **源码与安装位置不同**：源码主要位于 `examples/kubejs/server_scripts/`，部分对话源码位于其上一级；安装目录按职责分类。不要根据安装目录反推源码位置。
+- **分类不等于通用化**：`cchat/roles/reimu/` 保留灵梦专用策略和内容。通用目录中的历史 `reimu` 文件名也不自动意味着所有内部业务都已解耦。
+- **目录不是安装清单**：下面列出的是已归类脚本，不代表每个部署都应该安装全部脚本。基础运行库、可选灵梦内容和整合包自有脚本有各自的部署范围。
 
-开发中和归档脚本已移动到 `kubejs/disabled_server_scripts/`，不再位于 KubeJS 的 `server_scripts` 加载路径下。
+## 分类职责
 
-## 🔄 主要改进
+| 安装目录 | 职责 |
+| --- | --- |
+| `cchat/core/` | 注册表、角色控制接口、状态与环境来源、数值契约 |
+| `cchat/actions/` | 动作执行、原生能力、背包及茶点交互 |
+| `cchat/behavior/` | 行为模式、调度、在场周期、已发布作息资产加载 |
+| `cchat/dialogue/` | 固定发言、NPC 对话、JEV 仲裁及对话上下文 |
+| `cchat/scene/` | Scene 契约、执行、日志及玩家选项回调 |
+| `cchat/story/` | Story 执行、权限、检查点和任务 |
+| `cchat/location/` | 地点查找、求解和结构区域 |
+| `cchat/integrations/` | 外部 Goal、相机、音乐、地图、YSM 和 YH 接口 |
+| `cchat/roles/reimu/` | 灵梦控制策略、日常、投喂、冒险等角色内容 |
+| `cchat/debug/` | 保留维护的诊断和命令适配器 |
+| `training/` | 当前整合包的训练脚本及配置 |
+| `battle/` | 当前整合包的战斗脚本及巨物战斗接入 |
 
-### 1. 合并重复功能
-- **entity_management.js**: 合并了 `count_reimu.js` 和 `count_rumia.js`
-- **player_events.js**: 合并了 `debug_respawn_tag.js` 和 `manbaout.js`
-- **consumables.js**: 合并了 `jumpboost.js` 和 `moonphase.js`
-- **keybinds.js**: 合并了 `Rollfly-booster-keybind.js` 和 `Spellcard-keybind.js`
+整合包原有的 `core/`、`items/`、`curios/`、`seasons/` 和战斗子目录继续保留。
+它们不都属于 CreatureChat 基础库，不能随基础库更新批量替换。
 
-### 2. 清理废弃文件
-已将以下文件移至 `kubejs/disabled_server_scripts/_archived/` 目录：
-- 示例文件（example.js, example (3).js）
-- WIP 状态文件（freelookWIP.js, dialogueWIP.js）
-- 已禁用文件（所有带"禁用"、"停用"、"待启用"标记的文件）
-- 不再需要的文件（replace_fairies.js不再需要）
-- 时停相关文件（timespell 系列）
-- 对话相关脚本（dialogue_player_stop.js、dialogue_skip 逻辑、extraplayerrender_WIP.js）
-- 旧关卡/终符脚本（stage_loquat、battle/stage、kirisame_marisa、lastspell_tag、stage_fly、intimespell_stop_heal）
+## 通用接口与角色内容的边界
 
-### 3. 优化代码结构
-- 统一代码风格
-- 添加清晰的注释
-- 改进错误处理
-- 优化性能
+通用运行层通过显式 actor-control provider 调用角色策略，不能根据角色名、旧标签或私有状态猜测控制权。
+Scene、Story 和动作节点依赖公开能力契约，角色专用操作留在内容层。
 
-## 📝 使用说明
+两个历史命名需要特别说明：
 
-### CreatureChat 运行脚本与调试入口
+- `cchat_reimu_routine_bridge.js` 位于 `cchat/behavior/`，也负责加载其他角色的已发布作息资产，仍保留历史存储名称。
+- `cchat_reimu_speech_engine.js` 位于 `cchat/dialogue/`，承载发言相关接口；历史名称和角色配置关联仍存在，不应当作已完全通用化的证明。
 
-整合包只加载实际使用的 NPC 玩法脚本。`cchat-smoke` 验证夹具、已停用的 Purpose 路由与公屏转发示例已移除；开发示例仍保留在 CreatureChat 源码仓库的 `examples/kubejs/`，离线回归检查位于整合包 `kubejs/tests/`。
+文件存在不代表功能已通过实机验收。训练内容、承诺任务等应分别检查当前项目、发布资产和运行回执。
 
-承诺任务的脚本边界和扩展方式见 [`CCHAT_PROMISE_TASK_ARCHITECTURE.md`](CCHAT_PROMISE_TASK_ARCHITECTURE.md)。承诺入口只接受本轮 resolver 返回的结构化 `target.kind/key` 候选，不从玩家对白关键词推断任务；“饭团”只是当前 `item` 适配器的一次目标，换语言或换物品不需要新增路由脚本。新增 NPC/工作区/处理器应注册 adapter，而不是复制文本触发器。
+## 加载与更新
 
-灵梦调试统一使用 `/cchat debug reimu <action> [uuid]`，也支持 UUID 在动作之前。动作仅保留 `status`、`cook`、`meal`、`sweep`、`rest`、`stroll`、`stop`、`reset`，支持 Tab 补全；不传 UUID 时选附近灵梦，显式 UUID 无效时不会改为操作另一实体。查看普通状态也可空手 Shift＋右键或使用互动面板。
+KubeJS 通过 `priority` 声明加载顺序。高优先级契约和注册表先初始化，Host 与角色提供方按各自声明接入。
+文件夹用于分类，不应成为隐式依赖顺序。新增跨文件初始化依赖时，必须检查双方优先级和 `/reload` 清理路径。
 
-### CreatureChat × OpenYSM 表现
+脚本位置改变后需正常执行 `/reload`。仅支持模块热更契约的脚本才能使用源码热更新；不能把所有 JS 都当作可热更新模块。
+已发布 FSM 节点资产更新与脚本重载是不同机制。用户草稿、训练 JSON 和已发布运行资产不随脚本分类批量重建。
 
+### Story/Scene 聊天回执
 
-CChat 的可选表现集成只依赖 OYSM；可以用于任何已经绑定 YSM 模型的实体，无需 YH 类型或实体辅助方法。YH 角色和普通生物、玩家、投射物使用同一服务端请求生命周期。
+`/cchat_script story_feedback` 查询当前玩家的显示状态；加 `off` 隐藏自动执行回执，加 `on` 恢复显示。默认显示，选择按玩家 UUID 保存在当前存档，重载脚本或重新进入存档后仍生效。
 
-`examples/kubejs/server_scripts/cchat_ysm_adapter.js` 通过 `rip.ysm.api.entity.EntityPresentationAPI` 查询当前模型目录、应用唯一 owner 请求、查询状态并在结束/取消/重载时释放。World Director 使用 `entity.ysm` 事实、`ysm_presets` 选项来源和 `ysm` 集成标识。Web 预设选择器直接读取这份实时目录，保存原始参数/动画和独立表现时长。未填时长沿用定义，0 保持到释放，正数不得超出服务端配置上限。
+该开关覆盖 Story 内嵌和独立 Scene 的失败提示、诊断完成提示，只影响执行命令的玩家。服务端日志、编辑器运行记录、手动查询结果、剧情台词与玩家选项不受影响；此命令需要由玩家执行。
 
-可选 `creaturechat_ysm_presentation.js` 注册 `ysm:apply_presentation` 和隐藏 resolver `ysm:presentation_catalog`，并提供 `global.cchatYsm.applyPreset`。handler 每次按实体当前模型重新校验完整 preset ID；不会从客户端 .ysm 文件推断服务端允许调用的动作。此整合包保持 persona 注入关闭，不会因本次解耦自动要求 LLM 每轮调用动作。
+## 维护入口
 
-```js
-const Presentation = Java.loadClass('rip.ysm.api.entity.EntityPresentationAPI')
-const catalog = JSON.parse(String(Presentation.catalogJson(entity)))
-const preset = catalog.presets.find(value => value.id === requestedId)
-if (preset) Presentation.applyPresetOwned(entity, preset.id, -1, requestOwner)
-// 请求退出时，只释放自己仍持有的值。
-Presentation.releaseOwned(entity, requestOwner)
-```
+以下路径相对于 CreatureChat 源码仓库；命令在 `cchat-world-director-web/` 下执行。
 
-OYSM 命令统一为 `/ysm set model|preset|animation|parameter`、`/ysm clear model|presentation` 和 `/ysm state`。模型路径必须包含实际入口，字符串参数由 Tab 补全加引号；编辑器入口为 `/openysm editor`。preset namespace 使用来源声明值，例如 `youkaishomecoming:happy` 或 `editor:happy`。
+- 分类与部署范围：`cchat-world-director-web/scripts/runtimeDeployment.mjs`。
+- 本文档源码：`examples/kubejs/server_scripts/README.md`。
+- 更新自动清单：`node scripts/generateScriptReadme.mjs`；核对：`node scripts/generateScriptReadme.mjs --check`。
+- 旧目录迁移预览：`node scripts/organizeServerScripts.mjs <kubejs目录>`；确认后加 `--apply`。
+- 完整迁移契约与验证记录：`docs/contracts/server-script-layout.md`。
+- 通用角色控制契约：`docs/contracts/actor-control.md`。
 
-旧命令、旧脚本适配器、旧事实字段和请求 journal 读取已经删除，没有别名或迁移读取。现有创作文件中引用的 ID/字段需直接更新，不能用另一个模组的内部 NBT 猜测控制权。脚本可以缺少 OYSM；这时目录明确不可用，普通 CChat 逻辑继续工作。
+新增或移动脚本时，同步检查分类表、实际部署范围、显式文件路径、热更模块声明、源码定位及测试。
+下面的清单由分类表生成，请勿手工修改；上面的职责和边界说明需要随契约变化人工维护。
 
-验证包括实体无关的 Node 生命周期测试、安装版 Rhino 的 Java 调用检查及真实浏览器预设选择/编辑/保存。真实 Minecraft 渲染、双客户端同步与重启持久化需实机确认。
+<!-- BEGIN GENERATED SCRIPT INVENTORY -->
 
-### 核心模块
-所有核心功能都在 `core/` 目录下，这些是游戏运行的基础：
-- 实体数量控制确保游戏性能
-- 玩家事件处理游戏流程
-- 方块保护防止误操作
+### cchat/core/
 
-### MBM 音乐 marker 服务端反馈
+- `cchat_script_modules.js`
+- `cchat_deployment_registry.js`
+- `cchat_actor_control.js`
+- `cchat_entity_state_sources.js`
+- `cchat_environment_sources.js`
+- `cchat_fsm_contract.js`
+- `cchat_numeric_registry.js`
+- `cchat_fsm_numeric.js`
+- `cchat_meter_engine.js`
+- `creaturechat_entity_lifecycle.js`
+- `creaturechat_util_log.js`
 
-`../startup_scripts/mob_battle_music_marker_firework.js` 订阅
-`MusicTimelineMarkerEvent`，因此任意 ID 的服务端 MBM marker 出现时，都会在关联玩家脚下
-召唤一次烟花。它不依赖 `marker`、`marker1` 等固定 ID，修改 marker 名称后也会继续生效。
+### cchat/actions/
 
-该事件只覆盖服务端 CUE 时间线执行 `MobBattleMusicTimeline.fireServer` 的 marker。
-`local` 播放列表的 marker 只在客户端执行 `fireClient`，不会触发服务端反馈。
+- `cchat_action_registry.js`
+- `cchat_action_runtime.js`
+- `cchat_action_host.js`
+- `cchat_native_capabilities.js`
+- `creaturechat_backpack_action.js`
+- `creaturechat_tea_action.js`
 
-该文件位于 `startup_scripts`，Forge 事件监听器只在首次启动时挂载；修改后请重启游戏，普通
-`/reload` 不会重新注册这个监听器。
+### cchat/behavior/
 
-### 战斗系统
-`battle/` 目录包含完整的战斗机制：
-- 飞行和移动控制
-- 弹幕系统
-- 关卡内资源虚拟拾取
-- Boss 战逻辑
+- `cchat_behavior_modes.js`
+- `cchat_schedule_engine.js`
+- `cchat_schedule_host.js`
+- `cchat_presence_cycles.js`
+- `cchat_singleton_transit.js`
+- `cchat_reimu_routine_bridge.js`
 
-### 物品系统
-`items/` 目录处理所有物品相关功能：
-- 消耗品效果
-- 自定义合成配方
+### cchat/dialogue/
 
-## ⚠️ 注意事项
+- `cchat_fixed_speech.js`
+- `cchat_focused_talk_engine.js`
+- `cchat_curiosity_engine.js`
+- `cchat_embodied_dialogue.js`
+- `cchat_reimu_speech_engine.js`
+- `creaturechat_jev_chat_arbiter.js`
+- `creaturechat_jev_intent_engine.js`
+- `creaturechat_localized_chat.js`
+- `creaturechat_offline_mode.js`
+- `npc_talk_encounters.js`
+- `npc_talk_focused.js`
+- `npc_talk_hybrid.js`
+- `npc_talk_topic_urge.js`
 
-1. **不要删除 `kubejs/disabled_server_scripts/WIP` 目录**：这些是正在开发的功能
-2. **`kubejs/disabled_server_scripts/_archived` 目录**：保留作为参考，不会被加载
-3. **修改前备份**：建议在修改前备份整个目录
+### cchat/scene/
 
-## 🐛 已知问题修复
+- `cchat_scene_contract.js`
+- `cchat_scene_runtime.js`
+- `cchat_scene_host.js`
+- `cchat_scene_journal.js`
+- `cchat_scene_choice.js`
 
-1. **count_reimu.js**: 修复了使用 `event.server` 而非 `event.world` 的问题
-2. **power.js**: 修复了逻辑错误 `!graze.bomb < 50` 应为 `graze.bomb < 50`
-3. **Spellcard-keybind.js**: 改进了经验等级检查逻辑
+### cchat/story/
 
-## 📅 更新日志
+- `cchat_story_contract.js`
+- `cchat_story_runtime.js`
+- `cchat_story_tasks.js`
+- `cchat_story_checkpoints.js`
+- `cchat_story_bridge.js`
+- `cchat_story_access.js`
 
-**2026/3/1**
-- 重新组织整个脚本结构
-- 合并相似功能脚本
-- 归档废弃文件
-- 修复已知问题
-- 添加详细文档
+### cchat/location/
+
+- `cchat_location_engine.js`
+- `cchat_location_solver.js`
+- `cchat_structure_regions.js`
+- `creaturechat_structure_location.js`
+
+### cchat/integrations/
+
+- `cchat_external_goals.js`
+- `cchat_camera_compat.js`
+- `cchat_music_context_bridge.js`
+- `cchat_xaero_navigation.js`
+- `cchat_ysm_adapter.js`
+- `creaturechat_ysm_presentation.js`
+- `creaturechat_yh_spar_duel.js`
+- `cchat_yh_ring_chase_definition.js`
+- `cchat_yh_ring_chase.js`
+
+### cchat/roles/reimu/
+
+- `cchat_reimu_control.js`
+- `cchat_reimu_daily_contract.js`
+- `cchat_reimu_daily_engine.js`
+- `cchat_reimu_engine.js`
+- `cchat_reimu_feed_engine.js`
+- `cchat_reimu_feed_operations.js`
+- `cchat_reimu_adventure_engine.js`
+- `cchat_reimu_adventure_operations.js`
+- `cchat_reimu_promise_contract.js`
+- `cchat_reimu_promise_engine.js`
+- `cchat_reimu_talk_topics.js`
+- `creaturechat_reimu_shrine_barrier.js`
+- `creaturechat_reimu_spell_action.js`
+
+### cchat/debug/
+
+- `cchat_action_tests.js`
+- `creaturechat_fsm_diag_server.js`
+- `cchat_npctalk_focus_command.js`
+- `creaturechat_reimu_debug_command.js`
+
+### training/
+
+- `creaturechat_reimu_training.js`
+
+### battle/
+
+- `cchat_giant_boss_battle.js`
+
+<!-- END GENERATED SCRIPT INVENTORY -->

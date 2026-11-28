@@ -1,5 +1,7 @@
 {
   "model": "HCDRS/「博丽灵梦」/main",
+  "item": "kubejs:windcut",
+  "fallbackRearDistance": 1.25,
   "enabledParameter": "v.hcdrs_windcut_trail",
   "boostParameter": "v.hcdrs_windcut_boost",
   "texture": "kubejs:textures/particle/windcut_ribbon.png",

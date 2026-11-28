@@ -88,6 +88,10 @@
     "billing": {
       "inputMultiplier": 1.0,
       "outputMultiplier": 1.0
-    }
+    },
+    "models": [
+      "gemini-4-argon",
+      "gemini-3.8-flash"
+    ]
   }
 }

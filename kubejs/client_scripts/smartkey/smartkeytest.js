@@ -18,7 +18,7 @@ ClientEvents.tick(event => {
         smartKeyClientLog.log("无法获取 Curios 处理器！");
         return;
     }
-SmartKeyPrompts.custom("lock_on", Utils.getKeyByDesc("key.lockon.lock_on"), "开启/关闭锁定");
+// Lock-on and classic camera hints live in yh_classic_camera_prompts.js.
     // if (["key.left", "key.right", "key.forward", "key.back"].map(desc => Utils.isKeyPressedOfDesc(desc)).includes(true)) {
     //     SmartKeyPrompts.show("parcool", "key.parcool.Dodge");
     // }
@@ -44,7 +44,15 @@ SmartKeyPrompts.custom("do_a_barrel_roll", Utils.getKeyByDesc("key.do_a_barrel_r
   
         const boosterStack = boosterHandler.getStacks().getStackInSlot(0);
         if (!boosterStack.isEmpty()&&!player.onGround()) {
- SmartKeyPrompts.custom("kubejs", Utils.getKeyByDesc("key.kubejs.booster"), "开启/关闭助推器")
+            var boosterGliding = player.isFallFlying();
+            var boosterNbt = boosterStack.getNbt();
+            var boosterPushing = boosterGliding && boosterNbt && Number(boosterNbt.Active) === 1;
+            var boosterHint = boosterPushing ? "方向键翻滚 / 松开停推"
+                : boosterGliding ? "按住推进 / 方向＋短按闪避" : "按住推进";
+            SmartKeyPrompts.custom("yh_booster", Utils.getKeyByDesc("key.kubejs.booster"), boosterHint);
+            if (boosterPushing && player.abilities.mayfly) {
+                SmartKeyPrompts.custom("yh_booster", Utils.getKeyByDesc("key.jump"), "按住，松推进键转飞行");
+            }
         }
 }
 });
