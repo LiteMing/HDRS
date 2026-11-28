@@ -20,6 +20,7 @@ function reset(settings) {
     firstLoad: true, listeners: {}, messages: [], errors: [], infos: [], cameraTypes: [],
     windowActive: true, alive: true, gliding: false, deferStop: false, failSave: false, failApi: false,
     fade: false, deferStart: false, pendingScene: null, combatCameraPreset: null, cameraType: 'third-person',
+    combatMouseMode: 'off',
     now: 1, mouseX: 0, mouseY: 0, mouseGrabbed: true, sensitivity: 0.5, invertY: false
   };
   global = {};
@@ -63,7 +64,8 @@ function reset(settings) {
   } };
   YHStgClient = {
     isClassicControlEnabled: function() { return state.classic; },
-    getCombatFlightCameraPreset: function() { return state.combatCameraPreset; }
+    getCombatFlightCameraPreset: function() { return state.combatCameraPreset; },
+    getCombatFlightMouseMode: function() { return state.combatMouseMode; }
   };
   YHStgEvents = { classicControlChanged: function(callback) { state.modeChanged = callback; } };
   var api = {
@@ -75,7 +77,10 @@ function reset(settings) {
       else state.playing = scene;
       state.starts++;
     },
-    stop: function() { state.stops++; if (!state.deferStop) state.playing = null; }
+    stop: function() {
+      state.stops++;
+      if (!state.deferStop || state.playing && state.playing.trackingOptions.exitStyle === 'cut') state.playing = null;
+    }
   };
   function Options(mode) {
     this.mode = mode; this.alignToFlight = false;
@@ -1010,5 +1015,17 @@ scenario('combat first person waits for foreign camera and restores the previous
   assert(state.cameraType === 'first-person', 'first person applies after the scene releases');
   state.combatCameraPreset = null; tick();
   assert(state.cameraType === 'third-person', 'combat flight release restores the previous view');
+});
+scenario('default first person cuts the owned camera even during a smooth return', function() {
+  reset();
+  state.combatCameraPreset = 'youkaishomecoming:overhead'; tick();
+  var owned = state.playing;
+  state.deferStop = true;
+  state.combatMouseMode = 'vertical';
+  state.combatCameraPreset = 'youkaishomecoming:first_person'; tick();
+  assert(state.playing === owned && owned.trackingOptions.exitStyle === 'smooth', 'vertical preset retains the transition');
+  state.combatMouseMode = 'off'; tick();
+  assert(state.playing === null && owned.trackingOptions.exitStyle === 'cut' && state.cameraType === 'first-person',
+    'default view cuts the owned scene and restores first person on the same tick');
 });
 var TEST_RESULT = scenarioCount + ' camera script scenarios passed';

@@ -446,8 +446,9 @@
     }
   }
 
-  function stopOwnedScene() {
+  function stopOwnedScene(immediate) {
     if (isOwnedScenePlaying()) {
+      if (immediate) activeScene.trackingOptions.exitStyle = transitionStyle.CUT;
       if (!javaObjects.equals(stopRequestedScene, activeScene)) {
         stopRequestedScene = activeScene;
         cameraLog('info', '[YH Follow Camera] Requesting owned camera stop; YH=' + classicWanted
@@ -823,8 +824,9 @@
 
     if (!cameraWanted()) {
       lastTickGate = !bindingEnabled ? 'auto-off' : session.autoSuppressed ? 'auto-suppressed' : 'no-trigger';
-      stopOwnedScene();
-      syncFirstPerson(combatCameraPreset === 'first_person');
+      var firstPerson = combatCameraPreset === 'first_person';
+      stopOwnedScene(firstPerson && String(YHStgClient.getCombatFlightMouseMode()) === 'off');
+      syncFirstPerson(firstPerson);
     } else {
       lastTickGate = session.manual ? 'manual' : automaticDemand ? 'auto-trigger' : 'manual';
       syncFirstPerson(false);
