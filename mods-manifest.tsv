@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 121 个文件 / 323.4 MiB
+# 共 121 个文件 / 323.3 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -122,7 +122,7 @@ a824178bdb3bf8a4b27a0615760d7059817ad92172c13227238948e40cf94180	79425	mods/view
 e5ab84de791ae6bbc28ce5d8e9de2e06f02e110d74de3fe2e96364043946151d	12603166	mods/voxy-0.2.14-alpha-HDRS-0.0.9-dd562d53.jar
 bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/yet_another_config_lib_v3-3.6.6+1.20.1-forge.jar
 7c8875281776ae1f1c0b9e5024b9e0396903365465402be4c4b1386010fc3094	207852	mods/yh-diegesis-bridge-0.8.6.jar
-97bf0dffb878b273e69d9a88432e1b453a49940493f6b87f1b98898ccdc9c4a4	9755322	mods/youkaishomecoming-2.7.0+HCDRS_0.38.7.jar
+99ad127e51d94c8fc6900b8fd92ef05cb9d243a74414c2a53c5fc521f50d9815	9753668	mods/youkaishomecoming-2.7.0+HCDRS_0.38.8.jar
 739b8e1125b20f1540cd23438ec48545386e2accc09e008507123430e196705f	5100314	mods/ywzj_decoration-1.20.1-0.1.0.jar
 406bb8165142e9e72b35898470cebe4936d7b4f4a35f4499887beae6db25fa28	8652147	mods/zstdnet-1.20.1-forge-1.5.0.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar
