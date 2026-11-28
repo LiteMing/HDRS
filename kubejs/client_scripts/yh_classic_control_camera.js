@@ -40,7 +40,8 @@
   const BASE_PITCH = Math.atan2(BASE_HEIGHT, BASE_DISTANCE) * 90.0 / Math.atan2(1.0, 0.0);
   const PROFILE_DEFAULTS = {
     normal: { height: BASE_HEIGHT, offset_x: 0.0, offset_z: 0.0, yaw_offset: 0.0, pitch_offset: 0.0 },
-    gliding: { height: 0.7, offset_x: 1.1, offset_z: -1.5, yaw_offset: 0.0, pitch_offset: -BASE_PITCH }
+    gliding: { height: 0.7, offset_x: 1.1, offset_z: -1.5, yaw_offset: 0.0, pitch_offset: -BASE_PITCH },
+    chase: { height: 0.9, offset_x: 0.0, offset_z: -1.5, yaw_offset: 0.0, pitch_offset: 6.0 - BASE_PITCH }
   };
   const MIN_HEIGHT = -2.0; // Relative to the body anchor; permits a low camera.
   const MAX_HEIGHT = 20.0;
@@ -107,10 +108,15 @@
   let activeScene = null;
   let bindingEnabled = true;
   let flightRotationSettings = { damping_ms: 120, trigger_degrees_per_second: 360, max_degrees_per_second: 180 };
-  let profileName = String(session.cameraProfile) === 'gliding' ? 'gliding' : 'normal';
+  let combatCameraPreset = null;
+  let cameraType = null;
+  let supportsCombatCameraPresets = true;
+  let profileName = String(session.cameraProfile);
+  if (profileName !== 'gliding' && profileName !== 'chase') profileName = 'normal';
   let cameraProfiles = {
     normal: readProfile(null, PROFILE_DEFAULTS.normal),
-    gliding: readProfile(null, PROFILE_DEFAULTS.gliding)
+    gliding: readProfile(null, PROFILE_DEFAULTS.gliding),
+    chase: readProfile(null, PROFILE_DEFAULTS.chase)
   };
   let cameraHeight = BASE_HEIGHT;
   let cameraOffsetX = 0.0;
@@ -186,10 +192,11 @@
         trigger_degrees_per_second: numberSetting(rotation.trigger_degrees_per_second, 360, 1, 10000),
         max_degrees_per_second: numberSetting(rotation.max_degrees_per_second, 180, 1, 10000)
       };
-      // Import an existing single view into normal only; all subsequent saves use two profiles.
+      // Import an existing single view into the overhead profile.
       var singleView = !saved.normal && !saved.gliding;
       cameraProfiles.normal = readProfile(singleView ? saved : saved.normal, PROFILE_DEFAULTS.normal);
       cameraProfiles.gliding = readProfile(saved.gliding, PROFILE_DEFAULTS.gliding);
+      cameraProfiles.chase = readProfile(saved.chase, PROFILE_DEFAULTS.chase);
     } catch (error) {
       cameraLog('warn', `[YH Classic Camera] Could not read camera settings: ${error}`);
     }
@@ -244,7 +251,7 @@
 
   function syncCameraProfile(player) {
     if (!player || !player.isAlive()) return;
-    var next = player.isFallFlying() ? 'gliding' : 'normal';
+    var next = player.isFallFlying() ? 'gliding' : combatCameraPreset === 'chase' ? 'chase' : 'normal';
     if (next === profileName) return;
     // Finish/save the old gesture before loading the other view. A held button
     // must be pressed again, so a drag/double-click never spills between profiles.
@@ -272,7 +279,8 @@
         enabled: bindingEnabled,
         flight_rotation: flightRotationSettings,
         normal: cameraProfiles.normal,
-        gliding: cameraProfiles.gliding
+        gliding: cameraProfiles.gliding,
+        chase: cameraProfiles.chase
       });
       settingsSaveFailureLogged = false;
       return true;
@@ -350,7 +358,8 @@
   }
 
   function cameraWanted() {
-    return !!(session.manual || bindingEnabled && automaticDemand && !session.autoSuppressed);
+    return combatCameraPreset !== 'first_person'
+      && !!(session.manual || automaticDemand && (bindingEnabled || combatCameraPreset) && !session.autoSuppressed);
   }
 
   function hasDanmakuSession(player) {
@@ -359,9 +368,38 @@
   }
 
   function syncAutomaticDemand(player, currentClassic) {
-    var next = !!player && (player.isFallFlying() || (currentClassic === true && hasDanmakuSession(player)));
+    var next = !!player && (player.isFallFlying() || (combatCameraPreset !== null
+      ? combatCameraPreset !== 'first_person' : currentClassic === true && hasDanmakuSession(player)));
     if (automaticDemand && !next) session.autoSuppressed = false;
     automaticDemand = next;
+  }
+
+  function readCombatCameraPreset() {
+    if (!supportsCombatCameraPresets) return null;
+    try {
+      var id = String(YHStgClient.getCombatFlightCameraPreset());
+      if (id === 'youkaishomecoming:first_person') return 'first_person';
+      if (id === 'youkaishomecoming:overhead') return 'overhead';
+      if (id === 'youkaishomecoming:chase') return 'chase';
+    } catch (ignored) {
+      supportsCombatCameraPresets = false;
+    }
+    return null;
+  }
+
+  function syncFirstPerson(requested) {
+    if (isCameraBusy()) return;
+    var options = minecraft.getInstance().options;
+    if (requested) {
+      if (cameraType === null) cameraType = Java.loadClass('net.minecraft.client.CameraType');
+      if (session.flightPerspective == null) {
+        session.flightPerspective = options.getCameraType();
+        options.setCameraType(cameraType.FIRST_PERSON);
+      }
+    } else if (session.flightPerspective != null) {
+      options.setCameraType(session.flightPerspective);
+      delete session.flightPerspective;
+    }
   }
 
   function isFollowCameraActive() {
@@ -645,7 +683,7 @@
     }
     message += '；输入：' + (adjustmentBlockReason() || '可调整') + '。';
     message += ' 自动触发=' + (automaticDemand ? (Client.player && Client.player.isFallFlying() ? '滑翔' : '弹幕战斗') : '无') + '。';
-    message += ' 当前视角：' + (profileName === 'gliding' ? '滑翔' : '非滑翔') + '（分别保存）。';
+    message += ' 当前视角：' + (profileName === 'gliding' ? '滑翔' : profileName === 'chase' ? '背视' : '俯视') + '（分别保存）。';
     message += ' 快速转动滤波：' + flightRotationSettings.damping_ms + 'ms / '
       + flightRotationSettings.trigger_degrees_per_second + '°/s 触发 / '
       + flightRotationSettings.max_degrees_per_second + '°/s 镜头限速。';
@@ -740,6 +778,8 @@
       clearMiddleGesture();
       lastTickGate = 'player';
       stopOwnedScene();
+      combatCameraPreset = null;
+      syncFirstPerson(false);
       classicWanted = false;
       session.manual = false;
       session.autoSuppressed = false;
@@ -757,6 +797,9 @@
       clearMiddleGesture();
       return;
     }
+    var preset = readCombatCameraPreset();
+    if (preset !== combatCameraPreset) session.autoSuppressed = false;
+    combatCameraPreset = preset;
     syncCameraProfile(event.player);
     if (danmakuSessionUuid !== String(event.player.uuid)) {
       danmakuSession = false;
@@ -781,8 +824,10 @@
     if (!cameraWanted()) {
       lastTickGate = !bindingEnabled ? 'auto-off' : session.autoSuppressed ? 'auto-suppressed' : 'no-trigger';
       stopOwnedScene();
+      syncFirstPerson(combatCameraPreset === 'first_person');
     } else {
       lastTickGate = session.manual ? 'manual' : automaticDemand ? 'auto-trigger' : 'manual';
+      syncFirstPerson(false);
       // Let other CMDCam scenes finish, then restore the gameplay camera.
       if (!isCameraBusy()) startClassicScene(event.player);
     }
@@ -792,7 +837,11 @@
 
   ClientEvents.loggedOut(() => {
     clearMiddleGesture();
-    if (loadApis()) stopOwnedScene();
+    if (loadApis()) {
+      stopOwnedScene();
+      syncFirstPerson(false);
+    }
+    combatCameraPreset = null;
     classicWanted = false;
     session.manual = false;
     session.autoSuppressed = false;

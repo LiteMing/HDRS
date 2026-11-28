@@ -884,6 +884,7 @@ KubeJS 同目录按 `priority` 升序、同名按文件名字典序加载。**�
 | `client_scripts/creaturechat_fsm_diag_client.js` | FSM 面板客户端（LDLib UI + 三个网络通道的发起/回传） |
 | `client_scripts/lockon_radar_sync.js`、`danmaku_radar.js`、`yh_classic_control_camera.js`、`smartkey/smartkeytest.js`、`dim_sync.js`、`mob_battle_music_marker_test.js` | Viewpoint Radar 读取 YH 的有效鼠标平面及确认锁定目标，登出清除雷达目标。其他脚本负责弹幕雷达（Curios memory 物品缺失时禁用）、经典控制相机、维度同步等客户端表现。 |
 | `client_scripts/smartkey/yh_classic_camera_prompts.js` | 根据当前绑定显示 YH 弹幕战锁定、切换目标和切换鼠标平面的提示，另提供 CMDCam 镜头操作提示。 |
+| `client_scripts/yh_classic_control_camera.js` | 读取 YH 手动战斗飞行的镜头预设，应用独立的俯视、背视或第一人称视角。滑翔沿用自己的档案，第一人称请求释放后恢复原视角。 |
 | `client_scripts/keybind.js` ↔ `server_scripts/battle/keybinds.js` | Booster 按已绑定按键启停（默认 K）：客户端原生滑翔准备/包顺序，服务端校验后激活与持续推进；状态切换仅一次清除三维侧向速度，保留视线轴速度，超出原版逐轴 ±3.9 时同步全精度快照；不修改飞行权限，停止滑翔即停用。注册沿用 `startup_scripts/keybind.js` |
 
 ---

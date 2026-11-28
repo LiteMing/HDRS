@@ -118,7 +118,7 @@ public class NativeProbe {
             loadClient(); state.gliding = true; global.yhFollowCameraToggle();
             assert(state.playing.trackingOptions.alignToFlight && state.playing.trackingOptions.barrelRollFollow, 'real native flight API opt in');
             assert(state.playing.trackingOptions.blockCollision, 'native gliding block collision opt in');
-            assert(state.playing.trackingOptions.hidePlayerWhenClose, 'native gliding near body hiding opt in');
+            assert(!state.playing.trackingOptions.hidePlayerWhenClose, 'native gliding retains body visibility');
             near(Number(state.playing.trackingOptions.flightRotationDampingOrZero()), 180, 'native nullable flight filter and nested Java Map opt in');
             near(Number(state.playing.trackingOptions.flightRotationTriggerOrDefault()), 420, 'native angular trigger');
             near(Number(state.playing.trackingOptions.flightRotationMaxSpeedOrDefault()), 150, 'native angular limit');

@@ -19,7 +19,7 @@ function reset(settings) {
     playing: null, pending: false, starts: 0, stops: 0, toggles: 0,
     firstLoad: true, listeners: {}, messages: [], errors: [], infos: [], cameraTypes: [],
     windowActive: true, alive: true, gliding: false, deferStop: false, failSave: false, failApi: false,
-    fade: false, deferStart: false, pendingScene: null,
+    fade: false, deferStart: false, pendingScene: null, combatCameraPreset: null, cameraType: 'third-person',
     now: 1, mouseX: 0, mouseY: 0, mouseGrabbed: true, sensitivity: 0.5, invertY: false
   };
   global = {};
@@ -41,7 +41,8 @@ function reset(settings) {
       isMouseGrabbed: function() { return state.mouseGrabbed; }
     },
     options: {
-      setCameraType: function(type) { state.cameraTypes.push(type); },
+      setCameraType: function(type) { state.cameraTypes.push(type); state.cameraType = type; },
+      getCameraType: function() { return state.cameraType; },
       sensitivity: function() { return { get: function() { return state.sensitivity; } }; },
       invertYMouse: function() { return { get: function() { return state.invertY; } }; }
     }
@@ -60,7 +61,10 @@ function reset(settings) {
     assert(channel === 'yh_follow_camera:session', 'combat-session client channel');
     state.cameraSessionCallback = callback;
   } };
-  YHStgClient = { isClassicControlEnabled: function() { return state.classic; } };
+  YHStgClient = {
+    isClassicControlEnabled: function() { return state.classic; },
+    getCombatFlightCameraPreset: function() { return state.combatCameraPreset; }
+  };
   YHStgEvents = { classicControlChanged: function(callback) { state.modeChanged = callback; } };
   var api = {
     isPlaying: function() { return state.playing !== null; },
@@ -963,14 +967,14 @@ scenario('block collision remains enabled for both profiles and live reload with
   near(scene.trackingOptions.offsetY, 10, 'ordinary height retained');
   state.gliding = true; tick();
   assert(scene.trackingOptions.blockCollision === true, 'flight view opts in');
-  assert(scene.trackingOptions.hidePlayerWhenClose === true, 'flight view opts in to near body hiding');
+  assert(scene.trackingOptions.hidePlayerWhenClose === false, 'gliding retains third-person body visibility');
   near(scene.trackingOptions.pitchOffset, -54.6, 'flight angle retained');
   assert(state.writes === 0, 'profile switches do not write settings');
   scene.trackingOptions.blockCollision = false;
   scene.trackingOptions.hidePlayerWhenClose = false;
   loadClient(); tick();
   assert(scene.trackingOptions.blockCollision === true && state.playing === scene, 'reload updates the owned scene');
-  assert(scene.trackingOptions.hidePlayerWhenClose === true, 'reload also enables near body hiding');
+  assert(scene.trackingOptions.hidePlayerWhenClose === false, 'reload preserves gliding body visibility');
   var writesAfterReload = state.writes;
   state.gliding = false; tick();
   assert(scene.trackingOptions.blockCollision === true && state.starts === 1 && state.writes === writesAfterReload, 'no restart or extra settings writes');
@@ -986,5 +990,25 @@ scenario('near body visibility requires the amended 0.2.5 native API', function(
   reset(); state.missingNearVisibility = true; tick();
   assert(state.starts === 0 && state.errors.some(function(line) { return String(line).indexOf('近身隐藏') >= 0; }), 'matching amended API required');
   state.errors = [];
+});
+scenario('combat chase and overhead select distinct camera profiles independently of the keyboard layout', function() {
+  reset(); state.classic = false;
+  state.combatCameraPreset = 'youkaishomecoming:chase'; tick();
+  var scene = state.playing;
+  assert(scene !== null && scene.trackingOptions.offsetY < -7, 'chase uses a low trailing camera');
+  state.combatCameraPreset = 'youkaishomecoming:overhead'; tick();
+  assert(state.playing === scene && scene.trackingOptions.offsetY === 0, 'overhead reuses the owned scene');
+  state.combatCameraPreset = null; state.gliding = true; tick();
+  assert(scene.trackingOptions.alignToFlight === true, 'gliding retains its own camera profile');
+});
+scenario('combat first person waits for foreign camera and restores the previous perspective on release', function() {
+  reset(); state.classic = false;
+  state.playing = { external: true };
+  state.combatCameraPreset = 'youkaishomecoming:first_person'; tick();
+  assert(state.stops === 0 && state.cameraType === 'third-person', 'foreign scene retains camera ownership');
+  state.playing = null; tick();
+  assert(state.cameraType === 'first-person', 'first person applies after the scene releases');
+  state.combatCameraPreset = null; tick();
+  assert(state.cameraType === 'third-person', 'combat flight release restores the previous view');
 });
 var TEST_RESULT = scenarioCount + ' camera script scenarios passed';
