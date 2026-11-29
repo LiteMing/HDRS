@@ -1,5 +1,9 @@
 > 2026-11-07 dev+9 空间判定撤回版已部署：两份空间脚本已删除，普通请求期 observer 与其他感知保留。2026-11-07 19:24:20 +08:00 确认游戏已退出后完成修订 JAR 替换及 SHA-256 回读（`cab3c37780b38d719e89559caf084658cfff47f9b7a200aded3c3cb970a48bee`），旧件归档到 `mods/backup`；未代启动，加载／实机待验收。下方 dev+7 部署信息仅为历史记录。
 
+## 2026-11-29 博丽特训副本隔离
+
+- `server_scripts/training/creaturechat_reimu_training.js` 只为 Dynamic Stage 已确认的特训模板和实例 UUID 建立会话。擦弹、首领和掉落按本轮实例结算。离开副本时清理旧会话和 BossBar，延迟退出也重新核对实例。服务端执行 `/kubejs reload server_scripts` 加载。
+
 ## 2026-11-23 Photon 尾迹渲染帧采样
 
 - `client_scripts/windcut_photon_trails.js` 在每次人物渲染后更新 Photon `TrailEmitter` 的翼尖 Transform，并调用新增的 `TrailEmitter.sampleHead(partialTicks)`。KJS 以固定 `0.01` 格间距写入渲染帧历史点，粒子寿命仍按客户端 tick 衰减。Photon CPU Catmull–Rom 现按线段长度细分，避免快速移动时平方级顶点增长；曲线插值间距下限为 `0.05` 格。

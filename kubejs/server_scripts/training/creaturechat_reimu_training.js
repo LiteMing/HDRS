@@ -75,20 +75,7 @@
     };
 
     function getStageConfig(stageId) {
-        if (stageId && STAGE_CONFIGS[stageId]) {
-            return STAGE_CONFIGS[stageId];
-        }
-        var m = stageId ? String(stageId).match(/reimu_training_(\d+)/) : null;
-        var num = m ? m[1] : '1';
-        return {
-            stageKey: 'stage' + num,
-            title: '弹幕特训·第 ' + num + ' 关',
-            bossName: '关卡首领',
-            bossTypes: [],
-            spellCardItem: 'youkaishomecoming:spell_sanae',
-            grazeTarget: 100,
-            durationSeconds: 45
-        };
+        return Object.prototype.hasOwnProperty.call(STAGE_CONFIGS, stageId) ? STAGE_CONFIGS[stageId] : null;
     }
 
     const Component = Java.loadClass('net.minecraft.network.chat.Component');
@@ -115,9 +102,7 @@
     }
 
     function isStageDimension(dim) {
-        if (!dim) return false;
-        var s = String(dim);
-        return s.indexOf('stg_stage') !== -1;
+        return String(dim) === STAGE_DIMENSION;
     }
 
     function tellSource(source, message) {
@@ -235,34 +220,28 @@
         return null;
     }
 
-    function getPlayerStageId(player) {
-        if (!player) return null;
-        // 1. 优先通过 dstage 运行时会话获取（最高精度与真实关卡模板 ID）
+    function getPlayerTrainingStage(player) {
+        if (!player || !player.level || !isStageDimension(player.level.dimension) || !StageSessionManager) return null;
         try {
-            if (StageSessionManager) {
-                var opt = StageSessionManager.get(player);
-                if (opt && opt.isPresent()) {
-                    var sess = opt.get();
-                    var sid = sess.stageId();
-                    if (sid) return String(sid);
-                }
-            }
+            var stage = StageSessionManager.get(player).orElse(null);
+            if (stage && !stage.observer() && getStageConfig(String(stage.stageId()))
+                && !StageSessionManager.isEditing(player)) return stage;
         } catch (eDstage) {}
-
-        // 2. 从玩家持久化数据中提取当前关卡标记
-        try {
-            var pData = player.persistentData;
-            if (pData.contains('dstage_current_stage')) {
-                var s = pData.getString('dstage_current_stage');
-                if (s) return String(s);
-            }
-            if (pData.contains('cchat_training_stage_target')) {
-                var s = pData.getString('cchat_training_stage_target');
-                if (s) return String(s);
-            }
-        } catch (eData) {}
-
         return null;
+    }
+
+    function matchesTrainingStage(stage, session) {
+        return stage && String(stage.instanceId()) === session.instanceId && String(stage.stageId()) === session.stageId;
+    }
+
+    function isInTrainingBounds(entity, bounds) {
+        return entity && entity.level && isStageDimension(entity.level.dimension)
+            && bounds.contains(entity.getX(), entity.getY(), entity.getZ());
+    }
+
+    function isTrainingBoss(entity, session) {
+        return session.config.bossTypes.indexOf(String(entity.type)) !== -1
+            && (!session.bossUuid || session.bossUuid === String(entity.getUuid()));
     }
 
     function getReimuSpirit(reimu) {
@@ -511,7 +490,7 @@
         if (!player) return;
         var pUuid = String(player.getUuid());
         var session = activeSessions[pUuid];
-        if (session && session.running) {
+        if (session && session.running && matchesTrainingStage(getPlayerTrainingStage(player), session)) {
             session.grazeCount++;
             safePlaySound(getServer(), player, 'touhou:se_graze', 0.5, 1.0);
         }
@@ -524,16 +503,14 @@
         if (!player) return;
         var pUuid = String(player.getUuid());
         var session = activeSessions[pUuid];
-        if (session && session.running && session.phase === 'battle') {
+        if (!session || session.phase !== 'battle') return;
+        var stage = getPlayerTrainingStage(player);
+        if (matchesTrainingStage(stage, session)
+            && isInTrainingBounds(defeated, stage.boundary().bounds(stage.stageOrigin()))
+            && isTrainingBoss(defeated, session)) {
             session.bossDefeated = true;
-            var server = getServer();
-            if (server) {
-                finishTrainingSession(server, player, session, false, true);
-            }
         }
     };
-
-    // 擦弹与命中由 startup_scripts/graze.js 通过 cchat_live_graze 跨脚本上下文自动同步
 
     /**
      * 清理会话关联的 BossBar
@@ -549,7 +526,11 @@
      * 创建并初始化特训会话（支持自动恢复、指令直接进、或通过灵梦对话进入）
      */
     function createTrainingSession(server, player, stageId) {
+        var stage = getPlayerTrainingStage(player);
+        if (!stage || String(stage.stageId()) !== stageId) return null;
         var pUuid = String(player.getUuid());
+        var previous = activeSessions[pUuid];
+        if (previous && matchesTrainingStage(stage, previous)) return previous;
         var bossbarId = 'reimu_train_' + player.getName().getString().toLowerCase().replace(/[^a-z0-9_]/g, '_');
 
         cleanupSessionBossbar(server, { bossbarId: bossbarId });
@@ -561,6 +542,7 @@
         } catch (eRId) {}
         var session = {
             stageId: stageId,
+            instanceId: String(stage.instanceId()),
             config: config,
             reimuUuid: storedReimuUuid,
             running: false,
@@ -572,17 +554,10 @@
             grazeCount: 0,
             hitCount: 0,
             bossDefeated: false,
-            bossEverFound: false,
-            bossMissingTicks: 0,
             bossbarId: bossbarId,
             bossUuid: null,
             targetAggroSet: false
         };
-
-        try {
-            player.persistentData.putInt('cchat_live_graze', 0);
-            player.persistentData.putBoolean('cchat_live_boss_defeated', false);
-        } catch (eP0) {}
 
         // 注册 5 秒倒计时 Bossbar
         server.runCommandSilent('bossbar add ' + bossbarId + ' {"text":"5秒后开始战斗","color":"gold"}');
@@ -605,16 +580,14 @@
     /**
      * 吸附关卡空间内的掉落物直接到玩家背包（敌机视为“灵梦印象里的幻影”）
      */
-    function vacuumStageDrops(server, player) {
-        if (!player || !player.level) return;
+    function vacuumStageDrops(server, player, bounds) {
         try {
             var entities = player.level.getEntities();
             var collected = 0;
             for (var i = 0; i < entities.size(); i++) {
                 var e = entities.get(i);
-                if (!e) continue;
-                var t = String(e.type);
-                if (t === 'minecraft:item' || (typeof e.getItem === 'function')) {
+                if (!isInTrainingBounds(e, bounds)) continue;
+                if (String(e.type) === 'minecraft:item') {
                     var distSq = player.distanceToEntitySqr(e);
                     if (distSq <= 64 * 64) {
                         var stack = e.getItem();
@@ -650,7 +623,6 @@
                 server.runCommandSilent('give ' + player.getName().getString() + ' ' + cfg.spellCardItem + '{single_use:1b} 1');
             }
         }
-        vacuumStageDrops(server, player);
     }
 
     function launchTrainingStage(reimu, player, stageId) {
@@ -659,6 +631,10 @@
         if (!server) return '';
 
         var cfg = getStageConfig(stageId);
+        if (!cfg) {
+            player.sendSystemMessage(Component.literal('§c[博丽特训] 未知特训关卡。'));
+            return '';
+        }
         var bossName = cfg.bossName || '首领';
         var spirit = reimu ? getReimuSpirit(reimu) : 100;
 
@@ -722,8 +698,10 @@
         return '';
     }
 
-    function finishTrainingSession(server, player, session, wasBeaten, shouldExitStage) {
+    function finishTrainingSession(server, player, session, wasBeaten) {
         if (!session || session.phase === 'finished' || session.phase === 'exiting') return;
+        var stage = getPlayerTrainingStage(player);
+        if (!matchesTrainingStage(stage, session)) return;
         session.running = false;
         session.phase = 'exiting';
         cleanupSessionBossbar(server, session);
@@ -734,7 +712,7 @@
         var hits = session.hitCount;
         var bossDefeated = session.bossDefeated;
 
-        var cfg = session.config || getStageConfig(stageId);
+        var cfg = session.config;
         var grazeTarget = cfg.grazeTarget || 100;
         var durationSec = cfg.durationSeconds || 45;
         var bossName = cfg.bossName || '首领';
@@ -742,7 +720,7 @@
         if (session.bossDefeated) {
             awardPhantomBossRewards(server, player, session, cfg, bossName);
         }
-        vacuumStageDrops(server, player);
+        vacuumStageDrops(server, player, stage.boundary().bounds(stage.stageOrigin()));
 
         // 星级目标判定
         var star1_survive = (session.ticksElapsed >= session.maxDurationTicks);
@@ -868,54 +846,27 @@
             }
         }
 
-        // 清理临时关卡标签
-        try {
-            pData.remove('dstage_current_stage');
-            pData.remove('cchat_training_stage_target');
-        } catch (eClean) {}
-
-        if (shouldExitStage) {
-            server.scheduleInTicks(40, function () {
-                server.runCommandSilent('execute as ' + player.getName().getString() + ' run dstage exit');
-            });
-        }
+        server.scheduleInTicks(40, function () {
+            var online = findOnlinePlayer(server, pUuid);
+            if (activeSessions[pUuid] === session && matchesTrainingStage(getPlayerTrainingStage(online), session)) {
+                server.runCommandSilent('execute as ' + online.getName().getString() + ' run dstage exit');
+            }
+        });
     }
 
-    function findStageBossEntity(server, player, stageConfig) {
+    function findStageBossEntity(player, session, bounds) {
         if (!player || !player.level) return null;
         try {
             var entities = player.level.getEntities();
             var nearestBoss = null;
             var nearestDistSq = 999999;
-            var targetTypes = (stageConfig && stageConfig.bossTypes) ? stageConfig.bossTypes : [];
-
             for (var i = 0; i < entities.size(); i++) {
                 var ent = entities.get(i);
-                if (!ent || !ent.isAlive()) continue;
-                if (ent === player) continue;
-                var typeStr = String(ent.type);
-
-                var isTarget = false;
-                if (targetTypes.length > 0) {
-                    for (var t = 0; t < targetTypes.length; t++) {
-                        if (typeStr === targetTypes[t] || typeStr.indexOf(targetTypes[t]) !== -1) {
-                            isTarget = true;
-                            break;
-                        }
-                    }
-                } else {
-                    var clsName = ent.getClass ? String(ent.getClass().getName()) : '';
-                    if (clsName.indexOf('Boss') !== -1 || typeStr.indexOf('boss') !== -1 || typeStr.indexOf('youkaishomecoming') !== -1) {
-                        isTarget = true;
-                    }
-                }
-
-                if (isTarget) {
-                    var distSq = ent.distanceToSqr(player);
-                    if (distSq < nearestDistSq) {
-                        nearestDistSq = distSq;
-                        nearestBoss = ent;
-                    }
+                if (!isInTrainingBounds(ent, bounds) || !ent.isAlive() || !isTrainingBoss(ent, session)) continue;
+                var distSq = ent.distanceToSqr(player);
+                if (distSq < nearestDistSq) {
+                    nearestDistSq = distSq;
+                    nearestBoss = ent;
                 }
             }
             return nearestBoss;
@@ -958,61 +909,25 @@
         var server = event.server;
         if (server.getTickCount() % 5 !== 0) return;
 
-        // 1. 扫描在线玩家，自动挂载关卡特训会话（兼容指令直接进、传送门进、/reload 恢复）
+        // 每次调度重新核对玩家所属实例，支持同一维度内直接切换副本。
         var onlinePlayers = server.getPlayers();
         for (var i = 0; i < onlinePlayers.size(); i++) {
-            var pl = onlinePlayers.get(i);
-            if (!pl) continue;
-            var dim = String(pl.level.dimension);
-            if (isStageDimension(dim)) {
-                var stageId = getPlayerStageId(pl) || 'reimu_training_1';
-                if (stageId && stageId.indexOf('reimu_training') === 0) {
-                    var uStr = String(pl.getUuid());
-                    // 仅当玩家没有任何活跃会话时才创建，若会话正在退出 (exiting) 则绝不重复创建！
-                    if (!activeSessions[uStr]) {
-                        createTrainingSession(server, pl, stageId);
-                    }
-                }
-            }
-        }
-
-        // 2. 调度每个玩家的特训会话
-        for (var pUuid in activeSessions) {
-            var session = activeSessions[pUuid];
-            if (!session) continue;
-            var player = findOnlinePlayer(server, pUuid);
+            var player = onlinePlayers.get(i);
             if (!player) continue;
-
-            var currentDim = String(player.level.dimension);
-
-            // 如果玩家不在关卡维度了，说明已离开（正常通关退出、被击败退出、或非正常离场）
-            if (!isStageDimension(currentDim)) {
-                // 如果是正常结算后退出，session.phase 已经为 'exiting'，绝不二次结算！
-                if (session.phase === 'countdown' || session.phase === 'battle') {
-                    // 非正常离开，判定为逃跑/放弃
-                    finishTrainingSession(server, player, session, false, false);
-                }
+            var pUuid = String(player.getUuid());
+            var stage = getPlayerTrainingStage(player);
+            var session = activeSessions[pUuid];
+            if (session && !matchesTrainingStage(stage, session)) {
                 cleanupSessionBossbar(server, session);
-                try {
-                    player.persistentData.remove('dstage_current_stage');
-                    player.persistentData.remove('cchat_training_stage_target');
-                } catch (eClean) {}
                 delete activeSessions[pUuid];
-                continue;
+                session = null;
             }
+            if (!stage) continue;
+            if (!session) session = createTrainingSession(server, player, String(stage.stageId()));
 
             // 如果会话已经结算并在等待传送退出中，保持静默，不再做任何处理
-            if (session.phase === 'exiting' || session.phase === 'finished') {
-                continue;
-            }
-
-            // 同步来自 startup_scripts 的擦弹计数（通过 persistentData 跨上下文保障）
-            try {
-                var liveGraze = player.persistentData.getInt('cchat_live_graze') || 0;
-                if (liveGraze > session.grazeCount) {
-                    session.grazeCount = liveGraze;
-                }
-            } catch (eSyncG) {}
+            if (!session || session.phase === 'exiting' || session.phase === 'finished') continue;
+            var bounds = stage.boundary().bounds(stage.stageOrigin());
 
             // 检查玩家是否败退 (youkaishomecoming:beaten)
             var isBeaten = false;
@@ -1021,7 +936,7 @@
             } catch (eB) {}
 
             if (isBeaten) {
-                finishTrainingSession(server, player, session, true, true);
+                finishTrainingSession(server, player, session, true);
                 continue;
             }
 
@@ -1056,10 +971,9 @@
                     server.runCommandSilent('yhstg combat ' + player.getName().getString() + ' true');
 
                     // 搜寻并锁定早苗，使其对玩家发起仇恨攻击
-                    var boss = findStageBossEntity(server, player, session.config);
+                    var boss = findStageBossEntity(player, session, bounds);
                     if (boss) {
                         session.bossUuid = String(boss.getUuid());
-                        session.bossEverFound = true;
                         aggroBossToPlayer(boss, player);
                     }
                     safePlaySound(server, player, 'minecraft:entity.ender_dragon.growl', 0.6, 1.5);
@@ -1075,19 +989,14 @@
                 // 轮询首领实体
                 var boss = null;
                 if (session.bossUuid) {
-                    boss = getEntityByUuid(server, session.bossUuid);
-                }
-                if (!boss) {
-                    boss = findStageBossEntity(server, player, session.config);
-                    if (boss) {
-                        session.bossUuid = String(boss.getUuid());
-                        session.bossEverFound = true;
-                    }
+                    boss = player.level.getEntity(UUID.fromString(session.bossUuid));
+                    if (!isInTrainingBounds(boss, bounds)) boss = null;
+                } else {
+                    boss = findStageBossEntity(player, session, bounds);
+                    if (boss) session.bossUuid = String(boss.getUuid());
                 }
 
                 if (boss && boss.isAlive()) {
-                    session.bossUuid = String(boss.getUuid());
-                    session.bossEverFound = true;
                     if (!boss.persistentData.getBoolean('cchat_phantom_tagged')) {
                         boss.persistentData.putBoolean('cchat_phantom_tagged', true);
                         try {
@@ -1102,11 +1011,11 @@
 
                 // 每 10 tick 吸附一次幻影战斗区域内的所有掉落物至玩家背包
                 if (server.getTickCount() % 10 === 0) {
-                    vacuumStageDrops(server, player);
+                    vacuumStageDrops(server, player, bounds);
                 }
 
                 // 实时探测首领是否已被击破（支持 STG 弹幕击破、普通击杀、beaten 状态与残机状态）
-                var isBossDefeated = false;
+                var isBossDefeated = session.bossDefeated;
                 if (boss) {
                     try {
                         if (typeof boss.isBeaten === 'function' && boss.isBeaten()) isBossDefeated = true;
@@ -1115,26 +1024,19 @@
                         if (!boss.isAlive() || boss.isDeadOrDying() || (typeof boss.getHealth === 'function' && boss.getHealth() <= 0)) isBossDefeated = true;
                     } catch (eDef) {}
                 }
-                try {
-                    if (player.persistentData.getBoolean('cchat_live_boss_defeated')) {
-                        isBossDefeated = true;
-                    }
-                } catch (eSyncDef) {}
-
-                if (isBossDefeated && session.bossEverFound) {
+                if (isBossDefeated) {
                     session.bossDefeated = true;
-                    awardPhantomBossRewards(server, player, session, session.config, session.config.bossName || '首领');
-                    finishTrainingSession(server, player, session, false, true);
+                    finishTrainingSession(server, player, session, false);
                     continue;
                 }
 
                 // 检查硬要求时间是否已达到设定上限（默认 45 秒）
                 if (session.ticksElapsed >= session.maxDurationTicks) {
-                    finishTrainingSession(server, player, session, false, true);
+                    finishTrainingSession(server, player, session, false);
                     continue;
                 }
 
-                var cfg = session.config || getStageConfig(session.stageId);
+                var cfg = session.config;
                 var grazeTarget = cfg.grazeTarget || 100;
                 var durationSec = cfg.durationSeconds || 45;
                 var bossName = cfg.bossName || '首领';
@@ -1357,18 +1259,18 @@
                     .executes(function (ctx) {
                         var p = ctx.getSource().getPlayerOrException();
                         tellSource(ctx.getSource(), '§e[特训] 正在直接开启关卡 reimu_training_1...');
-                        p.persistentData.putString('dstage_current_stage', 'reimu_training_1');
-                        p.persistentData.putString('cchat_training_stage_target', 'reimu_training_1');
                         ctx.getSource().getServer().runCommandSilent('execute as ' + p.getName().getString() + ' run dstage template start reimu_training_1');
                         return 1;
                     })
                     .then(commands.argument('stage', args.STRING.create(event))
                         .executes(function (ctx) {
                             var p = ctx.getSource().getPlayerOrException();
-                            var stg = args.STRING.getResult(ctx, 'stage');
+                            var stg = String(args.STRING.getResult(ctx, 'stage'));
+                            if (!getStageConfig(stg)) {
+                                tellSource(ctx.getSource(), '§c[特训] 未知特训关卡。');
+                                return 0;
+                            }
                             tellSource(ctx.getSource(), '§e[特训] 正在直接开启关卡 ' + stg + '...');
-                            p.persistentData.putString('dstage_current_stage', stg);
-                            p.persistentData.putString('cchat_training_stage_target', stg);
                             ctx.getSource().getServer().runCommandSilent('execute as ' + p.getName().getString() + ' run dstage template start ' + stg);
                             return 1;
                         })
@@ -1517,6 +1419,12 @@
         }
     });
 
+    PlayerEvents.loggedOut(function (event) {
+        var pUuid = String(event.player.getUuid());
+        cleanupSessionBossbar(getServer(), activeSessions[pUuid]);
+        delete activeSessions[pUuid];
+    });
+
     global.reimuDanmakuTraining = {
         launchStage: launchTrainingStage,
         applyAttributes: applyDanmakuTrainingAttributes,
@@ -1525,28 +1433,26 @@
         createSession: createTrainingSession
     };
 
-    // 关卡内敌机掉落物拦截：视为“灵梦印象里的幻影”，击破后其符卡与掉落物直接吸附到玩家背包
-    EntityEvents.drops(function (event) {
-        var entity = event.entity;
-        if (!entity) return;
-        var level = entity.level;
-        if (!level || !isStageDimension(level.dimension)) return;
-
-        var server = getServer();
-        var player = null;
-        var currentSession = null;
+    function findTrainingOwner(server, entity, includeCountdown) {
+        if (!server || !entity || !entity.level || !isStageDimension(entity.level.dimension)) return null;
         for (var pUuid in activeSessions) {
-            var s = activeSessions[pUuid];
-            if (s && (s.phase === 'battle' || s.phase === 'countdown')) {
-                var p = findOnlinePlayer(server, pUuid);
-                if (p && isStageDimension(p.level.dimension)) {
-                    player = p;
-                    currentSession = s;
-                    break;
-                }
+            var session = activeSessions[pUuid];
+            if (session.phase !== 'battle' && (!includeCountdown || session.phase !== 'countdown')) continue;
+            var player = findOnlinePlayer(server, pUuid);
+            var stage = getPlayerTrainingStage(player);
+            if (matchesTrainingStage(stage, session) && isInTrainingBounds(entity, stage.boundary().bounds(stage.stageOrigin()))) {
+                return { player: player, session: session };
             }
         }
-        if (!player) return;
+        return null;
+    }
+
+    // 关卡内敌机掉落物拦截：视为“灵梦印象里的幻影”，击破后其符卡与掉落物直接吸附到玩家背包
+    EntityEvents.drops(function (event) {
+        var server = getServer();
+        var owner = findTrainingOwner(server, event.entity, true);
+        if (!owner) return;
+        var player = owner.player;
 
         var drops = event.getDrops();
         if (!drops || drops.isEmpty()) return;
@@ -1569,50 +1475,11 @@
         }
     });
 
-    // 关卡内敌机死亡监听：若首领在 STG 关卡中被击杀，立即发放对应幻影符卡并吸附掉落物
+    // 首领被普通伤害击杀时，记录本实例的击破并交给下一次特训调度结算。
     EntityEvents.death(function (event) {
         var entity = event.entity;
-        if (!entity) return;
-        var level = entity.level;
-        if (!level || !isStageDimension(level.dimension)) return;
-
-        var server = getServer();
-        var player = null;
-        var currentSession = null;
-        for (var pUuid in activeSessions) {
-            var s = activeSessions[pUuid];
-            if (s && s.phase === 'battle') {
-                var p = findOnlinePlayer(server, pUuid);
-                if (p && isStageDimension(p.level.dimension)) {
-                    player = p;
-                    currentSession = s;
-                    break;
-                }
-            }
-        }
-        if (!player || !currentSession) return;
-
-        var cfg = currentSession.config || getStageConfig(currentSession.stageId);
-        var bossTypes = cfg.bossTypes || [];
-        var eType = String(entity.type);
-        var isTargetBoss = false;
-
-        if (currentSession.bossUuid && String(entity.getUuid()) === currentSession.bossUuid) {
-            isTargetBoss = true;
-        } else {
-            for (var b = 0; b < bossTypes.length; b++) {
-                if (eType === bossTypes[b] || eType.indexOf(bossTypes[b]) !== -1) {
-                    isTargetBoss = true;
-                    break;
-                }
-            }
-        }
-
-        if (isTargetBoss) {
-            awardPhantomBossRewards(server, player, currentSession, cfg, cfg.bossName || '首领');
-        } else {
-            vacuumStageDrops(server, player);
-        }
+        var owner = findTrainingOwner(getServer(), entity, false);
+        if (owner && isTrainingBoss(entity, owner.session)) owner.session.bossDefeated = true;
     });
 
 })();
