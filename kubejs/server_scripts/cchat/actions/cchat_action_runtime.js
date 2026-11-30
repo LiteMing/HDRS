@@ -754,7 +754,9 @@
                         if (required && (required.standing || required.waiting_free || required.empty_hand || required.seat_compatible)) {
                             var mover = a.type === 'talk_to_npc' && a.locomotion_mode === 'RECALL_TARGET' ? r.bindings.target_uuid : r.bindings.actor_uuid;
                             var gate = host.reconcilePreconditions(mover, a, { owner: r.id, run_id: r.id, handoff: 'runtime', allow_preempt: true, reason: 'runtime_action_start' });
-                            r.task.precondition = { success: !!(gate && gate.success === true), reason: gate && gate.reason || 'PRECONDITION_REJECTED', transitions: gate && gate.transitions || [], detail: gate && gate.detail || '' };
+                            r.task.precondition = { success: !!(gate && gate.success === true), reason: gate && gate.reason || 'PRECONDITION_REJECTED',
+                                plan: gate && gate.plan || [], receipts: gate && gate.receipts || [],
+                                transitions: gate && gate.transitions || [], detail: gate && gate.detail || '' };
                             if (!r.task.precondition.success) { transition(r, false, r.task.precondition.reason); return; }
                         }
                     }

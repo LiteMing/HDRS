@@ -1434,3 +1434,16 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 | `kubejs/server_scripts/cchat/actions/creaturechat_backpack_action.js` | `94DAF4758C35BA40B76C28E89E6404D367756D27A2756DB860F98484D00359D2` |
 | `kubejs/server_scripts/cchat/dialogue/creaturechat_jev_intent_engine.js` | `3E8825D4485864FC40320E7CFD8E6206C0F9D0E244F500CE4F5F852B7812284C` |
 | `kubejs/server_scripts/cchat/integrations/creaturechat_ysm_presentation.js` | `B5D9DDC4E0D93C2A7254F45F36A305B29084993292F8DF5D90D9D2938E748E8B` |
+
+## 2026-11-30 最小 GOAP 过渡闭环
+
+- 将前置条件协调器升级为有限状态空间 A* 搜索，仅规划姿态、waiting 锁与主手事务过渡。动作代价固定为 1，Priority 只参与同代价候选路径的确定性排序。
+- 规划器只投影观察事实，不另存 Actor 当前状态。先确认完整目标可达，再执行计划；每个原子动作仍调用既有 owner/租约接口，并在下一步前重新观察、核对效果，向 Runtime snapshot 暴露计划与逐步回执。
+- 原手持物随事务回滚恢复时，空手目标保持不可达，不自动收纳或覆盖物品。外部载具与清理未确认继续阻断后续动作。
+- Node 定向测试覆盖多步计划、不可达目标、逐步确认回执、起身未确认和外部载具拒绝。未执行实机 `/reload`。
+- 整合包 Runtime 与 Reconciler 已从源脚本同步，SHA-256 一致。
+
+| 整合包文件 | SHA-256 |
+| --- | --- |
+| `kubejs/server_scripts/cchat/actions/cchat_action_00_precondition_reconciler.js` | `6237FC7F0560230DC27B8BE86A5797B4A8E10FE14AFDA8FFAE545FC73541A96F` |
+| `kubejs/server_scripts/cchat/actions/cchat_action_runtime.js` | `076A92AAEC0770EEDA6399977F533F8DBAB8019981F5783C2FCF3D2AC92B0F5E` |
