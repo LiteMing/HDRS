@@ -7,6 +7,9 @@ import com.elfmcys.yesstevemodel.resource.*;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import dev.latvian.mods.kubejs.BuiltinKubeJSPlugin;
 import dev.latvian.mods.kubejs.util.ClassFilter;
+import dev.latvian.mods.kubejs.util.JsonIO;
+import dev.latvian.mods.kubejs.util.MapJS;
+import com.google.gson.JsonParser;
 import org.joml.*;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.nio.file.*;
@@ -22,6 +25,7 @@ public class CheckWindcutTrail {
     public static class Player {
         public World level;
         public String uuid = "player-a";
+        public final com.mojang.authlib.GameProfile profile = new com.mojang.authlib.GameProfile(new UUID(1, 2), "FixturePlayer");
         public boolean alive = true, removed;
         public boolean flying = true;
         public boolean isFallFlying() { return flying; }
@@ -72,12 +76,33 @@ public class CheckWindcutTrail {
     public static class Oculus { static boolean shadow; public static boolean isRenderingShadowPass() { return shadow; } }
     public static class Photon { static boolean shaders; public static boolean isUsingShaderPack() { return shaders; } }
     public static class Preview { static boolean preview; public static boolean isPreviewPlayer(Player p) { return preview; } }
-    public static class Stage { public static final Stage AFTER_SKY = new Stage(); }
+    public static class Stage {
+        public static final Stage AFTER_SKY = new Stage(), AFTER_ENTITIES = new Stage();
+    }
+    public static class PmxFixture {
+        public static final String DEFAULT_MODEL_NAME = "默认 (原版渲染)";
+        static String modelId;
+        static Matrix4d pose;
+        static Set<String> bones = Set.of("腰");
+        static List<String> queries = new ArrayList<>();
+        public static String getPlayerModel(UUID uuid, String playerName, boolean local) {
+            if (!new UUID(1, 2).equals(uuid) || !"FixturePlayer".equals(playerName) || !local) {
+                throw new AssertionError("PMX model lookup received the wrong player profile");
+            }
+            return modelId;
+        }
+        public static Optional<Matrix4d> findWorldTransform(Player player, String modelId, String boneName) {
+            if (!PmxFixture.modelId.equals(modelId)) throw new AssertionError("PMX API received the wrong model");
+            queries.add(boneName);
+            return pose != null && bones.contains(boneName) ? Optional.of(new Matrix4d(pose)) : Optional.empty();
+        }
+    }
     public static class Camera {
         public net.minecraft.world.phys.Vec3 getPosition() { return new net.minecraft.world.phys.Vec3(1700, 100, 1000); }
     }
     public static class View {
         public Stage getStage() { return Stage.AFTER_SKY; }
+        public float getPartialTick() { return .3f; }
         public PoseStack getPoseStack() { return new PoseStack(); }
         public Camera getCamera() { return new Camera(); }
     }
@@ -202,11 +227,14 @@ public class CheckWindcutTrail {
         types.put("net.minecraftforge.client.event.RenderLevelStageEvent$Stage", Stage.class);
         types.put("com.lowdragmc.photon.client.gameobject.emitter.trail.TrailEmitter", Emitter.class);
         types.put("dev.latvian.mods.kubejs.KubeJS", KubeJS.class);
+        types.put("com.shiroha.mmdskin.api.PlayerBoneAttachmentApi", PmxFixture.class);
+        types.put("com.shiroha.mmdskin.player.sync.PlayerModelSyncService", PmxFixture.class);
+        types.put("com.shiroha.mmdskin.config.UIConstants", PmxFixture.class);
         var filter = new ClassFilter();
         // Installed registerClasses ignores ScriptType; avoid its game-path static initializer in this headless test.
         new BuiltinKubeJSPlugin().registerClasses(null, filter);
         check(!filter.isAllowed("java.lang.Class"), "Actual KubeJS filter did not reject the reported class");
-        js("var global={},Java={},hooks={},assetCallback=null, errors=[]; var console={error:function(e){errors.push(String(e));}}; var ForgeEvents={onEvent:function(n,f){hooks[n]=f;}};var ClientEvents={highPriorityAssets:function(f){assetCallback=f;}};");
+        js("var global={},Java={},hooks={},assetCallback=null, errors=[]; var Platform={isLoaded:function(id){return id==='mmdskin';}}; var console={log:function(){},warn:function(e){errors.push(String(e));},error:function(e){errors.push(String(e));}}; var ForgeEvents={onEvent:function(n,f){hooks[n]=f;}};var ClientEvents={highPriorityAssets:function(f){assetCallback=f;}};");
         Scriptable java = (Scriptable)ScriptableObject.getProperty(scope,"Java",cx);
         ScriptableObject.putProperty(java,"loadClass",new BaseFunction() {
             @Override public Object call(Context context, Scriptable s, Scriptable self, Object[] a) {
@@ -218,9 +246,14 @@ public class CheckWindcutTrail {
                 catch (ClassNotFoundException e) { throw new RuntimeException(e); }
             }
         },cx);
-        ScriptableObject.putProperty(scope,"configJson",Files.readString(Path.of("kubejs/config/windcut_trails.json")),cx);
-        ScriptableObject.putProperty(scope,"valkyrieConfigJson",Files.readString(Path.of("kubejs/config/valkyrie_trails.json")),cx);
-        js("var JsonIO={read:function(p){return JSON.parse(String(p).indexOf('valkyrie_trails')>=0?valkyrieConfigJson:configJson);}};");
+        var windcutFixture = JsonIO.readJson(Path.of("kubejs/config/windcut_trails.json")).getAsJsonObject();
+        windcutFixture.getAsJsonArray("pmxAnchors").add(JsonParser.parseString("""
+            {"model":"@pmx_fixture_variant","bone":"CustomHips","offset":[4,2,-1]}
+            """));
+        var valkyrieConfig = JsonIO.read(Path.of("kubejs/config/valkyrie_trails.json"));
+        ScriptableObject.putProperty(scope, "windcutConfig", Context.javaToJS(cx, MapJS.of(windcutFixture), scope), cx);
+        ScriptableObject.putProperty(scope, "valkyrieConfig", Context.javaToJS(cx, valkyrieConfig, scope), cx);
+        js("var JsonIO={read:function(p){return String(p).indexOf('valkyrie_trails')>=0?valkyrieConfig:windcutConfig;}};");
         boolean rejected = false;
         try { js("Java.loadClass('java.lang.Class');"); }
         catch (EvaluatorException e) { rejected = e.getMessage().contains("Class is not allowed by class filter"); }
@@ -421,22 +454,23 @@ public class CheckWindcutTrail {
         call("post",new Post()); call("post",new Post());
         check(MC.client.particleEngine.all.size()==rearStart+1,"Unlisted YSM model needs exactly one emitter");
         var rear = MC.client.particleEngine.all.get(rearStart);
-        var rest = new Vector3f(1702+.7f*bone.pivotX/16,103+.9f*bone.pivotY/16,1004+.7f*(bone.pivotZ/16+1.25f));
-        check(rear.transform().position().distance(rest)<.001f, "Rear point is not a child offset from the baked Root pivot");
+        var rest = new Vector3f(1702+.7f*bone.pivotX/16,103+.9f*bone.pivotY/16,1004+.7f*bone.pivotZ/16+.375f);
+        check(rear.transform().position().distance(rest)<.001f, "YSM fallback did not move half a world block toward the Root pivot");
         player.look = new net.minecraft.world.phys.Vec3(0,1,0);
         call("post",new Post());
         check(rear.transform().position().distance(rest)<.001f, "Looking up dragged the root-bound point");
         customModel.params[bodyRoot*12+1] = (float)(PI/2);
         customModel.params[bone.parentIdx*12+4] = 8;
         call("post",new Post());
-        check(rear.transform().position().distance(new Vector3f(rest).add(.875f,.45f,-.875f))<.001f,
+        check(rear.transform().position().distance(new Vector3f(rest).add(.375f,.45f,-.375f))<.001f,
             "Final endpoint did not combine root rotation, parent translation and renderer scale");
         Cap.instance.model = null;
         stack.id = "kubejs:reimu_valkyrie"; stack.active=1; call("tick",null);
         call("post",vanilla);
         check(rear.stopped && MC.client.particleEngine.all.size()==rearStart+2,"Vanilla renderer missing or linked old strip");
         var vanillaBoost=MC.client.particleEngine.all.get(rearStart+1);
-        check(vanillaBoost.transform().position().distance(new Vector3f(100.3f,4.05f,-2))<.001f,"Vanilla fallback lost pitch");
+        check(vanillaBoost.transform().position().distance(new Vector3f(100.3f,4.55f,-2))<.001f,
+            "Vanilla fallback did not move half a block toward the body along the view axis");
         check(vanillaBoost.config.getTime()==14 && vanillaBoost.nativeEmitter.getRGBAColor().x==1,
             "Vanilla fallback did not use equipped boost style");
         player.flying=false; call("post",vanilla); player.flying=true;
@@ -452,6 +486,65 @@ public class CheckWindcutTrail {
         stack.id="minecraft:stick"; call("tick",null); call("post",vanilla);
         check(MC.client.particleEngine.all.size()==rearStart+6,"Unsupported gear emitted a rear trail");
         call("view", new View());
+        PmxFixture.modelId = "宝改-幽々子";
+        PmxFixture.pose = new Matrix4d().translation(100, 5, -2).rotateY(PI / 2).scale(.1);
+        stack.id = "kubejs:marisa_speed_gear";
+        call("tick", null);
+        var stage = new View(){ @Override public Stage getStage(){ return Stage.AFTER_ENTITIES; } };
+        int beforePmx = MC.client.particleEngine.all.size();
+        call("beginFrame", null); call("view", stage);
+        var pmx = MC.client.particleEngine.all.get(beforePmx);
+        check(pmx.transform().position().distance(new Vector3f(100, 5.05f, -2)) < .001f,
+            "A PMX offset shorter than half a block must stop at the waist along the rear axis");
+        check(PmxFixture.queries.equals(List.of("腰")), "A standard waist should take one query");
+        PmxFixture.pose = new Matrix4d().translation(100, 6, -2)
+                .rotateY(PI / 2).rotateX(PI / 2).rotateY(PI / 2).scale(.25);
+        var pitchedAndBanked = new Vector3f(100.125f, 6, -1.875f);
+        call("beginFrame", null); call("view", stage);
+        check(MC.client.particleEngine.all.size() == beforePmx + 1
+                && pmx.transform().position().distance(pitchedAndBanked) < .001f,
+            "PMX fallback did not move half a world block along the rotated rear axis");
+        PmxFixture.modelId = "@pmx_fixture_variant";
+        PmxFixture.bones = Set.of("CustomHips", "腰");
+        PmxFixture.queries.clear();
+        call("beginFrame", null); call("view", stage);
+        var variant = MC.client.particleEngine.all.get(beforePmx + 1);
+        check(pmx.stopped && PmxFixture.queries.equals(List.of("CustomHips"))
+                && variant.transform().position().distance(new Vector3f(100.5f, 7, -1.75f)) < .001f,
+            "The exact PMX variant override did not take priority over the standard waist");
+        PmxFixture.bones = Set.of("下半身", "上半身");
+        PmxFixture.queries.clear();
+        call("beginFrame", null); call("view", stage);
+        var lowerBody = MC.client.particleEngine.all.get(beforePmx + 2);
+        check(variant.stopped && lowerBody.transform().position().distance(pitchedAndBanked) < .001f
+                && PmxFixture.queries.equals(List.of("CustomHips", "腰", "下半身")),
+            "A missing override did not pick the next available torso bone in order");
+        PmxFixture.queries.clear();
+        call("beginFrame", null); call("view", stage);
+        check(MC.client.particleEngine.all.size() == beforePmx + 3
+                && PmxFixture.queries.equals(List.of("CustomHips", "下半身")),
+            "PMX fallback discarded the already resolved torso bone");
+        var renderedPose = PmxFixture.pose;
+        PmxFixture.pose = null;
+        call("beginFrame", null); call("view", stage);
+        var center = MC.client.particleEngine.all.get(beforePmx + 3);
+        check(lowerBody.stopped && center.transform().position().distance(new Vector3f(100.3f,4.55f,-2)) < .001f,
+            "Missing PMX pose kept a stale anchor or connected unrelated trail segments");
+        PmxFixture.pose = renderedPose;
+        call("beginFrame", null); call("view", stage);
+        var recovered = MC.client.particleEngine.all.get(beforePmx + 4);
+        check(center.stopped && recovered.transform().position().distance(pitchedAndBanked) < .001f,
+            "An empty PMX frame prevented reattaching to a later frame");
+        int queriesBeforeYsm = PmxFixture.queries.size();
+        call("beginFrame",null); call("view",new View()); call("post",new Post()); call("view",stage);
+        check(recovered.stopped && PmxFixture.queries.size() == queriesBeforeYsm,
+            "YSM draw did not take priority over PMX requests");
+        PmxFixture.modelId = PmxFixture.DEFAULT_MODEL_NAME;
+        call("beginFrame", null); call("view", new View()); call("post", vanilla);
+        int emittersBeforeVanilla = MC.client.particleEngine.all.size();
+        call("view", stage);
+        check(PmxFixture.queries.size() == queriesBeforeYsm && MC.client.particleEngine.all.size() == emittersBeforeVanilla,
+            "Vanilla model selection queried PMX or duplicated its rear emitter");
         renderer.renderEarlyMat=null;
         ScriptableObject.putProperty(scope,"badEvent",Context.javaToJS(cx,new Post(),scope),cx);
         js("hooks['net.minecraftforge.client.event.RenderLivingEvent$Post'](badEvent);");

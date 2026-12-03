@@ -2,6 +2,12 @@
   "model": "HCDRS/「博丽灵梦」/main",
   "item": "kubejs:windcut",
   "fallbackRearDistance": 1.25,
+  "fallbackInset": 0.5,
+  "pmxDefaults": {
+    "bones": ["腰", "下半身", "上半身", "上半身2", "Waist", "waist", "Pelvis", "pelvis", "Hips", "Spine", "spine", "センター", "Center"],
+    "offset": [0, 0.5, -2.5]
+  },
+  "pmxAnchors": [],
   "enabledParameter": "v.hcdrs_windcut_trail",
   "boostParameter": "v.hcdrs_windcut_boost",
   "texture": "kubejs:textures/particle/windcut_ribbon.png",

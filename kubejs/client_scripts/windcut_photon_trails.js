@@ -27,8 +27,42 @@
   if (!config || !config.anchors || !config.anchors.length) throw new Error('Missing windcut_trails.json anchors');
   var world = null, inverseView = null, camera = null, clock = 0, shaderPack = null;
   var active = {}, fading = [], gearThisTick = {}, byItem = {};
+  var localPost = false, localYsm = false;
+  var pmxAnchors = Object.create(null), pmxApi = null, pmxModels = null, pmxVanillaModel = null;
+  var pmxDefaults = [], pmxDefaultByModel = Object.create(null), reportedPmx = Object.create(null);
+  function pmxOffset(values) {
+    if (!values || values.length !== 3) return null;
+    var offset = [Number(values[0]), Number(values[1]), Number(values[2])];
+    return offset.every(Number.isFinite) ? offset : null;
+  }
+  var defaultPmx = config.pmxDefaults;
+  var defaultOffset = defaultPmx && pmxOffset(defaultPmx.offset);
+  var defaultBones = defaultPmx && defaultPmx.bones;
+  for (var i = 0; defaultOffset && defaultBones && i < defaultBones.length; i++) {
+    if (defaultBones[i]) pmxDefaults.push({ bone: String(defaultBones[i]), offset: defaultOffset, useFallbackInset: true });
+  }
+  var configuredPmx = config.pmxAnchors || [];
+  for (var i = 0; i < configuredPmx.length; i++) {
+    var entry = configuredPmx[i];
+    if (!entry || !entry.model || !entry.bone) continue;
+    var offset = pmxOffset(entry.offset);
+    if (offset) pmxAnchors[String(entry.model)] = { bone: String(entry.bone), offset: offset };
+  }
+  if ((pmxDefaults.length || Object.keys(pmxAnchors).length) && Platform.isLoaded('mmdskin')) {
+    try {
+      pmxApi = Java.loadClass('com.shiroha.mmdskin.api.PlayerBoneAttachmentApi');
+      pmxModels = Java.loadClass('com.shiroha.mmdskin.player.sync.PlayerModelSyncService');
+      pmxVanillaModel = String(Java.loadClass('com.shiroha.mmdskin.config.UIConstants').DEFAULT_MODEL_NAME);
+    } catch (error) {
+      pmxApi = null;
+      console.warn('[Windcut PMX] Attachment API unavailable: ' + error);
+    }
+  }
   var rearDistance = Number(config.fallbackRearDistance);
   if (!(rearDistance > 0 && rearDistance <= 8)) throw new Error('Invalid fallbackRearDistance (blocks)');
+  var fallbackInset = config.fallbackInset == null ? 0 : Number(config.fallbackInset);
+  if (!(fallbackInset >= 0 && fallbackInset <= 8)) throw new Error('Invalid fallbackInset (blocks)');
+  var vanillaRearDistance = Math.max(0, rearDistance - fallbackInset);
   var profiles = [config].concat(JsonIO.read('kubejs/config/valkyrie_trails.json').profiles);
   profiles.forEach(function(profile, index) {
     profile.id = index === 0 ? 'windcut' : String(profile.id);
@@ -116,8 +150,13 @@
   function renderRoot(renderer, cap) {
     return new Matrix4f(inverseView).mul(renderer.renderEarlyMat).scale(cap.getHeightScale(), cap.getWidthScale(), cap.getHeightScale());
   }
+  function insetRearOffset(offset, matrix) {
+    // The transformed local Z axis gives the world-block distance per local unit.
+    var scale = Math.hypot(matrix.m20(), matrix.m21(), matrix.m22());
+    return scale > 0 ? Math.sign(offset) * Math.max(0, Math.abs(offset) - fallbackInset / scale) : 0;
+  }
   // The local point is in baked model units. An empty rear chain means the renderer's root.
-  function bonePoint(root, mesh, params, indices, x, y, z) {
+  function bonePoint(root, mesh, params, indices, x, y, z, rearOffset) {
     var matrix = new Matrix4f(root);
     for (var i = 0; i < indices.length; i++) {
       var index = indices[i], bone = mesh.bakedBones.get(index), p = index * 12;
@@ -127,7 +166,9 @@
       matrix.scale(params[p + 6], params[p + 7], params[p + 8]);
       matrix.translate(-bone.pivotX / 16, -bone.pivotY / 16, -bone.pivotZ / 16);
     }
-    var point = matrix.transformPosition(new Vector3f(x / 16, y / 16, z / 16));
+    var localZ = z / 16;
+    if (rearOffset) localZ += insetRearOffset(rearOffset, matrix);
+    var point = matrix.transformPosition(new Vector3f(x / 16, y / 16, localZ));
     // Explicit methods avoid Rhino's SRG field/method collision on camera coordinates.
     var position = new Vector3f(camera.x() + point.x(), camera.y() + point.y(), camera.z() + point.z());
     return position;
@@ -148,8 +189,75 @@
   }
   function vanillaRearPoint(player, partial) {
     var pos = player.getPosition(partial), look = player.getViewVector(partial);
-    return new Vector3f(pos.x() - look.x() * rearDistance,
-      pos.y() + player.getBbHeight() * 0.5 - look.y() * rearDistance, pos.z() - look.z() * rearDistance);
+    return new Vector3f(pos.x() - look.x() * vanillaRearDistance,
+      pos.y() + player.getBbHeight() * 0.5 - look.y() * vanillaRearDistance, pos.z() - look.z() * vanillaRearDistance);
+  }
+  function pmxPoint(player, modelId, anchor) {
+    var transform = pmxApi.findWorldTransform(player, modelId, anchor.bone).orElse(null);
+    if (!transform) return null;
+    // The current draw matrix already includes MMDskin's full glide pose and model scale.
+    var z = anchor.offset[2];
+    if (anchor.useFallbackInset) z = insetRearOffset(z, transform);
+    transform.translate(anchor.offset[0], anchor.offset[1], z);
+    var point = new Vector3f(transform.m30(), transform.m31(), transform.m32());
+    return point.isFinite() ? point : null;
+  }
+  function samplePmx(event, mc) {
+    var player = mc.player;
+    if (!player || !world) return;
+    var uuid = String(player.uuid), key = uuid + ':pmx';
+    var partial = Number(event.getPartialTick()), now = clock + partial;
+    if (localYsm || !player.isFallFlying() || !player.isAlive() || player.isRemoved() ||
+        player.isSpectator() || player.isInvisibleTo(player)) {
+      stop(key, now);
+      return;
+    }
+    var gear = fallbackGear(player, uuid);
+    if (!gear) { stop(key, now); return; }
+    var profile = player.profile;
+    var selectedModel = pmxModels.getPlayerModel(profile.getId(), profile.getName(), true);
+    if (!selectedModel || String(selectedModel) === pmxVanillaModel) {
+      stop(key, now);
+      return;
+    }
+    var modelId = String(selectedModel), override = pmxAnchors[modelId];
+    var cached = pmxDefaultByModel[modelId];
+    var anchor = override || cached;
+    if (!anchor && !pmxDefaults.length) { stop(key, now); return; }
+    var position = anchor ? pmxPoint(player, modelId, anchor) : null;
+    if (!position && override && cached && cached.bone !== override.bone) {
+      anchor = cached;
+      position = pmxPoint(player, modelId, anchor);
+    }
+    for (var i = 0; !position && i < pmxDefaults.length; i++) {
+      var candidate = pmxDefaults[i];
+      if (candidate === cached || (override && candidate.bone === override.bone)) continue;
+      position = pmxPoint(player, modelId, candidate);
+      if (position) {
+        anchor = candidate;
+        pmxDefaultByModel[modelId] = candidate;
+      }
+    }
+    var attached = position !== null;
+    var source = modelId + (attached ? ':bone:' + anchor.bone : ':center');
+    if (!attached) {
+      if (localPost) { stop(key, now); return; }
+      position = vanillaRearPoint(player, partial);
+      if (!position.isFinite()) { stop(key, now); return; }
+    } else {
+      stop(uuid + ':rear', now);
+    }
+    var stream = active[key];
+    if (stream && (!stream.player.equals(player) || stream.modelId !== source ||
+        stream.profile !== gear.profile || stream.mode !== gear.mode)) {
+      stop(key, now);
+      stream = null;
+    }
+    updateStream(key, stream, now, partial, player, gear.profile, gear.mode, position, null, [], source);
+    if (!reportedPmx[source]) {
+      reportedPmx[source] = true;
+      console.log('[Windcut PMX] ' + (attached ? 'Attached to ' + anchor.bone : 'Using center fallback') + ' for ' + modelId);
+    }
   }
   function updateStream(key, stream, now, partial, player, profile, mode, position, mesh, indices, modelId) {
     if (stream && (position.distanceSquared(stream.position) > Number(config.breakDistance) * Number(config.breakDistance) || now - stream.lastSeen > 2)) {
@@ -182,6 +290,10 @@
     if (inverseView === null || !player.level.equals(world) || !player.isAlive() || player.isSpectator() || player.isInvisibleTo(mc.player)) return;
     var cap = renderer instanceof PlayerRenderer ? PlayerCapability.get(player).orElse(null) : null;
     var model = cap && cap.isModelReady() ? cap.getCurrentModel() : null;
+    if (player.equals(mc.player)) {
+      localPost = true;
+      if (model) localYsm = true;
+    }
     var modelId = model ? String(cap.getModelId()) + '/main' : '';
     var uuid = String(player.uuid);
     var partial = Number(event.getPartialTick()), now = clock + partial;
@@ -217,12 +329,12 @@
         || stream.profile !== gear.profile || stream.mode !== gear.mode)) {
       stop(key, now); stream = null;
     }
-    var indices = null, rear;
+    var indices = [], rear;
     if (rearMesh) {
       indices = stream ? stream.indices : rearChain(rearMesh);
       var pivot = indices.length ? rearMesh.bakedBones.get(indices[indices.length - 1]) : null;
       rear = bonePoint(renderRoot(renderer, cap), rearMesh, model.getMatrixData(), indices,
-        pivot ? pivot.pivotX : 0, pivot ? pivot.pivotY : 0, (pivot ? pivot.pivotZ : 0) + 16 * rearDistance);
+        pivot ? pivot.pivotX : 0, pivot ? pivot.pivotY : 0, pivot ? pivot.pivotZ : 0, rearDistance);
     } else {
       rear = vanillaRearPoint(player, partial);
     }
@@ -249,15 +361,28 @@
   }
   global.windcutPhoton = {
     failed: false,
-    beginFrame: function() { inverseView = null; },
+    beginFrame: function() { inverseView = null; localPost = localYsm = false; },
     view: function(event) {
-      if (!event.getStage().equals(Stage.AFTER_SKY) || Oculus.isRenderingShadowPass()) return;
+      var stage = event.getStage();
+      if ((!stage.equals(Stage.AFTER_SKY) && !(pmxApi && stage.equals(Stage.AFTER_ENTITIES))) ||
+          Oculus.isRenderingShadowPass()) return;
       var mc = Minecraft.getInstance();
       checkWorld(mc);
       var usingShader = Photon.isUsingShaderPack();
       if (shaderPack !== usingShader) {
         clear();
         shaderPack = usingShader;
+      }
+      if (stage.equals(Stage.AFTER_ENTITIES)) {
+        if (Surface.isGui()) return;
+        try {
+          samplePmx(event, mc);
+        } catch (error) {
+          pmxApi = null;
+          if (mc.player) stop(String(mc.player.uuid) + ':pmx', clock);
+          console.error('[Windcut PMX] Disabled after an error: ' + error);
+        }
+        return;
       }
       inverseView = new Matrix4f(event.getPoseStack().last().pose()).invert();
       camera = event.getCamera().getPosition();

@@ -6,6 +6,12 @@ OYSM保持原0.6.1；Photon只在原生 `TrailEmitter` / `TrailParticle` 上新�
 
 2026-11-22：装备与模型匹配时，继续从翼尖、浮游装甲或喷口取样。其他 YSM 模型和跨角色装备使用一个虚拟挂点：以模型 `Root` 枢轴为原点，沿局部后方（+Z）偏移 20 个模型单位，即缩放前 1.25 格。每个渲染帧取 Root 及其父骨的最终变换，因此挂点跟随滑翔、侧倾和模型缩放。没有命名 Root 时依次选 AllBody、唯一顶层骨、模型渲染原点；只有原版皮肤或模型尚不可用时才用玩家位置和朝向。距离可在 `windcut_trails.json` 的 `fallbackRearDistance` 调整。风切、灵梦女武神和魔理沙速度型沿用各自的滑翔／推进配色、宽度和寿命；换模型时旧条带原地淡出。只改脚本或配置时执行客户端 `/kubejs reload client_scripts` 即可。
 
+2026-12-03，`windcut_trails.json` 通过 `pmxDefaults.bones` 按顺序匹配常见 PMX 骨骼，优先取 `腰`，其次尝试 `下半身`、`上半身` 等。脚本优先复用上次匹配成功的通用骨名，每帧读取当前姿态。特殊模型可以在 `pmxAnchors` 添加 `model`、`bone` 和 `offset`，按完整模型 ID 优先使用指定骨骼和偏移。PMX 主模型可用目录 ID，变体用各自的独立 ID。默认和按模型配置的偏移都使用 MMDskin 运行时的骨骼局部模型单位。
+
+脚本在 Forge `AFTER_ENTITIES` 为本地滑翔玩家查询 MMDskin 0.6.0 的 `PlayerBoneAttachmentApi.findWorldTransform`。该帧矩阵已经包含整模的滑翔俯身、朝向、侧倾、平移和缩放。局部偏移随同矩阵映射到世界坐标，作为 Photon 新采样点。当前帧没有有效的 PMX 骨骼矩阵时，已有玩家渲染回调负责通用尾迹，否则从玩家包围盒中部按视线向后取点。后一种起点仅使用玩家位置和视线。客户端日志 `[Windcut PMX]` 记录实际选中的骨骼和回退。
+
+`windcut_trails.json` 的 `fallbackInset` 让 PMX 默认骨骼、YSM 通用骨骼和原版回退沿各自的后方轴向身体收近。当前值为半个世界方块，按当前渲染缩放换算。后移距离不足半格时收至挂点平面。
+
 ## 2026-11-23 Photon 渲染帧采样
 
 - Photon 基准仓库 `D:\IdeaProjects\Photon` 在已注册的 `TrailEmitter` 和 `TrailParticle` 上新增 `sampleHead(float partialTicks)`。它在渲染线程按 `minVertexDistance` 追加原生历史节点并重建原生 Catmull–Rom 曲线，不推进寿命、不调用 tick、不引入新的 emitter 类型。

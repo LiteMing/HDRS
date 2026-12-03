@@ -14,6 +14,14 @@
 
 2026-11-22：`server_scripts/battle/yh_dabr_dodge.js` 为所有获准的纯上下翻滚接入 YH 的范围消弹。在起手位置仅调用一次，默认 3 格，可设 `vertical_erase_radius=0` 关闭；左右、斜向和冷却拒绝不调用。耗尽灵力的成功翻滚同样消弹但没有弹幕保护；认证试炼由 YH 跳过。没有改写弹幕归属或速度。
 
+2026-12-03，`client_scripts/windcut_photon_trails.js` 在 Forge `AFTER_ENTITIES` 为本地滑翔玩家采样 PMX 骨骼。常见腰部和躯干骨骼使用 `kubejs/config/windcut_trails.json` 的 `pmxDefaults`，按模型指定挂点时优先使用 `pmxAnchors`。挂点使用 MMDskin 0.6.0 含整模滑翔姿态的实时世界矩阵。当前帧没有有效骨骼时使用通用起点，YSM 渲染时使用现有挂载路径。
+
+`windcut_trails.json` 的 `fallbackInset` 将 PMX、YSM 及原版的通用尾迹起点沿各自的后方轴向身体收近半格，后移距离不足半格时收至挂点平面。
+
+实机日志记录 PMX 分支在读取 `LocalPlayer.getUUID()` 时停用。模型查询改为通过 KubeJS 的 `player.profile` 读取玩家 UUID 和名称。
+
+实机切换到 TDA Miku Evil Witch 主模型后，补录主模型与 NCHL 变体各自的 ID。未配置的模型会记一次日志。挂载和回退日志在发射器更新后写入。
+
 2026-11-22：`client_scripts/windcut_photon_trails.js` 为滑翔中未匹配专属模型的风切、灵梦装甲和魔理沙装甲保留一条 Photon 尾迹。YSM 后备挂点相对 Root 枢轴向后偏移 1.25 格（缩放前），跟随整条父骨链；缺命名 Root 时选 AllBody、唯一顶层骨或渲染原点。无模型时按玩家朝向取后方位置。装备样式读 Booster 槽物品与 Active，专属模型沿用原骨骼挂点，切换时旧轨迹淡出。
 
 2026-11-22：`server_scripts/battle/yh_dabr_dodge.js` 按起手时的 DABR 机体方向区分灵梦 Booster 翻滚：纯 W/S 沿上下轴做碰撞扫掠并闪移，保留三轴速度；A/D 沿侧轴用 `setDeltaMovement` 追加一次冲量（推进中 7.5，普通滑翔 0.75）。斜向输入只取侧向冲量。按键和鼠标手势共用这项判定。

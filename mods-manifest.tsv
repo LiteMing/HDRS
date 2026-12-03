@@ -2,16 +2,25 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 132 个文件 / 422.4 MiB
+# 共 152 个文件 / 549.4 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
 2bdc6d284a473fc61d357dc98497adb47a56d1a3b25834c660cc8388192aaa17	203958	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.47ee0f7e8ade40e391dbc1251ada7e10.jar
 87c3e3851b822d5f85d92eb72f36791f75ab9bdca089613a512af79378bc3704	233687	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.4b37dc77b95448fca51413cfd36516e5.jar
+9e40acb5fe0a8518fc9f641bd3f3234cddeb77a44a803dfaf67ed4080f220f6b	5757316	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.70f03829de644d7081e43c687d271bd8.jar
 3b49369b234c919c6591357d52abdbc98f5f202315ca5d326bcdb238060b076b	247349	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.7549ecd7f53040f8af26182782bcf4f4.jar
 af74de3f4c7c58232332c30e18a7bce08b37545686eb8590d95c1d00fac28689	233910	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.adb2c83fcc1d4cf5b52e43714080fe4b.jar
 acfd27a95d30630c45b11a74a2c9a8dfae1c3ef5f12156d8dddb6b2d1070bc8f	5693960	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.d388785af6bf484cac5623b2ba0262cc.jar
 51c4b391d8989428c865982388ecb63ff545c28783b8e462b0657c3f92a0f92b	246276	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.f6db8475231249ee8e35431404c7de53.jar
+597e82ecee1b5899434fc2c5b3ac144e610b0fcfb687811a7fda71407e3a2915	5829946	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.ff2c9e88a5004195867d5af2da9f237f.jar
+73e0168164a36bab3901c868914cd1ca19b9b50aae4eb65b9ba35e0247930804	5831556	mods/.backup/expression-lipsync-20261203-223419/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
+5a1c697816387db395dd7eb136560a66b4992c6cc2eb6534ae40faa13fcc1d93	5233410	mods/.backup/expression-lipsync-20261203-223419/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.0-windows-x64.jar
+e50200473abbfaa891b64c37061fc33c43286c9cf3063318826606157b6a2b79	5830041	mods/.backup/facial-sync-20261203-221234/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
+d11c411c875d7ff1db4777cc0731f46e64366fe761ea6cea3140e86c7ff12e2a	5208113	mods/.backup/facial-sync-20261203-221234/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.0-windows-x64.jar
+24f8b834d63ff44a2183ff055f3c438c9ed9c9b93abcbdbb96583df6fda19adf	5097049	mods/.backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2-windows-x64.jar.pre-continuous-emotion-20261202.jar
+1ab585f04d0cc71334d7d8325e73ec674da9ad91e11d54c0071bd36b03852681	5103053	mods/.backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2-windows-x64.jar.pre-mouth-calibration-20261202.jar
+66d6e2067f524bcbee3c0981405fbec275a59cfe71af6764835a97389170583b	5103105	mods/.backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2-windows-x64.jar.pre-rounded-vowel-20261202.jar
 4efd5d0250167a29f3b9cabe42e81c1d33ba186d4b4d06cddd673dfe15c816d8	47142832	mods/Axiom-6.1.5-for-MC1.20.1.jar
 3565ddea132785a044ddfca670610a870c976e52d47a957d0a5f1db78563d046	1144128	mods/CreativeCore_FORGE_v2.12.39_mc1.20.1.jar
 bf0b1148f5d60aae63b0541fcfc7e84496e009298c1f3f481f5ee3b06983cba8	96537	mods/EclipticSeasons-VoxyCompact-1.20.1-forge-0.2.14-alpha-v3.jar
@@ -73,8 +82,14 @@ d91f66beb66a202288d91802270d76cf79816d87eb1f1477d9fede2ea544742f	3658043	mods/ba
 9642167d86315b4f1c155dea273b82823397a8ea512629cd705a8b29025bb23f	3667758	mods/backup/20261124-221932654-mmdskin-forge-1.20.1-fork-b2bb38f.jar
 d8c1f795c690460ae814fb9514886ea0a3fccbc5e477b3c7d96aaf03df678852	7166806	mods/backup/20261130-181702-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.3.jar
 e17adcbe86a71bca0f71fc59fedcb275aab28bfd1c5e5b39951519d24f2e72db	7362984	mods/backup/20261130-182023-pre-ci-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.3.jar
+c2199c747d1f9fea1d943e79b5627439112ddbcfcaf5a4beb7145d33d1af5158	7081990	mods/backup/20261130-210511-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.1.jar
+0e00350026e074b8dd8339ae11635430f92a60db304dbd7c2e200d642beee210	10026489	mods/backup/20261130-220218822-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.5.jar
+0d4b1b65cc0ce946bcf3fdc17829d7aec2144ef0a3fe28a6a83b4d9e71113083	5141271	mods/backup/20261203-213431802-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.3-windows-x64.jar
+2512042f35d1b0a66d88b537e2453cbf385c54e01a44cda3709872de8bfe5065	7077948	mods/backup/before-upper-body-rollback-20261130-202817-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.0.jar
 f2f256d1fb54dcf8c7c2d229b2328ef3ce7e4df0cd495b9bc8d417d84cca63b4	347737	mods/backup/cmdcam-0.2.5-before-name-tag-render-entry-20261125-003854.jar
 597d98817faf49bc5c5e0d304317ce0ccb31fdf4d5ae5f888a4b3954036f7cc7	346395	mods/backup/cmdcam-0.2.5-before-outside-name-tag-20261124-235125.jar
+659b3e915a32c1630a656eb7ec333f3dd626adb91425a227a5d829a1d003a8f3	5119191	mods/backup/mmdskin-before-QOL-20261203.jar
+a437975f76a95f3010bc19edf1abe4614b5c78823e7d7a1732adfac0e7500338	5214342	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.0-windows-x64-20261203-221750-000.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092826/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092904/mods/in-use-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092904/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
@@ -85,11 +100,16 @@ d509a55200cd060095af18478e3d663bcfcf01505cf10a597a2025d6c06dcb0a	6938822	mods/ba
 6c6ced120e4bb3969a4362c9f03a847d4887a5171db9de7ede142fb29cf5fcf2	7082208	mods/backup/pre-0.5.3-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
 8a38f2ab3beeaee8d5b81ce98c5a10a996ad4e64ef647b5a6ee1c7896c22060c	10001863	mods/backup/pre-0.5.4-20261130-190201-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.3.jar
 26409d21c111be303c38398c4e3e8fcc49ba7356ce5810d5c20b2bf4ac827cae	10025581	mods/backup/pre-rebuild-0.5.4-20261130-190526-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.4.jar
+53b488304c70ccd79a573a1e8a70b41ff857d22ea660547b3fcdbb22d33f09e1	10025969	mods/backup/pre-rebuild2-0.5.4-20261130-190901-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.4.jar
 a5ee71c753ebcf3a1971c006915e35ac799ccd4e39c4e2a08dea890aa2b46189	198079	mods/backup/yh-diegesis-bridge-0.8.4.jar
 7f8572ae424e453ef6b09ac72794d493fd5c694c87cc86a97d03f04937c06e25	198080	mods/backup/yh-diegesis-bridge-0.8.5.jar
 f05ea77ba3d0e0532b7e234d824f163423068c09e65a19f917b00b75b2b4f52b	9675248	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.38.0-before-route-api-20261120-002821.jar
 f00084c436affde579cad10076689f9ae7d93410aac31a367e813a2ced2a15fa	9807283	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.0-before-0.39.1-20261130-180602.jar
-9e40acb5fe0a8518fc9f641bd3f3234cddeb77a44a803dfaf67ed4080f220f6b	5757316	mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
+f8641f8bacfc3de8221cf225bfb33530022da062bbd239f90b35b990092f3d8d	9808078	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.1-before-0.39.2-20261201-221646.jar
+c2775b6ec5fecb35386bedae507237e09d7a3f59e131a8e49fa53ebf5df4bbc1	9693570	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.2-before-0.39.3-20261203-234913-173.jar
+37e3220b567e112d4856f2f7f604a99fbee71407d8cecf4cae0612edcf155d8d	9812542	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.2-before-amend-20261202-110057.jar
+a8fb29fc3f9ed5916e28478542e4e40de2a96ad994fb0ac90d3c7d73b51164e5	9814077	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.2-before-tracing-20261203-212925.jar
+e67ff3c3229682ce058b9fe1b3a6e0aa870cb8dafaa27b7c5f70463b479f09e1	5832164	mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
 1e895e85cf5b1e1905ef3178ec155c8badfe22a1577b92c09143a5aa1f4ce0f2	1181413	mods/cloth-config-11.1.136-forge.jar
 7618b5aa9fec2fb3cf3ebe2df2ae460e9e7bd1a498be0682a610111cf5025c10	347896	mods/cmdcam-0.2.5.jar
 e645bae42e22a79c2b46e221327abb0faff60049c7471548f33d70f8682b3bee	32206	mods/command_structures_forge-4.1.0+1.20.1.jar
@@ -116,7 +136,7 @@ ad5b9e206f14a5aa3ad9fa96031d2ee61c6b6d9fb7cac0c4dec25f5b127d64f0	1060577	mods/im
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 436bbd58bec3225940a15ca662ea83d56f00e0e24c27f07632887af04d84c174	692591	mods/llmcore-1.7.2.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-53b488304c70ccd79a573a1e8a70b41ff857d22ea660547b3fcdbb22d33f09e1	10025969	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.4.jar
+dde26338dde65c887fe1cb659b2b8c36c11d2591d4dae8e240db6706f001a3a8	5280561	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.0-windows-x64.jar
 9d205a6139f5a2d60a6a08942e7ac62b0a57d60095d3e3dc4f3a03c187a912eb	4884268	mods/mobbattlemusic-HCDRS_0.5.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
@@ -129,7 +149,7 @@ bd4023e4618333f3e6020a7d6f4db3ae7e8fe41b39a43f47e6a1da4fbd80bc1b	773448	mods/par
 a824178bdb3bf8a4b27a0615760d7059817ad92172c13227238948e40cf94180	79425	mods/viewpoint_radar-1.4.3.jar
 e5ab84de791ae6bbc28ce5d8e9de2e06f02e110d74de3fe2e96364043946151d	12603166	mods/voxy-0.2.14-alpha-HDRS-0.0.9-dd562d53.jar
 bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/yet_another_config_lib_v3-3.6.6+1.20.1-forge.jar
-f8641f8bacfc3de8221cf225bfb33530022da062bbd239f90b35b990092f3d8d	9808078	mods/youkaishomecoming-2.7.0+HCDRS_0.39.1.jar
+5945387f514e72d99eac8afd2a73f7b5c1a8fdbea52f7b5964fd4054f086e89c	9831150	mods/youkaishomecoming-2.7.0+HCDRS_0.39.3.jar
 739b8e1125b20f1540cd23438ec48545386e2accc09e008507123430e196705f	5100314	mods/ywzj_decoration-1.20.1-0.1.0.jar
 406bb8165142e9e72b35898470cebe4936d7b4f4a35f4499887beae6db25fa28	8652147	mods/zstdnet-1.20.1-forge-1.5.0.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar
