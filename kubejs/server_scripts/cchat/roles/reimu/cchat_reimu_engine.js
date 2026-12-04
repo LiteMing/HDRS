@@ -111,7 +111,13 @@ var CreatureChatEvents = (function() {
                 var record = records[key];
                 if (record.cleaned) return;
                 if (!eligible(record.entity)) stop(key, 'CCHAT_IDENTITY_REQUIRED');
-                else finish(record, runtime.get(key));
+                else {
+                    var snapshot = runtime.get(key);
+                    var blocked = running(snapshot) && root.cchatReimuShrineRoutine.appliesTo(record.source)
+                        && root.cchatReimuShrineRoutine.blocked(record.entity);
+                    if (blocked) stop(key, blocked.reason);
+                    else finish(record, snapshot);
+                }
             });
             var complete = Object.keys(records).filter(function (key) { return records[key].cleaned; });
             while (complete.length > 64) delete records[complete.shift()];
@@ -148,6 +154,10 @@ var CreatureChatEvents = (function() {
             if (runtime.deployments && runtime.deployments.disabled('fsm', graph.trace_graph_id || graph.id)) return { success: false, reason: 'DEPLOYMENT_DISABLED' };
             if (!entity) return error(source, entity, 'ACTOR_UNAVAILABLE');
             if (!eligible(entity)) return { success: false, reason: 'CCHAT_IDENTITY_REQUIRED' };
+            if (root.cchatReimuShrineRoutine.appliesTo(source)) {
+                var shrineBlock = root.cchatReimuShrineRoutine.blocked(entity);
+                if (shrineBlock) return shrineBlock;
+            }
             if (!options.manual && runtime.isBranch && runtime.isBranch(entity)) return { success: false, reason: 'BRANCH_REQUIRES_EXPLICIT_BEHAVIOR' };
             if (!options.manual && root.cchatBehaviorModes && root.cchatBehaviorModes.owns(id(entity), graph.trace_graph_id || graph.id)) return { success: false, reason: 'BEHAVIOR_MODE_OWNS_GRAPH' };
             var blocked = automaticBlocks[source + ':' + id(entity)];

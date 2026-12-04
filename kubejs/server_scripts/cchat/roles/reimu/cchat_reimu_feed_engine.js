@@ -400,16 +400,6 @@ const HUNGRY_EMPTY_QUOTES = [
         return null;
     }
 
-    function isShrineMode(entity) {
-        try {
-            return typeof global === 'undefined' || !global.reimuMode
-                || typeof global.reimuMode.isShrineMode !== 'function'
-                || !!global.reimuMode.isShrineMode(entity);
-        } catch (ignored) {
-            return true;
-        }
-    }
-
     function stackItemId(stack) {
         if (!stack || stack.isEmpty()) return null;
         try {
@@ -769,7 +759,7 @@ function randomChoice(arr) {
 
     function prepareHeldTransaction(reimu, hint, currentTick) {
         if (!reimu || !hint || !hint.itemId) return false;
-        if (!isShrineMode(reimu)) return false;
+        if (global.cchatReimuShrineRoutine.blocked(reimu)) return false;
         let reimuUuid = entityUuidString(reimu);
         if (!reimuUuid || reimuFeedTasks[reimuUuid]) return false;
 
@@ -810,7 +800,7 @@ function randomChoice(arr) {
 
     function queueManualHeldFood(reimu, stack, record) {
         if (!reimu || !isReimuEntity(reimu)) return false;
-        if (!isShrineMode(reimu)) return false;
+        if (global.cchatReimuShrineRoutine.blocked(reimu)) return false;
         let server = getServer();
         if (!server) {
             try { server = reimu.getServer(); } catch (e) {}
@@ -1883,6 +1873,10 @@ function randomChoice(arr) {
 
     function applyPassiveSpiritDrain(entity, currentTick) {
         if (!isReimuEntity(entity) || !entity.persistentData) return null;
+        if (global.cchatReimuShrineRoutine.blocked(entity)) {
+            entity.persistentData.remove(SPIRIT_NEXT_PASSIVE_DRAIN_KEY);
+            return null;
+        }
         let now = spiritClock(entity, currentTick);
         let next = 0;
         try {
@@ -2966,14 +2960,17 @@ function settleSpiritMeal(entity, state, server, reason) {
         let cd = getFeedCD(reimu);
         let spirit = readSpiritStatus(reimu);
         let prog = getPlayerFeedProgress(server, player);
-        let overview = getRoutineOverview(server, reimu);
+        let blocked = global.cchatReimuShrineRoutine.blocked(reimu);
 
         let lines = [];
         lines.push('§d§l=== 【博丽灵梦】作息与行为状态 ===');
-        lines.push('§e【当前行为】 ' + overview.current);
-        lines.push('§b【预期下个状态】 ' + overview.next);
-        if (overview.detailNote) {
-            lines.push('  §7-> ' + overview.detailNote);
+        if (blocked) {
+            lines.push('§7【神社日常】 ' + blocked.message);
+        } else {
+            let overview = getRoutineOverview(server, reimu);
+            lines.push('§e【当前行为】 ' + overview.current);
+            lines.push('§b【预期下个状态】 ' + overview.next);
+            if (overview.detailNote) lines.push('  §7-> ' + overview.detailNote);
         }
 
         if (cd < 0) {
@@ -2993,7 +2990,7 @@ function settleSpiritMeal(entity, state, server, reason) {
                 + ' §7(' + (spirit.lastCategoryLabels.join('、') || '其他') + ')');
         }
 
-        let nextMeal = nextMealInfo(reimu.level);
+        let nextMeal = !blocked && nextMealInfo(reimu.level);
         if (nextMeal) {
             lines.push('§b【下一次饭点】 §e' + nextMeal.label + ' §b（时间 §e'
                 + formatMealClock(nextMeal.clock) + '§b），约 §e'
@@ -3310,7 +3307,8 @@ function settleSpiritMeal(entity, state, server, reason) {
                 return { success: true, message: '已停止进食任务' };
             },
             triggerCooking: function (entity, server) {
-                if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，厨房状态机暂时停用。' };
+                var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+                if (blocked) return blocked;
                 let id = entityUuidString(entity);
                 stopAndStand(entity);
                 let kitchen = readKitchenLocation(entity);
@@ -3321,7 +3319,8 @@ function settleSpiritMeal(entity, state, server, reason) {
                 return { success: true, message: '已强制触发灵梦厨房烹饪状态机！' };
             },
             triggerMeal: function (entity, server) {
-                if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，神社用餐状态机暂时停用。' };
+                var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+                if (blocked) return blocked;
                 let id = entityUuidString(entity);
                 if (reimuFeedTasks[id]) return { success: false, message: '已有进食或烹饪任务，请等待当前任务结束后再触发背包用餐。' };
                 if (!selectBestFoodFromPool(id, entity, server)) {
@@ -3379,7 +3378,8 @@ function settleSpiritMeal(entity, state, server, reason) {
         var id = entityUuidString(entity);
         if (!id) return { success: false, reason: 'ACTOR_UNAVAILABLE', message: '进食目标实体不可用' };
         if (!isReimuEntity(entity)) return { success: false, reason: 'CCHAT_IDENTITY_REQUIRED' };
-        if (!isShrineMode(entity)) return { success: false, reason: 'SHRINE_MODE_REQUIRED', message: '当前为外出模式，不能启动神社进餐或烹饪' };
+        var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+        if (blocked) return blocked;
         if (!requestAdapter) return { success: false, reason: 'FEED_ENGINE_UNBOUND', message: '进食引擎未绑定，请检查调度器加载结果' };
         if (feedRuns[id]) return { success: false, message: '已有进食或烹饪运行' };
         feedRequests[id] = payload || {};
@@ -3504,8 +3504,8 @@ function settleSpiritMeal(entity, state, server, reason) {
         return false;
     }
     var operations = {
-        open_meal: function (e, s, server, now) { var r = mealRequest(e); setMealMarker(e, r.window.key); return isShrineMode(e); },
-        open_cooking: function (e) { mealRequest(e); return isShrineMode(e); },
+        open_meal: function (e, s, server, now) { var r = mealRequest(e); setMealMarker(e, r.window.key); return true; },
+        open_cooking: function (e) { mealRequest(e); return true; },
         open_held: function (e) { var r=feedRequests[entityUuidString(e)] || {}; return !!(r.hint || manualFeedHints[entityUuidString(e)]); },
         resolve_kitchen: function (e) { var r=mealRequest(e); r.kitchen=readKitchenLocation(e); return !!r.kitchen; },
         init_meal: function (e,s,server,now) { return initializeMeal(e,now); },
@@ -3574,7 +3574,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         var id=entityUuidString(entity), state=reimuFeedTasks[id];
         // Existing owned transactions must still be able to release resources.
         if(!isReimuEntity(entity) && !(operation==='abort' && state)) return false;
-        if(!isShrineMode(entity) && operation!=='abort' && operation!=='hurt') return false;
+        if(operation!=='abort' && operation!=='hurt' && global.cchatReimuShrineRoutine.blocked(entity)) return false;
         params=params || {};
         var ok;
         activeFeedBarks=Array.isArray(params.barks)?params.barks:null;
@@ -3633,7 +3633,11 @@ function settleSpiritMeal(entity, state, server, reason) {
         poll:function(entity,now) {
             if(!isReimuEntity(entity)) return null;
             var id=entityUuidString(entity);
-            if(!isShrineMode(entity)) { schedulePassiveSpiritDrain(entity,now); return null; }
+            if(global.cchatReimuShrineRoutine.blocked(entity)) {
+                delete manualFeedHints[id];
+                if (entity.persistentData.contains(SPIRIT_NEXT_PASSIVE_DRAIN_KEY)) entity.persistentData.remove(SPIRIT_NEXT_PASSIVE_DRAIN_KEY);
+                return null;
+            }
             applyPassiveSpiritDrain(entity,now);
             if(feedRuns[id] || reimuFeedTasks[id]) return null;
             if(manualFeedHints[id]) return {flow:'reimu_held_feed',payload:{hint:manualFeedHints[id]}};
@@ -3665,12 +3669,16 @@ function settleSpiritMeal(entity, state, server, reason) {
     global.reimuFeed.reset=function(entity) { var result=global.reimuFeed.stop(entity);if(isReimuEntity(entity))setMealMarker(entity,'');return result; };
     global.reimuFeed.triggerCooking=function(entity,server) {
         if(!isReimuEntity(entity)) return {success:false,reason:'CCHAT_IDENTITY_REQUIRED'};
+        var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+        if (blocked) return blocked;
         var kitchen=readKitchenLocation(entity);
         if(!kitchen) return {success:false,message:'未找到神社厨房位置（需要米袋/锅/炉子）！'};
         return requestFlow(entity,'reimu_cooking',{kitchen:kitchen,window:{window:{label:'调试加餐'},key:'debug:'+server.getTickCount()}});
     };
     global.reimuFeed.triggerMeal=function(entity,server) {
         if(!isReimuEntity(entity)) return {success:false,reason:'CCHAT_IDENTITY_REQUIRED'};
+        var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+        if (blocked) return blocked;
         if(!selectBestFoodFromPool(entityUuidString(entity),entity,server)) return {success:false,message:'背包没有可食用的食物（腐肉类不食用），未启动用餐。'};
         var scheduled=currentMealWindow(entity.level);
         return requestFlow(entity,'reimu_meal',{backpackOnly:true,window:{window:{label:'背包用餐'},key:scheduled?scheduled.key:'debug:'+server.getTickCount()}});

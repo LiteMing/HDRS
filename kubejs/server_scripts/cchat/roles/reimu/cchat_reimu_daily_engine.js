@@ -202,17 +202,6 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
         return null;
     }
 
-    function isShrineMode(entity) {
-        if (!isReimu(entity)) return false;
-        try {
-            return typeof global === 'undefined' || !global.reimuMode
-                || typeof global.reimuMode.isShrineMode !== 'function'
-                || !!global.reimuMode.isShrineMode(entity);
-        } catch (ignored) {
-            return true;
-        }
-    }
-
     function getTargetLocation(id, preferredName) {
         return getStoredLocation(id, preferredName) || getStoredLocation(id, HOME_LOCATION_NAME);
     }
@@ -587,6 +576,8 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
         },
         start: function (entity, a, context) {
             if (!isReimu(entity) && a.operation !== 'release_native') throw new Error('CCHAT_IDENTITY_REQUIRED');
+            var blocked = a.operation !== 'release_native' && global.cchatReimuShrineRoutine.blocked(entity);
+            if (blocked) throw new Error(blocked.reason);
             var tick = context.tick, state = { started: tick, routineMovementLocked: false, operation: a.operation };
             if (a.operation === 'navigate') {
                 state.target = context.locations[a.location_id];
@@ -628,6 +619,8 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
         },
         poll: function (entity, a, state, context) {
             if (!isReimu(entity)) return { done: true, success: false, reason: 'CCHAT_IDENTITY_REQUIRED' };
+            var blocked = a.operation !== 'release_native' && global.cchatReimuShrineRoutine.blocked(entity);
+            if (blocked) return { done: true, success: false, reason: blocked.reason };
             var tick = context.tick;
             if (a.operation === 'resolve_stroll' || a.operation === 'resolve_roof') return { done: true, success: !!state.location, location: state.location, location_id: a.location_id,
                 reason: state.location ? 'LOCATION_RESOLVED' : a.operation === 'resolve_roof' ? 'NOT_ON_ROOF' : 'NO_SAFE_STROLL_TARGET' };
@@ -657,7 +650,7 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
             setRoutineMovementLock(entity, state, false);
             if (state.routineMovementLocked) throw new Error('MOVE_RELEASE_REJECTED');
         },
-        available: function (entity) { return isShrineMode(entity) && !isExternallyOccupied(entity, { phase: entity.tags && entity.tags.contains('cchat_reimu_resting') ? 'resting' : 'idle' }); }
+        available: function (entity) { return isReimu(entity) && !global.cchatReimuShrineRoutine.blocked(entity) && !isExternallyOccupied(entity, { phase: entity.tags && entity.tags.contains('cchat_reimu_resting') ? 'resting' : 'idle' }); }
     };
     function cancelDaily(entity, reason) {
         var run = activeRun(entity);
@@ -676,7 +669,8 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
             strollTarget: phase === 'strolling' && run.locations ? run.locations.Destination || null : null };
     }
     function trigger(entity, server, sourceId) {
-        if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，神社日常暂时停用。' };
+        var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+        if (blocked) return blocked;
         var rest = sourceId === 'source_daily_rest';
         var destination = rest ? getTargetLocation(String(entity.uuid), BEDROOM_LOCATION_NAME) : getDonationTarget(entity, String(entity.uuid));
         if (!destination) return { success: false, message: rest ? '未找到卧室位置！' : '未找到赛钱箱位置！' };
@@ -706,7 +700,8 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
                 if (!isFinite(time)) return { success: false, message: '无法确认游戏时间，暂不恢复就寝。' };
                 time = ((time % 24000) + 24000) % 24000;
                 if (time < window.start_tick || time >= window.end_tick) return { success: true, message: '当前非就寝时段，已交回日常作息。' };
-                if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，神社日常暂时停用。' };
+                var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+                if (blocked) return blocked;
                 if (typeof CreatureChatEvents === 'undefined' || typeof CreatureChatEvents.isNavigating !== 'function' || typeof CreatureChatEvents.isScriptedConversationBusy !== 'function') return { success: false, message: '无法确认外部任务占用，暂不恢复就寝。' };
                 var state = status(entity);
                 if (['traveling_rest', 'resting'].indexOf(state.phase) >= 0) return { success: true, message: '日常就寝已在运行，继续当前休息流程。' };
@@ -720,7 +715,8 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
                 if (!entity.tags || !entity.tags.contains('cchat_reimu_resting')) return { success: true, recovered: false };
                 if (activeRun(entity)) return { success: true, recovered: false, active: true };
                 var time = ((clock(entity) % 24000) + 24000) % 24000, window = global.reimuRoutine.getRestWindow();
-                if (!isShrineMode(entity)) return { success: false, recovered: false, message: '灵梦正在外出冒险，暂不清理就寝状态。' };
+                var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+                if (blocked && blocked.reason !== 'SHRINE_HOME_REQUIRED') return blocked;
                 if (typeof CreatureChatEvents === 'undefined' || typeof CreatureChatEvents.isNavigating !== 'function' || typeof CreatureChatEvents.isScriptedConversationBusy !== 'function') return { success: false, recovered: false, message: '无法确认外部任务占用，暂不清理就寝状态。' };
                 // Treat the two legacy sleep tags as the candidate being
                 // recovered; all other occupancy signals remain authoritative.
@@ -728,14 +724,15 @@ global.cchatScriptModules.define({ id: 'reimu_daily', file: 'server_scripts/ccha
                 if ((entity.tags && entity.tags.contains('cchat_director_occupied')) || isExternallyOccupied(entity, state) || (global.cchatDirectorRuntime && global.cchatDirectorRuntime.owns(String(entity.uuid)))) return { success: false, recovered: false, message: '灵梦正被其他行为占用，暂不清理就寝状态。' };
                 adapter.start(entity, { operation: 'release_native' }, { tick: Number(server.tickCount) });
                 if (entity.isPassenger()) return { success: false, recovered: false, message: '就寝座位未能解除。' };
-                if (time >= window.start_tick && time < window.end_tick) return global.reimuRoutine.triggerRest(entity, server);
+                if (!blocked && time >= window.start_tick && time < window.end_tick) return global.reimuRoutine.triggerRest(entity, server);
                 return { success: true, recovered: true };
             } catch (error) {
                 return { success: false, recovered: false, message: '孤立就寝清理失败：' + String(error.message || error) };
             }
         },
         triggerStroll: function (entity, server) {
-            if (!isShrineMode(entity)) return { success: false, message: '灵梦正在外出冒险，不会离开玩家自行闲逛。' };
+            var blocked = global.cchatReimuShrineRoutine.blocked(entity);
+            if (blocked) return blocked;
             cancelDaily(entity, 'RETURN_NATIVE');
             if (global.reimuFeed && typeof global.reimuFeed.stop === 'function') global.reimuFeed.stop(entity);
             adapter.start(entity, { operation: 'release_native' }, { tick: Number(server.tickCount) });

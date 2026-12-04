@@ -1455,3 +1455,10 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 | --- | --- |
 | `kubejs/server_scripts/cchat/actions/cchat_action_00_precondition_reconciler.js` | `6237FC7F0560230DC27B8BE86A5797B4A8E10FE14AFDA8FFAE545FC73541A96F` |
 | `kubejs/server_scripts/cchat/actions/cchat_action_runtime.js` | `076A92AAEC0770EEDA6399977F533F8DBAB8019981F5783C2FCF3D2AC92B0F5E` |
+
+## 2026-12-04 灵梦神社日常的启用条件
+
+- `location/creaturechat_structure_location.js` 读取每位灵梦的 `cchat_structure_home`。实际发现博丽神社、在神社内手动设家、从已有神社入口恢复归属，都可以启用日常。旧版写入的固定坐标兜底记录按名称、维度、坐标、边界和自动绑定标记精确识别。解除归属后暂停日常家具扫描和夜间归家。
+- `roles/reimu/cchat_reimu_daily_contract.js` 统一检查神社归属与驻社模式。`cchat_reimu_engine.js` 和 `cchat_reimu_control.js` 在调度和 Director 准入时检查，解绑后正在执行的神社日常进入原有取消与清理流程。
+- `cchat_reimu_daily_engine.js` 对打扫、就寝和手动触发执行同一检查。`cchat_reimu_feed_engine.js` 对自动用餐、低灵力觅食、自炊及被动灵力消耗执行检查。未绑定时面板显示原因，仍可主动右键投喂。
+- 回归用例见 `kubejs/tests/reimu_shrine_routine.test.cjs`。

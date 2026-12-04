@@ -1,6 +1,19 @@
 // priority: 109
 // SPDX-License-Identifier: AGPL-3.0-or-later
 (function (root) {
+    var shrineSources = ['source_meal', 'source_cooking', 'source_held_feed', 'source_daily_chore',
+        'source_daily_rest', 'source_daily_stroll'];
+    root.cchatReimuShrineRoutine = {
+        appliesTo: function (source) { return shrineSources.indexOf(source) >= 0; },
+        blocked: function (entity) {
+            var locations = root.reimuLocationHelper, mode = root.reimuMode;
+            if (!locations || !locations.hasShrineHome || !locations.hasShrineHome(entity))
+                return { success: false, reason: 'SHRINE_HOME_REQUIRED', message: '灵梦尚未绑定博丽神社，神社日常未启用。' };
+            if (!mode || !mode.isShrineMode || !mode.isShrineMode(entity))
+                return { success: false, reason: 'SHRINE_MODE_REQUIRED', message: '神社日常需要灵梦处于驻社模式。' };
+            return null;
+        }
+    };
     var operations = ['navigate', 'teleport_location', 'resolve_stroll', 'resolve_roof', 'idle_look', 'complete_day', 'release_native'];
     function field(id, name, type) { return { id: id, name: name, type: type }; }
     root.CchatReimuDailyCapability = {

@@ -21,6 +21,11 @@
                     return {reason:'CCHAT_IDENTITY_REQUIRED'};
             } catch(ignoredIdentity) { return {reason:'CCHAT_IDENTITY_REQUIRED'}; }
             var uuid=String(entity.uuid), run=request && request.run_id;
+            var source = request && request.asset && request.asset.source_migration;
+            if (source && request.bindings && request.bindings.actor_uuid === uuid && root.cchatReimuShrineRoutine.appliesTo(source.id)) {
+                var blocked = root.cchatReimuShrineRoutine.blocked(entity);
+                if (blocked) return blocked;
+            }
             var control=adventure(request) && request.bindings.actor_uuid===uuid, result={allow_combat:control};
             if(root.reimuFeedQuest && root.reimuFeedQuest.isBusy && root.reimuFeedQuest.isBusy(uuid)
                 && !(run && root.cchatReimuFeedEngine && root.cchatReimuFeedEngine.owns(uuid,run))) result.reason='BUSY_MEAL';

@@ -156,7 +156,7 @@ var CreatureChatEvents = (function() {
     }
 
     function structureResourceId(entry) {
-        return Java.loadClass('net.minecraft.resources.ResourceLocation').parse(String(entry.id));
+        return ResourceLocation.tryParse(String(entry.id));
     }
 
     function readBound(box, name) {
@@ -1185,8 +1185,8 @@ var CreatureChatEvents = (function() {
             if (!root.contains(HOME_TAG)) return null;
             var tag = root.getCompound(HOME_TAG);
             var name = String(tag.getString('name'));
-            if (name === '') return null;
-            return {
+            if (!name || !String(tag.getString('dimension')) || !tag.contains('x') || !tag.contains('y') || !tag.contains('z')) return null;
+            var home = {
                 name: name,
                 dimension: String(tag.getString('dimension')),
                 x: tag.getInt('x'), y: tag.getInt('y'), z: tag.getInt('z'),
@@ -1196,10 +1196,24 @@ var CreatureChatEvents = (function() {
                 structureId: String(tag.getString('structureId')),
                 manual: tag.getBoolean('manual')
             };
+            // The old overworld respawn fallback wrote this exact record even
+            // in worlds without a shrine. A hand-set home at that site is valid.
+            if (!home.manual && home.structureId === SHRINE_STRUCTURE_ID && home.name === '博丽神社/归家点'
+                    && home.dimension === 'minecraft:overworld' && home.hasBounds
+                    && home.x === -6889 && home.y === 95 && home.z === 5533
+                    && home.minX === -6935 && home.minY === 75 && home.minZ === 5505
+                    && home.maxX === -6855 && home.maxY === 120 && home.maxZ === 5565) return null;
+            return home;
         } catch (error) {
             warnOnce('read-home', 'cannot read the stored home: ' + error);
             return null;
         }
+    }
+
+    function hasShrineHome(entity) {
+        if (entityType(entity) !== REIMU_ENTITY_ID || !entity.persistentData || String(entity.persistentData.getString(DISABLED_HOME_TAG))) return false;
+        var home = readHome(entity);
+        return !!home && home.structureId === SHRINE_STRUCTURE_ID;
     }
 
     function writeHome(entity, name, dimension, anchor, structureId, manual) {
@@ -1398,7 +1412,8 @@ var CreatureChatEvents = (function() {
         var names = namesForNpc(id);
         for (var i = 0; i < names.length; i++) {
             var name = names[i];
-            if (name !== displayName && name !== displayName + '/入口' && name.indexOf(displayName + '@') !== 0) continue;
+            if (name !== displayName && name !== displayName + '/入口'
+                    && !(name.indexOf(displayName + '@') === 0 && /^@-?\d+,-?\d+,-?\d+(\/入口)?$/.test(name.substring(displayName.length)))) continue;
             var stored = storedPosition(id, name, dimension);
             if (stored === null) continue;
             if (writeHome(entity, name, dimension,
@@ -1407,22 +1422,6 @@ var CreatureChatEvents = (function() {
                 log('recovered home ' + name + ' for ' + id + ' from an existing place');
             }
             return;
-        }
-
-        // 博丽灵梦复活或重置保底：若尚未找到已有地标，且处于主世界，兜底绑定至博丽神社默认原点
-        if ((eType === 'youkaishomecoming:shrine_maiden' || id === '91a29365-d651-496c-8d38-6223d51b7c55') &&
-            (!dimension || dimension === 'minecraft:overworld')) {
-            var defaultShrineHome = {
-                x: -6889, y: 95, z: 5533,
-                hasBounds: true,
-                minX: -6935, minY: 75, minZ: 5505,
-                maxX: -6855, maxY: 120, maxZ: 5565
-            };
-            var homePlaceName = displayName + SUB_SEPARATOR + HOME_SUB_LABEL;
-            CreatureChatEvents.rememberLocation(id, homePlaceName, 'minecraft:overworld', -6889, 95, 5533);
-            if (writeHome(entity, homePlaceName, 'minecraft:overworld', defaultShrineHome, structureId, false)) {
-                log('applied default Hakurei Shrine home fallback for Reimu ' + id);
-            }
         }
     }
 
@@ -1524,7 +1523,7 @@ var CreatureChatEvents = (function() {
         }
         // Adventure mode owns Reimu's movement and eventual teleport home.
         // The generic night schedule must not start a competing goto task.
-        if (isReimuAdventureMode(entity)) {
+        if (entityType(entity) === REIMU_ENTITY_ID && (!hasShrineHome(entity) || isReimuAdventureMode(entity))) {
             releaseNavigation(id, nightState[id]);
             delete nightState[id];
             return;
@@ -1608,7 +1607,7 @@ var CreatureChatEvents = (function() {
     }
 
     function runInitialDiningDiscovery(entity, id, dimension) {
-        if (entityType(entity) !== REIMU_ENTITY_ID || diningInitialScanByNpc[id]) return;
+        if (diningInitialScanByNpc[id] || !hasShrineHome(entity)) return;
         diningInitialScanByNpc[id] = true;
         var center = diningHomeCenter(entity, dimension);
         ensureReimuKeyLocations(entity, id, dimension, center,
@@ -1617,7 +1616,7 @@ var CreatureChatEvents = (function() {
     }
 
     function runMealDiningDiscovery(entity, id, dimension) {
-        if (entityType(entity) !== REIMU_ENTITY_ID) return;
+        if (!hasShrineHome(entity)) return;
         var windowKey = mealDiscoveryWindow(entity.level);
         if (windowKey === null || diningMealScanByNpc[id] === windowKey) return;
         diningMealScanByNpc[id] = windowKey;
@@ -1646,7 +1645,7 @@ var CreatureChatEvents = (function() {
                 var enteringShrine = previousInside === undefined
                     || previousInside.entryId !== entry.id
                     || structureAnchorKey(previousInside.dimension, previousInside.anchor) !== structureKey;
-                if (enteringShrine && diningStructureScanByNpc[id] !== structureKey) {
+                if (enteringShrine && diningStructureScanByNpc[id] !== structureKey && hasShrineHome(entity)) {
                     diningStructureScanByNpc[id] = structureKey;
                     ensureReimuKeyLocations(entity, id, dimension,
                         { x: entity.x, y: entity.y, z: entity.z },
@@ -1683,8 +1682,8 @@ var CreatureChatEvents = (function() {
                 var id = entityId(entity);
                 if (!isAiNpc(id)) continue;
                 handled++;
-                runInitialDiningDiscovery(entity, id, dimensionId(entity.level));
                 if (runDiscovery) runDiscoveryFor(entity, id, dimensionId(entity.level));
+                runInitialDiningDiscovery(entity, id, dimensionId(entity.level));
                 if (runScheduleStep) runMealDiningDiscovery(entity, id, dimensionId(entity.level));
                 if (runScheduleStep) runSchedule(entity, id, tick);
             } catch (error) {
@@ -1887,9 +1886,8 @@ var CreatureChatEvents = (function() {
         var disabled = root.getCompound(DISABLED_LOCATIONS_TAG);
         disabled.putBoolean(name, true);
         root.put(DISABLED_LOCATIONS_TAG, disabled);
-        var home = readHome(entity);
         var id = entityId(entity);
-        if (home && String(home.name).trim().toLowerCase() === name) {
+        if (root.contains(HOME_TAG) && String(root.getCompound(HOME_TAG).getString('name')).trim().toLowerCase() === name) {
             root.putString(DISABLED_HOME_TAG, name);
             root.remove(HOME_TAG);
             releaseNavigation(id, nightState[id]);
@@ -1921,6 +1919,7 @@ var CreatureChatEvents = (function() {
     if (typeof global !== 'undefined') {
         globalThis.reimuLocationHelper = {
             getHome: readHome,
+            hasShrineHome: hasShrineHome,
             getDisabledAutoLocations: disabledAutoLocations,
             pauseAutoLocation: pauseAutoLocation,
             resumeAutoLocation: resumeAutoLocation,
