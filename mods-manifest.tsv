@@ -2,15 +2,19 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 155 个文件 / 561.8 MiB
+# 共 163 个文件 / 610.6 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
+e67ff3c3229682ce058b9fe1b3a6e0aa870cb8dafaa27b7c5f70463b479f09e1	5832164	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.1e7b912f85594ef59834945f21c8b16d.jar
+4ae5e528d830ed95fcb6ffe7338d120dd89500f938099156a88db7f4054cb5b2	5857060	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.29e1d41843a1489dab900eb77cd50487.jar
 2bdc6d284a473fc61d357dc98497adb47a56d1a3b25834c660cc8388192aaa17	203958	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.47ee0f7e8ade40e391dbc1251ada7e10.jar
 87c3e3851b822d5f85d92eb72f36791f75ab9bdca089613a512af79378bc3704	233687	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.4b37dc77b95448fca51413cfd36516e5.jar
 9e40acb5fe0a8518fc9f641bd3f3234cddeb77a44a803dfaf67ed4080f220f6b	5757316	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.70f03829de644d7081e43c687d271bd8.jar
 3b49369b234c919c6591357d52abdbc98f5f202315ca5d326bcdb238060b076b	247349	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.7549ecd7f53040f8af26182782bcf4f4.jar
+3e0ae0760f4bdf05a906d29c075de2950a5e01c567960c9e1f5a88147ccb6244	5864680	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.8011804ea8e44acdba9fb3379351b9d6.jar
 af74de3f4c7c58232332c30e18a7bce08b37545686eb8590d95c1d00fac28689	233910	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.adb2c83fcc1d4cf5b52e43714080fe4b.jar
+efd59fdbeb11e21facb180aba03a45d3046d755bd8d9f9c8e226ebbc30f4955c	5878170	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.c5d107c753db47478bdeb90cb10a8805.jar
 acfd27a95d30630c45b11a74a2c9a8dfae1c3ef5f12156d8dddb6b2d1070bc8f	5693960	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.d388785af6bf484cac5623b2ba0262cc.jar
 51c4b391d8989428c865982388ecb63ff545c28783b8e462b0657c3f92a0f92b	246276	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.f6db8475231249ee8e35431404c7de53.jar
 597e82ecee1b5899434fc2c5b3ac144e610b0fcfb687811a7fda71407e3a2915	5829946	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.ff2c9e88a5004195867d5af2da9f237f.jar
@@ -89,6 +93,9 @@ c2199c747d1f9fea1d943e79b5627439112ddbcfcaf5a4beb7145d33d1af5158	7081990	mods/ba
 f2f256d1fb54dcf8c7c2d229b2328ef3ce7e4df0cd495b9bc8d417d84cca63b4	347737	mods/backup/cmdcam-0.2.5-before-name-tag-render-entry-20261125-003854.jar
 597d98817faf49bc5c5e0d304317ce0ccb31fdf4d5ae5f888a4b3954036f7cc7	346395	mods/backup/cmdcam-0.2.5-before-outside-name-tag-20261124-235125.jar
 2603b021a23d80d5ed2a651b90e2329b77d7889d27f62cc338d61883dd71f4f0	6578720	mods/backup/creaturechat-forge-1.4.0-dev+13+1.20.1-before-dev14-20261204T120251Z.jar
+4fa14fb631ef3466e3422a21f301d44c4edd7e0256f263deea1daf86ec1a5627	6579210	mods/backup/creaturechat-forge-1.4.0-dev+15+1.20.1-before-dev16-20261204T153349Z.jar
+a49ffb8fcf337c12f84a7cd49d8bce6d3663a0f9e2dc6328a2a5ea1a32b2d622	5879342	mods/backup/feeding-script-refactor-20261205-104923138/mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
+433ff7c025e613d16d557ae157c03ba79600d286a88e98298ee3680009858e7b	5366954	mods/backup/feeding-script-refactor-20261205-104923138/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.3-windows-x64.jar
 659b3e915a32c1630a656eb7ec333f3dd626adb91425a227a5d829a1d003a8f3	5119191	mods/backup/mmdskin-before-QOL-20261203.jar
 a437975f76a95f3010bc19edf1abe4614b5c78823e7d7a1732adfac0e7500338	5214342	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.0-windows-x64-20261203-221750-000.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092826/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
@@ -110,12 +117,13 @@ f8641f8bacfc3de8221cf225bfb33530022da062bbd239f90b35b990092f3d8d	9808078	mods/ba
 c2775b6ec5fecb35386bedae507237e09d7a3f59e131a8e49fa53ebf5df4bbc1	9693570	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.2-before-0.39.3-20261203-234913-173.jar
 37e3220b567e112d4856f2f7f604a99fbee71407d8cecf4cae0612edcf155d8d	9812542	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.2-before-amend-20261202-110057.jar
 a8fb29fc3f9ed5916e28478542e4e40de2a96ad994fb0ac90d3c7d73b51164e5	9814077	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.2-before-tracing-20261203-212925.jar
-e67ff3c3229682ce058b9fe1b3a6e0aa870cb8dafaa27b7c5f70463b479f09e1	5832164	mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
+0876ef686eff2680ea1cd594c905c8983607b3e8effd7c6fa95111abdeacc7e0	9835033	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.39.4-before-highlight-20261204-215022-547.jar
+b032f5fc3ae3f9439a8d9cf326a883d03c16de37ccc0a4fcb7d25104f9766a58	5832773	mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
 1e895e85cf5b1e1905ef3178ec155c8badfe22a1577b92c09143a5aa1f4ce0f2	1181413	mods/cloth-config-11.1.136-forge.jar
 7618b5aa9fec2fb3cf3ebe2df2ae460e9e7bd1a498be0682a610111cf5025c10	347896	mods/cmdcam-0.2.5.jar
 e645bae42e22a79c2b46e221327abb0faff60049c7471548f33d70f8682b3bee	32206	mods/command_structures_forge-4.1.0+1.20.1.jar
 11448808a42c17425cf2ea39701841008683d6ad6e2838a34eef0253251a870f	64187	mods/coroutil-forge-1.20.1-1.3.7.jar
-4fa14fb631ef3466e3422a21f301d44c4edd7e0256f263deea1daf86ec1a5627	6579210	mods/creaturechat-forge-1.4.0-dev+15+1.20.1.jar
+d988f83411ce373a21f4eb35715b01014d3b2cb40061cea1d1d54202d4d0b9b0	6582186	mods/creaturechat-forge-1.4.0-dev+16+1.20.1.jar
 1e817919a35b37cf30524aaec73f0ca5130452f23f168f844854df282eb8e51f	398066	mods/curios-forge-5.14.1+1.20.1.jar
 71ffc54d3f1fbe9497cf7b398c79a2724c60f7b06809941e9ded0888587347af	625488	mods/do_a_barrel_roll-forge-3.5.6+1.20.1.jar
 01658700e8e5fd891b540475fc31861a4a2b37b938cfb6b4d1be36f6c7927f31	609831	mods/dstage-forge-1.6.5.jar
@@ -137,7 +145,7 @@ ad5b9e206f14a5aa3ad9fa96031d2ee61c6b6d9fb7cac0c4dec25f5b127d64f0	1060577	mods/im
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 436bbd58bec3225940a15ca662ea83d56f00e0e24c27f07632887af04d84c174	692591	mods/llmcore-1.7.2.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-abe8c70d3ca7481581f993be0cf579f8994214cb3d0e19958da984fa4593c91d	5352285	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.1-windows-x64.jar
+fbe3644b45629866d9df0ee036a14ed155d9816919bf0daef974e797c40678be	5384068	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.3-windows-x64.jar
 9d205a6139f5a2d60a6a08942e7ac62b0a57d60095d3e3dc4f3a03c187a912eb	4884268	mods/mobbattlemusic-HCDRS_0.5.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
@@ -151,7 +159,7 @@ bd4023e4618333f3e6020a7d6f4db3ae7e8fe41b39a43f47e6a1da4fbd80bc1b	773448	mods/par
 a824178bdb3bf8a4b27a0615760d7059817ad92172c13227238948e40cf94180	79425	mods/viewpoint_radar-1.4.3.jar
 e5ab84de791ae6bbc28ce5d8e9de2e06f02e110d74de3fe2e96364043946151d	12603166	mods/voxy-0.2.14-alpha-HDRS-0.0.9-dd562d53.jar
 bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/yet_another_config_lib_v3-3.6.6+1.20.1-forge.jar
-4be946265ac7816e3b4366833e5c8a077b4c9a7ecc7dfbfb27b255306f470d74	9835102	mods/youkaishomecoming-2.7.0+HCDRS_0.39.4.jar
+d32d7256966c80258ea21c3da2682dba898e3e45f6a48dbd592ff174513f16f6	9835254	mods/youkaishomecoming-2.7.0+HCDRS_0.39.4.jar
 739b8e1125b20f1540cd23438ec48545386e2accc09e008507123430e196705f	5100314	mods/ywzj_decoration-1.20.1-0.1.0.jar
 406bb8165142e9e72b35898470cebe4936d7b4f4a35f4499887beae6db25fa28	8652147	mods/zstdnet-1.20.1-forge-1.5.0.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar

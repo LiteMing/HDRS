@@ -1,3 +1,9 @@
+## F8 投喂脚本
+
+- `startup_scripts/f8_feeding_events.js` 转发 Forge 的鼠标和渲染事件，`client_scripts/f8_feeding.js` 在服务端启用投喂时绘制苹果、查询 F8 表面并播放口型。
+- `server_scripts/cchat/actions/f8_feeding.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
+- 同目录的 `bridge_feeding_fact.js` 写入玩家互动事实并结算连续撤回的发言冲动，`bridge_feeding_seat.js` 通过已有座位接口处理请坐与起身。
+
 > 2026-11-07 dev+9 空间判定撤回版已部署：两份空间脚本已删除，普通请求期 observer 与其他感知保留。2026-11-07 19:24:20 +08:00 确认游戏已退出后完成修订 JAR 替换及 SHA-256 回读（`cab3c37780b38d719e89559caf084658cfff47f9b7a200aded3c3cb970a48bee`），旧件归档到 `mods/backup`；未代启动，加载／实机待验收。下方 dev+7 部署信息仅为历史记录。
 
 ## 2026-11-29 博丽特训副本隔离
