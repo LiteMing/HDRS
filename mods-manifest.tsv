@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 172 个文件 / 649.0 MiB
+# 共 173 个文件 / 654.1 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -103,6 +103,7 @@ fbe3644b45629866d9df0ee036a14ed155d9816919bf0daef974e797c40678be	5384068	mods/ba
 659b3e915a32c1630a656eb7ec333f3dd626adb91425a227a5d829a1d003a8f3	5119191	mods/backup/mmdskin-before-QOL-20261203.jar
 a437975f76a95f3010bc19edf1abe4614b5c78823e7d7a1732adfac0e7500338	5214342	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.0-windows-x64-20261203-221750-000.jar
 93ed5b529db542233004dfb99ebd9436e3919e19dfe54eb7b8830d99201a63ca	5411000	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.10-windows-x64.jar
+a74a5b645a48f77034f037b107cca502f4dab166f262001e93f6c87dae490e4e	5411391	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.11-windows-x64.jar
 69f530cf267e082e061fcf66331d5475a5173e9dd6ca53df78dca552e5644b94	5407507	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.7-windows-x64.jar
 aca8aac935afa2bfca1ca68fa641369a20c75f18d9ce48113db1eae28d8c58b8	5407533	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.8-windows-x64.jar
 e060a951d69d508e450bd481db48fa3e1a824540829e134f30a1522926b80b46	5408763	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.9-windows-x64.jar
@@ -154,7 +155,7 @@ ad5b9e206f14a5aa3ad9fa96031d2ee61c6b6d9fb7cac0c4dec25f5b127d64f0	1060577	mods/im
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 436bbd58bec3225940a15ca662ea83d56f00e0e24c27f07632887af04d84c174	692591	mods/llmcore-1.7.2.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-a74a5b645a48f77034f037b107cca502f4dab166f262001e93f6c87dae490e4e	5411391	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.11-windows-x64.jar
+d42406ed5ee2567627c7d49ca01877e4005ce877949ef1543839143ec4e8e270	5412724	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.12-windows-x64.jar
 9d205a6139f5a2d60a6a08942e7ac62b0a57d60095d3e3dc4f3a03c187a912eb	4884268	mods/mobbattlemusic-HCDRS_0.5.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
