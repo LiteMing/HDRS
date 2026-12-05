@@ -2,6 +2,8 @@
 
 `server_scripts/body_contact_speech.js` 关联 PMX 触觉事件与 CChat 的公开回复。服务端收到完整台词时，`body_contact_decision.js` 调用 JEV 判断一次角色是否叫停。若要叫停，`f8_dialogue_focus.js` 立即关闭对应的互动界面。播放或复判期间的重复触摸只更新触觉快照，以免松手后连续追发。
 
+触摸回复支持继续、仅退出、退出并禁摸 200 tick、退出并开战。角色在原手势中认出了触摸者，且该玩家当前可被攻击时，JEV 才获得开战选项。妖归实体使用 `setTargetAndInitSession` 对这名玩家开战。
+
 ## F8 投喂脚本
 
 - `startup_scripts/f8_feeding_events.js` 转发 Forge 的鼠标和渲染事件，`client_scripts/f8_feeding.js` 在服务端启用投喂时绘制苹果、查询 F8 表面并播放口型。
