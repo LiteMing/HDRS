@@ -32,7 +32,7 @@
     lock_on: 'combat', combat_mouse: 'combat', tacz_skp: 'combat', slashblade_skp: 'combat',
     do_a_barrel_roll: 'flight', yh_booster: 'flight', parcool: 'flight',
     immersive_aircraft_skp: 'flight', iceandfire_skp: 'flight',
-    diligentstalker: 'tools', jei_skp: 'tools', emi_skp: 'tools'
+    diligentstalker: 'tools', jei_skp: 'tools', emi_skp: 'tools', rest_body_contact: 'tools'
   };
   const log = typeof console !== 'undefined' ? console : null;
   let warned = false;
