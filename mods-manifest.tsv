@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 187 个文件 / 704.5 MiB
+# 共 188 个文件 / 709.8 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -50,7 +50,7 @@ caf19c97c0fce9158e03e354d4ebf556e8f1745c868da5dc4f6b7498727ab29f	5046108	mods/[�
 d1890ad665bb7bfb541b9d11f686f714d48b263b8203e7bc60d74f9b6c12e507	713715	mods/[四向疾跑] [1.20.1]omnisprint-1.0.3.jar
 05f7b5d52f6b8f0fd7f8b4822fa07a192d1394d83a264309c9d221d6d4fd21c5	642732	mods/[帕秋莉手册] Patchouli-1.20.1-85-FORGE.jar
 bb8781bfcbc147a5ca874b5b412464d410fd704ec9432c89e62a194882ebcd7a	1304513	mods/[拾光定影] exposure-1.20.1-1.7.3-forge.jar
-06a5f4e212d03214266afe091fa05f9dd88106be5bca128faa175fb4d43787cd	1007733	mods/[时之钟] timeclock-3.5.0-forge-1.20.1.jar
+eaefe916b3d3b29ce6b4b6ef1f02f31e025e7d5c6457bf0e537cf0dc59732896	1155668	mods/[时之钟] timeclock-4.8.0-forge-1.20.1.jar
 b4281c962f7a93b485d5f55f779a23b12c591ac6505a571c9578cc9f0c1372c2	2680529	mods/[晴雪UI] ApricityUI-forge-1.20.1-1.2.7.jar
 e46ced73bdf78a59573a7188cfbe7256353f21a67eef752dc39b5e5816fc61c0	468517	mods/[更好的F3] BetterF3-7.0.2-Forge-1.20.1.jar
 e63e903fe9de37f35d652db39c7fa38d3773ec9de9740a55fd4424b1e05a4688	612451	mods/[游戏内NBT编辑器重制版] 可选nbtedit-forge-5.2.8.jar
@@ -118,6 +118,7 @@ b73b55d9692603921c1bffae1bf446916b76a5a7d75032c2c703dc05498aacff	5415972	mods/ba
 69f530cf267e082e061fcf66331d5475a5173e9dd6ca53df78dca552e5644b94	5407507	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.7-windows-x64.jar
 aca8aac935afa2bfca1ca68fa641369a20c75f18d9ce48113db1eae28d8c58b8	5407533	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.8-windows-x64.jar
 e060a951d69d508e450bd481db48fa3e1a824540829e134f30a1522926b80b46	5408763	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.9-windows-x64.jar
+b575f8b6f7f3df582fff15177434e7c2d0091a428560fb31aa1a34354aae1d09	5425026	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.7.0-windows-x64.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092826/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092904/mods/in-use-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092904/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
@@ -169,7 +170,7 @@ ad5b9e206f14a5aa3ad9fa96031d2ee61c6b6d9fb7cac0c4dec25f5b127d64f0	1060577	mods/im
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 436bbd58bec3225940a15ca662ea83d56f00e0e24c27f07632887af04d84c174	692591	mods/llmcore-1.7.2.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-b575f8b6f7f3df582fff15177434e7c2d0091a428560fb31aa1a34354aae1d09	5425026	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.7.0-windows-x64.jar
+c8e1de0300b53ec00d6f33f813201ce4894b86919c13450601d4a94b56fd1ea2	5433062	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.7.1-windows-x64.jar
 9d205a6139f5a2d60a6a08942e7ac62b0a57d60095d3e3dc4f3a03c187a912eb	4884268	mods/mobbattlemusic-HCDRS_0.5.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
