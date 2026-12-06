@@ -71,6 +71,7 @@
             if (!entity) return '未找到该实体。';
             if (!isCreatureChatNpc(entity)) return 'CCHAT_IDENTITY_REQUIRED';
 
+            if (getFriendshipLevelSafe(npcId,data.playerId) < 1) return '需要友谊等级达到 1 级。';
             // The panel exposes a separate stand-up button while this state
             // is active. Keep this handler one-way so a stale/double click
             // cannot accidentally cancel a wait that the player just set.

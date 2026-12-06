@@ -1747,6 +1747,7 @@ function randomChoice(arr) {
             baseScore: baseScore,
             repeatFactor: repeatFactor,
             adjustedScore: adjustedScore,
+            giverUuid: canonicalPlayerUuid(selected.giverUuid),
             sourcePlayer: (selected.record && (selected.record.sourcePlayer || selected.record.givenByPlayerUuid))
                 || selected.giverUuid || '',
             selfCooked: !!(selected.record && (selected.record.sourcePlayer === '自己做的'
@@ -1900,45 +1901,51 @@ function randomChoice(arr) {
     }
 
 
+    function playerMeal(entity, playerId) {
+        return readPersistentJson(entity, 'cchat_reimu_spirit_player_' + playerId, {totalEarned:0,bestMealScore:0});
+    }
+
+    function creditMeal(entity, playerId, score) {
+        let meal = playerMeal(entity, playerId);
+        meal.totalEarned += score;
+        meal.bestMealScore = Math.max(meal.bestMealScore, score);
+        entity.persistentData.putString('cchat_reimu_spirit_player_' + playerId, JSON.stringify(meal));
+        return meal;
+    }
+
+    function mealLevel(meal) {
+        if (meal.totalEarned >= 300 && meal.bestMealScore >= 75) return 3;
+        if (meal.totalEarned >= 100 || meal.bestMealScore >= 45) return 2;
+        if (meal.totalEarned >= 30 || meal.bestMealScore >= 15) return 1;
+        return 0;
+    }
+
+    global.reimuMealLevel = function (entity, playerId) {
+        return isReimuEntity(entity) ? mealLevel(playerMeal(entity, playerId)) : 0;
+    };
+
     function checkAndPromoteFriendship(entity, player, summary) {
         if (!entity || !player || !summary) return;
         try {
             var npcId = entityUuidString(entity);
             var playerId = (player.getUuid) ? String(player.getUuid()) : String(player.uuid);
             var pName = (player.getName) ? player.getName().getString() : '你';
-            var currentLevel = 0;
-            if (PublishHelper && typeof PublishHelper.getFriendshipLevel === 'function') {
-                currentLevel = Number(PublishHelper.getFriendshipLevel(npcId, playerId)) || 0;
-            }
-
-            var total = Number(summary.totalEarned) || 0;
-            var best = Number(summary.bestMealScore) || 0;
-            var targetLevel = currentLevel;
-
-            if (currentLevel < 1 && (total >= 30 || best >= 15)) {
-                targetLevel = 1;
-            }
-            if (currentLevel < 2 && (total >= 100 || best >= 45)) {
-                targetLevel = 2;
-            }
-            if (currentLevel < 3 && (total >= 300 && best >= 75)) {
-                targetLevel = 3;
-            }
-
-            if (targetLevel > currentLevel) {
-                if (PublishHelper && typeof PublishHelper.setFriendshipLevel === 'function') {
-                    PublishHelper.setFriendshipLevel(player, npcId, targetLevel);
-                }
-
-                var title = '';
+            var previousLevel = Number(PublishHelper.getFriendshipLevel(npcId, playerId));
+            var total = summary.totalEarned, best = summary.bestMealScore;
+            var targetLevel = mealLevel(summary);
+            if (targetLevel > 0 && targetLevel > previousLevel) {
+                PublishHelper.setFriendshipLevel(player, npcId, targetLevel);
+                var actualLevel = Number(PublishHelper.getFriendshipLevel(npcId, playerId));
+                if (!(actualLevel > previousLevel)) return;
+                var title = '友谊提升至 ' + actualLevel + ' 级';
                 var speech = '';
-                if (targetLevel === 1) {
+                if (actualLevel === 1) {
                     title = '友谊提升：相识初暖 (Lv.1)';
                     speech = '……唔，多谢款待。看来你确实不是普通的过客呢，博丽神社随时欢迎你来歇脚！';
-                } else if (targetLevel === 2) {
+                } else if (actualLevel === 2) {
                     title = '友谊提升：值得托付 (Lv.2)';
                     speech = '（心满意足地放下茶杯）手艺真不错嘛！有你在身边，外出巡视幻想乡好像也不会那么无聊了——如果遇到危险，就站到我身后吧！';
-                } else if (targetLevel === 3) {
+                } else if (actualLevel === 3) {
                     title = '友谊提升：挚友知音 (Lv.3)';
                     speech = '每次吃到你做的料理，就感觉全身充满使不完的灵力……呐，无论幻想乡发生什么异变，我们都要一起并肩战斗到最后哦！';
                 }
@@ -1949,16 +1956,16 @@ function randomChoice(arr) {
                     player.sendSystemMessage(Component.literal('\u00a77（累计投喂灵力: ' + total + '，单餐最佳: ' + best + '）'));
                 } catch (eChat) {}
 
-                mealSpeech(entity, speech, title, 'TALK');
-                setActivityPerception(npcId, '与玩家 ' + pName + ' 的羁绊提升至 ' + targetLevel + ' 级。灵梦对玩家非常感激与信任。', 300000);
-                console.info('[ReimuFriendship] 友谊等级提升: player=' + pName + ' level=' + targetLevel + ' total=' + total + ' best=' + best);
+                if (speech) mealSpeech(entity, speech, title, 'TALK');
+                setActivityPerception(npcId, '与玩家 ' + pName + ' 的羁绊提升至 ' + actualLevel + ' 级。灵梦对玩家非常感激与信任。', 300000);
+                console.info('[ReimuFriendship] 友谊等级提升: player=' + pName + ' level=' + actualLevel + ' total=' + total + ' best=' + best);
             }
         } catch (ePromote) {
             console.warn('[ReimuFriendship] 友谊晋升结算异常: ' + ePromote);
         }
     }
 
-function settleSpiritMeal(entity, state, server, reason) {
+    function settleSpiritMeal(entity, state, server, reason) {
         if (!isReimuEntity(entity) || !state || state.spiritSettled) return state ? state.spiritSummary : null;
         let items = state.mealItems || [];
         if (items.length === 0) return null;
@@ -2010,11 +2017,25 @@ function settleSpiritMeal(entity, state, server, reason) {
         for (let f = items.length - 1; f >= 0; f--) recentFoods.unshift(items[f].itemId);
         if (recentFoods.length > SPIRIT_RECENT_FOOD_LIMIT) recentFoods.length = SPIRIT_RECENT_FOOD_LIMIT;
 
-        let totalEarned = oldStatus.totalEarned + mealScore;
-        let bestScore = Math.max(oldStatus.bestMealScore, mealScore);
+        // Recompute bonuses using only dishes supplied by the same identified giver.
+        let portions = {};
+        items.forEach(function (item) {
+            let giver = item.giverUuid || canonicalPlayerUuid(item.sourcePlayer);
+            if (!giver || item.selfCooked) return;
+            if (!portions[giver]) portions[giver] = {base:0, dishes:{}, categories:{}};
+            let part = portions[giver];
+            part.base += Number(item.adjustedScore || 0);
+            part.dishes[item.itemId] = true;
+            (item.comboCategories || []).forEach(function (category) { part.categories[category] = true; });
+        });
+        let credits = {};
+        Object.keys(portions).forEach(function (giver) {
+            let part = portions[giver];
+            let score = Math.max(1, Math.round(part.base + (Object.keys(part.dishes).length - 1) * 4
+                + mealCombination(part.categories).bonus));
+            credits[giver] = creditMeal(entity, giver, score);
+        });
         try {
-            entity.persistentData.putLong(SPIRIT_TOTAL_KEY, totalEarned);
-            entity.persistentData.putInt(SPIRIT_BEST_KEY, bestScore);
             entity.persistentData.putInt(SPIRIT_LAST_SCORE_KEY, mealScore);
             entity.persistentData.putString('cchat_reimu_spirit_last_meal', state.label || '加餐');
         } catch (e) {
@@ -2035,8 +2056,7 @@ function settleSpiritMeal(entity, state, server, reason) {
             spirit: currentSpirit,
             spiritMax: SPIRIT_MAX,
             entirelySelfCooked: entirelySelfCooked,
-            totalEarned: totalEarned,
-            bestMealScore: bestScore,
+            playerCredits: credits,
             highScore: mealScore >= SPIRIT_HIGH_SCORE_THRESHOLD,
             threshold: SPIRIT_HIGH_SCORE_THRESHOLD,
             itemIds: itemIds,
@@ -2049,14 +2069,10 @@ function settleSpiritMeal(entity, state, server, reason) {
             combinations: combination.names
         };
         state.spiritSummary = summary;
-        try {
-            let giverPlayer = null;
-            if (state.giverUuid) {
-                let s = server || getServer();
-                if (s && s.getPlayerList) giverPlayer = s.getPlayerList().getPlayer(Java.loadClass('java.util.UUID').fromString(state.giverUuid));
-            }
-            if (giverPlayer) checkAndPromoteFriendship(entity, giverPlayer, summary);
-        } catch (ePromoteMeal) {}
+        Object.keys(credits).forEach(function (giver) {
+            let player = findOnlinePlayer(server || getServer(), giver);
+            if (player) checkAndPromoteFriendship(entity, player, credits[giver]);
+        });
 
         if (summary.highScore) {
             try {
@@ -2074,7 +2090,13 @@ function settleSpiritMeal(entity, state, server, reason) {
         return summary;
     }
 
-    function settleDirectFeedMeal(entity, player, stack, props, currentTick) {
+    function directFeederName(id,playerId) {
+        let seen = !global.cchatPmxTouchPolicy || global.cchatPmxTouchPolicy(id,playerId).identifyPlayer;
+        let actor = seen && PublishHelper.beginPlayerObservation(id,playerId);
+        return actor ? String(actor.recognizedName() || '') : '';
+    }
+
+    function settleDirectFeedMeal(entity, player, stack, props, currentTick, observedName) {
         if (!isReimuEntity(entity) || !player || !stack || stack.isEmpty()) return null;
         let id = entityUuidString(entity);
         let itemId = stackItemId(stack);
@@ -2097,11 +2119,10 @@ function settleSpiritMeal(entity, state, server, reason) {
         recentFoods.unshift(itemId);
         if (recentFoods.length > SPIRIT_RECENT_FOOD_LIMIT) recentFoods.length = SPIRIT_RECENT_FOOD_LIMIT;
 
-        let totalEarned = oldStatus.totalEarned + score;
-        let bestScore = Math.max(oldStatus.bestMealScore, score);
+        let playerId = entityUuidString(player);
+        let name = observedName === undefined ? directFeederName(id,playerId) : observedName;
+        let credit = name ? creditMeal(entity, playerId, score) : {totalEarned:0,bestMealScore:0};
         try {
-            entity.persistentData.putLong(SPIRIT_TOTAL_KEY, totalEarned);
-            entity.persistentData.putInt(SPIRIT_BEST_KEY, bestScore);
             entity.persistentData.putInt(SPIRIT_LAST_SCORE_KEY, score);
             writePersistentJson(entity, SPIRIT_RECENT_FOODS_KEY, recentFoods);
             writePersistentJson(entity, SPIRIT_RECENT_MEALS_KEY, recentMeals);
@@ -2118,8 +2139,8 @@ function settleSpiritMeal(entity, state, server, reason) {
             spirit: currentSpirit,
             spiritMax: SPIRIT_MAX,
             entirelySelfCooked: false,
-            totalEarned: totalEarned,
-            bestMealScore: bestScore,
+            totalEarned: credit.totalEarned,
+            bestMealScore: credit.bestMealScore,
             highScore: score >= SPIRIT_HIGH_SCORE_THRESHOLD,
             threshold: SPIRIT_HIGH_SCORE_THRESHOLD,
             itemIds: [itemId],
@@ -2143,7 +2164,7 @@ function settleSpiritMeal(entity, state, server, reason) {
             }
         }
 
-        let playerName = (player.getName) ? player.getName().getString() : '玩家';
+        let playerName = name ? String(name) : '来源不明的食物';
         let foodDisplayName = itemNames[0];
         let quote = (score >= 15)
             ? '（开心地接过大口吃下）呼~ 味道真棒！多谢款待啦，' + playerName + '！感觉灵力恢复了不少呢~'
@@ -2151,7 +2172,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         mealSpeech(entity, quote, '多谢款待~', 'TALK');
         setActivityPerception(id, '刚才 ' + playerName + ' 直接投喂了【' + foodDisplayName + '】，灵梦开心地吃下了。', 120000);
         console.info('[ReimuSpirit] 玩家投喂结算: player=' + playerName + ' food=' + itemId + ' score=' + score + ' spirit=' + currentSpirit);
-        checkAndPromoteFriendship(entity, player, summary);
+        if (name) checkAndPromoteFriendship(entity, player, summary);
         return summary;
     }
 
@@ -2959,6 +2980,7 @@ function settleSpiritMeal(entity, state, server, reason) {
         let reimuUuid = entityUuidString(reimu);
         let cd = getFeedCD(reimu);
         let spirit = readSpiritStatus(reimu);
+        let meals = playerMeal(reimu,entityUuidString(player));
         let prog = getPlayerFeedProgress(server, player);
         let blocked = global.cchatReimuShrineRoutine.blocked(reimu);
 
@@ -2984,7 +3006,7 @@ function settleSpiritMeal(entity, state, server, reason) {
             lines.push('§e【饱食消化】 [' + bar + '§e] 剩余约 §6' + remainSec + ' §e秒 (正在消化中)');
         }
         lines.push('§d【灵梦灵力】 §f' + spirit.value + ' / ' + spirit.max + ' §7(最近一餐 §e' + spirit.lastMealScore
-            + ' §7/最佳 §e' + spirit.bestMealScore + ' §7/累计 §e' + spirit.totalEarned + '§7)');
+            + ' §7/你的最佳 §e' + meals.bestMealScore + ' §7/你的累计 §e' + meals.totalEarned + '§7)');
         if (spirit.lastMealScore > 0) {
             lines.push('§a【最近供餐】 ' + (spirit.lastCombinations.join('＋') || '普通用餐')
                 + ' §7(' + (spirit.lastCategoryLabels.join('、') || '其他') + ')');
@@ -3068,15 +3090,22 @@ function settleSpiritMeal(entity, state, server, reason) {
             if (typeof item.isEdible === 'function' && item.isEdible() && !isFleshFood(item)) {
                 let oldCd = getFeedCD(target);
                 if (oldCd === 0) {
-                    let fedItem = item.copy ? item.copy() : item;
+                    let fedItem = item.copy();
+                    let countBefore = item.getCount();
+                    let npcId = entityUuidString(target), playerId = entityUuidString(player);
+                    let name = directFeederName(npcId,playerId);
+                    let receipt = String(UUID.randomUUID());
                     let server = event.server;
                     if (server && typeof server.scheduleInTicks === 'function') {
                         server.scheduleInTicks(1, function () {
                             try {
                                 let newCd = getFeedCD(target);
-                                if (newCd > oldCd) {
+                                if (newCd > oldCd && item.getCount() === countBefore - 1 && isReimuEntity(target)) {
                                     let curTick = (typeof server.getTickCount === 'function') ? server.getTickCount() : 0;
-                                    settleDirectFeedMeal(target, player, fedItem, null, curTick);
+                                    settleDirectFeedMeal(target, player, fedItem, null, curTick, name);
+                                    if (global.restRelationship) global.restRelationship.settle({npc:npcId,player:playerId,
+                                        recognizedName:name,receipt:receipt,outcome:'FEED_COMPLETED',consumed:true,
+                                        item:stackItemId(fedItem),gameTick:Number(target.level.getTime())});
                                 }
                             } catch (eFeed) {
                                 console.warn('[ReimuFeed] 右键投喂结算延迟检查异常: ' + eFeed);

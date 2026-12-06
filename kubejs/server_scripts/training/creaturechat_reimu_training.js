@@ -46,6 +46,7 @@
      */
     var STAGE_CONFIGS = {
         'reimu_training_1': {
+            friendship: 1,
             stageKey: 'stage1',
             title: '早苗「奇迹之夜」',
             bossName: '东风谷早苗',
@@ -55,6 +56,7 @@
             durationSeconds: 45
         },
         'reimu_training_2': {
+            friendship: 2,
             stageKey: 'stage2',
             title: '魔理沙「Master Spark」',
             bossName: '雾雨魔理沙',
@@ -64,6 +66,7 @@
             durationSeconds: 45
         },
         'reimu_training_3': {
+            friendship: 3,
             stageKey: 'stage3',
             title: '蕾米莉亚「红色不夜城」',
             bossName: '蕾米莉亚',
@@ -635,8 +638,12 @@
             player.sendSystemMessage(Component.literal('§c[博丽特训] 未知特训关卡。'));
             return '';
         }
+        if (!reimu || getFriendshipLevelSafe(String(reimu.getUuid()),String(player.getUuid())) < cfg.friendship) {
+            player.sendSystemMessage(Component.literal('§c[博丽特训] 需要友谊等级 ' + cfg.friendship + '。'));
+            return '';
+        }
         var bossName = cfg.bossName || '首领';
-        var spirit = reimu ? getReimuSpirit(reimu) : 100;
+        var spirit = getReimuSpirit(reimu);
 
         if (spirit < TRAINING_SPIRIT_COST) {
             player.sendSystemMessage(Component.literal('§c[博丽特训] 灵梦灵力不足！需要至少 ' + TRAINING_SPIRIT_COST + ' 点（当前: ' + spirit + ' 点），请先投喂香油钱或贡品。'));
@@ -1121,19 +1128,19 @@
                             id: 'reimu_training_1',
                             label: '早苗「奇迹之夜」',
                             detail: (friendship < 1 ? '好感不足 (需 1★)' : (spirit < 30 ? '灵力不足 (需 30)' : '基础特训 | 需 1★')),
-                            enabled: (friendship >= 1 && spirit >= 30)
+                            enabled: (friendship >= STAGE_CONFIGS.reimu_training_1.friendship && spirit >= TRAINING_SPIRIT_COST)
                         },
                         {
                             id: 'reimu_training_2',
                             label: '魔理沙「Master Spark」',
                             detail: (friendship < 2 ? '好感不足 (需 2★)' : (spirit < 30 ? '灵力不足 (需 30)' : '3D超魔炮 | 需 2★')),
-                            enabled: (friendship >= 2 && spirit >= 30)
+                            enabled: (friendship >= STAGE_CONFIGS.reimu_training_2.friendship && spirit >= TRAINING_SPIRIT_COST)
                         },
                         {
                             id: 'reimu_training_3',
                             label: '蕾米莉亚「红色不夜城」',
                             detail: (friendship < 3 ? '好感不足 (需 3★)' : (spirit < 30 ? '灵力不足 (需 30)' : '时停弹幕阵 | 需 3★')),
-                            enabled: (friendship >= 3 && spirit >= 30)
+                            enabled: (friendship >= STAGE_CONFIGS.reimu_training_3.friendship && spirit >= TRAINING_SPIRIT_COST)
                         }
                     ];
                     return JSON.stringify(options);
