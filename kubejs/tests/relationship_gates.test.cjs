@@ -1,7 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
-function source(file){return fs.readFileSync(path.join(__dirname,'../server_scripts',file),'utf8')}
+function source(file){return fs.readFileSync(path.join(__dirname,'../server_scripts',file),'utf8').replace(/\r\n/g,'\n')}
 function section(s,start,end){const i=s.indexOf(start),j=s.indexOf(end,i+start.length);assert.ok(i>=0&&j>i,start);return s.slice(i,j)}
 test('E waiting and damage protection use the formal level of the player',()=>{
     const s=source('cchat/actions/creaturechat_tea_action.js')

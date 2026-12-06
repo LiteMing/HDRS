@@ -1,3 +1,10 @@
+## 2026-12-06 逐玩家互动好感
+
+- CChat `8bb74929`、Bridge `3092b3c` / `e462035`、实例玩法脚本 `dc8dbae`。Forge 加载 `creaturechat-forge-1.4.0-dev+25+1.20.1.jar`，SHA-256 为 `9bc23f77ce951102be49018a72c7e1ff18a852ee8cfbee93b5a64b6b01cf0d53`。
+- `cchat/actions/bridge_feeding_relationship.js` 按 NPC 和玩家 UUID 结算 affection、trust、mood。`cchat/actions/bridge_relationship_promotion.js` 注册互动及餐食晋级条件，并同步管理员改级。下调至正等级时两项长线值回到目标基线，未加载的 NPC 按最后目标对齐。
+- 服务端 `cchat/actions/f8_feeding.js`、`cchat/actions/bridge_feeding_fact.js`、`body_contact_speech.js`、`f8_dialogue_focus.js` 和 `cchat/dialogue/cchat_pmx_touch_urge.js` 接入结算，客户端同步 `f8_dialogue_focus.js`。灵梦餐食、原地等待及特训分别更新 `cchat/roles/reimu/cchat_reimu_feed_engine.js`、`cchat/actions/creaturechat_tea_action.js`、`training/creaturechat_reimu_training.js`。
+- 等待、保护、冒险与特训的执行端回归用例在 `kubejs/tests/relationship_gates.test.cjs`。直接右键投喂灵梦的实机验证使用生存模式，核对手中一份食物的实际消耗。
+
 ## F8 身体接触的面板入口
 
 - 玩家隐形期间，`cchat/dialogue/cchat_pmx_touch_urge.js` 把当前手势的触觉来源记为匿名，`f8_dialogue_focus.js` 释放朝向该玩家的注视。显形时仍在持续接触并被角色看见，才生成新的认人事实。
