@@ -1,6 +1,7 @@
 {
   "settings": {
-    "maxActivePlayerWishes": 3,
+    "maxActivePlayerWishes": 4,
+    "dailySlotCount": 4,
     "drawCooldownTicks": 18000,
     "initialDrawDelayTicks": 2400,
     "wishLifetimeTicks": 72000,
@@ -19,7 +20,8 @@
       "amount": 1,
       "points": 15,
       "title": "欲擒故纵",
-      "description": "喂食时送到嘴边故意撤回三次，看看她的反应。"
+      "description": "喂食时送到嘴边故意撤回三次，看看她的反应。",
+      "category": "bond"
     },
     {
       "id": "rest:wish_gentle_grooming",
@@ -28,7 +30,8 @@
       "amount": 1,
       "points": 15,
       "title": "顺毛巧手",
-      "description": "顺着重力方向轻轻理顺凌乱的头发或衣物。"
+      "description": "顺着重力方向轻轻理顺凌乱的头发或衣物。",
+      "category": "bond"
     },
     {
       "id": "rest:wish_massage_shoulder",
@@ -37,7 +40,8 @@
       "amount": 1,
       "points": 15,
       "title": "揉肩舒缓",
-      "description": "使用按摩球帮她温和地滚压肩背。"
+      "description": "使用按摩球帮她温和地滚压肩背。",
+      "category": "bond"
     },
     {
       "id": "rest:wish_sponge_clean",
@@ -46,7 +50,8 @@
       "amount": 1,
       "points": 15,
       "title": "泥泞清拭",
-      "description": "在角色沾上泥渍后，用湿海绵帮她擦拭干净。"
+      "description": "在角色沾上泥渍后，用湿海绵帮她擦拭干净。",
+      "category": "bond"
     },
     {
       "id": "rest:wish_weather_wipe",
@@ -55,7 +60,8 @@
       "amount": 1,
       "points": 12,
       "title": "雨雪拭干",
-      "description": "帮淋雨或落雪的角色擦拭身上的水汽。"
+      "description": "帮淋雨或落雪的角色擦拭身上的水汽。",
+      "category": "bond"
     },
     {
       "id": "rest:wish_playful_poke",
@@ -64,7 +70,8 @@
       "amount": 1,
       "points": 12,
       "title": "无伤大雅的小玩笑",
-      "description": "在气氛放松时试一次轻微的逗弄互动。"
+      "description": "在气氛放松时试一次轻微的逗弄互动。",
+      "category": "bond"
     },
     {
       "id": "rest:wish_help_npc",
@@ -73,7 +80,445 @@
       "amount": 1,
       "points": 20,
       "title": "倾听心愿",
-      "description": "察觉并帮任意一位角色达成她当下的小心愿。"
+      "description": "察觉并帮任意一位角色达成她当下的小心愿。",
+      "category": "bond"
+    },
+    {
+      "id": "rest:food_baked_potato",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 10,
+      "item": "minecraft:baked_potato",
+      "ingredients": [
+        "minecraft:potato"
+      ],
+      "title": "烤马铃薯",
+      "description": "趁热吃一颗烤马铃薯。"
+    },
+    {
+      "id": "rest:food_cooked_salmon",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 12,
+      "item": "minecraft:cooked_salmon",
+      "ingredients": [
+        "minecraft:salmon"
+      ],
+      "title": "烤鲑鱼",
+      "description": "吃一份烤好的鲑鱼。"
+    },
+    {
+      "id": "rest:food_mushroom_stew",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 14,
+      "item": "minecraft:mushroom_stew",
+      "ingredients": [
+        "minecraft:brown_mushroom",
+        "minecraft:red_mushroom",
+        "minecraft:bowl"
+      ],
+      "title": "蘑菇煲",
+      "description": "喝一碗热腾腾的蘑菇煲。"
+    },
+    {
+      "id": "rest:food_pumpkin_pie",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 15,
+      "item": "minecraft:pumpkin_pie",
+      "ingredients": [
+        "minecraft:pumpkin",
+        "minecraft:sugar",
+        "minecraft:egg"
+      ],
+      "title": "南瓜派",
+      "description": "给自己留一份香甜的南瓜派。"
+    },
+    {
+      "id": "rest:food_rabbit_stew",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 18,
+      "item": "minecraft:rabbit_stew",
+      "ingredients": [
+        "minecraft:cooked_rabbit",
+        "minecraft:carrot",
+        "minecraft:baked_potato"
+      ],
+      "title": "兔肉煲",
+      "description": "吃一碗加了蔬菜的兔肉煲。"
+    },
+    {
+      "id": "rest:food_yh_green_tea",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 14,
+      "item": "youkaishomecoming:green_tea",
+      "ingredients": [
+        "youkaishomecoming:green_tea_leaves",
+        "youkaishomecoming:green_tea_bag"
+      ],
+      "title": "一盏绿茶",
+      "description": "慢慢喝完一盏绿茶。"
+    },
+    {
+      "id": "rest:food_yh_mitarashi_dango",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 15,
+      "item": "youkaishomecoming:mitarashi_dango",
+      "ingredients": [
+        "youkaishomecoming:mochi"
+      ],
+      "title": "御手洗团子",
+      "description": "尝一串裹了甜酱汁的团子。"
+    },
+    {
+      "id": "rest:food_yh_matcha_mochi",
+      "category": "food",
+      "kind": "eat_food",
+      "target": 1,
+      "points": 15,
+      "item": "youkaishomecoming:matcha_mochi",
+      "ingredients": [
+        "youkaishomecoming:mochi",
+        "youkaishomecoming:green_tea_leaves"
+      ],
+      "title": "抹茶麻薯",
+      "description": "尝一口带茶香的抹茶麻薯。"
+    },
+    {
+      "id": "rest:travel_plains",
+      "category": "travel",
+      "kind": "visit_biome",
+      "target": 30,
+      "points": 12,
+      "biome": "minecraft:plains",
+      "unit": "sec",
+      "title": "平原远眺",
+      "description": "在平原停留 30 秒，看看远处。"
+    },
+    {
+      "id": "rest:travel_forest",
+      "category": "travel",
+      "kind": "visit_biome",
+      "target": 30,
+      "points": 12,
+      "biome": "minecraft:forest",
+      "unit": "sec",
+      "title": "林间散步",
+      "description": "在森林里停留 30 秒。"
+    },
+    {
+      "id": "rest:travel_birch_forest",
+      "category": "travel",
+      "kind": "visit_biome",
+      "target": 30,
+      "points": 14,
+      "biome": "minecraft:birch_forest",
+      "unit": "sec",
+      "title": "白桦树影",
+      "description": "在桦木森林里停留 30 秒。"
+    },
+    {
+      "id": "rest:travel_flower_forest",
+      "category": "travel",
+      "kind": "visit_biome",
+      "target": 30,
+      "points": 16,
+      "biome": "minecraft:flower_forest",
+      "unit": "sec",
+      "title": "漫步繁花森林",
+      "description": "在繁花森林里停留 30 秒。"
+    },
+    {
+      "id": "rest:travel_river",
+      "category": "travel",
+      "kind": "visit_biome",
+      "target": 30,
+      "points": 12,
+      "biome": "minecraft:river",
+      "unit": "sec",
+      "title": "河畔小憩",
+      "description": "在河流生物群系停留 30 秒。"
+    },
+    {
+      "id": "rest:home_flower_pot",
+      "category": "home",
+      "kind": "place_block",
+      "target": 1,
+      "points": 14,
+      "block": "minecraft:flower_pot",
+      "ingredients": [
+        "minecraft:brick"
+      ],
+      "nearHome": true,
+      "title": "添一只花盆",
+      "description": "在重生床附近摆放一只花盆。"
+    },
+    {
+      "id": "rest:home_potted_flower",
+      "category": "home",
+      "kind": "place_block",
+      "target": 1,
+      "points": 16,
+      "idPrefix": "minecraft:potted_",
+      "ingredients": [
+        "minecraft:flower_pot"
+      ],
+      "nearHome": true,
+      "title": "窗边一盆花",
+      "description": "在重生床附近种一盆花。"
+    },
+    {
+      "id": "rest:home_small_flower",
+      "category": "home",
+      "kind": "place_block",
+      "target": 1,
+      "points": 10,
+      "blockTag": "minecraft:small_flowers",
+      "fallbackBlocks": [
+        "minecraft:dandelion",
+        "minecraft:poppy",
+        "minecraft:blue_orchid",
+        "minecraft:allium",
+        "minecraft:azure_bluet",
+        "minecraft:red_tulip",
+        "minecraft:orange_tulip",
+        "minecraft:white_tulip",
+        "minecraft:pink_tulip",
+        "minecraft:oxeye_daisy",
+        "minecraft:cornflower",
+        "minecraft:lily_of_the_valley",
+        "minecraft:wither_rose",
+        "minecraft:torchflower"
+      ],
+      "nearHome": true,
+      "title": "种下一朵小花",
+      "description": "在重生床附近种一朵小花。"
+    },
+    {
+      "id": "rest:home_oak_sapling",
+      "category": "home",
+      "kind": "place_block",
+      "target": 1,
+      "points": 12,
+      "block": "minecraft:oak_sapling",
+      "ingredients": [
+        "minecraft:oak_sapling"
+      ],
+      "nearHome": true,
+      "title": "橡树的起点",
+      "description": "在重生床附近种一棵橡树苗。"
+    },
+    {
+      "id": "rest:home_wheat_seeds",
+      "category": "home",
+      "kind": "place_block",
+      "target": 1,
+      "points": 12,
+      "block": "minecraft:wheat",
+      "ingredients": [
+        "minecraft:wheat_seeds"
+      ],
+      "nearHome": true,
+      "title": "播下一粒小麦",
+      "description": "在重生床附近播下一粒小麦种子。"
+    },
+    {
+      "id": "rest:craft_lantern",
+      "category": "craft",
+      "kind": "craft_item",
+      "target": 1,
+      "points": 14,
+      "item": "minecraft:lantern",
+      "ingredients": [
+        "minecraft:torch",
+        "minecraft:iron_nugget",
+        "minecraft:iron_ingot"
+      ],
+      "title": "做一盏灯笼",
+      "description": "合成一盏灯笼，为夜里留一点光。"
+    },
+    {
+      "id": "rest:craft_bookshelf",
+      "category": "craft",
+      "kind": "craft_item",
+      "target": 1,
+      "points": 16,
+      "item": "minecraft:bookshelf",
+      "ingredients": [
+        "minecraft:book",
+        "minecraft:paper"
+      ],
+      "title": "做一座书架",
+      "description": "合成一座书架，给书找个位置。"
+    },
+    {
+      "id": "rest:craft_painting",
+      "category": "craft",
+      "kind": "craft_item",
+      "target": 1,
+      "points": 14,
+      "item": "minecraft:painting",
+      "ingredients": [
+        "minecraft:stick",
+        "minecraft:white_wool"
+      ],
+      "title": "做一幅挂画",
+      "description": "合成一幅画，给墙上添点风景。"
+    },
+    {
+      "id": "rest:craft_compass",
+      "category": "craft",
+      "kind": "craft_item",
+      "target": 1,
+      "points": 16,
+      "item": "minecraft:compass",
+      "ingredients": [
+        "minecraft:iron_ingot",
+        "minecraft:redstone"
+      ],
+      "title": "做一枚指南针",
+      "description": "合成一枚指南针，出门时带上它。"
+    },
+    {
+      "id": "rest:craft_white_banner",
+      "category": "craft",
+      "kind": "craft_item",
+      "target": 1,
+      "points": 14,
+      "item": "minecraft:white_banner",
+      "ingredients": [
+        "minecraft:white_wool",
+        "minecraft:stick"
+      ],
+      "title": "做一面白旗帜",
+      "description": "合成一面白色旗帜。"
+    },
+    {
+      "id": "rest:leisure_walk",
+      "category": "leisure",
+      "kind": "walk_distance",
+      "target": 30000,
+      "points": 12,
+      "unit": "blocks_from_cm",
+      "title": "随处走走",
+      "description": "步行 300 格。"
+    },
+    {
+      "id": "rest:leisure_swim",
+      "category": "leisure",
+      "kind": "swim_distance",
+      "target": 10000,
+      "points": 14,
+      "unit": "blocks_from_cm",
+      "title": "下水游一会儿",
+      "description": "游过 100 格。"
+    },
+    {
+      "id": "rest:leisure_boat",
+      "category": "leisure",
+      "kind": "boat_distance",
+      "target": 20000,
+      "points": 14,
+      "unit": "blocks_from_cm",
+      "title": "泛舟一程",
+      "description": "坐船或竹筏划行 200 格。"
+    },
+    {
+      "id": "rest:leisure_fish",
+      "category": "leisure",
+      "kind": "catch_fish",
+      "target": 1,
+      "points": 15,
+      "title": "垂钓片刻",
+      "description": "用鱼竿钓上一条鱼。"
+    },
+    {
+      "id": "rest:leisure_home_rest",
+      "category": "leisure",
+      "kind": "home_rest",
+      "target": 30,
+      "points": 10,
+      "unit": "sec",
+      "title": "在家歇一歇",
+      "description": "在重生床 24 格内停留 30 秒。"
+    },
+    {
+      "id": "rest:social_feed_chicken",
+      "category": "social",
+      "kind": "feed_animal",
+      "target": 1,
+      "points": 12,
+      "entity": "minecraft:chicken",
+      "feedItems": [
+        "minecraft:wheat_seeds",
+        "minecraft:beetroot_seeds",
+        "minecraft:melon_seeds",
+        "minecraft:pumpkin_seeds",
+        "minecraft:torchflower_seeds"
+      ],
+      "title": "喂一只鸡",
+      "description": "给一只鸡喂些种子。"
+    },
+    {
+      "id": "rest:social_feed_cow",
+      "category": "social",
+      "kind": "feed_animal",
+      "target": 1,
+      "points": 12,
+      "entity": "minecraft:cow",
+      "feedItems": [
+        "minecraft:wheat"
+      ],
+      "title": "喂一头牛",
+      "description": "给一头牛喂些小麦。"
+    },
+    {
+      "id": "rest:social_feed_pig",
+      "category": "social",
+      "kind": "feed_animal",
+      "target": 1,
+      "points": 12,
+      "entity": "minecraft:pig",
+      "feedItems": [
+        "minecraft:carrot",
+        "minecraft:potato",
+        "minecraft:beetroot"
+      ],
+      "title": "喂一头猪",
+      "description": "给一头猪喂些胡萝卜、马铃薯或甜菜根。"
+    },
+    {
+      "id": "rest:social_feed_sheep",
+      "category": "social",
+      "kind": "feed_animal",
+      "target": 1,
+      "points": 12,
+      "entity": "minecraft:sheep",
+      "feedItems": [
+        "minecraft:wheat"
+      ],
+      "title": "喂一只羊",
+      "description": "给一只羊喂些小麦。"
+    },
+    {
+      "id": "rest:social_villager_trade",
+      "category": "social",
+      "kind": "villager_trade",
+      "target": 1,
+      "points": 16,
+      "title": "和村民做笔交易",
+      "description": "与村民完成一笔交易。"
     }
   ],
   "npc_wishes": [
@@ -81,6 +526,7 @@
       "id": "rest:npc_clean_mud",
       "title": "洗去泥渍",
       "scope": "global",
+      "npcFilter": "*",
       "triggerCondition": "DIRT_HIGH",
       "completeActions": ["SPONGE_CLEAN"],
       "selfCompleteAction": "SELF_BATH_CLEAN",
@@ -92,6 +538,7 @@
       "id": "rest:npc_weather_dry",
       "title": "拭去雨露",
       "scope": "global",
+      "npcFilter": "*",
       "triggerCondition": "RAIN_EXPOSED",
       "completeActions": ["WEATHER_WIPE"],
       "reward": {"metrics": {"rest:affection": 4, "rest:trust": 3, "rest:mood": 20}, "points": 15},
@@ -101,6 +548,7 @@
       "id": "rest:npc_warm_meal",
       "title": "一份合胃口的茶点",
       "scope": "global",
+      "npcFilter": "*",
       "triggerCondition": "HUNGRY_OR_SEASONAL",
       "completeActions": ["FEED_COMPLETED"],
       "contrastAction": "REPEATED_WITHDRAWAL",
@@ -113,6 +561,7 @@
       "id": "rest:npc_massage_relief",
       "title": "让肩膀歇一会儿",
       "scope": "global",
+      "npcFilter": "*",
       "triggerCondition": "AFTER_EFFORT",
       "completeActions": ["MASSAGE_ROLL"],
       "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
@@ -122,6 +571,7 @@
       "id": "rest:npc_tidy_appearance",
       "title": "理顺头发与衣摆",
       "scope": "global",
+      "npcFilter": "*",
       "triggerCondition": "RUMPLED_AFTER_REST",
       "completeActions": ["TOUCH_GROOMING_CARE"],
       "reward": {"metrics": {"rest:affection": 4, "rest:trust": 3, "rest:mood": 18}, "points": 15},
@@ -131,9 +581,83 @@
       "id": "rest:npc_companion_time",
       "title": "再多陪一会儿",
       "scope": "targeted",
+      "npcFilter": "*",
       "completeActions": ["TOUCH_APPROPRIATE", "TOUCH_GROOMING_CARE", "FEED_COMPLETED"],
       "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 25},
       "perception": "你有一阵子没和这位亲近的伙伴好好相处了，想让他陪在身边说说话或轻柔互动一会儿。"
+    },
+    {
+      "id": "rest:npc_stargaze",
+      "title": "晴夜看星",
+      "scope": "global",
+      "npcFilter": "*",
+      "triggerCondition": "CLEAR_NIGHT",
+      "completeActions": [
+        "chat",
+        "companion_tick"
+      ],
+      "target": 1,
+      "reward": {
+        "metrics": {
+          "rest:affection": 3
+        },
+        "points": 16
+      },
+      "perception": "晴朗的夜里，想在露天和你看会儿星星。可以聊几句，也可以静静待在身边。"
+    },
+    {
+      "id": "rest:npc_rainy_chat",
+      "title": "听雨闲聊",
+      "scope": "global",
+      "npcFilter": "*",
+      "triggerCondition": "RAINING",
+      "completeActions": [
+        "chat"
+      ],
+      "target": 1,
+      "reward": {
+        "metrics": {
+          "rest:affection": 3
+        },
+        "points": 14
+      },
+      "perception": "下雨的时候，想听你说说今天的事。"
+    },
+    {
+      "id": "rest:npc_small_flower",
+      "title": "一朵小花",
+      "scope": "global",
+      "npcFilter": "*",
+      "triggerCondition": "FLOWER_AVAILABLE",
+      "completeActions": [
+        "gift_flower"
+      ],
+      "target": 1,
+      "reward": {
+        "metrics": {
+          "rest:affection": 3
+        },
+        "points": 12
+      },
+      "perception": "想看看你采到的小花。手持一朵小花和我互动吧。"
+    },
+    {
+      "id": "rest:npc_walk_together",
+      "title": "并肩散步",
+      "scope": "global",
+      "npcFilter": "*",
+      "triggerCondition": "OUTDOORS",
+      "completeActions": [
+        "walk_companion"
+      ],
+      "target": 20,
+      "reward": {
+        "metrics": {
+          "rest:affection": 4
+        },
+        "points": 18
+      },
+      "perception": "想和你在露天走一段路。留在我身边走动，累计 20 秒。"
     }
   ],
   "milestones": [
@@ -172,7 +696,7 @@
     {
       "id": "rest:redeem_fresh_wish",
       "title": "灵光一闪",
-      "description": "立刻整理思路，额外浮现一条新的探索心愿（不超过 3 条上限）。",
+      "description": "在空位写下一条新心愿。手账已满时，可换下一条已领奖的心愿。",
       "cost": 15,
       "cooldownTicks": 2400,
       "reward": {"refreshPlayerWishes": true}

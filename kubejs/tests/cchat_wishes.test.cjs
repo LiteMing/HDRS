@@ -27,14 +27,23 @@ const milestone = 'rest:milestone_story_investigation'
 const tease = 'rest:wish_tease_withdraw'
 const help = 'rest:wish_help_npc'
 const emoji = /\p{Extended_Pictographic}|\p{Emoji_Presentation}|\uFE0F|\u20E3/u
-const startImmediately = () => {
+const legacyConfig = () => {
     const cfg = config()
+    delete cfg.settings.dailySlotCount
+    cfg.settings.maxActivePlayerWishes = 3
+    cfg.player_wishes = cfg.player_wishes.filter(wish => wish.trigger)
+    cfg.player_wishes.forEach(wish => { delete wish.category })
+    cfg.npc_wishes = cfg.npc_wishes.slice(0, 6)
+    return cfg
+}
+const startImmediately = () => {
+    const cfg = legacyConfig()
     cfg.settings.initialDrawDelayTicks = 0
     return cfg
 }
 
 test('anti-routine drawing favors untried styles, caps active wishes, and respects deadlines', () => {
-    const engine = createEngine(config())
+    const engine = createEngine(legacyConfig())
     assert.equal(engine.drawPlayerWish(player, 0), null)
     assert.equal(engine.drawPlayerWish(player, 2399), null)
     assert.equal(engine.buildClientSnapshot(player, [], 2399).nextDrawTick, 2400)
@@ -179,14 +188,14 @@ test('engine state round-trips and validates the catalog and persisted version',
     assert.throws(() => createEngine(cfg), /title/)
 })
 
-function runtime({seed = .99, stored = '', cfg = config()} = {}) {
+function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
     const fixtures = [], packets = [], metrics = [], bonds = [], bars = [], tells = [], warnings = []
     const tags = [], items = [], effects = [], stories = [], extraMobs = []
-    const serverEvents = {}, playerEvents = {}, networkEvents = {}, relationships = new Map()
+    const serverEvents = {}, playerEvents = {}, networkEvents = {}, itemEvents = {}, blockEvents = {}, relationships = new Map()
     const list = values => ({size: () => values.length, get: index => values[index]})
     let now = 20000, scans = 0, writes = 0, fixtureTime = 0
     let raining = false, sky = true, dayTime = 0, festival = false, dirt = .25, spirit = 50
-    let metricUnavailable = false, saveUnavailable = false, unload
+    let metricUnavailable = false, saveUnavailable = false, unload, chat, freshBlock
     const tag = 'cchat_wishes_v1'
     const persistentData = {
         getString(key) { assert.equal(key, tag); return stored },
@@ -200,7 +209,8 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
     const level = {
         dimension: 'minecraft:overworld', getTime: () => now, dayTime: () => dayTime,
         isRaining: () => raining, canSeeSky: () => sky,
-        getEntitiesWithin: () => list([mob, ...extraMobs, ...players])
+        getEntitiesWithin: () => list([mob, ...extraMobs, ...players]),
+        getBlock: () => freshBlock
     }
     const mob = {
         type: 'youkaishomecoming:shrine_maiden', level, uuid: npc, isLiving: () => true, isAlive: () => true,
@@ -215,6 +225,7 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
     }
     const players = [player, other].map(uuid => ({
         uuid, level, type: 'minecraft:player', isLiving: () => true,
+        x: 0, y: 64, z: 0, blockPosition: () => 'player-position',
         getBoundingBox: () => ({inflate: () => ({})}),
         give: stack => items.push([uuid, stack]),
         potionEffects: {add: (...args) => effects.push([uuid, ...args])},
@@ -250,6 +261,10 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
         Math: Object.assign(Object.create(Math), {random: () => seed}),
         Date: {now: () => fixtureTime},
         Java: {loadClass(name) {
+            if (name.endsWith('.ResourceLocation')) return class {
+                constructor(namespace, path) { this.id = namespace + ':' + path }
+                toString() { return this.id }
+            }
             if (name.endsWith('.ChatDataManager')) return {getServerInstance: () => ({
                 entityChatDataMap: {get: id => {
                     const entity = extraMobs.find(entry => entry.uuid === id)
@@ -264,8 +279,11 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
         Text: {of: text => text}, Item: {of: (id, count) => ({id, count})}, console: {warn: text => warnings.push(text)},
         NetworkEvents: {dataReceived: (channel, fn) => { networkEvents[channel] = fn }},
         ServerEvents: Object.fromEntries(['tick', 'loaded', 'unloaded'].map(name => [name, fn => { serverEvents[name] = fn }])),
-        PlayerEvents: Object.fromEntries(['loggedIn', 'loggedOut'].map(name => [name, fn => { playerEvents[name] = fn }])),
+        PlayerEvents: Object.fromEntries(['loggedIn', 'loggedOut', 'inventoryChanged'].map(name => [name, fn => { playerEvents[name] = fn }])),
+        ItemEvents: Object.fromEntries(['foodEaten', 'crafted', 'entityInteracted'].map(name => [name, fn => { itemEvents[name] = fn }])),
+        BlockEvents: Object.fromEntries(['placed', 'rightClicked'].map(name => [name, fn => { blockEvents[name] = fn }])),
         CreatureChatEvents: {
+            onPlayerSendMessage(fn) { chat = fn },
             registerPerceptionProducer(...args) {
                 assert.deepEqual(args, ['cchat:wishes', 'P1_LOCAL_ENHANCED', 600000])
                 return ok
@@ -314,7 +332,10 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
     assert.deepEqual(commands.map(command => command.name), ['status', 'draw', 'npc_check', 'list'])
     return {
         api, globals, mob, extraMobs, players, fixtures, packets, metrics, bonds, bars, tells, warnings, relationships,
-        tags, items, effects, stories,
+        tags, items, effects, stories, level, server, itemEvents, blockEvents, playerEvents,
+        chat(options = {}) {
+            chat({getPlayer: () => players[0], getEntity: () => mob, ...options})
+        },
         request(action, id, person = players[0]) {
             networkEvents['cchat:wishes_action']({player: person, getData: () => ({getString: key => ({action, id})[key] || ''})})
         },
@@ -331,6 +352,7 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
             if ('spirit' in values) spirit = values.spirit
             if ('metricUnavailable' in values) metricUnavailable = values.metricUnavailable
             if ('saveUnavailable' in values) saveUnavailable = values.saveUnavailable
+            if ('freshBlock' in values) freshBlock = values.freshBlock
         },
         start: () => serverEvents.loaded({server}),
         step: () => serverEvents.tick({server}),
@@ -596,7 +618,7 @@ test('redemption debits only spendable points and preserves per-item cooldowns t
 
 test('manual draw waits for its deadline while fresh-wish redemption fills only free slots', () => {
     const fresh = 'rest:redeem_fresh_wish'
-    const cfg = config()
+    const cfg = legacyConfig()
     cfg.npc_wishes[0].reward = {points: 80}
     const game = runtime({cfg})
     game.login()
@@ -618,9 +640,9 @@ test('manual draw waits for its deadline while fresh-wish redemption fills only 
     assert.equal(game.api.getPoints(player), 50)
 })
 
-test('journal defers clicks to client ticks, preserves tab scroll on sync, and clears its cache on disconnect', () => {
-    let tick, receive, clicked = false, held = false, scaledWidth = 534, scaledHeight = 300
-    const scope = {}, sent = [], errors = [], registrations = []
+test('illustrated journal uses all thirteen assets, switches tabs, and defers claims and redemptions to client ticks', () => {
+    let tick, receive, clicked = false, held = false, omitOptional = false
+    const scope = {}, sent = [], errors = [], registrations = [], textures = []
     const textWidth = text => text.replace(/§./g, '').length * 7
     class Widget {
         constructor(x = 0, y = 0, width = 0, height = 0, callback) {
@@ -633,18 +655,21 @@ test('journal defers clicks to client ticks, preserves tab scroll on sync, and c
         setText(text) { this.text = text }
         setContent(lines) { this.lines = lines; this.height = lines.length * 12 }
         addWidget(widget) { this.children.push(widget) }
-        setButtonTexture(texture) { this.caption = texture.values[0][1].values[0] }
+        setButtonTexture(texture) { this.caption = texture.values[0]?.[1]?.values[0] }
+        setTextColor(color) { this.color = color >>> 0 }
+        setDropShadow(shadow) { this.shadow = shadow }
+        setBackground(texture) { this.background = texture }
         getWidgetBottomHeight() { return Math.max(0, ...this.children.map(child => child.y + child.height)) }
         setScrollYOffset(offset) { this.offset = offset }
         getScrollYOffset() { return this.offset }
     }
-    for (const method of ['setTextColor', 'setDropShadow', 'setFontColor', 'setSpace', 'setBackground',
-        'setHoverTexture', 'setScrollable', 'setDraggable', 'setYBarStyle', 'setYScrollBarWidth', 'computeMax']) {
+    for (const method of ['setHoverTexture', 'setHoverTooltips', 'setScrollable', 'setDraggable',
+        'setYBarStyle', 'setYScrollBarWidth', 'computeMax']) {
         Widget.prototype[method] = function () {}
     }
     class Texture {
-        constructor(...values) { this.values = values }
-        setDropShadow() { return this }
+        constructor(...values) { this.values = values; textures.push(this) }
+        setDropShadow(shadow) { this.shadow = shadow; return this }
     }
     class Key {
         constructor(...args) { this.args = args }
@@ -655,14 +680,14 @@ test('journal defers clicks to client ticks, preserves tab scroll on sync, and c
     const client = {player: {sendData: (channel, data) => sent.push([channel, plain(data)])}}
     const mc = {player: {}, screen: null, isWindowActive: () => true, setScreen(screen) { this.screen = screen },
         font: {width: textWidth, plainSubstrByWidth: (text, width) => text.slice(0, Math.floor(width / 7))},
-        getWindow: () => ({getGuiScaledWidth: () => scaledWidth, getGuiScaledHeight: () => scaledHeight, getWindow: () => 1})}
+        getWindow: () => ({getWindow: () => 1})}
     const classes = {
         Minecraft: {getInstance: () => mc}, GLFW: {GLFW_KEY_LEFT_BRACKET: 91, GLFW_PRESS: 1, glfwGetKey: () => Number(held)},
         KeyMapping: Key, KeyMappingRegistry: {register: key => registrations.push(key)},
         IUIHolder: {EMPTY: {}},
         ModularUI: class {
             constructor(width, height) { Object.assign(this, {width, height, mainGroup: new Widget()}) }
-            background() {}
+            background(texture) { this.texture = texture }
             initWidgets() { this.initialized = true }
         },
         ModularUIGuiContainer: class {
@@ -673,8 +698,12 @@ test('journal defers clicks to client ticks, preserves tab scroll on sync, and c
     }
     const context = vm.createContext({
         global: scope, Client: client, console: {warn: error => errors.push(error), error: error => errors.push(error)},
-        Java: {loadClass: qualified => classes[qualified.split('.').at(-1)] ||
-            (qualified.includes('.gui.texture.') ? Texture : Widget)},
+        Java: {loadClass(qualified) {
+            const name = qualified.split('.').at(-1)
+            if (omitOptional && ['ResourceTexture', 'ResourceBorderTexture', 'GuiTextureGroup', 'ImageWidget'].includes(name))
+                throw Error('unavailable in this mock')
+            return classes[name] || (qualified.includes('.gui.texture.') ? Texture : Widget)
+        }},
         ClientEvents: {tick: fn => { tick = fn }},
         NetworkEvents: {dataReceived: (channel, fn) => { assert.equal(channel, 'cchat:wishes_sync'); receive = fn }}
     })
@@ -682,11 +711,18 @@ test('journal defers clicks to client ticks, preserves tab scroll on sync, and c
     vm.runInContext(read(clientPath), context)
     assert.equal(registrations[0], scope.cchatWishesKey)
     assert.deepEqual(registrations[0].args, ['key.cchat_wishes.open', 91, 'key.categories.cchat_wishes'])
-    const gameConfig = startImmediately()
+    const gameConfig = config()
     gameConfig.player_wishes[0].description = '进度 50%'
     const engine = createEngine(gameConfig)
-    engine.drawPlayerWish(player, 100, () => 0)
-    const snapshot = {...engine.buildClientSnapshot(player, [], 100), serverTick: 100}
+    engine.rollDaily(player, 100, () => 0, true)
+    engine.reportPlayerAction(player, 'REPEATED_WITHDRAWAL', 1, 100)
+    engine.evaluateNpcState(npc, {dirtMax: .5}, 100)
+    engine.evaluateNpcState('sanae', {raining: true}, 100)
+    const snapshot = {...engine.buildClientSnapshot(player, [
+        {npcId: npc, npcName: '博丽灵梦', distance: 4}, {npcId: 'sanae', npcName: '东风谷早苗', distance: 8}
+    ], 100), serverTick: 100}
+    const walk = snapshot.active.find(wish => wish.kind === 'walk_distance')
+    walk.progress = 12000
     snapshot.points = 30
     snapshot.redemptions[0].affordable = true
     const push = state => receive({getData: () => ({getString: () => JSON.stringify(state)})})
@@ -701,29 +737,61 @@ test('journal defers clicks to client ticks, preserves tab scroll on sync, and c
     held = clicked = true
     tick()
     assert.deepEqual(sent, [['cchat:wishes_action', {action: 'sync'}]])
-    assert.deepEqual([mc.screen.ui.width, mc.screen.ui.height], [392, 244])
-    assert.ok(all().some(widget => widget.lines?.includes('进度 50%%')))
+    assert.deepEqual([mc.screen.ui.width, mc.screen.ui.height], [408, 252])
+    assert.ok(all().some(widget => widget.text === '进度 50%%' && widget.shadow === false && widget.color === 0xff6b4c35))
+    assert.ok(all().some(widget => widget.text === '120 / 300 格'))
+    assert.ok(all().some(widget => widget.text === '心愿点 30' && widget.shadow === true))
+    assert.equal(textures.find(texture => texture.values[0] === '我的心愿').shadow, true)
+    assert.equal(textures.find(texture => texture.values[0] === '伙伴心愿').shadow, false)
+    const scroll = () => all().find(widget => widget.y === 72 && widget.x === 18)
+    assert.deepEqual([scroll().width, scroll().height, scroll().background], [372, 154, undefined])
+    assert.deepEqual(scroll().children.slice(0, 4).map(row => [row.width, row.height, row.y]),
+        [[364, 52, 0], [364, 52, 58], [364, 52, 116], [364, 52, 174]])
     held = false
     tick()
-    const exploration = mc.screen
-    press('里程碑与兑换')
-    assert.equal(mc.screen, exploration)
-    tick()
-    const shop = mc.screen
-    const scroll = () => all().find(widget => widget.y === 68 && widget.x === 6)
-    scroll().offset = 42
-    press('兑换')
+    press('领取奖励')
     assert.equal(sent.length, 1)
     tick()
-    assert.deepEqual(sent[1], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
+    assert.deepEqual(sent[1], ['cchat:wishes_action', {action: 'claim', id: tease}])
+    push({...snapshot, toast: '已领取 15 点心愿点。'})
+    tick()
+    assert.ok(all().some(widget => widget.text === '已领取 15 点心愿点。'))
+    const wishesPage = mc.screen
+    press('伙伴心愿')
+    assert.equal(mc.screen, wishesPage)
+    tick()
+    assert.ok(all().some(widget => widget.text?.startsWith('博丽灵梦')))
+    press('下一位伙伴')
+    tick()
+    assert.ok(all().some(widget => widget.text?.startsWith('东风谷早苗')))
+    const companionsPage = mc.screen
+    press('心愿兑换')
+    assert.equal(mc.screen, companionsPage)
+    tick()
+    const shop = mc.screen
+    scroll().offset = 42
+    press('兑换')
+    assert.equal(sent.length, 2)
+    tick()
+    assert.deepEqual(sent[2], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
     push({...snapshot, points: 5})
     assert.equal(mc.screen, shop)
     tick()
     assert.equal(scroll().offset, 42)
-    scaledWidth = 320
-    scaledHeight = 200
-    tick()
-    assert.deepEqual([mc.screen.ui.width, mc.screen.ui.height], [308, 188])
+    const names = ['journal_frame', 'header_emblem', 'card_panel', 'card_done', 'tab_active', 'tab_idle',
+        'btn_primary', 'btn_primary_hover', 'btn_gold', 'btn_gold_hover', 'btn_muted', 'progress_track', 'progress_fill']
+    const paths = new Set(textures.map(texture => texture.values[0]).filter(value =>
+        typeof value === 'string' && value.startsWith('cchat_wishes:textures/gui/')))
+    assert.deepEqual(Array.from(paths).sort(), names.map(name => 'cchat_wishes:textures/gui/' + name + '.png').sort())
+    assert.deepEqual(textures.find(texture => texture.values[0] === 'cchat_wishes:textures/gui/card_panel.png').values.slice(1), [64, 64, 10, 10])
+    assert.deepEqual(textures.find(texture => texture.values[0] === 'cchat_wishes:textures/gui/progress_fill.png').values.slice(1), [32, 6, 2, 2])
+    for (const name of names) {
+        const png = fs.readFileSync(path.join(kubejs, 'assets/cchat_wishes/textures/gui', name + '.png'))
+        assert.equal(png.toString('ascii', 1, 4), 'PNG')
+        const size = name === 'journal_frame' ? [816, 504] : name === 'header_emblem' ? [64, 64] :
+            name.startsWith('card_') ? [128, 128] : name.startsWith('progress_') ? [64, 12] : [128, 48]
+        assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], size, name)
+    }
     held = true
     tick()
     assert.equal(mc.screen, null)
@@ -738,6 +806,12 @@ test('journal defers clicks to client ticks, preserves tab scroll on sync, and c
     assert.ok(mc.screen)
     tick()
     assert.equal(mc.screen, null)
+    omitOptional = true
+    vm.runInContext(read(clientPath), context)
+    clicked = true
+    tick()
+    assert.ok(mc.screen)
+    assert.equal(mc.screen.ui.texture.values[0] >>> 0, 0xFFEED9AF)
     assert.deepEqual(errors, [])
 })
 
@@ -875,10 +949,469 @@ test('wish scripts use ES5 and wish display and language sources are emoji-free'
         const code = read(file)
         const uncommented = code.replace(/\/\/[^\r\n]*/g, '')
         assert.doesNotMatch(uncommented, /\b(?:let|const)\s+\w|=>|`|\bfor\s*\([^)]*\bof\b/, file)
+        assert.doesNotMatch(uncommented, /\?\.|\?\?|\bvar\s*[[{]|\bfunction\s*(?:\w+)?\s*\([^)]*=/, file)
         assert.doesNotMatch(code, /cn\.eugene\.dailywishes/, file)
     }
     for (const file of [configPath, corePath, runtimePath, clientPath, keyPath,
         'assets/cchat_wishes/lang/zh_cn.json', 'assets/cchat_wishes/lang/en_us.json']) {
         assert.doesNotMatch(read(file), emoji, file)
     }
+})
+
+function focusedConfig(ids) {
+    const cfg = config()
+    cfg.settings.dailySlotCount = ids.length
+    cfg.settings.drawCooldownTicks = 20
+    cfg.player_wishes = ids.map(id => cfg.player_wishes.find(wish => wish.id === 'rest:' + id))
+    return cfg
+}
+
+test('catalog loads 40 unique player wishes in seven categories and ten generic NPC wishes', () => {
+    const cfg = config()
+    assert.doesNotThrow(() => createEngine(cfg))
+    assert.equal(cfg.settings.dailySlotCount, 4)
+    assert.equal(cfg.player_wishes.length, 40)
+    assert.equal(cfg.npc_wishes.length, 10)
+    const ids = [...cfg.player_wishes, ...cfg.npc_wishes].map(wish => wish.id)
+    assert.equal(new Set(ids).size, 50)
+    const counts = {}
+    cfg.player_wishes.forEach(wish => { counts[wish.category] = (counts[wish.category] || 0) + 1 })
+    assert.deepEqual(counts, {bond: 7, food: 8, travel: 5, home: 5, craft: 5, leisure: 5, social: 5})
+    assert.deepEqual(cfg.player_wishes.filter(wish => wish.category === 'bond').map(wish => [wish.id, wish.trigger]), [
+        [tease, 'REPEATED_WITHDRAWAL'], ['rest:wish_gentle_grooming', 'TOUCH_GROOMING_CARE'],
+        ['rest:wish_massage_shoulder', 'MASSAGE_ROLL'], ['rest:wish_sponge_clean', 'SPONGE_CLEAN'],
+        ['rest:wish_weather_wipe', 'WEATHER_WIPE'], ['rest:wish_playful_poke', 'PLAYFUL_ALLOWED'], [help, 'NPC_WISH_HELPED']
+    ])
+    assert.ok(cfg.npc_wishes.every(wish => wish.npcFilter === '*'))
+    assert.doesNotMatch(JSON.stringify(cfg), emoji)
+    for (const locale of ['zh_cn', 'en_us']) {
+        const messages = JSON.parse(read('assets/cchat_wishes/lang/' + locale + '.json'))
+        for (const id of ids) {
+            const key = id.replace('rest:', 'cchat_wishes.')
+            assert.ok(messages[key] && messages[key + '.description'], id + ' ' + locale)
+        }
+    }
+})
+
+test('observations are bounded and persist inventory, creatures, biomes, foods and home and away streaks', () => {
+    const engine = createEngine(config())
+    const ids = (prefix, count) => Array.from({length: count}, (_, i) => 'minecraft:' + prefix + i)
+    engine.observePlayer(player, {seenItems: ids('item', 260), seenCreatures: ids('creature', 70),
+        visitedBiomes: ids('biome', 65), hasBed: true, nearHome: true, seconds: 601}, 0)
+    for (const food of ids('food', 10)) engine.observePlayer(player, {food}, 0)
+    const current = () => engine.exportState().players[player].observations
+    assert.deepEqual(Object.keys(current().seenItems), ids('item', 260).slice(-256))
+    assert.deepEqual(Object.keys(current().seenCreatures), ids('creature', 70).slice(-64))
+    assert.deepEqual(Object.keys(current().visitedBiomes), ids('biome', 65).slice(-64))
+    assert.deepEqual(current().recentFoods, ids('food', 10).slice(-8))
+    assert.deepEqual([current().hasBed, current().homeSeconds, current().awaySeconds], [true, 601, 0])
+    engine.observePlayer(player, {hasBed: false, nearHome: false, seconds: 7}, 20)
+    assert.deepEqual([current().hasBed, current().homeSeconds, current().awaySeconds], [false, 0, 7])
+    const saved = engine.exportState(), loaded = createEngine(config())
+    loaded.importState(saved)
+    assert.deepEqual(loaded.exportState(), saved)
+    delete saved.players[player].observations
+    loaded.importState(saved)
+    assert.deepEqual(loaded.exportState().players[player].observations, {
+        seenItems: {}, seenCreatures: {}, visitedBiomes: {}, recentFoods: [], homeSeconds: 0,
+        awaySeconds: 0, hasBed: false, lastCategory: ''
+    })
+})
+
+test('eligibility gates material, biome, bed, fishing rod, watercraft, and entity plus feed item', () => {
+    const checks = [
+        ['food_cooked_salmon', {seenItems: ['minecraft:salmon']}],
+        ['food_yh_green_tea', {seenItems: ['youkaishomecoming:green_tea_bag']}],
+        ['craft_compass', {seenItems: ['minecraft:redstone']}],
+        ['travel_flower_forest', {visitedBiomes: ['minecraft:flower_forest']}],
+        ['home_flower_pot', {seenItems: ['minecraft:brick'], hasBed: true}, {seenItems: ['minecraft:brick']}],
+        ['home_small_flower', {seenItems: ['minecraft:dandelion'], hasBed: true}, {hasBed: true}],
+        ['home_small_flower', {seenItems: ['mod:little_flower'], itemTags: {'mod:little_flower': ['minecraft:small_flowers']},
+            hasBed: true}, {seenItems: ['mod:little_flower'], hasBed: true}],
+        ['leisure_home_rest', {hasBed: true}],
+        ['leisure_fish', {seenItems: ['minecraft:fishing_rod']}],
+        ['leisure_boat', {seenItems: ['minecraft:bamboo_raft']}, {seenItems: ['minecraft:oak_chest_boat_extra']}],
+        ['leisure_boat', {seenItems: ['minecraft:oak_boat']}],
+        ['social_feed_chicken', {seenCreatures: ['minecraft:chicken'], seenItems: ['minecraft:torchflower_seeds']},
+            {seenCreatures: ['minecraft:chicken'], seenItems: ['minecraft:wheat']}],
+        ['social_feed_cow', {seenCreatures: ['minecraft:cow'], seenItems: ['minecraft:wheat']}, {seenItems: ['minecraft:wheat']}],
+        ['social_feed_pig', {seenCreatures: ['minecraft:pig'], seenItems: ['minecraft:beetroot']}, {seenCreatures: ['minecraft:pig']}],
+        ['social_feed_sheep', {seenCreatures: ['minecraft:sheep'], seenItems: ['minecraft:wheat']}]
+    ]
+    for (const [id, eligible, ineligible] of checks) {
+        const engine = createEngine(focusedConfig([id]))
+        engine.observePlayer(player, ineligible || {}, 0)
+        assert.deepEqual(engine.rollDaily(player, 0, () => 0, false), [], id)
+        engine.observePlayer(player, eligible, 1)
+        assert.equal(engine.rollDaily(player, 1, () => 0, false)[0].id, 'rest:' + id)
+    }
+})
+
+test('daily rolls favor four different categories, refresh only unfinished wishes once, and fall back on empty observations', () => {
+    const engine = createEngine(config())
+    engine.observePlayer(player, {seenItems: ['minecraft:potato', 'minecraft:iron_ingot', 'minecraft:poppy'],
+        visitedBiomes: ['minecraft:plains'], hasBed: true}, 0)
+    const first = engine.rollDaily(player, 0, () => 0, true)
+    assert.equal(first.length, 4)
+    assert.equal(new Set(first.map(wish => wish.category)).size, 4)
+    assert.deepEqual(engine.rollDaily(player, 1, () => 0, true, true), [])
+    engine.reportPlayerAction(player, 'REPEATED_WITHDRAWAL', 1, 1)
+    assert.equal(engine.buildClientSnapshot(player, [], 1).points, 0)
+    assert.equal(engine.buildClientSnapshot(player, [], 1).dailyCompleted, 1)
+    assert.equal(engine.rollDaily(player, 18000, () => 0, true, true).length, 3)
+    const refreshed = engine.buildClientSnapshot(player, [], 18000)
+    assert.equal(refreshed.refreshed, true)
+    assert.equal(refreshed.active.filter(wish => wish.completed).length, 1)
+    assert.deepEqual(engine.rollDaily(player, 18001, () => 0, true, true), [])
+    engine.rollDaily(player, 24000, () => 0, true, false)
+    assert.equal(engine.buildClientSnapshot(player, [], 24000).day, 2)
+    assert.equal(engine.buildClientSnapshot(player, [], 24000).dailyCompleted, 0)
+    assert.equal(engine.claimPlayerWish(player, tease, 24000).points, 15)
+    assert.equal(engine.claimPlayerWish(player, tease, 24001), null)
+    engine.rollDaily(player, 24001, () => 0, true, false)
+    assert.equal(engine.buildClientSnapshot(player, [], 24001).active.length, 4)
+    for (const now of [0, 24000, 48000, 72000]) {
+        engine.rollDaily(other, now, () => 0, false)
+        const active = engine.buildClientSnapshot(other, [], now).active
+        assert.equal(active.length, 4)
+        assert.deepEqual(active.map(wish => wish.id).sort(), [
+            'rest:food_baked_potato', 'rest:leisure_swim', 'rest:leisure_walk', 'rest:social_villager_trade'
+        ])
+    }
+})
+
+test('the 600-second streak threshold, recent food, and last category change weighted selection', () => {
+    function choose(ids, observation, rng, previousCategory) {
+        const cfg = focusedConfig(ids)
+        cfg.settings.dailySlotCount = 1
+        const engine = createEngine(cfg)
+        engine.observePlayer(player, observation, 0)
+        if (previousCategory) {
+            const saved = engine.exportState()
+            saved.players[player].observations.lastCategory = previousCategory
+            engine.importState(saved)
+        }
+        return engine.rollDaily(player, 0, () => rng, false)[0].id
+    }
+    const travelHome = ['travel_plains', 'home_flower_pot']
+    const home = {seenItems: ['minecraft:brick'], visitedBiomes: ['minecraft:plains'], hasBed: true}
+    assert.equal(choose(travelHome, {...home, nearHome: true, seconds: 600}, .55), 'rest:home_flower_pot')
+    assert.equal(choose(travelHome, {...home, nearHome: true, seconds: 601}, .55), 'rest:travel_plains')
+    assert.equal(choose(travelHome, {...home, nearHome: false, seconds: 601}, .45), 'rest:home_flower_pot')
+    assert.equal(choose(travelHome, home, .45, 'travel'), 'rest:home_flower_pot')
+    const foods = ['food_baked_potato', 'food_cooked_salmon']
+    const food = {seenItems: ['minecraft:potato', 'minecraft:salmon']}
+    assert.equal(choose(foods, food, .4), 'rest:food_baked_potato')
+    assert.equal(choose(foods, {...food, food: 'minecraft:baked_potato'}, .4), 'rest:food_cooked_salmon')
+})
+
+test('KubeJS inventory, eating, crafting and animal interactions advance matching active wishes and claim rewards once', () => {
+    const game = runtime({cfg: focusedConfig(['food_yh_mitarashi_dango', 'craft_lantern', 'social_feed_chicken'])})
+    const person = game.players[0], inventory = [{id: 'youkaishomecoming:mochi'}, {id: 'minecraft:iron_ingot'}]
+    person.getInventory = () => ({getAllItems: () => inventory})
+    const chicken = {type: 'minecraft:chicken', isAlive: () => true, isFood: ({id}) => id === 'minecraft:wheat_seeds',
+        canFallInLove: () => true, getAge: () => 0}
+    game.extraMobs.push(chicken)
+    game.update({dirt: 0, sky: false})
+    game.playerEvents.inventoryChanged({entity: person, item: {id: 'minecraft:wheat_seeds'}})
+    game.login()
+    const get = () => game.api.getPlayerSnapshot(player)
+    const completed = () => plain(get().active).filter(wish => wish.completed).map(wish => wish.id).sort()
+    assert.equal(get().active.length, 3)
+    assert.deepEqual(completed(), [])
+    for (const [hook, payload] of Object.entries({
+        foodEaten: {entity: person, item: {id: 'youkaishomecoming:mochi'}},
+        crafted: {entity: person, item: {id: 'minecraft:torch', count: 16}},
+        entityInteracted: {entity: person, target: chicken, item: {id: 'minecraft:beetroot_seeds'}}
+    })) {
+        assert.doesNotThrow(() => game.itemEvents[hook](null))
+        game.itemEvents[hook](payload)
+    }
+    assert.deepEqual(completed(), [])
+    game.itemEvents.foodEaten({entity: {...person, isFake: () => true}, item: {id: 'youkaishomecoming:mitarashi_dango'}})
+    assert.deepEqual(completed(), [])
+    game.itemEvents.foodEaten({entity: person, item: {id: 'youkaishomecoming:mitarashi_dango'}})
+    game.itemEvents.crafted({entity: person, item: {id: 'minecraft:lantern', count: 4}})
+    game.itemEvents.entityInteracted({entity: person, target: chicken, item: {id: 'minecraft:wheat_seeds'}})
+    assert.deepEqual(completed(), ['rest:craft_lantern', 'rest:food_yh_mitarashi_dango', 'rest:social_feed_chicken'])
+    assert.equal(get().points, 0)
+    const observations = JSON.parse(game.stored).players[player].observations
+    assert.deepEqual(observations.recentFoods, ['youkaishomecoming:mochi', 'youkaishomecoming:mitarashi_dango'])
+    assert.equal(observations.seenCreatures['minecraft:chicken'], true)
+    assert.equal(observations.seenItems['minecraft:wheat_seeds'], true)
+    game.request('claim', 'rest:craft_lantern')
+    assert.equal(get().points, 14)
+    assert.equal(get().active.find(wish => wish.id === 'rest:craft_lantern').claimed, true)
+    assert.match(game.packets.at(-1).state.toast, /14/)
+    game.request('claim', 'rest:craft_lantern')
+    assert.equal(get().points, 14)
+    const restored = runtime({cfg: focusedConfig(['food_yh_mitarashi_dango', 'craft_lantern', 'social_feed_chicken']), stored: game.stored})
+    restored.request('claim', 'rest:craft_lantern')
+    assert.equal(restored.api.getPoints(player), 14)
+    assert.deepEqual(game.warnings, [])
+})
+
+test('placement counts exact blocks, tagged and vanilla small flowers, and confirmed potted changes near the respawn bed', () => {
+    function setup(flowerId) {
+        const game = runtime({cfg: focusedConfig(['home_flower_pot', 'home_potted_flower', 'home_small_flower'])})
+        const person = game.players[0], bed = {x: 0, y: 64, z: 0}
+        let respawnDimension = 'minecraft:overworld'
+        person.getSpawnLocation = () => bed
+        person.getRespawnDimension = () => ({location: () => respawnDimension})
+        person.getInventory = () => ({getAllItems: () => ['brick', 'flower_pot', 'poppy'].map(id => ({id: 'minecraft:' + id}))})
+        game.update({dirt: 0, sky: false})
+        game.login()
+        const completed = () => plain(game.api.getPlayerSnapshot(player).active).filter(wish => wish.completed).map(wish => wish.id).sort()
+        const place = (id, x, hasTag) => game.blockEvents.placed({entity: person, block: {id, x, y: 64, z: 0, hasTag}})
+        place('minecraft:flower_pot', 25)
+        place('minecraft:potted_poppy', 25)
+        place(flowerId, 25, () => true)
+        assert.deepEqual(completed(), [])
+        respawnDimension = 'minecraft:the_nether'
+        place('minecraft:flower_pot', 0)
+        assert.deepEqual(completed(), [])
+        respawnDimension = 'minecraft:overworld'
+        place('minecraft:flower_pot', 24)
+        assert.deepEqual(completed(), ['rest:home_flower_pot'])
+        place(flowerId, 1, flowerId === 'mod:small_flower' ? tag => String(tag) === 'minecraft:small_flowers' : undefined)
+        assert.deepEqual(completed(), ['rest:home_flower_pot', 'rest:home_small_flower'])
+        return {game, person, completed, place}
+    }
+    const tagged = setup('mod:small_flower')
+    const pot = {id: 'minecraft:flower_pot', pos: 'pot-position', x: 2, y: 64, z: 0}
+    tagged.game.blockEvents.rightClicked({entity: tagged.person, block: pot, item: {id: 'minecraft:poppy'}})
+    tagged.game.update({freshBlock: pot, counter: 1, now: 20001})
+    tagged.game.step()
+    assert.deepEqual(tagged.completed(), ['rest:home_flower_pot', 'rest:home_small_flower'])
+    tagged.game.blockEvents.rightClicked({entity: tagged.person, block: pot, item: {id: 'minecraft:poppy'}})
+    tagged.game.update({freshBlock: {...pot, id: 'minecraft:potted_poppy'}, counter: 2, now: 20002})
+    tagged.game.step()
+    assert.deepEqual(tagged.completed(), ['rest:home_flower_pot', 'rest:home_potted_flower', 'rest:home_small_flower'])
+    const vanilla = setup('minecraft:poppy')
+    vanilla.place('minecraft:potted_oak_sapling', 1)
+    assert.equal(vanilla.completed().length, 3)
+})
+
+test('runtime samples biome and respawn-bed stays once per second and resets progress when the player leaves', () => {
+    const game = runtime({cfg: focusedConfig(['travel_plains', 'leisure_home_rest'])})
+    const person = game.players[0]
+    let biome = 'minecraft:plains'
+    person.getSpawnLocation = () => ({x: 0, y: 64, z: 0})
+    person.block = {get x() { return person.x }, y: 64, z: 0, getBiomeId: () => biome}
+    game.update({dirt: 0, sky: false})
+    game.login()
+    const step = counter => { game.update({counter, now: 20000 + counter}); game.step() }
+    const progress = () => Array.from(game.api.getPlayerSnapshot(player).active, wish => wish.progress)
+    for (let second = 1; second <= 10; second++) step(second * 20)
+    assert.deepEqual(progress(), [10, 10])
+    biome = 'minecraft:forest'
+    person.x = 25
+    step(220)
+    assert.deepEqual(progress(), [0, 0])
+    let observations = JSON.parse(game.stored).players[player].observations
+    assert.equal(observations.hasBed, true)
+    biome = 'minecraft:plains'
+    person.x = 24
+    for (let second = 12; second <= 40; second++) step(second * 20)
+    assert.deepEqual(progress(), [29, 29])
+    step(820)
+    assert.deepEqual(progress(), [30, 30])
+    game.request('sync')
+    observations = JSON.parse(game.stored).players[player].observations
+    assert.deepEqual(Object.keys(observations.visitedBiomes), ['minecraft:plains', 'minecraft:forest'])
+    assert.deepEqual([observations.homeSeconds, observations.awaySeconds], [30, 0])
+})
+
+test('all five stats use assignment baselines, skip missing values, and retain progress across reloads', () => {
+    for (const [id, getter, key, initial, target] of [
+        ['leisure_walk', 'getWalkDistance', '', 90000, 30000],
+        ['leisure_swim', 'getSwimDistance', '', 21000, 10000],
+        ['leisure_boat', 'get', 'minecraft:boat_one_cm', 50000, 20000],
+        ['leisure_fish', 'getFishCaught', '', 8, 1],
+        ['social_villager_trade', 'get', 'minecraft:traded_with_villager', 9, 1]
+    ]) {
+        const cfg = focusedConfig([id]), game = runtime({cfg})
+        const person = game.players[0]
+        let current = initial
+        person.getInventory = () => ({getAllItems: () => [{id: 'minecraft:fishing_rod'}, {id: 'minecraft:bamboo_raft'}]})
+        person.getStats = () => ({[getter](resource) {
+            if (id === 'social_villager_trade' && typeof resource !== 'string') throw Error('string stat mock')
+            if (key) assert.equal(String(resource), key)
+            if (current === undefined) throw Error('stat temporarily unavailable')
+            return current
+        }})
+        game.update({dirt: 0, sky: false})
+        game.login()
+        const first = () => game.api.getPlayerSnapshot(player).active[0]
+        assert.equal(first().progress, 0, id)
+        assert.equal(JSON.parse(game.stored).players[player].active[0].baseline, initial)
+        if (target > 1) {
+            current += target / 2
+            game.update({now: 20020, counter: 20})
+            game.step()
+            assert.equal(first().progress, target / 2, id)
+        }
+        current = undefined
+        game.update({now: 20040, counter: 40})
+        game.step()
+        assert.equal(first().completed, false, id)
+        game.request('sync')
+        const restored = runtime({cfg, stored: game.stored})
+        const stats = person.getStats
+        restored.players[0].getStats = stats
+        current = initial + target
+        restored.update({now: 20060, counter: 60, dirt: 0, sky: false})
+        restored.login()
+        assert.equal(restored.api.getPlayerSnapshot(player).active[0].progress, target, id)
+        assert.equal(restored.api.getPlayerSnapshot(player).active[0].completed, true, id)
+    }
+})
+
+test('a stat wish assigns its baseline on the first readable tick if assignment had no stats', () => {
+    const engine = createEngine(focusedConfig(['leisure_walk']))
+    engine.rollDaily(player, 0, () => 0, false)
+    engine.samplePlayer(player, {stats: {walk_distance: 50000}}, 20)
+    assert.equal(engine.buildClientSnapshot(player, [], 20).active[0].progress, 0)
+    engine.samplePlayer(player, {stats: {walk_distance: 50123}}, 40)
+    assert.equal(engine.buildClientSnapshot(player, [], 40).active[0].progress, 123)
+    engine.samplePlayer(player, {stats: {walk_distance: 0}}, 60)
+    engine.samplePlayer(player, {stats: {walk_distance: 100}}, 80)
+    assert.equal(engine.buildClientSnapshot(player, [], 80).active[0].progress, 223)
+})
+
+test('fresh-wish redemption uses a claimed slot on a full daily board and keeps the daily completion count', () => {
+    const engine = createEngine(config()), fresh = 'rest:redeem_fresh_wish'
+    engine.rollDaily(player, 0, () => 0, true)
+    engine.evaluateNpcState(npc, {dirtMax: .5}, 1)
+    engine.handleNpcAction(npc, player, 'SPONGE_CLEAN', 2)
+    assert.equal(engine.redeem(player, fresh, 3).reason, 'full')
+    engine.reportPlayerAction(player, 'REPEATED_WITHDRAWAL', 1, 4)
+    assert.equal(engine.redeem(player, fresh, 5).reason, 'full')
+    engine.claimPlayerWish(player, tease, 6)
+    assert.equal(engine.redeem(player, fresh, 7).event.id, fresh)
+    const state = engine.buildClientSnapshot(player, [npc], 7)
+    assert.equal(state.active.length, 4)
+    assert.ok(state.active.every(wish => wish.id !== tease))
+    assert.equal(state.dailyCompleted, 1)
+    assert.equal(state.points, 20)
+    assert.equal(state.nearbyNpcWishes[0].completedWishes[0].id, mud)
+})
+
+test('stargazing accepts clear outdoor chat or close companionship only within the nightly time window', () => {
+    const id = 'rest:npc_stargaze'
+    function setup(dayTime, sky = true) {
+        const game = runtime({cfg: config()})
+        game.update({dirt: 0, sky, dayTime})
+        game.login()
+        return game
+    }
+    const daytime = setup(12999)
+    daytime.chat()
+    assert.equal(daytime.api.getPoints(player), 0)
+    const sheltered = setup(13000, false)
+    sheltered.chat()
+    assert.equal(sheltered.api.getPoints(player), 0)
+    const late = setup(23000)
+    late.chat()
+    assert.equal(late.api.getPoints(player), 0)
+    const switched = setup(22999)
+    switched.api.scanNow()
+    assert.equal(switched.api.getNpcWishes(npc, player).globalWish.id, id)
+    switched.update({dayTime: 23000})
+    switched.chat()
+    assert.equal(switched.api.getPoints(player), 0)
+
+    const chatting = setup(12999)
+    chatting.api.scanNow()
+    assert.equal(chatting.api.getNpcWishes(npc, player).globalWish.id, 'rest:npc_walk_together')
+    chatting.level.dayTime = () => { throw TypeError('the alias is unavailable') }
+    chatting.level.getDayTime = () => 37000
+    chatting.chat({isAutoGenerated: () => true})
+    assert.equal(chatting.api.getPoints(player), 0)
+    chatting.chat()
+    assert.equal(chatting.api.getPoints(player), 16)
+    assert.equal(chatting.api.getPlayerSnapshot(player).nearbyNpcWishes[0].completedWishes[0].id, id)
+    const staying = setup(13000)
+    staying.api.scanNow()
+    staying.update({now: 20020, counter: 20})
+    staying.step()
+    assert.equal(staying.api.getPoints(player), 0)
+    staying.update({now: 20040, counter: 40})
+    staying.step()
+    assert.equal(staying.api.getPoints(player), 16)
+})
+
+test('rainy chat confirms rain at the time of a real conversation and small flowers work with generic NPCs', () => {
+    const rain = runtime({cfg: config()})
+    rain.update({dirt: 0, sky: false, raining: true})
+    rain.login()
+    rain.api.scanNow()
+    assert.equal(rain.api.getNpcWishes(npc, player).globalWish.id, 'rest:npc_rainy_chat')
+    rain.chat({isCancelled: () => true})
+    assert.equal(rain.api.getPoints(player), 0)
+    rain.chat()
+    assert.equal(rain.api.getPoints(player), 14)
+    assert.ok(rain.metrics.some(entry => entry[2] === 'rest:affection' && entry[3] === 3))
+
+    const changing = runtime({cfg: config()})
+    changing.update({dirt: 0, sky: false, raining: true})
+    changing.api.scanNow()
+    changing.update({raining: false})
+    changing.chat()
+    assert.equal(changing.api.getPoints(player), 0)
+
+    const flowers = runtime({cfg: config()})
+    flowers.mob.type = 'youkaishomecoming:youkai'
+    flowers.update({dirt: 0, sky: false})
+    flowers.login()
+    const interact = item => flowers.itemEvents.entityInteracted({entity: flowers.players[0], target: flowers.mob, item})
+    interact({id: 'minecraft:rose_bush'})
+    assert.equal(flowers.api.getPoints(player), 0)
+    interact({id: 'mod:little_flower', hasTag: tag => String(tag) === 'minecraft:small_flowers'})
+    assert.equal(flowers.api.getPoints(player), 12)
+    assert.equal(flowers.api.getPlayerSnapshot(player).nearbyNpcWishes[0].completedWishes[0].id, 'rest:npc_small_flower')
+})
+
+test('walking together tracks twenty outdoor moving samples per player near the same NPC', () => {
+    const game = runtime({cfg: config()}), person = game.players[0]
+    let distance = 16
+    game.mob.distanceToSqr = () => distance
+    game.update({dirt: 0})
+    game.login()
+    game.api.scanNow()
+    const current = uuid => game.api.getPlayerSnapshot(uuid).nearbyNpcWishes[0].globalWish
+    const step = second => { game.update({now: 20000 + second * 20, counter: second * 20}); game.step() }
+    assert.equal(current(player).id, 'rest:npc_walk_together')
+    step(1)
+    step(2)
+    assert.equal(current(player).progress, 0)
+    person.x++
+    distance = 81
+    step(3)
+    assert.equal(current(player).progress, 0)
+    distance = 16
+    person.x++
+    step(4)
+    assert.equal(current(player).progress, 0)
+    for (let second = 5; second <= 23; second++) { person.x++; step(second) }
+    assert.equal(current(player).progress, 19)
+    assert.equal(current(other).progress, 0)
+    assert.equal(game.api.getPoints(player), 0)
+    person.x++
+    step(24)
+    assert.equal(game.api.getPoints(player), 18)
+    assert.equal(game.api.getPoints(other), 0)
+    assert.equal(game.api.getPlayerSnapshot(player).nearbyNpcWishes[0].completedWishes[0].id, 'rest:npc_walk_together')
+})
+
+test('runtime reads the safe time aliases when Java accessors are missing or throw', () => {
+    const game = runtime({cfg: config()})
+    game.level.getTime = () => { throw TypeError('no remapped accessor') }
+    game.level.time = 1234
+    game.login()
+    assert.equal(game.packets.at(-1).state.serverTick, 1234)
+    delete game.level.time
+    game.level.getGameTime = () => 4321
+    game.request('sync')
+    assert.equal(game.packets.at(-1).state.serverTick, 4321)
 })

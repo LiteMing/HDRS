@@ -1,23 +1,22 @@
 // requires: creaturechat
 ;(function () {
-    var log = (typeof console !== 'undefined' && console) ? console : {
-        warn: function () {}, error: function () {}
-    }
-    var Minecraft, GLFW, ModularUI, ModularUIGuiContainer, IUIHolder, WidgetGroup, ScrollGroup
-    var LabelWidget, TextBoxWidget, ButtonWidget, ColorRectTexture, ColorBorderTexture, GuiTextureGroup, TextTexture, ArrayList
-    var ready = false, loadFailed = false
-    var screen = null, scroll = null, renderedTab = 0, tab = 0, offsets = [0, 0, 0, 0]
-    var snapshot = null, snapshotAge = 0, pendingAction = null, pendingRebuild = false, pendingClose = false
-    var wasDown = false, clockLabels = [], width = 0, height = 0
-    var frame = 0xF4161923, border = 0xFFA98B57, gold = 0xFFD4B06A
-    var ink = 0xFF121622, cardFill = 0xFF1E2434, cardBorder = 0xFF333D54
-    var paper = 0xFFE9E3D6, soft = 0xFFC0C5D2
-    var styles = {
-        care: {color: 0xFFD4A857, label: '§6[照料]'},
-        playful: {color: 0xFFD66A7A, label: '§c[逗弄]'},
-        social: {color: 0xFF56B6A4, label: '§3[社交]'}
-    }
+    var PANEL_W = 408, PANEL_H = 252, CARD_W = 364, CARD_H = 52
+    var ink = 0xFF3A1F16, sepia = 0xFF6B4C35, vermilion = 0xFFA83228, bronze = 0xFF8F5A18
+    var jade = 0xFF2F6B48, ivory = 0xFFFFF6E0, footerInk = 0xFF7A5B42
+    var textureRoot = 'cchat_wishes:textures/gui/'
+    var log = typeof console !== 'undefined' ? console : {warn: function () {}, error: function () {}}
+    var Minecraft, GLFW, I18n, ModularUI, ModularUIGuiContainer, IUIHolder, WidgetGroup, ScrollGroup
+    var LabelWidget, ButtonWidget, ColorRectTexture, TextTexture, ResourceTexture, ResourceBorderTexture, ImageWidget, GuiTextureGroup
+    var ready = false, loadFailed = false, screen = null, scroll = null
+    var renderedTab = 0, tab = 0, offsets = [0, 0, 0], selectedNpc = ''
+    var snapshot = null, snapshotAge = 0, rebuildAt = Infinity, toast = '', toastTicks = 0
+    var pendingAction = null, pendingRebuild = false, pendingClose = false, pendingOpen = false, wasDown = false
+    var categories = {food: '食味', travel: '漫游', home: '居家', craft: '手作', leisure: '闲趣', social: '邻里', bond: '羁绊'}
 
+    function optionalClass(name) {
+        try { return Java.loadClass(name) }
+        catch (ignored) { return null }
+    }
     function initLDLib() {
         if (ready || loadFailed) return ready
         try {
@@ -29,13 +28,14 @@
             WidgetGroup = Java.loadClass('com.lowdragmc.lowdraglib.gui.widget.WidgetGroup')
             ScrollGroup = Java.loadClass('com.lowdragmc.lowdraglib.gui.widget.DraggableScrollableWidgetGroup')
             LabelWidget = Java.loadClass('com.lowdragmc.lowdraglib.gui.widget.LabelWidget')
-            TextBoxWidget = Java.loadClass('com.lowdragmc.lowdraglib.gui.widget.TextBoxWidget')
             ButtonWidget = Java.loadClass('com.lowdragmc.lowdraglib.gui.widget.ButtonWidget')
             ColorRectTexture = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.ColorRectTexture')
-            ColorBorderTexture = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.ColorBorderTexture')
-            GuiTextureGroup = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup')
             TextTexture = Java.loadClass('com.lowdragmc.lowdraglib.gui.texture.TextTexture')
-            ArrayList = Java.loadClass('java.util.ArrayList')
+            ResourceTexture = optionalClass('com.lowdragmc.lowdraglib.gui.texture.ResourceTexture')
+            ResourceBorderTexture = optionalClass('com.lowdragmc.lowdraglib.gui.texture.ResourceBorderTexture')
+            ImageWidget = optionalClass('com.lowdragmc.lowdraglib.gui.widget.ImageWidget')
+            GuiTextureGroup = optionalClass('com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup')
+            I18n = optionalClass('net.minecraft.client.resources.language.I18n')
             ready = true
         } catch (error) {
             loadFailed = true
@@ -43,13 +43,27 @@
         }
         return ready
     }
-    function argb(value) {
-        var unsigned = value >>> 0
-        return unsigned > 0x7FFFFFFF ? unsigned - 0x100000000 : unsigned
+    function local(key, fallback, args) {
+        try {
+            if (I18n && I18n.exists(key)) return String(I18n.get(key, args || []))
+        } catch (ignored) {}
+        if (!args) return fallback
+        var index = 0
+        return fallback.replace(/%s/g, function () { return String(args[index++]) })
     }
+    function t(key, fallback, args) { return local('cchat_wishes.ui.' + key, fallback, args) }
+    function wishText(wish, description) {
+        var fallback = description ? (wish.description || wish.perception) : wish.title
+        var key = wish.id.replace(/^rest:/, 'cchat_wishes.')
+        return local(key + (description ? '.description' : ''), fallback || '')
+    }
+    function argb(value) { return value | 0 }
     function rect(color) { return new ColorRectTexture(argb(color)) }
-    function surface(fill, edge) {
-        return new GuiTextureGroup([rect(fill), new ColorBorderTexture(1, argb(edge))])
+    function illustration(name, fallback) {
+        return ResourceTexture ? new ResourceTexture(textureRoot + name + '.png') : rect(fallback)
+    }
+    function nineSlice(name, w, h, bw, bh, fallback) {
+        return ResourceBorderTexture ? new ResourceBorderTexture(textureRoot + name + '.png', w, h, bw, bh) : rect(fallback)
     }
     function block(parent, x, y, w, h, texture) {
         var group = new WidgetGroup(x, y, w, h)
@@ -64,12 +78,12 @@
         var font = Minecraft.getInstance().font
         return String(font.plainSubstrByWidth(text, Math.max(1, limit - textWidth('…')))) + '…'
     }
-    function label(parent, x, y, text, color) {
+    function label(parent, x, y, text, color, shadow) {
         var widget = new LabelWidget()
         widget.setClientSideWidget()
         widget.setSelfPosition(x, y)
-        widget.setTextColor(argb(color || paper))
-        widget.setDropShadow(false)
+        widget.setTextColor(argb(color))
+        widget.setDropShadow(shadow === true)
         widget.setText(String(text).replace(/%/g, '%%'))
         parent.addWidget(widget)
         return widget
@@ -77,203 +91,158 @@
     function rightLabel(parent, x, y, text, color) {
         return label(parent, x - textWidth(text), y, text, color)
     }
-    function textBox(x, y, w, text, color) {
-        var lines = new ArrayList()
-        String(text).split(/\r?\n/).forEach(function (line) { lines.add(line.replace(/%/g, '%%')) })
-        var widget = new TextBoxWidget()
+    function tooltip(widget, text) {
+        try { widget.setHoverTooltips(text) } catch (ignored) {}
+    }
+    function detail(parent, x, y, text, width) {
+        var line = fit(text, width), widget = label(parent, x, y, line, sepia)
+        if (line !== text) tooltip(widget, text)
+    }
+    function plateTexture(name) {
+        var fallbacks = {tab_active: 0xFF8C3028, tab_idle: 0xFFF0D7A6, btn_primary: 0xFF8C3028,
+            btn_primary_hover: 0xFFA13B31, btn_gold: 0xFF88602A, btn_gold_hover: 0xFF9B702F, btn_muted: 0xFFDDCAA8}
+        return nineSlice(name, 64, 24, name === 'tab_idle' ? 8 : 9, 6, fallbacks[name])
+    }
+    function plate(parent, x, y, w, h, text, name, hover, activate, textColor) {
+        var dark = name !== 'tab_idle' && name !== 'btn_muted'
+        var color = textColor || (dark ? ivory : ink)
+        var caption = fit(text, w - 8), base = plateTexture(name)
+        if (!activate) {
+            var group = block(parent, x, y, w, h, base)
+            label(group, Math.floor((w - textWidth(caption)) / 2), Math.floor((h - 8) / 2), caption, color, dark)
+            if (caption !== text) tooltip(group, text)
+            return group
+        }
+        var widget = new ButtonWidget(x, y, w, h, activate)
         widget.setClientSideWidget()
-        widget.setSelfPosition(x, y)
-        widget.setSize(w, 0)
-        widget.setFontColor(argb(color || soft))
-        widget.setSpace(3)
-        widget.setContent(lines)
+        var hoverTexture = hover ? plateTexture(hover) : base
+        if (GuiTextureGroup) {
+            widget.setButtonTexture(new GuiTextureGroup([base, new TextTexture(caption, argb(color)).setDropShadow(dark)]))
+            widget.setHoverTexture(new GuiTextureGroup([hoverTexture, new TextTexture(caption, argb(color)).setDropShadow(dark)]))
+            parent.addWidget(widget)
+        } else {
+            widget.setButtonTexture(base)
+            widget.setHoverTexture(hoverTexture)
+            parent.addWidget(widget)
+            label(parent, x + Math.floor((w - textWidth(caption)) / 2), y + Math.floor((h - 8) / 2), caption, color, dark)
+        }
+        if (caption !== text) tooltip(widget, text)
         return widget
     }
-    function button(parent, x, y, w, h, text, callback, tone) {
-        var primary = tone === 'gold', selected = tone === 'selected'
-        var fill = primary ? 0xFF523D25 : selected ? 0xFF353044 : 0xFF262C3E
-        var line = primary ? border : selected ? 0xFF594754 : 0xFF3C465D
-        var color = primary || selected ? 0xFFF2D396 : paper
-        var widget = new ButtonWidget(x, y, w, h, callback)
-        widget.setClientSideWidget()
-        widget.setButtonTexture(new GuiTextureGroup([
-            surface(fill, line), new TextTexture(text, argb(color)).setDropShadow(false)
-        ]))
-        widget.setHoverTexture(new GuiTextureGroup([
-            surface(primary ? 0xFF695033 : 0xFF373E51, gold), new TextTexture(text, argb(color)).setDropShadow(false)
-        ]))
-        parent.addWidget(widget)
+    function progress(parent, x, y, w, current, max) {
+        var fill = max > 0 ? Math.floor(w * Math.min(1, Math.max(0, current / max))) : 0
+        block(parent, x, y, w, 7, nineSlice('progress_track', 32, 6, 2, 2, 0xFFD8BC87))
+        if (fill > 0) block(parent, x, y, fill, 7, nineSlice('progress_fill', 32, 6, 2, 2, 0xFFAC6726))
     }
-    function pill(parent, right, y, text, fill, edge) {
-        var w = textWidth(text) + 12
-        var badge = block(parent, right - w, y, w, 15, surface(fill, edge))
-        label(badge, 6, 4, text)
-        return right - w
+    function card(parent, y, done, height) {
+        return block(parent, 2, y, CARD_W, height || CARD_H,
+            nineSlice(done ? 'card_done' : 'card_panel', 64, 64, 10, 10, done ? 0xFFFBE4AA : 0xFFF6E7C7))
     }
-    function progress(parent, x, y, w, current, max, accent) {
-        block(parent, x, y, w, 4, rect(ink))
-        var filled = max > 0 ? Math.floor(w * Math.min(1, Math.max(0, current / max))) : 0
-        if (filled > 0) block(parent, x, y, filled, 4, rect(accent))
-    }
-    function card(parent, y, w, h, accent) {
-        var row = block(parent, 4, y, w, h, surface(cardFill, cardBorder))
-        if (accent) block(row, 1, 1, 3, h - 2, rect(accent))
-        return row
-    }
-    function empty(parent, w, title, detail) {
-        var row = card(parent, 8, w, 52, gold)
-        label(row, 12, 10, title, gold)
-        row.addWidget(textBox(12, 25, w - 24, detail))
-    }
+    function empty(parent, text) { label(card(parent, 0, false), 10, 20, text, sepia) }
     function seconds(ticks) { return Math.max(0, Math.ceil(ticks / 20)) }
-    function remaining(deadline) { return seconds(deadline - snapshot.serverTick - snapshotAge) }
-    function drawWait() {
-        var wait = remaining(snapshot.nextDrawTick)
-        return wait ? '下次灵感浮现：' + Math.floor(wait / 60) + ' 分 ' + ('0' + wait % 60).slice(-2) + ' 秒'
-            : '灵感已就绪，可抽取新心愿'
-    }
-    function clockLabel(parent, x, y, read, finishAtZero) {
-        var value = read()
-        clockLabels.push({widget: label(parent, x, y, value.text, soft), read: read,
-            value: value.text, rebuildAtZero: finishAtZero})
+    function timeLeft(deadline) {
+        var ticks = deadline - snapshot.serverTick
+        if (ticks > snapshotAge) rebuildAt = Math.min(rebuildAt, ticks)
+        return seconds(ticks - snapshotAge)
     }
     function queue(action, id) {
         if (pendingAction) return
         pendingAction = {action: action}
         if (id) pendingAction.id = id
     }
-    function renderExploration(parent, w, active) {
-        var y = 4
-        if (!active.length) {
-            empty(parent, w, '这一页暂时留白', '新的探索心愿会随灵感浮现。')
-            y = 68
-        }
-        active.forEach(function (wish) {
-            var style = styles[wish.style] || styles.social
-            var description = textBox(12, 25, w - 24, wish.description)
-            var h = 54 + description.getSize().height
-            var row = card(parent, y, w, h, style.color)
-            var points = '§e+' + wish.points + ' 点'
-            var tagX = w - 10 - textWidth(points) - textWidth(style.label) - 10
-            label(row, 12, 9, fit('§f§l' + wish.title, tagX - 18))
-            label(row, tagX, 9, style.label)
-            rightLabel(row, w - 10, 9, points)
-            row.addWidget(description)
-            progress(row, 12, h - 22, w - 24, wish.progress, wish.amount, style.color)
-            label(row, 12, h - 13, '进度 ' + wish.progress + '/' + wish.amount, soft)
-            clockLabel(row, w - 100, h - 13, function () {
-                var left = remaining(wish.expiresAt)
-                return {text: '剩余 ' + Math.ceil(left / 60) + ' 分钟', done: !left}
-            }, true)
-            y += h + 6
-        })
-        if (active.length < snapshot.maxActive && !remaining(snapshot.nextDrawTick))
-            button(parent, w - 76, y + 4, 80, 18, '抽取心愿', function () { queue('draw') }, 'gold')
+    function status(parent, text, color) {
+        label(parent, 292 + Math.floor((62 - textWidth(text)) / 2), 22, text, color)
     }
-    function signed(value) { return (value >= 0 ? '+' : '') + value }
-    function rewardSummary(reward) {
-        var labels = {'rest:affection': '好感', 'rest:trust': '信赖', 'rest:mood': '气氛'}
-        var parts = []
-        if (reward.points) parts.push('积分 ' + signed(reward.points))
-        Object.keys(reward.metrics).forEach(function (id) {
-            parts.push((labels[id] || id) + ' ' + signed(reward.metrics[id]))
-        })
-        reward.items.forEach(function (item) { parts.push(item.id + ' ×' + item.count) })
-        reward.effects.forEach(function (effect) { parts.push(effect.id + ' ' + seconds(effect.durationTicks) + 's') })
-        if (reward.relationTags.length) parts.push('关系标记')
-        if (reward.refreshPlayerWishes) parts.push('新探索心愿')
-        if (reward.storyTrigger) parts.push('剧情事件')
-        return parts.join(' | ')
-    }
-    function renderNpcWishes(parent, w, entries) {
-        if (!entries.length) {
-            empty(parent, w, '附近暂时没有角色心愿', '走近一位角色后，可刷新这页看看。')
-            return
-        }
-        var y = 4
-        entries.forEach(function (entry) {
-            label(parent, 10, y + 4, fit('§l' + entry.npcName, w - 64))
-            pill(parent, w + 4, y, entry.distance + ' m', 0xFF233039, 0xFF405B5B)
-            y += 20
-            ;[entry.globalWish, entry.targetedWish].forEach(function (wish) {
-                if (!wish) return
-                var targeted = wish.scope === 'targeted'
-                var detail = textBox(12, 23, w - 24, wish.perception)
-                var summary = rewardSummary(wish.reward)
-                var line = summary ? textBox(12, 27 + detail.getSize().height, w - 24, summary, 0xFFDBC094) : null
-                var h = 33 + detail.getSize().height + (line ? line.getSize().height : 0)
-                var row = card(parent, y, w, h, targeted ? 0xFFD9829C : 0xFFE0A952)
-                var badge = targeted ? '§d[专属心愿]' : '§6[当下心愿]'
-                var tease = wish.teased ? '§d[已逗弄 · 额外+' + wish.contrastBonusPoints + '点]' : ''
-                var titleX = 20 + textWidth(badge), titleSpace = w - titleX - textWidth(tease) - 18
-                label(row, 12, 8, badge)
-                if (wish.title && titleSpace >= 28) label(row, titleX, 8, fit('§l' + wish.title, titleSpace))
-                if (tease) rightLabel(row, w - 10, 8, tease)
-                row.addWidget(detail)
-                if (line) row.addWidget(line)
-                y += h + 5
-            })
-            y += 6
+    function renderPlayerWishes(parent, active) {
+        if (!active.length) empty(parent, t('empty', '这一页暂时留白'))
+        active.forEach(function (wish, index) {
+            var row = card(parent, index * (CARD_H + 6), wish.completed || wish.claimed)
+            var category = wish.category || 'bond'
+            var tag = '[' + t('category_' + category, categories[category] || categories.bond) + ']'
+            label(row, 10, 7, tag, vermilion)
+            var nameX = 14 + textWidth(tag)
+            label(row, nameX, 7, fit(wishText(wish, false), 282 - nameX), ink)
+            detail(row, 10, 19, wishText(wish, true), 270)
+            progress(row, 10, 34, 172, wish.progress, wish.amount)
+            var divisor = wish.unit === 'blocks_from_cm' ? 100 : 1
+            var unit = t('unit_' + (wish.unit || 'count'), wish.unit === 'blocks_from_cm' ? '格' : wish.unit === 'sec' ? '秒' : '次')
+            var count = Math.floor(wish.progress / divisor) + ' / ' + Math.floor(wish.amount / divisor)
+            label(row, 188, 33, fit(count + (unit ? ' ' + unit : ''), 100), sepia)
+            rightLabel(row, 354, 39, t('reward', '+%s 点', [wish.points]), bronze)
+            if (wish.claimed) plate(row, 292, 16, 62, 20, t('completed', '已达成'), 'btn_muted', null, null, jade)
+            else if (wish.completed) plate(row, 292, 16, 62, 20, t('claim', '领取奖励'), 'btn_gold', 'btn_gold_hover',
+                function () { queue('claim', wish.id) })
+            else status(row, t('progress', '进行中'), sepia)
         })
     }
-    function renderMilestones(parent, w, active) {
-        var y = 6, max = snapshot.milestones.reduce(function (value, entry) {
-            return Math.max(value, entry.requiredTotalPoints)
-        }, 0)
-        if (max) {
-            label(parent, 8, y, '§l累计里程碑', gold)
-            rightLabel(parent, w + 1, y, snapshot.totalPointsEarned + ' / ' + max + ' 点', soft)
-            progress(parent, 8, y + 15, w - 8, snapshot.totalPointsEarned, max, gold)
-            y += 25
+    function renderNpcWishes(parent, entries) {
+        if (!entries.length) { empty(parent, t('npc_empty', '附近暂时没有伙伴心愿')); return }
+        var index = 0
+        entries.some(function (entry, i) {
+            if (entry.npcId !== selectedNpc) return false
+            index = i
+            return true
+        })
+        var current = entries[index], y = 24
+        selectedNpc = current.npcId
+        label(parent, 10, 5, fit(current.npcName + ' · ' + t('distance', '%s 格', [current.distance]), 235), ink)
+        if (entries.length > 1) plate(parent, 264, 0, 90, 20, t('npc_next', '下一位伙伴'), 'tab_idle', null, function () {
+            selectedNpc = entries[(index + 1) % entries.length].npcId
+            if (scroll) scroll.setScrollYOffset(0)
+            pendingRebuild = true
+        })
+        ;[current.globalWish, current.targetedWish].concat(current.completedWishes || []).forEach(function (wish) {
+            if (!wish) return
+            var row = card(parent, y, wish.completed), summary = []
+            label(row, 10, 7, fit(wishText(wish, false), 270), ink)
+            detail(row, 10, 19, wishText(wish, true), 270)
+            var reward = wish.reward || {}, affection = (reward.metrics || {})['rest:affection']
+            if (affection) summary.push(t('affection', '好感 %s', [(affection > 0 ? '+' : '') + affection]))
+            if (reward.points) summary.push(t('reward', '+%s 点', [reward.points + (wish.teased ? wish.contrastBonusPoints : 0)]))
+            if (wish.target > 1 && !wish.completed) summary.push((wish.progress || 0) + ' / ' + wish.target)
+            label(row, 10, 34, summary.join(' · '), bronze)
+            status(row, wish.completed ? t('completed', '已达成') : t('progress', '进行中'), wish.completed ? jade : sepia)
+            y += CARD_H + 6
+        })
+    }
+    function renderShop(parent, active) {
+        var y = 0
+        ;(snapshot.redemptions || []).forEach(function (entry) {
+            var row = card(parent, y, false)
+            label(row, 10, 7, fit(wishText(entry, false), 270), ink)
+            detail(row, 10, 19, wishText(entry, true), 270)
+            label(row, 10, 34, t('cost', '%s 心愿点', [entry.cost]), bronze)
+            var cooldown = timeLeft(snapshot.serverTick + entry.cooldownRemainingSeconds * 20)
+            var full = entry.requiresWishSlot && active.length >= snapshot.maxActive &&
+                !active.some(function (wish) { return wish.claimed })
+            var unavailable = cooldown ? t('cooldown', '冷却 %s 秒', [cooldown]) :
+                !entry.affordable ? t('insufficient', '点数不足') : full ? t('full', '心愿已满') : ''
+            if (unavailable) plate(row, 284, 16, 70, 20, unavailable, 'btn_muted')
+            else plate(row, 292, 16, 62, 20, t('redeem', '兑换'), 'btn_gold', 'btn_gold_hover',
+                function () { queue('redeem', entry.id) })
+            y += CARD_H + 6
+        })
+        if ((snapshot.milestones || []).length) {
+            label(parent, 10, y + 3, t('milestones', '累计里程碑'), vermilion)
+            y += 17
             snapshot.milestones.forEach(function (entry) {
-                var row = card(parent, y, w, 19, entry.unlocked ? 0xFF78A08A : 0)
-                label(row, 10, 5, entry.label + ' §7· ' + entry.requiredTotalPoints + ' 点')
-                rightLabel(row, w - 9, 5, entry.unlocked ? '§a[已达成]' : '§7[差 ' + entry.remainingPoints + ' 点]')
-                y += 21
+                var row = card(parent, y, entry.unlocked, 24)
+                label(row, 10, 8, fit(local(entry.id.replace(/^rest:/, 'cchat_wishes.'), entry.label), 243), ink)
+                var text = entry.unlocked ? t('completed', '已达成') : t('cost', '%s 心愿点', [entry.requiredTotalPoints])
+                rightLabel(row, 354, 8, text, entry.unlocked ? jade : sepia)
+                y += 28
             })
         }
-        y += 10
-        label(parent, 8, y, '§l心愿积分兑换', gold)
-        y += 16
-        snapshot.redemptions.forEach(function (entry) {
-            var cooldown = Math.max(0, entry.cooldownRemainingSeconds - Math.floor(snapshotAge / 20))
-            var full = entry.requiresWishSlot && active.length >= snapshot.maxActive
-            var unavailable = cooldown ? '冷却 ' + cooldown + 's' : !entry.affordable ? '积分不足' : full ? '心愿已满' : ''
-            var description = textBox(12, 26, w - 108, entry.description)
-            var h = Math.max(46, 32 + description.getSize().height)
-            var row = card(parent, y, w, h, 0xFFA98B57)
-            label(row, 12, 9, fit('§l' + entry.title, w - 115))
-            pill(row, w - 94, 5, '§e' + entry.cost + ' 点', 0xFF3F3123, 0xFF695236)
-            if (unavailable) {
-                var muted = block(row, w - 82, Math.floor((h - 18) / 2), 72, 18, surface(0xFF222738, 0xFF343C50))
-                if (cooldown) clockLabel(muted, 8, 5, function () {
-                    var left = Math.max(0, entry.cooldownRemainingSeconds - Math.floor(snapshotAge / 20))
-                    return {text: '冷却 ' + left + 's', done: !left}
-                }, true)
-                else label(muted, Math.floor((72 - textWidth(unavailable)) / 2), 5, unavailable, soft)
-            } else button(row, w - 82, Math.floor((h - 18) / 2), 72, 18, '兑换', function () {
-                queue('redeem', entry.id)
-            }, 'gold')
-            row.addWidget(description)
-            y += h + 6
-        })
-    }
-    function renderMemories(parent, w, memories) {
-        if (!memories.length) {
-            empty(parent, w, '还没有写下的回忆', '完成心愿或使用积分后，这里会留下记录。')
-            return
+        if ((snapshot.memories || []).length) {
+            label(parent, 10, y + 3, t('memories', '心愿回忆'), vermilion)
+            y += 17
+            snapshot.memories.slice().reverse().forEach(function (entry) {
+                var row = card(parent, y, false, 24)
+                label(row, 10, 8, fit(entry.id ? wishText(entry, false) : entry.title, 270), ink)
+                rightLabel(row, 354, 8, (entry.points > 0 ? '+' : '') + entry.points, bronze)
+                y += 28
+            })
         }
-        var tags = {player_completed: '§6[探索]', npc_completed: '§b[角色]',
-            redeemed: '§e[兑换]', spent: '§e[兑换]', milestone: '§a[里程碑]'}
-        var y = 4
-        memories.slice().reverse().forEach(function (entry) {
-            var row = card(parent, y, w, 22)
-            var points = (entry.points < 0 ? '§7' : '§e') + signed(entry.points)
-            label(row, 8, 7, tags[entry.type] || '§7[心愿]')
-            label(row, 69, 7, fit(entry.title, w - 83 - textWidth(points)))
-            rightLabel(row, w - 8, 7, points)
-            y += 25
-        })
     }
     function rememberScroll() {
         if (scroll) offsets[renderedTab] = scroll.getScrollYOffset()
@@ -281,70 +250,62 @@
     function buildScreen(mc) {
         try {
             rememberScroll()
-            clockLabels = []
-            width = Math.min(392, mc.getWindow().getGuiScaledWidth() - 12)
-            height = Math.min(244, mc.getWindow().getGuiScaledHeight() - 12)
-            var ui = new ModularUI(width, height, IUIHolder.EMPTY, mc.player)
-            ui.background(surface(frame, border))
-            var main = ui.mainGroup
-            var header = block(main, 1, 2, width - 2, 38, rect(0xFF1C2130))
-            block(main, 1, 1, width - 2, 2, rect(gold))
-            label(header, 11, 9, '§6§l心愿手账')
-            label(header, 11, 23, fit('§7日常心愿 · 角色挂念 · 满足里程碑', width - 24))
-            button(header, width - 29, 7, 18, 16, '×', function () { pendingClose = true })
-            button(header, width - 72, 7, 38, 16, '刷新', function () { queue('sync') })
-            var points = snapshot ? snapshot.points : '--', total = snapshot ? snapshot.totalPointsEarned : '--'
-            var right = pill(header, width - 78, 7, '§b累计 ' + total + ' 点', 0xFF23363A, 0xFF405C5E)
-            pill(header, right - 5, 7, '§e可用 ' + points + ' 点', 0xFF3F3123, 0xFF695236)
-
-            var active = snapshot ? snapshot.active.filter(function (wish) { return remaining(wish.expiresAt) > 0 }) : []
-            var npcs = snapshot ? snapshot.nearbyNpcWishes : [], memories = snapshot ? snapshot.memories : []
-            var npcCount = npcs.reduce(function (count, entry) {
-                return count + Number(!!entry.globalWish) + Number(!!entry.targetedWish)
-            }, 0)
-            var tabs = ['探索心愿 (' + active.length + ')', '角色心愿 (' + npcCount + ')',
-                '里程碑与兑换', '心愿回忆 (' + memories.length + ')']
-            tabs.forEach(function (name, index) {
-                var x = 7 + Math.floor(index * (width - 14) / 4)
-                var w = Math.floor((index + 1) * (width - 14) / 4) + 7 - x - 3
-                button(main, x, 44, w, 20, fit(name, w - 3), function () {
-                    tab = index
-                    pendingRebuild = true
-                }, index === tab ? 'selected' : '')
-                if (index === tab) block(main, x + 2, 62, w - 4, 2, rect(gold))
+            rebuildAt = Infinity
+            var ui = new ModularUI(PANEL_W, PANEL_H, IUIHolder.EMPTY, mc.player)
+            ui.background(illustration('journal_frame', 0xFFEED9AF))
+            var main = ui.mainGroup, active = [], npcs = []
+            if (snapshot) {
+                active = snapshot.active.filter(function (wish) { return wish.completed || timeLeft(wish.expiresAt) > 0 })
+                npcs = snapshot.nearbyNpcWishes || []
+            }
+            var emblem = illustration('header_emblem', 0xFFBA7844)
+            if (ImageWidget) {
+                var icon = new ImageWidget(20, 13, 26, 26, emblem)
+                icon.setClientSideWidget()
+                main.addWidget(icon)
+            } else block(main, 20, 13, 26, 26, emblem)
+            label(main, 52, 15, t('title', '心愿手账'), ink)
+            if (snapshot) {
+                var subtitle = t('header', '第 %s 日 · 今日完成 %s/%s',
+                    [snapshot.day || 1, snapshot.dailyCompleted || 0, snapshot.maxActive])
+                if (npcs.length) subtitle += ' · ' + npcs[0].npcName
+                label(main, 52, 27, fit(subtitle, 214), sepia)
+            }
+            plate(main, 276, 15, 82, 20, t('points', '心愿点 %s', [snapshot ? snapshot.points : '–']), 'tab_active')
+            plate(main, 364, 15, 20, 20, '×', 'btn_primary', 'btn_primary_hover', function () { pendingClose = true })
+            block(main, 20, 42, 368, 1, rect(0x44B88A44))
+            ;[t('player', '我的心愿'), t('npc', '伙伴心愿'), t('shop', '心愿兑换')].forEach(function (name, index) {
+                plate(main, 20 + index * 90, 47, 84, 20, name, index === tab ? 'tab_active' : 'tab_idle', null, function () {
+                    if (index !== tab) { tab = index; pendingRebuild = true }
+                })
             })
-            scroll = new ScrollGroup(6, 68, width - 12, Math.max(1, height - 92))
+            var wait = snapshot && tab === 0 ? timeLeft(snapshot.nextDrawTick) : 0
+            var disabled = tab === 0 && (!snapshot || snapshot.refreshed || wait || !active.some(function (wish) { return !wish.completed }))
+            var refresh = plate(main, 312, 47, 76, 20, tab === 0 ? t('refresh', '刷新心愿') : t('sync', '同步'),
+                disabled ? 'btn_muted' : 'btn_primary', 'btn_primary_hover', disabled ? null : function () {
+                    queue(tab === 0 ? 'draw' : 'sync')
+                })
+            if (wait && !snapshot.refreshed) tooltip(refresh, t('cooldown', '冷却 %s 秒', [wait]))
+            scroll = new ScrollGroup(18, 72, 372, 154)
             scroll.setClientSideWidget()
-            scroll.setBackground(rect(0x50121622))
             scroll.setScrollable(true)
             scroll.setDraggable(false)
             scroll.setYScrollBarWidth(4)
-            scroll.setYBarStyle(rect(0xFF161A27), rect(0xFF8A734D))
-            var cardWidth = width - 28
-            if (!snapshot) empty(scroll, cardWidth, '正在翻开心愿手账', '等待服务端同步。')
-            else if (tab === 0) renderExploration(scroll, cardWidth, active)
-            else if (tab === 1) renderNpcWishes(scroll, cardWidth, npcs)
-            else if (tab === 2) renderMilestones(scroll, cardWidth, active)
-            else renderMemories(scroll, cardWidth, memories)
+            scroll.setYBarStyle(rect(0x22B88A44), rect(0xFFA87A41))
+            if (!snapshot) empty(scroll, t('loading', '正在翻开心愿手账'))
+            else if (tab === 0) renderPlayerWishes(scroll, active)
+            else if (tab === 1) renderNpcWishes(scroll, npcs)
+            else renderShop(scroll, active)
             renderedTab = tab
             scroll.computeMax()
             scroll.setScrollYOffset(Math.min(offsets[tab], Math.max(0, scroll.getWidgetBottomHeight() - scroll.getSize().height)))
             main.addWidget(scroll)
-
-            var footer = block(main, 1, height - 22, width - 2, 20, rect(0xFF131620))
-            block(footer, 0, 0, width - 2, 1, rect(0xFF2B3245))
-            if (snapshot) clockLabel(footer, 10, 7, function () {
-                return {text: active.length >= snapshot.maxActive ? '探索心愿已满' : drawWait(),
-                    done: active.length < snapshot.maxActive && !remaining(snapshot.nextDrawTick)}
-            }, true)
-            rightLabel(footer, width - 13, 7, width < 320 ? '[ 开关  |  ESC 关闭' : '快捷键 [ 开关  |  ESC 关闭', soft)
-
+            label(main, 20, 229, fit(toast || t('footer', '按 [ 键随时翻阅心愿手账 · /cchat_script wishes'), 368), footerInk)
             ui.initWidgets()
             screen = new ModularUIGuiContainer(ui, 0)
             mc.setScreen(screen)
         } catch (error) {
-            screen = null
-            scroll = null
+            screen = scroll = null
             log.error('[CChat Wishes] 打开心愿手账失败：' + error)
         }
     }
@@ -360,34 +321,24 @@
         } catch (ignored) {}
         return typeof key.isDown === 'function' ? key.isDown() : false
     }
-    function updateClocks() {
-        clockLabels.forEach(function (entry) {
-            var value = entry.read()
-            if (entry.value === value.text) return
-            entry.value = value.text
-            entry.widget.setText(value.text)
-            if (value.done && entry.rebuildAtZero) pendingRebuild = true
-        })
-    }
     NetworkEvents.dataReceived('cchat:wishes_sync', function (event) {
         if (!Client.player) return
         try {
             snapshot = JSON.parse(String(event.getData().getString('json')))
             snapshotAge = 0
+            if (snapshot.toast) { toast = snapshot.toast; toastTicks = 90 }
+            if (snapshot.openJournal) pendingOpen = true
             if (screen) pendingRebuild = true
         } catch (error) { log.warn('[CChat Wishes] 心愿同步读取失败：' + error) }
     })
     ClientEvents.tick(function () {
         if (!Client.player) {
-            screen = null
-            scroll = null
-            snapshot = null
-            snapshotAge = 0
-            tab = 0
-            offsets = [0, 0, 0, 0]
-            clockLabels = []
+            screen = scroll = snapshot = null
+            snapshotAge = tab = toastTicks = 0
+            offsets = [0, 0, 0]
+            selectedNpc = toast = ''
             pendingAction = null
-            pendingRebuild = pendingClose = wasDown = false
+            pendingRebuild = pendingClose = pendingOpen = wasDown = false
             return
         }
         if (!global.cchatWishesKey || !initLDLib()) return
@@ -395,26 +346,24 @@
         var open = screen && mc.screen && mc.screen.equals(screen)
         if (screen && !open) {
             rememberScroll()
-            screen = null
-            scroll = null
-            clockLabels = []
+            screen = scroll = null
             pendingRebuild = pendingClose = false
         }
         var clicked = key.consumeClick(), down = bindingDown(mc, key)
-        // A conflicting mapping or an open screen can consume the Forge click.
         var boundPress = down && !wasDown && key.isConflictContextAndModifierActive()
         wasDown = down
+        if (snapshot && ++snapshotAge >= rebuildAt && open) pendingRebuild = true
+        if (toastTicks > 0 && --toastTicks === 0) { toast = ''; if (open) pendingRebuild = true }
         if (open && (clicked || boundPress || pendingClose)) {
             rememberScroll()
             mc.setScreen(null)
             screen = scroll = null
-            clockLabels = []
             pendingRebuild = pendingClose = false
-        } else if ((clicked || boundPress) && !mc.screen) {
+        } else if (pendingOpen || ((clicked || boundPress) && !mc.screen)) {
+            if (!pendingOpen) queue('sync')
+            pendingOpen = pendingRebuild = false
             buildScreen(mc)
-            queue('sync')
-        } else if (open && (pendingRebuild || width !== Math.min(392, mc.getWindow().getGuiScaledWidth() - 12) ||
-                height !== Math.min(244, mc.getWindow().getGuiScaledHeight() - 12))) {
+        } else if (open && pendingRebuild) {
             pendingRebuild = false
             buildScreen(mc)
         }
@@ -424,6 +373,5 @@
             try { Client.player.sendData('cchat:wishes_action', action) }
             catch (error) { log.warn('[CChat Wishes] 心愿请求发送失败：' + error) }
         }
-        if (snapshot && ++snapshotAge % 20 === 0 && screen) updateClocks()
     })
 })()
