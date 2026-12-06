@@ -2,7 +2,7 @@
 
 CChat dev+23 的公开事件 CHAT 在生成台词时也可为本次触摸选择继续、仅退出、退出并对本玩家禁摸 200 tick，或退出并开战。动作来自 KubeJS 为该触觉事实注册的 `EVENT_SCOPED` 选项。只有认出了原触摸者且其当前可交战时才提供开战。妖归角色对原触摸玩家发起弹幕战。
 
-MmdSkin 0.6.12 默认用鼠标中键打开身体互动。普通中键和面板点击都会向清醒角色请求触摸，从背后发起也会等到答复。Shift＋中键选择偷偷摸摸。若在第一个手势前被看见，该角色直接拒绝。客户端对实际目标调用 MmdSkin `DigitalHumanApi.setMoodOwned`，以 `rest:touch_refusal` 持有 `skeptical` 表情 3 秒。表情脚本提交 `c426f79`。已进入的手势仍由对话决定是否中止。睡眠、催眠沿用原有入场条件。普通请求被拒时三种反馈等概率出现。脚本提交 `782d259`。
+MmdSkin 0.6.14 默认用中键打开身体互动，进入后中键拖动平移镜头，Esc 退出。普通中键和面板点击都会向清醒角色请求触摸，从背后发起也会等到答复。普通请求被拒后仍可用 Shift＋中键从视野外偷偷接近。对话中明确禁止继续触摸的冷却对两种入口都有效。若在第一个手势前被看见，该角色直接拒绝。客户端对实际目标调用 MmdSkin `DigitalHumanApi.setMoodOwned`，以 `rest:touch_refusal` 持有 `skeptical` 表情 3 秒。表情脚本提交 `c426f79`。已进入的手势仍由对话决定是否中止。睡眠、催眠沿用原有入场条件。普通请求被拒时三种反馈等概率出现。脚本提交 `782d259`。
 
 JEV 的部位评估写入触觉事实并结算 urge。CHAT 的每个可用动作都带完整回复示例。CHAT 返回显式动作时直接执行，仅在属于本次触觉事件的公开台词缺少触摸动作时，由 JEV 读取完整台词补选一次。已有动作、取消、旧会话和无关发言跳过补判。仅在原触摸者已被辨认且当前可交战时允许开战。补判失败保持本次状态，播放期间合并后续触摸。脚本提交 `e3990f9`。
 
@@ -10,7 +10,7 @@ JEV 的部位评估写入触觉事实并结算 urge。CHAT 的每个可用动作
 
 ## F8 投喂脚本
 
-- Item Drag 0.2.0 在拖动时优先绘制装备编辑器中绑定的主手 PMX。MmdSkin 0.6.13 提供装备网格和实际命中材质名。大勺工作端由 `assets/youkaishomecoming/itemdrag/work_ends/big_spoon.json` 标定。
+- Item Drag 0.2.1 在拖动时优先绘制已绑定的主手 PMX，默认显示大小为 0.2.0 的 1.5 倍。互动界面中 Shift＋滚轮整体缩放，Shift、Ctrl、Alt 分别配合 X/Y/Z 与滚轮调单轴缩放、旋转、偏移。设置按物品和 PMX 资源保存到客户端 `config/itemdrag/display.json`。MmdSkin 0.6.13 提供装备网格和实际命中材质名。大勺工作端由 `assets/youkaishomecoming/itemdrag/work_ends/big_spoon.json` 标定。
 - `startup_scripts/f8_feeding_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/f8_feeding.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺只留接触事实，食物满足原有嘴部停留条件后才扣一份。
 - `server_scripts/cchat/actions/f8_feeding.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
 - 同目录的 `bridge_feeding_fact.js` 写入玩家互动事实并结算连续撤回的发言冲动，`bridge_feeding_seat.js` 通过已有座位接口处理请坐与起身。
