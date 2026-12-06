@@ -1404,6 +1404,17 @@ test('rainy chat confirms rain at the time of a real conversation and small flow
     interact({id: 'mod:little_flower', hasTag: tag => String(tag) === 'minecraft:small_flowers'})
     assert.equal(flowers.api.getPoints(player), 12)
     assert.equal(flowers.api.getPlayerSnapshot(player).nearbyNpcWishes[0].completedWishes[0].id, 'rest:npc_small_flower')
+
+    const meal = runtime({cfg: config()})
+    meal.update({dirt: 0, sky: false, spirit: 30})
+    meal.login()
+    meal.api.scanNow()
+    assert.equal(meal.api.getNpcWishes(npc, player).globalWish.id, 'rest:npc_warm_meal')
+    meal.itemEvents.entityInteracted({entity: meal.players[0], target: meal.mob, item: {id: 'minecraft:stick', isEdible: () => false}})
+    assert.equal(meal.api.getPoints(player), 0)
+    meal.itemEvents.entityInteracted({entity: meal.players[0], target: meal.mob, item: {id: 'youkaishomecoming:green_tea', isEdible: () => true}})
+    assert.equal(meal.api.getPoints(player), 20)
+    assert.equal(meal.api.getPlayerSnapshot(player).nearbyNpcWishes[0].completedWishes[0].id, 'rest:npc_warm_meal')
 })
 
 test('walking together tracks twenty outdoor moving samples per player near the same NPC', () => {

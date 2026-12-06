@@ -198,6 +198,14 @@
     function isSmallFlower(stack) {
         return smallFlowers.indexOf(stackId(stack)) >= 0 || hasTag(stack, smallFlowerTag)
     }
+    function isEdibleOrDrink(stack) {
+        if (!stack || !stackId(stack)) return false
+        if (call(stack, 'isEdible') === true || call(call(stack, 'getItem'), 'isEdible') === true) return true
+        var anim = identifier(call(stack, 'getUseAnimation')).toUpperCase()
+        if (anim === 'EAT' || anim === 'DRINK') return true
+        var id = stackId(stack)
+        return /(?:^|:)(?:.*(?:tea|sake|dango|mochi|stew|soup|pie|cake|bread|cookie|bun|ramen|soba|udon|juice|milk))$/.test(id)
+    }
     function observeStack(sample, stack) {
         var id = stackId(stack)
         if (!id) return
@@ -713,9 +721,14 @@
                     call(target, 'canFallInLove') !== false))) {
                 lifeAction(player, 'feed_animal', {id: type, item: stackId(item)})
             }
-            if (isNpc(target) && nearby(player, target) && isSmallFlower(item)) {
-                scanNpc(target, [player], tick(), mealSlot(levelOf(target)), true)
-                recordAction(player, target, 'gift_flower', false)
+            if (isNpc(target) && nearby(player, target)) {
+                if (isSmallFlower(item)) {
+                    scanNpc(target, [player], tick(), mealSlot(levelOf(target)), true)
+                    recordAction(player, target, 'gift_flower', false)
+                } else if (isEdibleOrDrink(item)) {
+                    scanNpc(target, [player], tick(), mealSlot(levelOf(target)), false)
+                    recordAction(player, target, 'FEED_COMPLETED', false)
+                }
             }
         })
         bind(PlayerEvents, 'inventoryChanged', function (event) {

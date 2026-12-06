@@ -582,7 +582,7 @@
       "title": "再多陪一会儿",
       "scope": "targeted",
       "npcFilter": "*",
-      "completeActions": ["TOUCH_APPROPRIATE", "TOUCH_GROOMING_CARE", "FEED_COMPLETED"],
+      "completeActions": ["chat", "TOUCH_APPROPRIATE", "TOUCH_GROOMING_CARE", "FEED_COMPLETED"],
       "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 25},
       "perception": "你有一阵子没和这位亲近的伙伴好好相处了，想让他陪在身边说说话或轻柔互动一会儿。"
     },
