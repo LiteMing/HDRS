@@ -216,9 +216,13 @@
                 if (has(wish, 'nearHome')) requireValue(typeof wish.nearHome === 'boolean', id + '.nearHome')
                 if (has(wish, 'unit')) requireValue(['blocks_from_cm', 'sec'].indexOf(wish.unit) >= 0, id + '.unit')
             } else {
-                fields(wish, common.concat(['style', 'trigger', 'amount']), ['points', 'reward', 'category'], id)
+                fields(wish, common.concat(['style', 'trigger', 'amount']), ['points', 'reward', 'category', 'triggers'], id)
                 requireValue(['playful', 'care', 'social'].indexOf(wish.style) >= 0, id + '.style')
                 requireValue(actions.indexOf(wish.trigger) >= 0, id + '.trigger')
+                if (has(wish, 'triggers')) {
+                    requireValue(Array.isArray(wish.triggers) && wish.triggers.length > 0 &&
+                        wish.triggers.every(function (action) { return actions.indexOf(action) >= 0 }), id + '.triggers')
+                }
                 requireValue(integer(wish.amount, 1), id + '.amount')
             }
             if (has(wish, 'category')) requireValue(categories.indexOf(wish.category) >= 0, id + '.category')
@@ -513,7 +517,9 @@
             var finished = []
             player.active = player.active.filter(function (active) {
                 var wish = definitions[active.id]
-                if (active.completed || wish.trigger !== actionKind) return true
+                var matches = wish.trigger === actionKind ||
+                    (Array.isArray(wish.triggers) && wish.triggers.indexOf(actionKind) >= 0)
+                if (active.completed || !matches) return true
                 active.progress += amount
                 if (active.progress < wish.amount) return true
                 completePlayerWish(playerId, player, active, nowTick, actionKind, meta)

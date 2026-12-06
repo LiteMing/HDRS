@@ -305,7 +305,7 @@
             scroll.computeMax()
             scroll.setScrollYOffset(Math.min(offsets[tab], Math.max(0, scroll.getWidgetBottomHeight() - scroll.getSize().height)))
             main.addWidget(scroll)
-            label(main, 20, 229, fit(toast || t('footer', '按 [ 键随时翻阅心愿手账 · /cchat_script wishes'), 368), footerInk)
+            label(main, 46, 229, fit(toast || t('footer', '按 [ 键随时翻阅心愿手账 · /cchat_script wishes'), 316), footerInk)
             ui.initWidgets()
             screen = new ModularUIGuiContainer(ui, 0)
             mc.setScreen(screen)

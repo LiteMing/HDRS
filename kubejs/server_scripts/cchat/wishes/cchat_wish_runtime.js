@@ -762,7 +762,10 @@
         onRelationshipSettled: function (npc, event, stats, delta) {
             if (!event) return []
             var kind = event.outcome
-            if (kind === 'TOUCH_GROOMING' && event.careOutcome === 'CARE' && !event.stop) kind = 'TOUCH_GROOMING_CARE'
+            if (kind === 'TOUCH_GROOMING' &&
+                    (event.careOutcome === 'CARE' || event.careOutcome === 'HELPFUL_BUT_ROUGH') && !event.stop) {
+                kind = 'TOUCH_GROOMING_CARE'
+            }
             if (kind === 'TOUCH_APPROPRIATE' && (event.stop || event.tier >= 3)) return []
             return recordAction(event.player, npc, kind, delta && delta.allowed === true)
         },

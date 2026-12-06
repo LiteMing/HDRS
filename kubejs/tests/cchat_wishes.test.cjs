@@ -786,7 +786,7 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     assert.deepEqual(sent[1], ['cchat:wishes_action', {action: 'claim', id: tease}])
     push({...snapshot, toast: '已领取 15 点心愿点。'})
     tick()
-    assert.ok(all().some(widget => widget.text === '已领取 15 点心愿点。'))
+    assert.ok(all().some(widget => widget.text === '已领取 15 点心愿点。' && widget.x >= 44))
     const wishesPage = mc.screen
     press('伙伴心愿')
     assert.equal(mc.screen, wishesPage)
@@ -1415,6 +1415,15 @@ test('rainy chat confirms rain at the time of a real conversation and small flow
     meal.itemEvents.entityInteracted({entity: meal.players[0], target: meal.mob, item: {id: 'youkaishomecoming:green_tea', isEdible: () => true}})
     assert.equal(meal.api.getPoints(player), 20)
     assert.equal(meal.api.getPlayerSnapshot(player).nearbyNpcWishes[0].completedWishes[0].id, 'rest:npc_warm_meal')
+
+    const grooming = runtime({cfg: focusedConfig(['wish_gentle_grooming'])})
+    grooming.update({dirt: 0, sky: false})
+    grooming.login()
+    grooming.api.onRelationshipSettled(grooming.mob, {player, outcome: 'TOUCH_APPROPRIATE', tier: 3, stop: false})
+    grooming.api.onRelationshipSettled(grooming.mob, {player, outcome: 'TOUCH_APPROPRIATE', tier: 1, stop: true})
+    assert.equal(grooming.api.getPlayerSnapshot(player).active[0].completed, false)
+    grooming.api.onRelationshipSettled(grooming.mob, {player, outcome: 'TOUCH_APPROPRIATE', tier: 1, stop: false})
+    assert.equal(grooming.api.getPlayerSnapshot(player).active[0].completed, true)
 })
 
 test('walking together tracks twenty outdoor moving samples per player near the same NPC', () => {
