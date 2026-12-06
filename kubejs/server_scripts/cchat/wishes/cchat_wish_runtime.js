@@ -6,6 +6,8 @@
     var UUID = Java.loadClass('java.util.UUID')
     var ChatData = Java.loadClass('com.owlmaddie.chat.ChatDataManager')
     var ResourceLocation = safely(function () { return Java.loadClass('net.minecraft.resources.ResourceLocation') })
+    var Stats = safely(function () { return Java.loadClass('net.minecraft.stats.Stats') })
+    var BuiltInRegistries = safely(function () { return Java.loadClass('net.minecraft.core.registries.BuiltInRegistries') })
     var Animal = safely(function () { return Java.loadClass('net.minecraft.world.entity.animal.Animal') })
     var Villager = safely(function () { return Java.loadClass('net.minecraft.world.entity.npc.AbstractVillager') })
     var producer = 'cchat:wishes', authority = 'P1_LOCAL_ENHANCED', ttl = 600000
@@ -205,10 +207,25 @@
     function holdingFlower(player) {
         return isSmallFlower(member(player, 'mainHandItem')) || isSmallFlower(member(player, 'offHandItem'))
     }
+    var statFields = {boat_one_cm: 'BOAT_ONE_CM', traded_with_villager: 'TRADED_WITH_VILLAGER'}
+    var statCache = Object.create(null)
+    function canonicalCustomStat(path) {
+        if (path in statCache) return statCache[path]
+        var key = statFields[path] ? member(Stats, statFields[path]) : null
+        if (!key && BuiltInRegistries) {
+            key = call(member(BuiltInRegistries, 'CUSTOM_STAT'), 'get', [resource('minecraft:' + path)])
+        }
+        var stat = key && Stats ? call(member(Stats, 'CUSTOM'), 'get', [key]) : null
+        statCache[path] = stat || key || null
+        return statCache[path]
+    }
     function customStat(stats, path) {
-        var id = 'minecraft:' + path
-        var value = number(call(stats, 'get', [resource(id)]))
-        return isFinite(value) ? value : number(call(stats, 'get', [id]))
+        if (!stats) return NaN
+        if (Stats || BuiltInRegistries) {
+            var resolved = canonicalCustomStat(path)
+            return resolved ? number(call(stats, 'get', [resolved])) : NaN
+        }
+        return number(call(stats, 'get', ['minecraft:' + path]))
     }
     function playerStats(player) {
         var stats = call(player, 'getStats', [], member(player, 'stats'))

@@ -5,7 +5,7 @@
     var jade = 0xFF2F6B48, ivory = 0xFFFFF6E0, footerInk = 0xFF7A5B42
     var textureRoot = 'cchat_wishes:textures/gui/'
     var log = typeof console !== 'undefined' ? console : {warn: function () {}, error: function () {}}
-    var Minecraft, GLFW, I18n, ModularUI, ModularUIGuiContainer, IUIHolder, WidgetGroup, ScrollGroup
+    var Minecraft, GLFW, I18n, ResourceLocation, ModularUI, ModularUIGuiContainer, IUIHolder, WidgetGroup, ScrollGroup
     var LabelWidget, ButtonWidget, ColorRectTexture, TextTexture, ResourceTexture, ResourceBorderTexture, ImageWidget, GuiTextureGroup
     var ready = false, loadFailed = false, screen = null, scroll = null
     var renderedTab = 0, tab = 0, offsets = [0, 0, 0], selectedNpc = ''
@@ -35,6 +35,7 @@
             ResourceBorderTexture = optionalClass('com.lowdragmc.lowdraglib.gui.texture.ResourceBorderTexture')
             ImageWidget = optionalClass('com.lowdragmc.lowdraglib.gui.widget.ImageWidget')
             GuiTextureGroup = optionalClass('com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup')
+            ResourceLocation = optionalClass('net.minecraft.resources.ResourceLocation')
             I18n = optionalClass('net.minecraft.client.resources.language.I18n')
             ready = true
         } catch (error) {
@@ -60,10 +61,14 @@
     function argb(value) { return value | 0 }
     function rect(color) { return new ColorRectTexture(argb(color)) }
     function illustration(name, fallback) {
-        return ResourceTexture ? new ResourceTexture(textureRoot + name + '.png') : rect(fallback)
+        if (!ResourceTexture) return rect(fallback)
+        if (ResourceLocation) {
+            return new ResourceTexture(new ResourceLocation('cchat_wishes', 'textures/gui/' + name + '.png'), 0, 0, 1, 1)
+        }
+        return new ResourceTexture(String(textureRoot + name + '.png'))
     }
     function nineSlice(name, w, h, bw, bh, fallback) {
-        return ResourceBorderTexture ? new ResourceBorderTexture(textureRoot + name + '.png', w, h, bw, bh) : rect(fallback)
+        return ResourceBorderTexture ? new ResourceBorderTexture(String(textureRoot + name + '.png'), w, h, bw, bh) : rect(fallback)
     }
     function block(parent, x, y, w, h, texture) {
         var group = new WidgetGroup(x, y, w, h)

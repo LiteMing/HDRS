@@ -253,6 +253,10 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
             }
         }}
     }
+    const canonicalBoat = {id: 'minecraft:boat_one_cm', toString() { return this.id }}
+    const canonicalTrade = {id: 'minecraft:traded_with_villager', toString() { return this.id }}
+    const canonicalStats = new Map([[canonicalBoat, {stat: canonicalBoat, toString() { return canonicalBoat.id }}],
+        [canonicalTrade, {stat: canonicalTrade, toString() { return canonicalTrade.id }}]])
     const context = vm.createContext({
         global: globals, Utils: {server}, JsonIO: {readString(file) {
             assert.equal(file, 'kubejs/' + configPath)
@@ -264,6 +268,21 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
             if (name.endsWith('.ResourceLocation')) return class {
                 constructor(namespace, path) { this.id = namespace + ':' + path }
                 toString() { return this.id }
+            }
+            if (name.endsWith('.Stats')) return {
+                BOAT_ONE_CM: canonicalBoat,
+                TRADED_WITH_VILLAGER: canonicalTrade,
+                CUSTOM: {get(key) {
+                    const entry = canonicalStats.get(key)
+                    if (!entry) throw Error('NullPointerException: p_12866_ is null (non-canonical ResourceLocation)')
+                    return entry
+                }}
+            }
+            if (name.endsWith('.BuiltInRegistries')) return {
+                CUSTOM_STAT: {get(rl) {
+                    return String(rl) === 'minecraft:boat_one_cm' ? canonicalBoat :
+                        String(rl) === 'minecraft:traded_with_villager' ? canonicalTrade : null
+                }}
             }
             if (name.endsWith('.ChatDataManager')) return {getServerInstance: () => ({
                 entityChatDataMap: {get: id => {
@@ -693,6 +712,18 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
         ModularUIGuiContainer: class {
             constructor(ui) { assert.ok(ui.initialized); this.ui = ui }
             equals(screen) { return this === screen }
+        },
+        ResourceLocation: class {
+            constructor(namespace, path) { this.id = namespace + ':' + path }
+            toString() { return this.id }
+        },
+        ResourceTexture: class extends Texture {
+            constructor(...values) {
+                if (values.length === 1 && typeof values[0] === 'string') {
+                    throw Error('InternalError: ambiguous ResourceTexture(String) vs ResourceTexture(ResourceLocation)')
+                }
+                super(String(values[0]), ...values.slice(1))
+            }
         },
         ArrayList: class extends Array { add(value) { this.push(value) } }
     }
@@ -1235,8 +1266,11 @@ test('all five stats use assignment baselines, skip missing values, and retain p
         let current = initial
         person.getInventory = () => ({getAllItems: () => [{id: 'minecraft:fishing_rod'}, {id: 'minecraft:bamboo_raft'}]})
         person.getStats = () => ({[getter](resource) {
-            if (id === 'social_villager_trade' && typeof resource !== 'string') throw Error('string stat mock')
-            if (key) assert.equal(String(resource), key)
+            if (key) {
+                assert.equal(typeof resource, 'object')
+                assert.ok(resource && resource.stat, 'custom stat must be resolved to canonical Stat object')
+                assert.equal(String(resource), key)
+            }
             if (current === undefined) throw Error('stat temporarily unavailable')
             return current
         }})
