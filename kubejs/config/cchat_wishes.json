@@ -1,0 +1,136 @@
+{
+  "settings": {
+    "maxActivePlayerWishes": 3,
+    "drawCooldownTicks": 18000,
+    "initialDrawDelayTicks": 2400,
+    "wishLifetimeTicks": 72000,
+    "wishCooldownTicks": 36000,
+    "npcScanIntervalTicks": 200,
+    "npcWishCooldownTicks": 12000,
+    "npcCompanionIdleTicks": 12000,
+    "bondEveryNWishes": 3
+  },
+  "player_wishes": [
+    {
+      "id": "rest:wish_tease_withdraw",
+      "style": "playful",
+      "trigger": "REPEATED_WITHDRAWAL",
+      "amount": 1,
+      "points": 15,
+      "title": "欲擒故纵",
+      "description": "喂食时送到嘴边故意撤回三次，看看她的反应。"
+    },
+    {
+      "id": "rest:wish_gentle_grooming",
+      "style": "care",
+      "trigger": "TOUCH_GROOMING_CARE",
+      "amount": 1,
+      "points": 15,
+      "title": "顺毛巧手",
+      "description": "顺着重力方向轻轻理顺凌乱的头发或衣物。"
+    },
+    {
+      "id": "rest:wish_massage_shoulder",
+      "style": "care",
+      "trigger": "MASSAGE_ROLL",
+      "amount": 1,
+      "points": 15,
+      "title": "揉肩舒缓",
+      "description": "使用按摩球帮她温和地滚压肩背。"
+    },
+    {
+      "id": "rest:wish_sponge_clean",
+      "style": "care",
+      "trigger": "SPONGE_CLEAN",
+      "amount": 1,
+      "points": 15,
+      "title": "泥泞清拭",
+      "description": "在角色沾上泥渍后，用湿海绵帮她擦拭干净。"
+    },
+    {
+      "id": "rest:wish_weather_wipe",
+      "style": "care",
+      "trigger": "WEATHER_WIPE",
+      "amount": 1,
+      "points": 12,
+      "title": "雨雪拭干",
+      "description": "帮淋雨或落雪的角色擦拭身上的水汽。"
+    },
+    {
+      "id": "rest:wish_playful_poke",
+      "style": "playful",
+      "trigger": "PLAYFUL_ALLOWED",
+      "amount": 1,
+      "points": 12,
+      "title": "无伤大雅的小玩笑",
+      "description": "在气氛放松时试一次轻微的逗弄互动。"
+    },
+    {
+      "id": "rest:wish_help_npc",
+      "style": "social",
+      "trigger": "NPC_WISH_HELPED",
+      "amount": 1,
+      "points": 20,
+      "title": "倾听心愿",
+      "description": "察觉并帮任意一位角色达成她当下的小心愿。"
+    }
+  ],
+  "npc_wishes": [
+    {
+      "id": "rest:npc_clean_mud",
+      "scope": "global",
+      "triggerCondition": "DIRT_HIGH",
+      "completeActions": ["SPONGE_CLEAN"],
+      "selfCompleteAction": "SELF_BATH_CLEAN",
+      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 20},
+      "perception": "你身上沾了泥渍，很想找水池泡一泡，或者有信任的人拿湿海绵帮忙擦干净。",
+      "selfCompletePerception": "你自己在水池里把身上的泥渍洗干净了，舒坦了许多。"
+    },
+    {
+      "id": "rest:npc_weather_dry",
+      "scope": "global",
+      "triggerCondition": "RAIN_EXPOSED",
+      "completeActions": ["WEATHER_WIPE"],
+      "reward": {"affection": 4, "trust": 3, "mood": 20, "points": 15},
+      "perception": "你刚才淋了雨，发梢和衣摆有点潮湿，希望有人能帮忙擦干。"
+    },
+    {
+      "id": "rest:npc_warm_meal",
+      "scope": "global",
+      "triggerCondition": "HUNGRY_OR_SEASONAL",
+      "completeActions": ["FEED_COMPLETED"],
+      "contrastAction": "REPEATED_WITHDRAWAL",
+      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 20},
+      "contrastBonusPoints": 10,
+      "perception": "你现在有点嘴馋，很想吃一份合胃口的食物或热茶点。"
+    },
+    {
+      "id": "rest:npc_massage_relief",
+      "scope": "global",
+      "triggerCondition": "AFTER_EFFORT",
+      "completeActions": ["MASSAGE_ROLL"],
+      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 20},
+      "perception": "你刚才活动了一阵，肩膀有些发酸，很想有人用按摩球帮忙揉一揉。"
+    },
+    {
+      "id": "rest:npc_tidy_appearance",
+      "scope": "global",
+      "triggerCondition": "RUMPLED_AFTER_REST",
+      "completeActions": ["TOUCH_GROOMING_CARE"],
+      "reward": {"affection": 4, "trust": 3, "mood": 18, "points": 15},
+      "perception": "你的头发和衣摆有点凌乱，希望关系不错的人顺手帮忙理顺一下。"
+    },
+    {
+      "id": "rest:npc_companion_time",
+      "scope": "targeted",
+      "completeActions": ["TOUCH_APPROPRIATE", "TOUCH_GROOMING_CARE", "FEED_COMPLETED"],
+      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 25},
+      "perception": "你有一阵子没和这位亲近的伙伴好好相处了，想让他陪在身边说说话或轻柔互动一会儿。"
+    }
+  ],
+  "milestones": [
+    {"id": "rest:milestone_story_investigation", "requiredTotalPoints": 50, "label": "异变同行邀约"},
+    {"id": "rest:milestone_deep_companionship", "requiredTotalPoints": 120, "label": "日常默契羁绊"},
+    {"id": "rest:milestone_exclusive_date", "requiredTotalPoints": 250, "label": "专属约会邀约"}
+  ]
+}

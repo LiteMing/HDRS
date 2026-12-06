@@ -50,10 +50,8 @@
       "sha256": "4646b1b5a6629acdb71b17101ed9e6ba37a3d3ce5ead64a345074c0ea909cc6c",
       "source_repo": "",
       "source_commit": "",
-      "owned_scripts": [
-        "kubejs/server_scripts/wishes/",
-        "kubejs/data/rest/wish/"
-      ]
+      "notes": "reference-only; CChat wishes uses clean-room module under kubejs/server_scripts/cchat/wishes/",
+      "owned_scripts": []
     }
   }
 }

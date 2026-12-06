@@ -5,10 +5,10 @@
 3. 更新模组时候旧模组放进 `mods/backup`，而不是其他任何地方。
 4. Forge 整合包可以直接替换 `mods` 中的目标模组，替换不影响已经运行中的游戏实例（下次重启生效）；操作时只动目标 JAR，旧 JAR 移入 `mods/backup`，并同步更新根目录 `mods_lock.json`。
 5. **多 Agent 目录归属与隔离提交准则（零新建仓库、垂直自治）**：
-   - `kubejs/server_scripts/cchat/`（除跨模组 `bridge_*.js` 外）→ **CChat 垂直会话**负责；
+   - `kubejs/server_scripts/cchat/`（含 `cchat/wishes/`，除跨模组 `bridge_*.js` 外）→ **CChat 垂直会话**负责；
    - `kubejs/server_scripts/body_contact_*`、`f8_*`、`skin_care.js`、`massage_contact.js`、`weather_wipe.js` → **MMD / 触摸垂直会话**负责；
    - `kubejs/server_scripts/battle/` → **战斗 / 东方归家垂直会话**负责；
-   - `kubejs/server_scripts/wishes/` 与跨模组 `bridge_*.js` → **整合包集成会话**负责（只调用公开 `CreatureChatEvents.*` / `global.*`，不跨目录修改他方私有实现）。
+   - 跨模组 `bridge_*.js` 与整合包配方/任务 → **整合包集成会话**负责（只调用公开 `CreatureChatEvents.*` / `global.*`，不跨目录修改他方私有实现）。
    - **提交纪律**：每个会话只修改自己归属的文件；在本仓库提交时必须显式 `git add` 本次改动文件（严禁 `git add -A`），不得覆盖或回滚其他会话的未提交修改。
    - **版本锁定**：替换核心自研/魔改模组 JAR 时，同步更新根目录 `mods_lock.json` 中该模组的 `jar / version / sha256 / source_commit`，并与对应脚本改动一起提交，避免“新脚本跑在旧 JAR 上”。
 6. **架构分层准则（脚本层 vs 模组层）**：

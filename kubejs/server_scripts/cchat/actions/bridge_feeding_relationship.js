@@ -10,7 +10,11 @@
     var playful = ['REPEATED_WITHDRAWAL','PERIPHERAL_RUB','TOUCH_INAPPROPRIATE','ITEM_TAP']
     function findNpc(id) {
         var uuid = UUID.fromString(id)
-        for (var level of Utils.server.getAllLevels()) {
+        var levels = Utils.server.getAllLevels()
+        var iterator = levels.iterator ? levels.iterator() : null
+        var i = 0
+        while (iterator ? iterator.hasNext() : i < levels.length) {
+            var level = iterator ? iterator.next() : levels[i++]
             var npc = level.getEntity(uuid)
             if (npc) return npc
         }
@@ -58,7 +62,7 @@
         var anchor = old.tick == null ? tick : Math.min(tick,Number(old.tick))
         var steps = Math.floor((tick - anchor) / 400)
         var mood = clamp(global.restLegacyRelationshipMood(old),-50,100)
-        return mood - Math.sign(mood) * Math.min(Math.abs(mood),steps)
+        return mood - (mood < 0 ? -1 : 1) * Math.min(Math.abs(mood),steps)
     }
     function read(npc, player, tick, persist) {
         var npcId = String(npc.uuid), day = Math.floor(tick / 24000)
@@ -155,7 +159,7 @@
         if (!npc) return ''
         var tick = Number(npc.level.getTime()), s = read(npc,e.player,tick,true)
         if (s.recentReceipts.indexOf(e.receipt) >= 0) return ''
-        var a = 0, t = 0, m = 0, note = ''
+        var a = 0, t = 0, m = 0, note = '', allowed = false
         if (kind === 'FEED_COMPLETED') {
             var repeats = s.recentFoods.filter(function (id) { return id === e.item }).length
             var factor = repeats >= 3 ? 0 : Math.pow(.5,repeats)
@@ -169,14 +173,14 @@
             if (e.tier >= 3) m = -5
             else { a = 1.5; t = 1; m = 8 }
         } else if (kind === 'TOUCH_GROOMING') {
-            if (e.careOutcome === 'CARE') { a = 1.5; t = 1; m = 8 }
+            if (e.careOutcome === 'CARE') { a = 1.5; t = 1.5; m = 10 }
             else if (e.careOutcome === 'HELPFUL_BUT_ROUGH') { a = 1.5; m = -5 }
             else if (e.careOutcome === 'ROUGH') m = -5
-            // A neutral decision still consumes this gesture's receipt.
+            else if (e.careOutcome === 'NEUTRAL') m = 4
         } else if (kind === 'BOUNDARY_VIOLATION') {
             a = -8; t = -5; m = -40
         } else if (playful.indexOf(kind) >= 0) {
-            var allowed = !e.stop && (e.receptive == null ? receptive(s) : e.receptive)
+            allowed = !e.stop && (e.receptive == null ? receptive(s) : e.receptive)
             if (allowed) { a = 1; t = -.5; m = 10 }
             else { a = -3; m = -25 }
             note = attitude(allowed)
@@ -193,6 +197,8 @@
         if (kind === 'BOUNDARY_VIOLATION')
             CreatureChatEvents.recordFriendshipDecreaseSignal(e.npc,e.player,'boundary_violation')
         if ((a > 0 || t > 0) && global.restInteractionPromotion) global.restInteractionPromotion(npc,e.player,s)
+        if (global.cchatWishes && typeof global.cchatWishes.onRelationshipSettled === 'function')
+            global.cchatWishes.onRelationshipSettled(npc, e, s, {a: a, t: t, m: m, allowed: allowed})
         return note
     }
     global.restRelationship = {findNpc:findNpc, read:read, eligible:eligible, receptive:receptive,
