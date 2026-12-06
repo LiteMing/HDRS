@@ -10,7 +10,8 @@ JEV 的部位评估写入触觉事实并结算 urge。CHAT 的每个可用动作
 
 ## F8 投喂脚本
 
-- `startup_scripts/f8_feeding_events.js` 转发 Forge 的鼠标和渲染事件，`client_scripts/f8_feeding.js` 在服务端启用投喂时绘制苹果、查询 F8 表面并播放口型。
+- Item Drag 0.2.0 在拖动时优先绘制装备编辑器中绑定的主手 PMX。MmdSkin 0.6.13 提供装备网格和实际命中材质名。大勺工作端由 `assets/youkaishomecoming/itemdrag/work_ends/big_spoon.json` 标定。
+- `startup_scripts/f8_feeding_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/f8_feeding.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺只留接触事实，食物满足原有嘴部停留条件后才扣一份。
 - `server_scripts/cchat/actions/f8_feeding.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
 - 同目录的 `bridge_feeding_fact.js` 写入玩家互动事实并结算连续撤回的发言冲动，`bridge_feeding_seat.js` 通过已有座位接口处理请坐与起身。
 
