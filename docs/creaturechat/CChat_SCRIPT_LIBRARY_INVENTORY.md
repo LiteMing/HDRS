@@ -1,12 +1,33 @@
+## F8 身体接触的面板入口
+
+- 玩家隐形期间，`cchat/dialogue/cchat_pmx_touch_urge.js` 把当前手势的触觉来源记为匿名，`f8_dialogue_focus.js` 释放朝向该玩家的注视。显形时仍在持续接触并被角色看见，才生成新的认人事实。
+- PMX 触觉观察给 CHAT 提供自然部位、动作幅度、次数和松手状态。同一触摸者在 200 tick 记忆窗内对同一可辨部位连续使用同一手势时按起点计数，包括相邻发束和同侧衣袖；睡眠和来源只在实时触觉摘要说明一次，附近有可辨玩家时保留“没看清是哪位玩家”。原始坐标与权重仅在开启脚本的 traceSettlement 后进入调试日志。
+- `startup_scripts/body_contact_opening.js` 在 Forge 打开 F8 前检查当前目标的准入回执。
+- `server_scripts/f8_dialogue_focus.js` 通过 MmdSkin 0.6.8 的 `BodyInteractionApi.interrupt(playerUuid, targetUuid)` 中断视野外的普通触摸。隐形、睡眠、催眠和已获准的接触允许角色走动，失去可达性时仍会退出。
+- `server_scripts/f8_dialogue_focus.js` 在正面发起请求时取得驻足 Goal，同意后沿用，拒绝、取消、超时或失去可达性时释放。普通 F8 与 CChat 面板都在获准后开屏，叫停后关屏。匿名接触中看清玩家时，另写 `rest:touch_recognition` 视觉事实。催眠免询问进入时等概率选择静默或一次随机反馈。
+- `server_scripts/body_contact_decision.js` 将本次已同意普通触摸的事实传给可辨认来源的部位判定。触摸判定为推理和 JSON 共预留最多 1024 个输出 token。`server_scripts/body_contact_stop_action.js` 向普通 CHAT 提供绑定当前接触的叫停动作。
+- `client_scripts/f8_dialogue_focus.js` 在世界动作栏显示请求、冷却、超时和状态变化，获准后打开实际目标的 F8。同意时显示「对方默许了你的行为」，中途叫停立即关屏并显示「对方不想让你摸下去了」。抽中嫌恶时直接向目标 PMX 请求 3 秒嫌弃表情。
+
+## 妖归击倒动作
+
+- `server_scripts/yh_beaten_pmx.js` 读取妖归实体的 `isBeaten()`。已绑定 PMX 的角色播放 `3d-skin/CustomAnim/beaten.vmd` 一次，保持末帧，恢复时还原之前的动作或重新应用当前类型规则。
+
 ## F8 连续触摸的对话
 
 CChat dev+23 的公开事件 CHAT 在生成台词时也可为本次触摸选择继续、仅退出、退出并对本玩家禁摸 200 tick，或退出并开战。动作来自 KubeJS 为该触觉事实注册的 `EVENT_SCOPED` 选项。只有认出了原触摸者且其当前可交战时才提供开战。妖归角色对原触摸玩家发起弹幕战。
 
 MmdSkin 0.6.14 默认用中键打开身体互动，进入后中键拖动平移镜头，Esc 退出。普通中键和面板点击都会向清醒角色请求触摸，从背后发起也会等到答复。普通请求被拒后仍可用 Shift＋中键从视野外偷偷接近。对话中明确禁止继续触摸的冷却对两种入口都有效。若在第一个手势前被看见，该角色直接拒绝。客户端对实际目标调用 MmdSkin `DigitalHumanApi.setMoodOwned`，以 `rest:touch_refusal` 持有 `skeptical` 表情 3 秒。表情脚本提交 `c426f79`。已进入的手势仍由对话决定是否中止。睡眠、催眠沿用原有入场条件。普通请求被拒时三种反馈等概率出现。脚本提交 `782d259`。
 
-JEV 的部位评估写入触觉事实并结算 urge。CHAT 的每个可用动作都带完整回复示例。CHAT 返回显式动作时直接执行，仅在属于本次触觉事件的公开台词缺少触摸动作时，由 JEV 读取完整台词补选一次。已有动作、取消、旧会话和无关发言跳过补判。仅在原触摸者已被辨认且当前可交战时允许开战。补判失败保持本次状态，播放期间合并后续触摸。脚本提交 `e3990f9`。
+JEV 读取实测动作分档，脚本在每次符合条件的手势上结算一次 urge。抚摸使用表面移动速度、拉扯使用被抓表面点的位移、捏动使用形态权重变化量；轻、中、大三档分别乘以 0.6、1 和 1.8。CHAT 的每个可用动作都带完整回复示例。CHAT 返回显式动作时直接执行，仅在属于本次触觉事件的公开台词缺少触摸动作时，由 JEV 读取完整台词补选一次。已有动作、取消、旧会话和无关发言跳过补判。仅在原触摸者已被辨认且当前可交战时允许开战。补判失败保持本次状态，播放期间合并后续触摸。脚本提交 `e3990f9`。
 
 清醒角色在偷偷触摸过程中回头认出玩家时写入具名事实。触觉发言仍绑定原玩家、NPC 和本次界面，关屏或换目标后旧回复失效。普通 CHAT 和作者脚本也可调用既有的叫停接口。
+
+## 灵梦肩背按摩与物品接触
+
+- Item Drag 0.5.0 提供渲染后的物品工作端与碰撞半径。 `startup_scripts/massage_ball.js` 注册按摩球，黏液球与任意羊毛可以合成。对清醒灵梦获准后，从身体互动快捷栏拖出即可使用。
+- `config/massage_regions.json` 的三处骨局部坐标取自存档模型「不思幻式灵梦r18改」的身体三角面。左肩淡蓝、右肩淡紫、上背金色。`client_scripts/massage_photon.js` 维护 Photon 光点，`client_scripts/massage_surface.js` 将命中和短时波纹绑定至同一动画骨骼。静止模型从左右侧面可接近对应肩部，从后方可接近上背。
+- `server_scripts/cchat/actions/massage_contact.js` 在既有物品拖动和身体互动许可内，按连续样本判定慢滚或快敲。相对骨骼的移动与物品世界位移均需成立。一次连续动作只结算一次，原地按住不会重复结算。松开后仍可显示已结算的短时反馈。
+- `bridge_feeding_fact.js` 使用角色自己的 itemUse 权重。普通物品接触结束乘 0.6，完成一遍慢滚乘 1.5，快速敲击乘 3，吃完一份沿用乘 20。刷新轨迹只更新事实。物品模块提交 `8ca31e5`，玩法脚本提交 `17d5e65`。灵梦真实 PMX 的三个标定点、受击方向、安装版 Rhino 和 Photon 已离线校验；画面和手感待存档内验收。
 
 ## F8 投喂脚本
 
@@ -14,7 +35,7 @@ JEV 的部位评估写入触觉事实并结算 urge。CHAT 的每个可用动作
 - 取水成功后调用完整 Rhino 方法签名记录用桶统计和流体拾取事件，避免 Minecraft 的重载方法在统计阶段中断。
 - 投喂自己复用 PMX 嘴部定位和玩家进食条件，未单独标定的玩家模型使用 `feeding_mouths.json` 的 `$self` 头骨范围。每份使用独立进食回执，选取的食物有余量时接着投喂，选取份数耗尽后收起模型。进食后的停留已从触摸事实与关系结算中移除。
 - Item Drag 0.2.1 在拖动时优先绘制已绑定的主手 PMX，默认显示大小为 0.2.0 的 1.5 倍。互动界面中 Shift＋滚轮整体缩放，Shift、Ctrl、Alt 分别配合 X/Y/Z 与滚轮调单轴缩放、旋转、偏移。设置按物品和 PMX 资源保存到客户端 `config/itemdrag/display.json`。MmdSkin 0.6.13 提供装备网格和实际命中材质名。大勺工作端由 `assets/youkaishomecoming/itemdrag/work_ends/big_spoon.json` 标定。
-- `startup_scripts/f8_feeding_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/f8_feeding.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺只留接触事实，食物满足原有嘴部停留条件后才扣一份。
+- `startup_scripts/f8_feeding_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/f8_feeding.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺在一次接触结束时结算物品接触，食物满足嘴部停留条件后才扣一份。
 - `server_scripts/cchat/actions/f8_feeding.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
 - 同目录的 `bridge_feeding_fact.js` 写入玩家互动事实并结算连续撤回的发言冲动，`bridge_feeding_seat.js` 通过已有座位接口处理请坐与起身。
 
