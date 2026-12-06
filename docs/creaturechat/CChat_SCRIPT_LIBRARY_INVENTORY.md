@@ -44,6 +44,8 @@ ReSt 存档实测通过。玩家确认可见标记，渲染日志记录左肩、
 
 ## 灵梦的局部材质与清洗
 
+- Bridge `f4d1bbe`。服务端按当前触摸目标受理干湿海绵；已进入未询问会话的玩家可擦洗双肩、上背、小腿及雨雪层，叫停后立即停止。睡眠目标接受海绵表面命中。首个命中绑定 `itemUse` 事件的公开 CHAT 与 JEV 叫停。客户端用 ApricityUI 支持的日志方法完成覆层同步。
+
 - MmdSkin 0.7.0 的 `SurfaceOverlayApi` 按角色、模型和材质绘制静止 PMX 空间中的颜色覆盖。当前 ReSt 使用 Toon，支持适配的 Iris 材质通道。Item Drag 0.5.1 把同一拾取三角面的静止坐标传给 `client_scripts/f8_feeding.js`，`server_scripts/cchat/actions/f8_feeding.js` 将已校验的命中提供给玩法。
 - `config/skin_care.json` 标定灵梦的双肩、上背与双小腿。`server_scripts/cchat/actions/skin_care.js` 将分区脏污强度和纹理种子写进实体存档。干地走动会缓慢积灰，泥巴、灰化土、耕地等加快累积；干湿海绵在同一区域连续擦动可清洁该处。实际浸水达到 0.75 格或站在完整水源中并随水面浮动时，每 5 tick 检查一次。连续 60 tick 后开始洗，每秒清洁各区 5.5 个百分点。
 - `client_scripts/skin_care.js` 将状态绘制到身体材质。按摩球在肩背结算后产生约 8 秒的局部红晕，脏污保持至清洗。MmdSkin `6bdd16a`，Item Drag `ab5771c`，玩法 `2ae65a1`。离屏实模测试中左肩变红，右肩、背和两条小腿基准像素保持原色。

@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 194 个文件 / 746.4 MiB
+# 共 196 个文件 / 765.2 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -146,8 +146,10 @@ d32d7256966c80258ea21c3da2682dba898e3e45f6a48dbd592ff174513f16f6	9835254	mods/ba
 241a9a2dd6bbf59a4a05c605c1f3f28bf55cffa520e5f0edab94a9792167be17	9849159	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.0-before-0.40.1-20261206-144915-788.jar
 e5f286d6afcbd0a82a405633e161891b726165150b0d0f0ee2b78c293d7db263	9866790	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-before-bed-surface-amend-20261206-151330-477.jar
 a3e0059989402b02e1a9c64ad9369acfd578f3717df45390583a5927251e4e13	9867807	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-before-roll-graze-20261206-180521.jar
+ac4954d21a13279403baa5b15d3fcf34abc9abba384f5b78f118d663861f2dee	9879315	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-clock-before-slow.jar
 ac4954d21a13279403baa5b15d3fcf34abc9abba384f5b78f118d663861f2dee	9879315	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-clock.jar
 50fcf8a1540dd5bc6f2b06f046823b114031af9b33d31756d18ca27c4f2957fd	9870083	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-pause.jar
+877e70321d1af679bf380b953ed6b12e57dc4e9d5ea5d51eda4a616670942a44	9882990	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-wide.jar
 b032f5fc3ae3f9439a8d9cf326a883d03c16de37ccc0a4fcb7d25104f9766a58	5832773	mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
 1e895e85cf5b1e1905ef3178ec155c8badfe22a1577b92c09143a5aa1f4ce0f2	1181413	mods/cloth-config-11.1.136-forge.jar
 7618b5aa9fec2fb3cf3ebe2df2ae460e9e7bd1a498be0682a610111cf5025c10	347896	mods/cmdcam-0.2.5.jar
@@ -190,7 +192,7 @@ bd4023e4618333f3e6020a7d6f4db3ae7e8fe41b39a43f47e6a1da4fbd80bc1b	773448	mods/par
 a824178bdb3bf8a4b27a0615760d7059817ad92172c13227238948e40cf94180	79425	mods/viewpoint_radar-1.4.3.jar
 e5ab84de791ae6bbc28ce5d8e9de2e06f02e110d74de3fe2e96364043946151d	12603166	mods/voxy-0.2.14-alpha-HDRS-0.0.9-dd562d53.jar
 bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/yet_another_config_lib_v3-3.6.6+1.20.1-forge.jar
-877e70321d1af679bf380b953ed6b12e57dc4e9d5ea5d51eda4a616670942a44	9882990	mods/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-wide.jar
+97c4e9ceadf132387c5e13491d0a7b4048594730bad40328f74944ade89b21cf	9879702	mods/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-slow.jar
 739b8e1125b20f1540cd23438ec48545386e2accc09e008507123430e196705f	5100314	mods/ywzj_decoration-1.20.1-0.1.0.jar
 406bb8165142e9e72b35898470cebe4936d7b4f4a35f4499887beae6db25fa28	8652147	mods/zstdnet-1.20.1-forge-1.5.0.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar
