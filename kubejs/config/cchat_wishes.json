@@ -10,6 +10,7 @@
     "npcCompanionIdleTicks": 12000,
     "bondEveryNWishes": 3
   },
+  "stateProviders": ["reimu_spirit"],
   "player_wishes": [
     {
       "id": "rest:wish_tease_withdraw",
@@ -78,53 +79,60 @@
   "npc_wishes": [
     {
       "id": "rest:npc_clean_mud",
+      "title": "洗去泥渍",
       "scope": "global",
       "triggerCondition": "DIRT_HIGH",
       "completeActions": ["SPONGE_CLEAN"],
       "selfCompleteAction": "SELF_BATH_CLEAN",
-      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 20},
+      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
       "perception": "你身上沾了泥渍，很想找水池泡一泡，或者有信任的人拿湿海绵帮忙擦干净。",
       "selfCompletePerception": "你自己在水池里把身上的泥渍洗干净了，舒坦了许多。"
     },
     {
       "id": "rest:npc_weather_dry",
+      "title": "拭去雨露",
       "scope": "global",
       "triggerCondition": "RAIN_EXPOSED",
       "completeActions": ["WEATHER_WIPE"],
-      "reward": {"affection": 4, "trust": 3, "mood": 20, "points": 15},
+      "reward": {"metrics": {"rest:affection": 4, "rest:trust": 3, "rest:mood": 20}, "points": 15},
       "perception": "你刚才淋了雨，发梢和衣摆有点潮湿，希望有人能帮忙擦干。"
     },
     {
       "id": "rest:npc_warm_meal",
+      "title": "一份合胃口的茶点",
       "scope": "global",
       "triggerCondition": "HUNGRY_OR_SEASONAL",
       "completeActions": ["FEED_COMPLETED"],
       "contrastAction": "REPEATED_WITHDRAWAL",
-      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 20},
+      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
       "contrastBonusPoints": 10,
+      "contrastPerception": "对方几次把食物递到你嘴边又收回，你仍然想吃点东西。",
       "perception": "你现在有点嘴馋，很想吃一份合胃口的食物或热茶点。"
     },
     {
       "id": "rest:npc_massage_relief",
+      "title": "让肩膀歇一会儿",
       "scope": "global",
       "triggerCondition": "AFTER_EFFORT",
       "completeActions": ["MASSAGE_ROLL"],
-      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 20},
+      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
       "perception": "你刚才活动了一阵，肩膀有些发酸，很想有人用按摩球帮忙揉一揉。"
     },
     {
       "id": "rest:npc_tidy_appearance",
+      "title": "理顺头发与衣摆",
       "scope": "global",
       "triggerCondition": "RUMPLED_AFTER_REST",
       "completeActions": ["TOUCH_GROOMING_CARE"],
-      "reward": {"affection": 4, "trust": 3, "mood": 18, "points": 15},
+      "reward": {"metrics": {"rest:affection": 4, "rest:trust": 3, "rest:mood": 18}, "points": 15},
       "perception": "你的头发和衣摆有点凌乱，希望关系不错的人顺手帮忙理顺一下。"
     },
     {
       "id": "rest:npc_companion_time",
+      "title": "再多陪一会儿",
       "scope": "targeted",
       "completeActions": ["TOUCH_APPROPRIATE", "TOUCH_GROOMING_CARE", "FEED_COMPLETED"],
-      "reward": {"affection": 5, "trust": 4, "mood": 25, "points": 25},
+      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 25},
       "perception": "你有一阵子没和这位亲近的伙伴好好相处了，想让他陪在身边说说话或轻柔互动一会儿。"
     }
   ],
@@ -132,5 +140,42 @@
     {"id": "rest:milestone_story_investigation", "requiredTotalPoints": 50, "label": "异变同行邀约"},
     {"id": "rest:milestone_deep_companionship", "requiredTotalPoints": 120, "label": "日常默契羁绊"},
     {"id": "rest:milestone_exclusive_date", "requiredTotalPoints": 250, "label": "专属约会邀约"}
+  ],
+  "redemptions": [
+    {
+      "id": "rest:redeem_swift_mood",
+      "title": "轻盈心境",
+      "description": "消耗心愿积分，获得 5 分钟轻快步伐与专注（速度 I + 急迫 I）。",
+      "cost": 25,
+      "cooldownTicks": 6000,
+      "reward": {"effects": [
+        {"id": "minecraft:speed", "durationTicks": 6000, "amplifier": 0, "target": "player"},
+        {"id": "minecraft:haste", "durationTicks": 6000, "amplifier": 0, "target": "player"}
+      ]}
+    },
+    {
+      "id": "rest:redeem_massage_ball",
+      "title": "定制按摩球",
+      "description": "兑换一颗按摩球，可用于温和滚压肩背照料。",
+      "cost": 30,
+      "cooldownTicks": 12000,
+      "reward": {"items": [{"id": "kubejs:massage_ball", "count": 1}]}
+    },
+    {
+      "id": "rest:redeem_wet_sponge",
+      "title": "洁净湿海绵",
+      "description": "兑换一块湿海绵，用于帮沾泥或淋雨的角色擦拭。",
+      "cost": 20,
+      "cooldownTicks": 6000,
+      "reward": {"items": [{"id": "minecraft:wet_sponge", "count": 1}]}
+    },
+    {
+      "id": "rest:redeem_fresh_wish",
+      "title": "灵光一闪",
+      "description": "立刻整理思路，额外浮现一条新的探索心愿（不超过 3 条上限）。",
+      "cost": 15,
+      "cooldownTicks": 2400,
+      "reward": {"refreshPlayerWishes": true}
+    }
   ]
 }

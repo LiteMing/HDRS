@@ -11,6 +11,8 @@ const base = 'server_scripts/cchat/'
 const configPath = 'config/cchat_wishes.json'
 const corePath = base + 'wishes/cchat_wish_core.js'
 const runtimePath = base + 'wishes/cchat_wish_runtime.js'
+const clientPath = 'client_scripts/cchat_wishes_client.js'
+const keyPath = 'startup_scripts/cchat_wishes_keybind.js'
 const read = file => fs.readFileSync(path.join(kubejs, file), 'utf8')
 const createEngine = require(path.join(kubejs, corePath))
 const config = () => JSON.parse(read(configPath))
@@ -97,7 +99,7 @@ test('first global wish helper gets points, exploration credit and every third B
         const active = engine.evaluateNpcState(npc, {dirtMax: .25}, now)
         assert.equal(active[0].wish.id, mud)
         const { events } = engine.handleNpcAction(npc, player, 'SPONGE_CLEAN', now + 1)
-        assert.deepEqual(events[0].reward, {affection: 5, trust: 4, mood: 25, points: 20})
+        assert.deepEqual(events[0].reward, {metrics: {'rest:affection': 5, 'rest:trust': 4, 'rest:mood': 25}, points: 20})
         assert.equal(events[0].helpedCount, i + 1)
         assert.equal(events[0].bondSourceKey, (i + 1) % 3 ? null : 'rest:wish_care_' + (i + 1) / 3)
         assert.equal(events[1]?.id, i === 0 ? help : undefined)
@@ -179,7 +181,8 @@ test('engine state round-trips and validates the catalog and persisted version',
 
 function runtime({seed = .99, stored = '', cfg = config()} = {}) {
     const fixtures = [], packets = [], metrics = [], bonds = [], bars = [], tells = [], warnings = []
-    const serverEvents = {}, playerEvents = {}, relationships = new Map()
+    const tags = [], items = [], effects = [], stories = [], extraMobs = []
+    const serverEvents = {}, playerEvents = {}, networkEvents = {}, relationships = new Map()
     const list = values => ({size: () => values.length, get: index => values[index]})
     let now = 20000, scans = 0, writes = 0, fixtureTime = 0
     let raining = false, sky = true, dayTime = 0, festival = false, dirt = .25, spirit = 50
@@ -196,18 +199,25 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
     }
     const level = {
         dimension: 'minecraft:overworld', getGameTime: () => now, getDayTime: () => dayTime,
-        isRaining: () => raining, canSeeSky: () => sky
+        isRaining: () => raining, canSeeSky: () => sky,
+        getEntitiesWithin: () => list([mob, ...extraMobs, ...players])
     }
     const mob = {
         type: 'youkaishomecoming:shrine_maiden', level, uuid: npc, isLiving: () => true, isAlive: () => true,
-        distanceToSqr: () => 16, blockPosition: () => 'npc-position',
+        isRemoved: () => false, distanceToSqr: () => 16, blockPosition: () => 'npc-position',
+        getDisplayName: () => ({getString: () => '博丽灵梦'}),
+        potionEffects: {add: (...args) => effects.push([npc, ...args])},
         persistentData: {
             getString(key) { assert.equal(key, 'rest:surface_care'); return JSON.stringify({dirt: {a: .01, b: dirt}}) },
+            contains(key, type) { return key === 'cchat_reimu_spirit' && type === 99 },
             getInt(key) { assert.equal(key, 'cchat_reimu_spirit'); return spirit }
         }
     }
     const players = [player, other].map(uuid => ({
         uuid, level, type: 'minecraft:player', isLiving: () => true,
+        getBoundingBox: () => ({inflate: () => ({})}),
+        give: stack => items.push([uuid, stack]),
+        potionEffects: {add: (...args) => effects.push([uuid, ...args])},
         sendData(channel, {json}) { packets.push({uuid, channel, state: JSON.parse(json)}) },
         displayClientMessage(text, actionbar) { bars.push({uuid, text, actionbar}) },
         tell(text) { tells.push(text) }
@@ -216,10 +226,11 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
         persistentData, tickCount: 0, overworld: () => level,
         getPlayerList: () => ({getPlayer: uuid => players.find(person => person.uuid === uuid)}),
         getPlayers: () => list(players),
-        getEntities() { scans++; return list([mob, ...players]) }
+        getEntities() { scans++; return list([mob, ...extraMobs, ...players]) }
     }
     const ok = {isSuccess: () => true}
     const globals = {
+        cchatStoryHooks: {trigger: (...args) => stories.push(plain(args))},
         cchatScriptSubcommandBuilders: [],
         registerCchatScriptSubcommand(name, builder) { globals.cchatScriptSubcommandBuilders.push({name, builder}) },
         cchatEnvironmentSources: {seasons: {
@@ -239,10 +250,19 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
         Math: Object.assign(Object.create(Math), {random: () => seed}),
         Date: {now: () => fixtureTime},
         Java: {loadClass(name) {
+            if (name.endsWith('.ChatDataManager')) return {getServerInstance: () => ({
+                entityChatDataMap: {get: id => {
+                    const entity = extraMobs.find(entry => entry.uuid === id)
+                    return entity?.personaId ? {getStudioPersonaSnapshot: () => ({
+                        usable: () => true, identityKey: () => entity.personaId
+                    })} : null
+                }}
+            })}
             assert.equal(name, 'java.util.UUID')
             return {fromString: uuid => uuid}
         }},
-        Text: {of: text => text}, console: {warn: text => warnings.push(text)},
+        Text: {of: text => text}, Item: {of: (id, count) => ({id, count})}, console: {warn: text => warnings.push(text)},
+        NetworkEvents: {dataReceived: (channel, fn) => { networkEvents[channel] = fn }},
         ServerEvents: Object.fromEntries(['tick', 'loaded', 'unloaded'].map(name => [name, fn => { serverEvents[name] = fn }])),
         PlayerEvents: Object.fromEntries(['loggedIn', 'loggedOut'].map(name => [name, fn => { playerEvents[name] = fn }])),
         CreatureChatEvents: {
@@ -252,27 +272,29 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
             },
             emitPerceptionFixture(observer, json) {
                 const fixture = JSON.parse(json)
-                assert.equal(observer, npc)
+                assert.ok([npc, ...extraMobs.map(entry => entry.uuid)].includes(observer))
                 assert.deepEqual(Object.keys(fixture).sort(), [
                     'authority', 'confidence', 'dimension', 'fixtureId', 'observedAt', 'observerNpcId',
                     'payload', 'playerId', 'producer', 'subject', 'summary'
                 ].sort())
-                assert.equal(fixture.observerNpcId, npc)
+                assert.equal(fixture.observerNpcId, observer)
                 assert.equal(fixture.producer, 'cchat:wishes')
                 assert.equal(fixture.authority, 'P1_LOCAL_ENHANCED')
                 assert.equal(fixture.dimension, level.dimension)
                 assert.equal(fixture.confidence, 1)
-                assert.equal(fixture.subject.id, fixture.playerId || npc)
+                assert.equal(fixture.subject.id, fixture.playerId || observer)
                 assert.equal(fixture.summary.length <= 256, true)
                 fixtures.push(fixture)
                 return ok
             },
-            hasCharacterSheet: uuid => uuid === npc,
+            hasCharacterSheet: uuid => uuid === npc || extraMobs.some(entry => entry.uuid === uuid),
+            getNpcIdentity: uuid => ({modelId: () => extraMobs.find(entry => entry.uuid === uuid)?.modelId || ''}),
             getRelationMetric: (observer, uuid, metric) => relationships.get(uuid)?.[metric] ?? null,
             addRelationMetric(...args) {
                 metrics.push(args)
                 return metricUnavailable ? null : args[3]
             },
+            addRelationTag(...args) { tags.push(args); return true },
             upsertBond(...args) { bonds.push(args); return ok },
             onScriptUnload(fn) { unload = fn }
         }
@@ -291,7 +313,11 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
     const commands = root.children[0].children
     assert.deepEqual(commands.map(command => command.name), ['status', 'draw', 'npc_check', 'list'])
     return {
-        api, globals, mob, players, fixtures, packets, metrics, bonds, bars, tells, warnings, relationships,
+        api, globals, mob, extraMobs, players, fixtures, packets, metrics, bonds, bars, tells, warnings, relationships,
+        tags, items, effects, stories,
+        request(action, id, person = players[0]) {
+            networkEvents['cchat:wishes_action']({player: person, getData: () => ({getString: key => ({action, id})[key] || ''})})
+        },
         login: (person = players[0]) => playerEvents.loggedIn({player: person}),
         update(values) {
             if ('now' in values) now = values.now
@@ -446,6 +472,275 @@ test('runtime separates exposed rain, low spirit, afternoon, festivals and targe
     assert.match(game.warnings[0], /invalid saved state/)
 })
 
+test('dynamic definitions and isolated providers filter by NPC identity and publish player-specific cards', () => {
+    const game = runtime()
+    const sanae = {...game.mob, uuid: '10000000-0000-4000-8000-000000000002',
+        type: 'minecraft:villager', modelId: 'rest:sanae', personaId: 'rest:wind_priestess',
+        getDisplayName: () => ({getString: () => '§a东风谷早苗\uD83C\uDF1F'}), distanceToSqr: () => 77}
+    const generic = {...sanae, uuid: '10000000-0000-4000-8000-000000000003',
+        modelId: 'rest:other', getDisplayName: () => null, distanceToSqr: () => 25}
+    game.extraMobs.push(sanae, generic)
+    game.update({dirt: 0, spirit: 49})
+    const definition = {
+        id: 'rest:npc_sanae_rest', scope: 'global', triggerCondition: 'AFTER_EFFORT',
+        npcFilter: {entityTypes: ['minecraft:villager'], modelIds: ['rest:sanae'],
+            personaIds: ['rest:wind_priestess'], tags: ['rest:trained']},
+        completeActions: ['MASSAGE_ROLL'], perception: '想放松一下肩膀。'
+    }
+    game.api.registerNpcWish(definition)
+    assert.throws(() => game.api.registerNpcWish(definition), /NPC wish id/)
+    assert.throws(() => game.api.registerNpcWish({...definition, id: 'rest:bad', npcFilter: {tags: 'bad'}}), /npcFilter/)
+    game.api.registerStateProvider('broken', () => { throw Error('provider isolated') })
+    game.api.registerStateProvider('training', (entity, ctx) => {
+        assert.equal(ctx.npcId, entity.uuid)
+        assert.equal(ctx.nowTick, 20000)
+        assert.equal(ctx.nearbyPlayers.length, 2)
+        return {afterEffort: true, tags: ['rest:trained']}
+    })
+    game.api.registerStateProvider('quiet', () => ({afterEffort: false}))
+    game.request('sync')
+    const rows = game.packets.at(-1).state.nearbyNpcWishes
+    assert.deepEqual(rows.map(row => [row.npcName, row.distance, row.globalWish.id]), [
+        ['博丽灵梦', 4, warm],
+        [generic.uuid.slice(0, 8), 5, 'rest:npc_massage_relief'],
+        ['东风谷早苗', 9, definition.id]
+    ])
+    assert.equal(game.warnings.length, 1)
+    assert.match(game.warnings[0], /broken.*isolated/)
+    game.api.reportAction(player, game.mob, 'REPEATED_WITHDRAWAL')
+    assert.equal(game.api.getPlayerSnapshot(player).nearbyNpcWishes[0].globalWish.teased, true)
+    assert.equal(game.api.getPlayerSnapshot(other).nearbyNpcWishes[0].globalWish.teased, false)
+    game.stop()
+    const restored = runtime({stored: game.stored})
+    restored.start()
+    assert.equal(restored.api.getNpcWishes(sanae, player).globalWish, null)
+    restored.api.registerNpcWish(definition)
+    assert.equal(restored.api.getNpcWishes(sanae, player).globalWish.id, definition.id)
+})
+
+test('all wish reward sources settle ledger points and deliver contextual rewards with once-only milestones', () => {
+    const cfg = startImmediately()
+    const authority = {creator_id: 'server:wishes'}
+    const speed = {id: 'minecraft:speed', durationTicks: 40, amplifier: 0, target: 'npc'}
+    cfg.npc_wishes[0].reward = {
+        points: 45, affection: 9, trust: 4, metrics: {'rest:affection': 5, 'rest:mood': -2.5},
+        relationTags: ['rest:was_helpful'], items: [{id: 'minecraft:apple', count: 2}], effects: [speed],
+        storyTrigger: {triggerId: 'helped', eventId: 'wish_1', authority}
+    }
+    cfg.player_wishes.at(-1).reward = {points: 5, items: [{id: 'minecraft:bread', count: 1}]}
+    cfg.milestones[0].reward = {points: 70, effects: [{...speed, target: 'player'}]}
+    cfg.milestones[1].reward = {relationTags: ['rest:milestone_friend']}
+    const game = runtime({cfg})
+    game.login()
+    game.request('sync')
+    const card = game.packets.at(-1).state.nearbyNpcWishes[0].globalWish
+    assert.deepEqual(card.reward.metrics, {'rest:affection': 5, 'rest:mood': -2.5, 'rest:trust': 4})
+    assert.equal(card.reward.storyTrigger, true)
+    game.api.reportAction(player, game.mob, 'SPONGE_CLEAN')
+    assert.deepEqual(game.metrics, [[npc, player, 'rest:affection', 5], [npc, player, 'rest:mood', -2.5], [npc, player, 'rest:trust', 4]])
+    assert.deepEqual(game.tags, [[npc, player, 'rest:was_helpful'], [npc, player, 'rest:milestone_friend']])
+    assert.deepEqual(game.items, [[player, {id: 'minecraft:apple', count: 2}], [player, {id: 'minecraft:bread', count: 1}]])
+    assert.deepEqual(game.effects, [[npc, 'minecraft:speed', 40, 0], [player, 'minecraft:speed', 40, 0]])
+    assert.deepEqual(game.stories, [['helped', 'wish_1', authority]])
+    assert.deepEqual(game.tells, ['里程碑达成：异变同行邀约', '里程碑达成：日常默契羁绊'])
+    const snapshot = game.packets.findLast(packet => packet.uuid === player).state
+    assert.equal(snapshot.totalPointsEarned, 120)
+    assert.deepEqual(snapshot.milestones.map(entry => [entry.requiredTotalPoints, entry.unlocked, entry.remainingPoints]), [
+        [50, true, 0], [120, true, 0], [250, false, 130]
+    ])
+    assert.deepEqual(snapshot.memories.map(entry => entry.type), ['npc_completed', 'player_completed', 'milestone', 'milestone'])
+    const restored = runtime({cfg, stored: game.stored})
+    restored.login()
+    restored.request('sync')
+    assert.deepEqual(restored.tells, [])
+    assert.deepEqual(restored.effects, [])
+    assert.deepEqual(restored.tags, [])
+})
+
+test('redemption debits only spendable points and preserves per-item cooldowns through reload', () => {
+    const swift = 'rest:redeem_swift_mood', sponge = 'rest:redeem_wet_sponge'
+    const cfg = startImmediately()
+    cfg.npc_wishes[0].reward = {points: 65}
+    const game = runtime({cfg})
+    game.login()
+    game.request('redeem', swift)
+    assert.match(game.bars.at(-1).text, /积分不足/)
+    game.request('redeem', '__proto__')
+    assert.match(game.bars.at(-1).text, /下架/)
+    game.request('sync')
+    game.api.reportAction(player, game.mob, 'SPONGE_CLEAN')
+    game.request('redeem', swift)
+    assert.match(game.bars.at(-1).text, /已兑换：轻盈心境/)
+    assert.deepEqual(game.effects, [[player, 'minecraft:speed', 6000, 0], [player, 'minecraft:haste', 6000, 0]])
+    game.request('redeem', swift)
+    assert.match(game.bars.at(-1).text, /300 秒/)
+    game.request('redeem', sponge)
+    assert.deepEqual(game.items, [[player, {id: 'minecraft:wet_sponge', count: 1}]])
+    const snapshot = game.packets.at(-1).state
+    assert.equal(snapshot.points, 40)
+    assert.equal(snapshot.totalPointsEarned, 85)
+    assert.deepEqual(snapshot.unlockedMilestones, [milestone])
+    assert.deepEqual(snapshot.memories.slice(-2).map(entry => [entry.type, entry.points]), [['redeemed', -25], ['redeemed', -20]])
+    assert.deepEqual(snapshot.redemptions[0], {id: swift, title: '轻盈心境', description: cfg.redemptions[0].description,
+        cost: 25, affordable: true, requiresWishSlot: false, cooldownRemainingSeconds: 300})
+    const restored = runtime({cfg, stored: game.stored})
+    restored.update({now: 25999})
+    restored.request('redeem', swift)
+    assert.match(restored.bars.at(-1).text, /1 秒/)
+    restored.update({now: 26000})
+    restored.request('redeem', swift)
+    assert.equal(restored.api.getPoints(player), 15)
+    assert.equal(restored.api.getTotalPoints(player), 85)
+    assert.equal(restored.api.hasMilestone(player, milestone), true)
+})
+
+test('manual draw waits for its deadline while fresh-wish redemption fills only free slots', () => {
+    const fresh = 'rest:redeem_fresh_wish'
+    const cfg = config()
+    cfg.npc_wishes[0].reward = {points: 80}
+    const game = runtime({cfg})
+    game.login()
+    game.request('sync')
+    game.api.reportAction(player, game.mob, 'SPONGE_CLEAN')
+    game.request('draw')
+    assert.match(game.bars.at(-1).text, /120 秒/)
+    game.request('redeem', fresh)
+    assert.equal(game.packets.at(-1).state.active.length, 1)
+    assert.equal(game.packets.at(-1).state.nextDrawTick, 22400)
+    game.update({now: 22400})
+    game.request('draw')
+    assert.equal(game.packets.at(-1).state.active.length, 2)
+    game.request('redeem', fresh)
+    assert.equal(game.packets.at(-1).state.active.length, 3)
+    game.update({now: 24800})
+    game.request('redeem', fresh)
+    assert.match(game.bars.at(-1).text, /心愿已满/)
+    assert.equal(game.api.getPoints(player), 50)
+})
+
+test('journal defers clicks to client ticks, preserves tab scroll on sync, and clears its cache on disconnect', () => {
+    let tick, receive, clicked = false, held = false, scaledWidth = 534, scaledHeight = 300
+    const scope = {}, sent = [], errors = [], registrations = []
+    const textWidth = text => text.replace(/§./g, '').length * 7
+    class Widget {
+        constructor(x = 0, y = 0, width = 0, height = 0, callback) {
+            Object.assign(this, {x, y, width, height, callback, children: [], offset: 0})
+        }
+        setClientSideWidget() { this.clientSide = true }
+        setSelfPosition(x, y) { Object.assign(this, {x, y}) }
+        setSize(width, height) { Object.assign(this, {width, height}) }
+        getSize() { return this }
+        setText(text) { this.text = text }
+        setContent(lines) { this.lines = lines; this.height = lines.length * 12 }
+        addWidget(widget) { this.children.push(widget) }
+        setButtonTexture(texture) { this.caption = texture.values[0][1].values[0] }
+        getWidgetBottomHeight() { return Math.max(0, ...this.children.map(child => child.y + child.height)) }
+        setScrollYOffset(offset) { this.offset = offset }
+        getScrollYOffset() { return this.offset }
+    }
+    for (const method of ['setTextColor', 'setDropShadow', 'setFontColor', 'setSpace', 'setBackground',
+        'setHoverTexture', 'setScrollable', 'setDraggable', 'setYBarStyle', 'setYScrollBarWidth', 'computeMax']) {
+        Widget.prototype[method] = function () {}
+    }
+    class Texture {
+        constructor(...values) { this.values = values }
+        setDropShadow() { return this }
+    }
+    class Key {
+        constructor(...args) { this.args = args }
+        consumeClick() { const result = clicked; clicked = false; return result }
+        getKey() { return {getValue: () => 91, getType: () => ({name: () => 'KEYSYM'})} }
+        isConflictContextAndModifierActive() { return true }
+    }
+    const client = {player: {sendData: (channel, data) => sent.push([channel, plain(data)])}}
+    const mc = {player: {}, screen: null, isWindowActive: () => true, setScreen(screen) { this.screen = screen },
+        font: {width: textWidth, plainSubstrByWidth: (text, width) => text.slice(0, Math.floor(width / 7))},
+        getWindow: () => ({getGuiScaledWidth: () => scaledWidth, getGuiScaledHeight: () => scaledHeight, getWindow: () => 1})}
+    const classes = {
+        Minecraft: {getInstance: () => mc}, GLFW: {GLFW_KEY_LEFT_BRACKET: 91, GLFW_PRESS: 1, glfwGetKey: () => Number(held)},
+        KeyMapping: Key, KeyMappingRegistry: {register: key => registrations.push(key)},
+        IUIHolder: {EMPTY: {}},
+        ModularUI: class {
+            constructor(width, height) { Object.assign(this, {width, height, mainGroup: new Widget()}) }
+            background() {}
+            initWidgets() { this.initialized = true }
+        },
+        ModularUIGuiContainer: class {
+            constructor(ui) { assert.ok(ui.initialized); this.ui = ui }
+            equals(screen) { return this === screen }
+        },
+        ArrayList: class extends Array { add(value) { this.push(value) } }
+    }
+    const context = vm.createContext({
+        global: scope, Client: client, console: {warn: error => errors.push(error), error: error => errors.push(error)},
+        Java: {loadClass: qualified => classes[qualified.split('.').at(-1)] ||
+            (qualified.includes('.gui.texture.') ? Texture : Widget)},
+        ClientEvents: {tick: fn => { tick = fn }},
+        NetworkEvents: {dataReceived: (channel, fn) => { assert.equal(channel, 'cchat:wishes_sync'); receive = fn }}
+    })
+    vm.runInContext(read(keyPath), context)
+    vm.runInContext(read(clientPath), context)
+    assert.equal(registrations[0], scope.cchatWishesKey)
+    assert.deepEqual(registrations[0].args, ['key.cchat_wishes.open', 91, 'key.categories.cchat_wishes'])
+    const gameConfig = startImmediately()
+    gameConfig.player_wishes[0].description = '进度 50%'
+    const engine = createEngine(gameConfig)
+    engine.drawPlayerWish(player, 100, () => 0)
+    const snapshot = {...engine.buildClientSnapshot(player, [], 100), serverTick: 100}
+    snapshot.points = 30
+    snapshot.redemptions[0].affordable = true
+    const push = state => receive({getData: () => ({getString: () => JSON.stringify(state)})})
+    const widgets = widget => [widget, ...widget.children.flatMap(widgets)]
+    const all = () => widgets(mc.screen.ui.mainGroup)
+    const press = caption => {
+        const button = all().find(widget => widget.caption?.startsWith(caption))
+        assert.ok(button?.clientSide, caption)
+        button.callback()
+    }
+    push(snapshot)
+    held = clicked = true
+    tick()
+    assert.deepEqual(sent, [['cchat:wishes_action', {action: 'sync'}]])
+    assert.deepEqual([mc.screen.ui.width, mc.screen.ui.height], [392, 244])
+    assert.ok(all().some(widget => widget.lines?.includes('进度 50%%')))
+    held = false
+    tick()
+    const exploration = mc.screen
+    press('里程碑与兑换')
+    assert.equal(mc.screen, exploration)
+    tick()
+    const shop = mc.screen
+    const scroll = () => all().find(widget => widget.y === 68 && widget.x === 6)
+    scroll().offset = 42
+    press('兑换')
+    assert.equal(sent.length, 1)
+    tick()
+    assert.deepEqual(sent[1], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
+    push({...snapshot, points: 5})
+    assert.equal(mc.screen, shop)
+    tick()
+    assert.equal(scroll().offset, 42)
+    scaledWidth = 320
+    scaledHeight = 200
+    tick()
+    assert.deepEqual([mc.screen.ui.width, mc.screen.ui.height], [308, 188])
+    held = true
+    tick()
+    assert.equal(mc.screen, null)
+    const person = client.player
+    client.player = null
+    tick()
+    client.player = person
+    held = true
+    tick()
+    assert.ok(all().some(widget => widget.text === '正在翻开心愿手账'))
+    press('×')
+    assert.ok(mc.screen)
+    tick()
+    assert.equal(mc.screen, null)
+    assert.deepEqual(errors, [])
+})
+
 test('relationship bridge emits one post-settlement signal with the grooming deltas', () => {
     const scripts = {}, saved = new Map(), values = new Map(), signals = []
     const mob = {uuid: npc, level: {getTime: () => 200}, persistentData: {getString: () => ''}}
@@ -573,8 +868,8 @@ test('weather hooks report once per emitted sponge or finger gesture', () => {
     assert.deepEqual(signals, [[player, npc, 'WEATHER_WIPE', 'sponge'], [player, npc, 'WEATHER_WIPE', 'finger']])
 })
 
-test('wish display sources are emoji-free and touched server scripts use ES5 syntax', () => {
-    const sources = [corePath, runtimePath, ...['bridge_feeding_relationship', 'skin_care', 'weather_wipe']
+test('wish scripts use ES5 and wish display and language sources are emoji-free', () => {
+    const sources = [corePath, runtimePath, clientPath, keyPath, ...['bridge_feeding_relationship', 'skin_care', 'weather_wipe']
         .map(name => base + 'actions/' + name + '.js')]
     for (const file of sources) {
         const code = read(file)
@@ -582,5 +877,8 @@ test('wish display sources are emoji-free and touched server scripts use ES5 syn
         assert.doesNotMatch(uncommented, /\b(?:let|const)\s+\w|=>|`|\bfor\s*\([^)]*\bof\b/, file)
         assert.doesNotMatch(code, /cn\.eugene\.dailywishes/, file)
     }
-    for (const file of [configPath, corePath, runtimePath]) assert.doesNotMatch(read(file), emoji, file)
+    for (const file of [configPath, corePath, runtimePath, clientPath, keyPath,
+        'assets/cchat_wishes/lang/zh_cn.json', 'assets/cchat_wishes/lang/en_us.json']) {
+        assert.doesNotMatch(read(file), emoji, file)
+    }
 })

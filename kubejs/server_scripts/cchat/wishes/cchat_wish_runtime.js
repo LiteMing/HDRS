@@ -4,6 +4,7 @@
     var config = JSON.parse(String(JsonIO.readString('kubejs/config/cchat_wishes.json')))
     var engine = global.createCchatWishEngine(config)
     var UUID = Java.loadClass('java.util.UUID')
+    var ChatData = Java.loadClass('com.owlmaddie.chat.ChatDataManager')
     var producer = 'cchat:wishes', authority = 'P1_LOCAL_ENHANCED', ttl = 600000
     var storageKey = 'cchat_wishes_v1', radiusSquared = 24 * 24
     var registration = CreatureChatEvents.registerPerceptionProducer(producer, authority, ttl)
@@ -11,6 +12,7 @@
 
     var world = null, savedRevision = 0, nextScan = 0, retired = false
     var npcs = Object.create(null), sentSnapshots = Object.create(null), warned = Object.create(null)
+    var stateProviders = Object.create(null), registeredWishes = []
 
     function warnOnce(operation, error) {
         if (warned[operation]) return
@@ -28,7 +30,10 @@
             warnOnce('read state', error)
             return false
         }
-        if (!engine) engine = global.createCchatWishEngine(config)
+        if (!engine) {
+            engine = global.createCchatWishEngine(config)
+            registeredWishes.forEach(engine.registerNpcWish)
+        }
         if (stored) {
             try { engine.importState(JSON.parse(stored)) }
             catch (error) { warnOnce('invalid saved state', error) }
@@ -71,7 +76,8 @@
             entity.isAlive() && CreatureChatEvents.hasCharacterSheet(idOf(entity))
     }
     function nearby(player, npc) {
-        return String(player.level.dimension) === String(npc.level.dimension) && npc.distanceToSqr(player) <= radiusSquared
+        return !npc.isRemoved() && npc.isAlive() && String(player.level.dimension) === String(npc.level.dimension) &&
+            npc.distanceToSqr(player) <= radiusSquared
     }
     function track(npc) {
         var id = idOf(npc)
@@ -80,18 +86,32 @@
         return row
     }
 
+    function npcName(npc) {
+        try {
+            var display = npc.getDisplayName()
+            if (display && String(display.getString()).trim()) return String(display.getString())
+        } catch (ignored) {}
+        try {
+            var custom = npc.customName
+            if (custom) return typeof custom.getString === 'function' ? String(custom.getString()) : String(custom)
+        } catch (ignored) {}
+        return ''
+    }
     function snapshot(playerId, now, player) {
-        var ids = player ? Object.keys(npcs).filter(function (id) {
+        var entries = []
+        if (player) Object.keys(npcs).forEach(function (id) {
             var npc = npcs[id].entity
-            return npc.isAlive() && nearby(player, npc)
-        }) : []
-        return engine.buildClientSnapshot(playerId, ids, now)
+            if (nearby(player, npc)) entries.push({npcId: id, npcName: npcName(npc),
+                distance: Math.sqrt(npc.distanceToSqr(player))})
+        })
+        return engine.buildClientSnapshot(playerId, entries, now)
     }
     function sync(player, now, force) {
-        var id = idOf(player), json = JSON.stringify(snapshot(id, now, player))
+        var id = idOf(player), state = snapshot(id, now, player), json = JSON.stringify(state)
         if (!force && sentSnapshots[id] === json) return
         try {
-            player.sendData('cchat:wishes_sync', {json: json})
+            state.serverTick = now
+            player.sendData('cchat:wishes_sync', {json: JSON.stringify(state)})
             sentSnapshots[id] = json
         } catch (error) { warnOnce('sync snapshot', error) }
     }
@@ -136,20 +156,57 @@
             emit(row.entity, event, playerId, details)
         }
     }
-    function reward(event) {
-        ;['affection', 'trust', 'mood'].forEach(function (metric) {
-            try {
-                var result = CreatureChatEvents.addRelationMetric(event.npcId, event.playerId,
-                    'rest:' + metric, event.reward[metric])
-                if (result == null) warnOnce('reward ' + metric, 'metric unavailable')
-            } catch (error) { warnOnce('reward ' + metric, error) }
+    function applyReward(reward, player, npc, npcId, playerId) {
+        if (!reward) return
+        var metrics = engine.rewardMetrics(reward)
+        if (npcId) {
+            Object.keys(metrics).forEach(function (metric) {
+                try {
+                    if (CreatureChatEvents.addRelationMetric(npcId, playerId, metric, metrics[metric]) == null)
+                        warnOnce('reward ' + metric, 'metric unavailable')
+                } catch (error) { warnOnce('reward ' + metric, error) }
+            })
+            ;(reward.relationTags || []).forEach(function (tag) {
+                try { CreatureChatEvents.addRelationTag(npcId, playerId, tag) }
+                catch (error) { warnOnce('reward relation tag ' + tag, error) }
+            })
+        }
+        if (player) (reward.items || []).forEach(function (item) {
+            try { player.give(Item.of(item.id, item.count)) }
+            catch (error) { warnOnce('reward item ' + item.id, error) }
         })
+        ;(reward.effects || []).forEach(function (effect) {
+            var target = effect.target === 'npc' ? npc : player
+            if (!target) return
+            try { target.potionEffects.add(effect.id, effect.durationTicks, effect.amplifier) }
+            catch (error) { warnOnce('reward effect ' + effect.id, error) }
+        })
+        var story = reward.storyTrigger
+        if (story && global.cchatStoryHooks) {
+            try { global.cchatStoryHooks.trigger(story.triggerId, story.eventId, story.authority) }
+            catch (error) { warnOnce('reward story ' + story.triggerId, error) }
+        }
+    }
+    function grantBond(event) {
         if (!event.bondSourceKey) return
         try {
             var bond = CreatureChatEvents.upsertBond(event.npcId, event.playerId, event.bondSourceKey, 'CARE',
                 '这位伙伴多次留意并帮你实现了日常的小心愿。')
             if (bond && !bond.isSuccess()) warnOnce('upsert Bond', bond.getMessage())
         } catch (error) { warnOnce('upsert Bond', error) }
+    }
+    function actionbar(player, text) {
+        try { player.displayClientMessage(Text.of(text), true) }
+        catch (error) { warnOnce('send actionbar', error) }
+    }
+    function applyMilestones(milestones, player, npc, npcId, playerId) {
+        ;(milestones || []).forEach(function (milestone) {
+            applyReward(milestone.reward, player, npc, npcId, playerId)
+            if (player) {
+                try { player.tell('里程碑达成：' + milestone.label) }
+                catch (error) { warnOnce('send milestone', error) }
+            }
+        })
     }
     function applyEvents(row, events, now, player, details) {
         var points = 0, completed = false, npcChanged = false
@@ -158,17 +215,16 @@
                 publishEvent(row, event, details)
                 npcChanged = true
             }
-            if (event.type === 'npc_completed') reward(event)
             if (event.type === 'npc_completed' || event.type === 'player_completed') {
+                applyReward(event.reward, player, row.entity, event.npcId, event.playerId)
+                applyMilestones(event.newMilestones, player, row.entity, event.npcId, event.playerId)
+                if (event.type === 'npc_completed') grantBond(event)
                 completed = true
-                points += event.type === 'npc_completed' ? event.reward.points : event.points
+                points += event.points
             }
         })
         if (player) {
-            if (completed) {
-                try { player.displayClientMessage(Text.of('心愿达成，获得 ' + points + ' 点心愿积分。'), true) }
-                catch (error) { warnOnce('send completion message', error) }
-            }
+            if (completed) actionbar(player, points ? '心愿达成，获得 ' + points + ' 点心愿积分。' : '心愿达成。')
             sync(player, now, false)
         }
         if (npcChanged) eachList(world.getPlayers(), function (viewer) {
@@ -210,6 +266,95 @@
         catch (error) { warnOnce('read seasons', error) }
         return false
     }
+    function registerStateProvider(id, fn) {
+        if (typeof id !== 'string' || !/^[a-zA-Z0-9_:-]{1,128}$/.test(id) ||
+                typeof fn !== 'function' || stateProviders[id]) throw Error('Invalid CChat Wishes state provider: ' + id)
+        stateProviders[id] = fn
+    }
+    function registerNpcWish(definition) {
+        var wish = JSON.parse(JSON.stringify(definition))
+        if (!engine) {
+            engine = global.createCchatWishEngine(config)
+            registeredWishes.forEach(engine.registerNpcWish)
+        }
+        engine.registerNpcWish(wish)
+        registeredWishes.push(wish)
+    }
+    function addTag(tags, value) {
+        var tag = String(value || '')
+        if (tag && tags.indexOf(tag) < 0) tags.push(tag)
+    }
+    function npcState(npc, ctx, seasonal) {
+        var state = {entityType: String(npc.type), modelId: '', personaId: '', tags: [], hungryOrSeasonal: seasonal,
+            dirtMax: 0, inRain: npc.level.isRaining() && npc.level.canSeeSky(npc.blockPosition())}
+        try { state.dirtMax = dirtMax(npc) } catch (error) { warnOnce('read NPC dirt', error) }
+        try {
+            var identity = CreatureChatEvents.getNpcIdentity(ctx.npcId)
+            if (identity) state.modelId = String(identity.modelId() || '')
+        } catch (error) { warnOnce('read NPC model', error) }
+        try {
+            var chat = ChatData.getServerInstance().entityChatDataMap.get(ctx.npcId)
+            var persona = chat && chat.getStudioPersonaSnapshot()
+            if (persona && persona.usable()) state.personaId = String(persona.identityKey() || '')
+        } catch (error) { warnOnce('read NPC persona', error) }
+        if (npc.tags) {
+            var iterator = npc.tags.iterator()
+            while (iterator.hasNext()) addTag(state.tags, iterator.next())
+        }
+        Object.keys(stateProviders).forEach(function (id) {
+            try {
+                var supplied = stateProviders[id](npc, ctx)
+                if (!supplied) return
+                ;['hungryOrSeasonal', 'afterEffort', 'rumpled', 'inRain'].forEach(function (flag) {
+                    if (supplied[flag] === true) state[flag] = true
+                })
+                if (typeof supplied.dirtMax === 'number' && isFinite(supplied.dirtMax))
+                    state.dirtMax = Math.max(state.dirtMax, supplied.dirtMax)
+                if (Array.isArray(supplied.tags)) supplied.tags.forEach(function (tag) { addTag(state.tags, tag) })
+            } catch (error) { warnOnce('state provider ' + id, error) }
+        })
+        state.relations = ctx.nearbyPlayers.map(function (player) {
+            var id = idOf(player)
+            return {playerId: id,
+                affection: Number(CreatureChatEvents.getRelationMetric(ctx.npcId, id, 'rest:affection')),
+                trust: Number(CreatureChatEvents.getRelationMetric(ctx.npcId, id, 'rest:trust'))}
+        })
+        return state
+    }
+    function scanNpc(npc, players, now, seasonal) {
+        var npcId = idOf(npc), row = track(npc)
+        var close = players.filter(function (player) { return nearby(player, npc) })
+        var state = npcState(npc, {npcId: npcId, nowTick: now, server: world, level: npc.level, nearbyPlayers: close}, seasonal)
+        engine.evaluateNpcState(npcId, state, now).forEach(function (event) { publishEvent(row, event) })
+        publishActive(row, engine.getNpcWishes(npcId, '', now).globalWish)
+        close.forEach(function (player) {
+            publishActive(row, engine.getNpcWishes(npcId, idOf(player), now).targetedWish)
+        })
+    }
+    function localNpcs(player) {
+        var result = []
+        eachList(player.level.getEntitiesWithin(player.getBoundingBox().inflate(24)), function (npc) {
+            if (isNpc(npc) && nearby(player, npc)) result.push(npc)
+        })
+        return result.sort(function (a, b) { return a.distanceToSqr(player) - b.distanceToSqr(player) })
+    }
+    function refreshNearby(player, now) {
+        var close = localNpcs(player)
+        if (!close.length) return
+        var players = [], dimension = String(player.level.dimension), seasonal = mealSlot(player.level)
+        eachList(world.getPlayers(), function (candidate) {
+            if (String(candidate.level.dimension) === dimension) players.push(candidate)
+        })
+        close.forEach(function (npc) { scanNpc(npc, players, now, seasonal) })
+    }
+    function settleExistingMilestones(player, now) {
+        var id = idOf(player), milestones = engine.settleMilestones(id, now)
+        if (!milestones.length) return
+        save()
+        var npc = milestones.some(function (milestone) { return milestone.reward && engine.needsNpc(milestone.reward) })
+            ? localNpcs(player)[0] : null
+        applyMilestones(milestones, player, npc, idOf(npc), id)
+    }
     function scan() {
         var now = tick(), seen = Object.create(null), players = world.getPlayers()
         var meals = Object.create(null), playersByDimension = Object.create(null)
@@ -220,33 +365,17 @@
         })
         eachList(world.getEntities(), function (npc) {
             if (!isNpc(npc)) return
-            var npcId = idOf(npc), row = track(npc), level = npc.level, dimension = String(level.dimension)
+            var npcId = idOf(npc), level = npc.level, dimension = String(level.dimension)
             seen[npcId] = true
             if (meals[dimension] == null) meals[dimension] = mealSlot(level)
-            var close = (playersByDimension[dimension] || []).filter(function (player) {
-                return npc.distanceToSqr(player) <= radiusSquared
-            })
-            var state = {
-                dirtMax: dirtMax(npc),
-                inRain: level.isRaining() && level.canSeeSky(npc.blockPosition()),
-                hungryOrSeasonal: meals[dimension] || (String(npc.type) === 'youkaishomecoming:shrine_maiden' &&
-                    npc.persistentData.getInt('cchat_reimu_spirit') < 50),
-                relations: close.map(function (player) {
-                    var id = idOf(player)
-                    return {playerId: id,
-                        affection: Number(CreatureChatEvents.getRelationMetric(npcId, id, 'rest:affection')),
-                        trust: Number(CreatureChatEvents.getRelationMetric(npcId, id, 'rest:trust'))}
-                })
-            }
-            engine.evaluateNpcState(npcId, state, now).forEach(function (event) { publishEvent(row, event) })
-            publishActive(row, engine.getNpcWishes(npcId, '', now).globalWish)
-            close.forEach(function (player) {
-                publishActive(row, engine.getNpcWishes(npcId, idOf(player), now).targetedWish)
-            })
+            scanNpc(npc, playersByDimension[dimension] || [], now, meals[dimension])
         })
         Object.keys(npcs).forEach(function (id) { if (!seen[id]) delete npcs[id] })
         // Drawing also initializes the first deadline and prunes expired wishes.
-        eachList(players, function (player) { engine.drawPlayerWish(idOf(player), now) })
+        eachList(players, function (player) {
+            settleExistingMilestones(player, now)
+            engine.drawPlayerWish(idOf(player), now)
+        })
         save()
         eachList(players, function (player) { sync(player, now, false) })
         return Object.keys(seen).length
@@ -258,6 +387,8 @@
         return snapshot(id, tick(), online(id))
     }
     var api = {
+        registerStateProvider: registerStateProvider,
+        registerNpcWish: registerNpcWish,
         onRelationshipSettled: function (npc, event, stats, delta) {
             var kind = event.outcome
             if (kind === 'TOUCH_GROOMING' && event.careOutcome === 'CARE' && !event.stop) kind = 'TOUCH_GROOMING_CARE'
@@ -300,6 +431,31 @@
         scanNow: function () { return load(Utils.server) ? scan() : 0 }
     }
 
+    function draw(player, now) {
+        var id = idOf(player), state = snapshot(id, now, null)
+        var wait = Math.ceil((state.nextDrawTick - now) / 20)
+        if (state.active.length >= state.maxActive) return '探索心愿已满。'
+        if (wait > 0) return '距离下次抽取还有 ' + wait + ' 秒。'
+        var wish = engine.drawPlayerWish(id, now)
+        return wish ? '新心愿：' + wish.title + '。' + wish.description : '当前没有可抽取的探索心愿。'
+    }
+    function redeem(player, id, now) {
+        var playerId = idOf(player), npc = engine.redemptionNeedsNpc(id) ? localNpcs(player)[0] : null
+        var result = engine.redeem(playerId, id, now, idOf(npc)), event = result.event
+        if (event) {
+            save()
+            applyReward(event.reward, player, npc, event.npcId, playerId)
+            if (!npc && event.newMilestones.some(function (milestone) { return milestone.reward && engine.needsNpc(milestone.reward) }))
+                npc = localNpcs(player)[0]
+            applyMilestones(event.newMilestones, player, npc, idOf(npc), playerId)
+            return '已兑换：' + event.title
+        }
+        var messages = {unknown: '这项兑换已下架。', cooldown: '兑换冷却剩余 ' + result.waitSeconds + ' 秒。',
+            points: '可用心愿积分不足。', full: '探索心愿已满。', pool: '当前没有可抽取的探索心愿。',
+            npc: '请靠近一位有角色档案的角色再兑换。'}
+        return messages[result.reason]
+    }
+
     function command(run) {
         return function (ctx) {
             var player = ctx.getSource().getPlayer()
@@ -317,10 +473,10 @@
                     '，当前心愿 ' + state.active.length + ' 个。抽取冷却剩余 ' + wait + ' 秒。')
             })))
             .then(commands.literal('draw').executes(command(function (player, now) {
-                var wish = engine.drawPlayerWish(idOf(player), now)
+                var message = draw(player, now)
                 save()
                 sync(player, now, false)
-                player.tell(wish ? '新心愿：' + wish.title + '。' + wish.description : '当前没有可抽取的心愿。')
+                player.tell(message)
             })))
             .then(commands.literal('npc_check').executes(command(function (player, now) {
                 var wishes = snapshot(idOf(player), now, player).nearbyNpcWishes
@@ -341,9 +497,29 @@
 
     global.registerCchatScriptSubcommand('wishes', buildCommand)
     global.cchatWishes = api
+    if ((config.stateProviders || []).indexOf('reimu_spirit') >= 0) {
+        api.registerStateProvider('reimu_spirit', function (npc) {
+            if (String(npc.type) === 'youkaishomecoming:shrine_maiden' &&
+                    npc.persistentData.contains('cchat_reimu_spirit', 99)) {
+                return {hungryOrSeasonal: npc.persistentData.getInt('cchat_reimu_spirit') < 50}
+            }
+        })
+    }
+    NetworkEvents.dataReceived('cchat:wishes_action', function (event) {
+        var player = event.player, data = event.getData(), action = String(data.getString('action'))
+        if (!player || ['sync', 'draw', 'redeem'].indexOf(action) < 0 || !load(Utils.server)) return
+        var now = tick()
+        settleExistingMilestones(player, now)
+        if (action === 'sync') refreshNearby(player, now)
+        if (action === 'draw') actionbar(player, draw(player, now))
+        if (action === 'redeem') actionbar(player, redeem(player, String(data.getString('id')), now))
+        save()
+        sync(player, now, true)
+    })
     PlayerEvents.loggedIn(function (event) {
         if (!load(Utils.server)) return
         var now = tick()
+        settleExistingMilestones(event.player, now)
         engine.drawPlayerWish(idOf(event.player), now)
         save()
         sync(event.player, now, true)
