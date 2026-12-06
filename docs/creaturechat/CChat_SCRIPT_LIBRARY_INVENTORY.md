@@ -10,8 +10,8 @@ JEV 的部位评估写入触觉事实并结算 urge。CHAT 的每个可用动作
 
 ## F8 投喂脚本
 
-- Item Drag 0.3.1 按拖动物品工作端拾取最近的 PMX 表面、方块轮廓或水源。空桶或空碗靠近可取用的方块时发光、轻抖并播放粒子。按住左键并点右键后，`server_scripts/cchat/actions/f8_feeding_blocks.js` 在服务端复核并取水或盛取农夫乐事厨锅、盛宴的一份食物。主手同步后原拖动直接显示产物，可继续移到嘴边。
-- 投喂自己复用 PMX 嘴部定位和玩家进食条件，未单独标定的玩家模型使用 `feeding_mouths.json` 的 `$self` 头骨范围。每吃一份立即结束对应拖动，下一份从托盘重新拖出。进食后的停留已从触摸事实与关系结算中移除。
+- Item Drag 0.4.0 可直接点底部九格快捷栏，左键选一件、Shift＋左键选整叠、右键选一半（向上取整）。物品工作端按玩家方块、实体触及距离拾取目标，右键支持原版使用和放置。取水和取餐时工作端发光、轻抖并播放粒子。`server_scripts/cchat/actions/f8_feeding_blocks.js` 支持农夫乐事厨锅和盛宴，也按妖怪归乡成品锅所需的容器分餐，例如用小铁锅取一份锅装奶油马铃薯浓汤。盛好后同一次拖动可直接将食物移到嘴边。
+- 投喂自己复用 PMX 嘴部定位和玩家进食条件，未单独标定的玩家模型使用 `feeding_mouths.json` 的 `$self` 头骨范围。每份使用独立进食回执，选取的食物有余量时接着投喂，选取份数耗尽后收起模型。进食后的停留已从触摸事实与关系结算中移除。
 - Item Drag 0.2.1 在拖动时优先绘制已绑定的主手 PMX，默认显示大小为 0.2.0 的 1.5 倍。互动界面中 Shift＋滚轮整体缩放，Shift、Ctrl、Alt 分别配合 X/Y/Z 与滚轮调单轴缩放、旋转、偏移。设置按物品和 PMX 资源保存到客户端 `config/itemdrag/display.json`。MmdSkin 0.6.13 提供装备网格和实际命中材质名。大勺工作端由 `assets/youkaishomecoming/itemdrag/work_ends/big_spoon.json` 标定。
 - `startup_scripts/f8_feeding_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/f8_feeding.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺只留接触事实，食物满足原有嘴部停留条件后才扣一份。
 - `server_scripts/cchat/actions/f8_feeding.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
