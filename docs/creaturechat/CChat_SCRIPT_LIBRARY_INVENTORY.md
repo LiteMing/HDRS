@@ -80,6 +80,7 @@ ReSt 存档实测通过。玩家确认可见标记，渲染日志记录左肩、
 - `startup_scripts/f8_feeding_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/f8_feeding.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺在一次接触结束时结算物品接触，食物满足嘴部停留条件后才扣一份。
 - `server_scripts/cchat/actions/f8_feeding.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
 - Bridge `2934a95`。所有已标定模型及自喂后备口型的进食椭球三条半轴放大至原来的 3 倍，配置由服务端同步给客户端，勺尖对准也使用扩大后的范围。已部署，执行 `/reload` 后生效。
+- Bridge `c7d6638`。进食以拖拽物品碰撞体和当前帧的嘴部为准，碰撞体缺失时沿用 PMX 表面点；实际表面轨迹仍由拾取提供。5 tick 内短暂失去命中会保留进度，服务端只累计通过距离和遮挡检查的有效样本。同时修复倒地动画跟踪删除 Java 对象时的 Rhino tick 报错。177 项脚本测试和 3 份安装版 Rhino 编译通过。
 - 同目录的 `bridge_feeding_fact.js` 写入玩家互动事实并结算连续撤回的发言冲动，`bridge_feeding_seat.js` 通过已有座位接口处理请坐与起身。
 
 > 2026-11-07 dev+9 空间判定撤回版已部署：两份空间脚本已删除，普通请求期 observer 与其他感知保留。2026-11-07 19:24:20 +08:00 确认游戏已退出后完成修订 JAR 替换及 SHA-256 回读（`cab3c37780b38d719e89559caf084658cfff47f9b7a200aded3c3cb970a48bee`），旧件归档到 `mods/backup`；未代启动，加载／实机待验收。下方 dev+7 部署信息仅为历史记录。
