@@ -35,6 +35,12 @@ JEV 读取实测动作分档，脚本在每次符合条件的手势上结算一�
 
 ReSt 存档实测通过。玩家确认可见标记，渲染日志记录左肩、右肩和上背光点；同一只灵梦的服务端日志记录三区快敲及上背慢滚。现版短波纹随骨骼移动。
 
+## 灵梦的局部材质与清洗
+
+- MmdSkin 0.7.0 的 `SurfaceOverlayApi` 按角色、模型和材质绘制静止 PMX 空间中的颜色覆盖。当前 ReSt 使用 Toon，支持适配的 Iris 材质通道。Item Drag 0.5.1 把同一拾取三角面的静止坐标传给 `client_scripts/f8_feeding.js`，`server_scripts/cchat/actions/f8_feeding.js` 将已校验的命中提供给玩法。
+- `config/skin_care.json` 标定灵梦的双肩、上背与双小腿。`server_scripts/cchat/actions/skin_care.js` 将分区脏污强度和纹理种子写进实体存档。干地走动会缓慢积灰，泥巴、灰化土、耕地等加快累积；干湿海绵在同一区域连续擦动可清洁该处。水深达到 0.75 格，连续采样 3 秒后每秒清洁各区 5.5 个百分点。
+- `client_scripts/skin_care.js` 将状态绘制到身体材质。按摩球在肩背结算后产生约 8 秒的局部红晕，脏污保持至清洗。MmdSkin `6bdd16a`，Item Drag `ab5771c`，玩法 `2ae65a1`。离屏实模测试中左肩变红，右肩、背和两条小腿基准像素保持原色。
+
 ## F8 投喂脚本
 
 - Item Drag 0.4.0 可直接点底部九格快捷栏，左键选一件、Shift＋左键选整叠、右键选一半（向上取整）。物品工作端按玩家方块、实体触及距离拾取目标，右键支持原版使用和放置。取水和取餐时工作端发光、轻抖并播放粒子。`server_scripts/cchat/actions/f8_feeding_blocks.js` 支持农夫乐事厨锅和盛宴，也按妖怪归乡成品锅所需的容器分餐，例如用小铁锅取一份锅装奶油马铃薯浓汤。盛好后同一次拖动可直接将食物移到嘴边。
