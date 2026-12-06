@@ -1,0 +1,200 @@
+// requires: creaturechat
+;(function () {
+    var UUID = Java.loadClass('java.util.UUID')
+    var stateKey = 'rest:feeding_state'
+    registerMetric('affection',{label:'好感',minValue:0,maxValue:100,defaultValue:0,promptVisible:false})
+    registerMetric('trust',{label:'信赖',minValue:0,maxValue:100,defaultValue:0,promptVisible:false})
+    registerMetric('mood',{label:'气氛',minValue:-50,maxValue:100,defaultValue:0,promptVisible:false,
+        decayIntervalTicks:400,decayStep:1,decayBaseline:0})
+    var thresholds = [[0,0],[10,5],[30,20],[60,40]]
+    var playful = ['REPEATED_WITHDRAWAL','PERIPHERAL_RUB','TOUCH_INAPPROPRIATE','ITEM_TAP']
+    function findNpc(id) {
+        var uuid = UUID.fromString(id)
+        for (var level of Utils.server.getAllLevels()) {
+            var npc = level.getEntity(uuid)
+            if (npc) return npc
+        }
+        return null
+    }
+    function clamp(n, min, max) { return Math.max(min, Math.min(max, Number(n) || 0)) }
+    function registerMetric(id, options) {
+        var result = CreatureChatEvents.registerRelationMetric('rest',id,JSON.stringify(options))
+        if (!result.isSuccess()) throw Error('rest:' + id + ' registration failed: ' + result.getMessage())
+    }
+    function key(player) { return 'bridge_feeding_era_' + player }
+    function adminKey(npc, player) { return 'rest_relation_admin_' + npc + '_' + player }
+    function stateForDay(old, day) {
+        return {day:day,
+            affectionToday:old.day === day ? clamp(old.affectionToday,0,15) : 0,
+            trustToday:old.day === day ? clamp(old.trustToday,0,10) : 0,
+            recentFoods:(old.recentFoods || []).slice(-6),
+            recentReceipts:(old.recentReceipts || (old.receipt ? [String(old.receipt)] : [])).slice(-16)}
+    }
+    function saveState(npcId, player, s) {
+        var state = {day:s.day, affectionToday:s.affectionToday, trustToday:s.trustToday,
+            recentFoods:s.recentFoods, recentReceipts:s.recentReceipts}
+        if (!CreatureChatEvents.setPlayerExtensionJson(npcId,player,stateKey,JSON.stringify(state)))
+            throw Error('Could not write ' + stateKey)
+    }
+    function metric(npcId, player, id) {
+        return Number(CreatureChatEvents.getRelationMetric(npcId,player,'rest:' + id))
+    }
+    function setMetric(npcId, player, id, value) {
+        if (CreatureChatEvents.setRelationMetric(npcId,player,'rest:' + id,value) == null)
+            throw Error('Could not write rest:' + id)
+    }
+    function addMetric(npcId, player, id, delta) {
+        var value = CreatureChatEvents.addRelationMetric(npcId,player,'rest:' + id,delta)
+        if (value == null) throw Error('Could not update rest:' + id)
+        return Number(value)
+    }
+    function readMetrics(npcId, player, s) {
+        s.affection = metric(npcId,player,'affection')
+        s.trust = metric(npcId,player,'trust')
+        s.mood = metric(npcId,player,'mood')
+        return s
+    }
+    function projectLegacyMood(old, tick) {
+        var anchor = old.tick == null ? tick : Math.min(tick,Number(old.tick))
+        var steps = Math.floor((tick - anchor) / 400)
+        var mood = clamp(global.restLegacyRelationshipMood(old),-50,100)
+        return mood - Math.sign(mood) * Math.min(Math.abs(mood),steps)
+    }
+    function read(npc, player, tick, persist) {
+        var npcId = String(npc.uuid), day = Math.floor(tick / 24000)
+        if (CreatureChatEvents.hasPlayerExtension(npcId,player,stateKey)) {
+            var state = JSON.parse(String(CreatureChatEvents.getPlayerExtensionJson(npcId,player,stateKey)))
+            return readMetrics(npcId,player,stateForDay(state,day))
+        }
+
+        var data = npc.persistentData
+        var legacyKey = key(player)
+        var raw = String(data.getString(legacyKey) || '')
+        var old = raw ? JSON.parse(raw) : {}
+        var s = stateForDay(old,day)
+        if (raw) {
+            s.affection = clamp(old.affection,0,100)
+            s.trust = clamp(old.trust,0,100)
+            s.mood = projectLegacyMood(old,tick)
+        } else {
+            readMetrics(npcId,player,s)
+        }
+
+        var deferred = Utils.server.persistentData
+        var pendingKey = adminKey(npcId,player)
+        var pending = deferred && String(deferred.getString(pendingKey) || '')
+        if (pending) {
+            var override = JSON.parse(pending)
+            var baseline = thresholds[Math.floor(clamp(override.floor,0,3))]
+            if (override.reset) s.mood = 0
+            if (override.reset || override.exact) {
+                s.affection = baseline[0]
+                s.trust = baseline[1]
+            } else {
+                s.affection = Math.max(s.affection,baseline[0])
+                s.trust = Math.max(s.trust,baseline[1])
+            }
+        }
+        if (persist && (raw || pending)) {
+            setMetric(npcId,player,'affection',s.affection)
+            setMetric(npcId,player,'trust',s.trust)
+            setMetric(npcId,player,'mood',s.mood)
+            saveState(npcId,player,s)
+            if (raw) data.remove(legacyKey)
+            if (pending) deferred.remove(pendingKey)
+        }
+        return s
+    }
+    function administrative(npcId, player, level, previous) {
+        var npc = findNpc(npcId)
+        var hasState = CreatureChatEvents.hasPlayerExtension(npcId,player,stateKey)
+        var tick = npc ? Number(npc.level.getTime()) : null
+        if (npc && !hasState) read(npc,player,tick,true)
+
+        var target = Math.floor(clamp(level,0,3))
+        var baseline = thresholds[target]
+        if (target === 0 || target < previous) {
+            setMetric(npcId,player,'affection',baseline[0])
+            setMetric(npcId,player,'trust',baseline[1])
+            if (target === 0) setMetric(npcId,player,'mood',0)
+        } else if (target > previous) {
+            setMetric(npcId,player,'affection',Math.max(metric(npcId,player,'affection'),baseline[0]))
+            setMetric(npcId,player,'trust',Math.max(metric(npcId,player,'trust'),baseline[1]))
+        }
+        if (!hasState && !CreatureChatEvents.hasPlayerExtension(npcId,player,stateKey)) {
+            saveState(npcId,player,stateForDay({},tick == null ? null : Math.floor(tick / 24000)))
+        }
+
+        // An offline override still claims the ledger, so stale entity NBT cannot win on load.
+        if (npc) npc.persistentData.remove(key(player))
+        var deferred = Utils.server.persistentData
+        if (deferred) deferred.remove(adminKey(npcId,player))
+    }
+    function eligible(stats, level) {
+        return stats.affection >= thresholds[level][0] && stats.trust >= thresholds[level][1]
+    }
+    function receptive(s) { return s.mood + .3*s.affection + .4*s.trust >= 25 }
+    function attitude(allowed) {
+        return allowed ? '你觉得这次玩笑有些好笑' : '你对这次逗弄有些不悦'
+    }
+    function gain(s, field, amount, limit) {
+        var daily = field + 'Today'
+        if (amount > 0) {
+            amount = Math.min(amount,limit-s[daily],100-s[field])
+            s[daily] += amount
+        }
+        s[field] = clamp(s[field]+amount,0,100)
+    }
+    function settle(e) {
+        if (!e.recognizedName || !e.receipt || e.npc === e.player) return ''
+        var kind = e.outcome
+        if (kind === 'FEED_COMPLETED' && !e.consumed) return ''
+        if (['FEED_COMPLETED','MASSAGE_ROLL','TOUCH_APPROPRIATE','TOUCH_GROOMING','BOUNDARY_VIOLATION'].indexOf(kind) < 0
+                && playful.indexOf(kind) < 0) return ''
+        var npc = findNpc(e.npc)
+        if (!npc) return ''
+        var tick = Number(npc.level.getTime()), s = read(npc,e.player,tick,true)
+        if (s.recentReceipts.indexOf(e.receipt) >= 0) return ''
+        var a = 0, t = 0, m = 0, note = ''
+        if (kind === 'FEED_COMPLETED') {
+            var repeats = s.recentFoods.filter(function (id) { return id === e.item }).length
+            var factor = repeats >= 3 ? 0 : Math.pow(.5,repeats)
+            a = 2*factor; t = 1.5*factor; m = 15
+            s.recentFoods.push(e.item)
+            s.recentFoods = s.recentFoods.slice(-6)
+            note = e.withdrew ? '你先前落了空，现在终于吃到了' : '这次顺利的投喂让你感到放松'
+        } else if (kind === 'MASSAGE_ROLL') {
+            a = 1.5; t = 2; m = 12
+        } else if (kind === 'TOUCH_APPROPRIATE') {
+            if (e.tier >= 3) m = -5
+            else { a = 1.5; t = 1; m = 8 }
+        } else if (kind === 'TOUCH_GROOMING') {
+            if (e.careOutcome === 'CARE') { a = 1.5; t = 1; m = 8 }
+            else if (e.careOutcome === 'HELPFUL_BUT_ROUGH') { a = 1.5; m = -5 }
+            else if (e.careOutcome === 'ROUGH') m = -5
+            // A neutral decision still consumes this gesture's receipt.
+        } else if (kind === 'BOUNDARY_VIOLATION') {
+            a = -8; t = -5; m = -40
+        } else if (playful.indexOf(kind) >= 0) {
+            var allowed = !e.stop && (e.receptive == null ? receptive(s) : e.receptive)
+            if (allowed) { a = 1; t = -.5; m = 10 }
+            else { a = -3; m = -25 }
+            note = attitude(allowed)
+        } else return ''
+        var affection = s.affection, trust = s.trust
+        gain(s,'affection',a,15)
+        gain(s,'trust',t,10)
+        if (s.affection !== affection) s.affection = addMetric(e.npc,e.player,'affection',s.affection-affection)
+        if (s.trust !== trust) s.trust = addMetric(e.npc,e.player,'trust',s.trust-trust)
+        s.mood = addMetric(e.npc,e.player,'mood',m)
+        s.recentReceipts.push(e.receipt)
+        s.recentReceipts = s.recentReceipts.slice(-16)
+        saveState(e.npc,e.player,s)
+        if (kind === 'BOUNDARY_VIOLATION')
+            CreatureChatEvents.recordFriendshipDecreaseSignal(e.npc,e.player,'boundary_violation')
+        if ((a > 0 || t > 0) && global.restInteractionPromotion) global.restInteractionPromotion(npc,e.player,s)
+        return note
+    }
+    global.restRelationship = {findNpc:findNpc, read:read, eligible:eligible, receptive:receptive,
+        attitude:attitude, settle:settle, administrative:administrative}
+})()
