@@ -61,8 +61,21 @@
         warned = Object.create(null)
     }
 
-    // The server tick counter starts over on restart. World game time is saved.
-    function tick() { return Number(world.overworld().getGameTime()) }
+    // KubeJS 1.20.1 remaps Level#getGameTime() to getTime(), and Forge Mojmap uses dayTime().
+    function levelTime(level) {
+        if (!level) return Number(world.tickCount)
+        if (typeof level.getTime === 'function') return Number(level.getTime())
+        if (typeof level.time === 'number') return Number(level.time)
+        if (typeof level.getGameTime === 'function') return Number(level.getGameTime())
+        return Number(world.tickCount)
+    }
+    function levelDayTime(level) {
+        if (!level) return 0
+        if (typeof level.dayTime === 'function') return Number(level.dayTime())
+        if (typeof level.getDayTime === 'function') return Number(level.getDayTime())
+        return Number(level.dayTime || 0)
+    }
+    function tick() { return levelTime(world.overworld()) }
     function idOf(value) { return value == null ? '' : String(value.uuid || value) }
     function online(id) {
         if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return null
@@ -258,7 +271,7 @@
     }
     function mealSlot(level) {
         if (String(level.dimension) !== 'minecraft:overworld') return false
-        var dayTime = ((Number(level.getDayTime()) % 24000) + 24000) % 24000
+        var dayTime = ((levelDayTime(level) % 24000) + 24000) % 24000
         if (dayTime >= 7000 && dayTime < 9000) return true
         var source = global.cchatEnvironmentSources && global.cchatEnvironmentSources.seasons
         if (!source) return false
@@ -284,9 +297,20 @@
         var tag = String(value || '')
         if (tag && tags.indexOf(tag) < 0) tags.push(tag)
     }
+    function isInRain(npc) {
+        try {
+            var level = npc.level
+            var raining = typeof level.isRaining === 'function' ? level.isRaining() : !!level.raining
+            if (!raining) return false
+            return typeof level.canSeeSky === 'function' ? level.canSeeSky(npc.blockPosition()) : false
+        } catch (error) {
+            warnOnce('read NPC rain', error)
+            return false
+        }
+    }
     function npcState(npc, ctx, seasonal) {
         var state = {entityType: String(npc.type), modelId: '', personaId: '', tags: [], hungryOrSeasonal: seasonal,
-            dirtMax: 0, inRain: npc.level.isRaining() && npc.level.canSeeSky(npc.blockPosition())}
+            dirtMax: 0, inRain: isInRain(npc)}
         try { state.dirtMax = dirtMax(npc) } catch (error) { warnOnce('read NPC dirt', error) }
         try {
             var identity = CreatureChatEvents.getNpcIdentity(ctx.npcId)

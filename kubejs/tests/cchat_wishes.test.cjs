@@ -198,7 +198,7 @@ function runtime({seed = .99, stored = '', cfg = config()} = {}) {
         }
     }
     const level = {
-        dimension: 'minecraft:overworld', getGameTime: () => now, getDayTime: () => dayTime,
+        dimension: 'minecraft:overworld', getTime: () => now, dayTime: () => dayTime,
         isRaining: () => raining, canSeeSky: () => sky,
         getEntitiesWithin: () => list([mob, ...extraMobs, ...players])
     }

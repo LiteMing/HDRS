@@ -350,12 +350,15 @@
     }
     function bindingDown(mc, key) {
         if (!key || !mc.isWindowActive()) return false
-        var binding = key.getKey(), code = Number(binding.getValue())
-        if (code < 0) return false
-        var type = String(binding.getType().name()), window = mc.getWindow().getWindow()
-        if (type === 'KEYSYM') return GLFW.glfwGetKey(window, code) === GLFW.GLFW_PRESS
-        if (type === 'MOUSE') return GLFW.glfwGetMouseButton(window, code) === GLFW.GLFW_PRESS
-        return key.isDown()
+        try {
+            var binding = typeof key.getKey === 'function' ? key.getKey() : key.key
+            var code = binding ? Number(binding.getValue()) : -1
+            if (code < 0) return false
+            var type = String(binding.getType().name()), window = mc.getWindow().getWindow()
+            if (type === 'KEYSYM') return GLFW.glfwGetKey(window, code) === GLFW.GLFW_PRESS
+            if (type === 'MOUSE') return GLFW.glfwGetMouseButton(window, code) === GLFW.GLFW_PRESS
+        } catch (ignored) {}
+        return typeof key.isDown === 'function' ? key.isDown() : false
     }
     function updateClocks() {
         clockLabels.forEach(function (entry) {

@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 197 个文件 / 774.7 MiB
+# 共 196 个文件 / 773.8 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -197,7 +197,6 @@ bd05da3d9df29b914165583f1c6dfd918a138996447ff32c0418329824027a8f	1105891	mods/ye
 739b8e1125b20f1540cd23438ec48545386e2accc09e008507123430e196705f	5100314	mods/ywzj_decoration-1.20.1-0.1.0.jar
 406bb8165142e9e72b35898470cebe4936d7b4f4a35f4499887beae6db25fa28	8652147	mods/zstdnet-1.20.1-forge-1.5.0.jar
 c33b99e8976dfeb0aeb1afcc2ad8e65c7310532ae5ccc38c75317d672dc95e6f	99445	mods/zume-1.2.2.jar
-4646b1b5a6629acdb71b17101ed9e6ba37a3d3ce5ead64a345074c0ea909cc6c	995184	mods/【每日愿望(公测)】Daily+Wishes+(Forge)-0.8.2-mc1.20.1.jar
 21b914bf296c358dd6d4481aa7a9fda79eb61daa23d34c7e0c9ae4076b1a9ff7	1545546	mods/玩法备选/Kaguya-1.20.1-0.2b+HDRS_0.1.0.jar
 c3da619c905fae36ef2e1ac12b087c741f3bb88993dd6521356d4ac339317ec9	1224374	mods/玩法备选/diegesis-forge-1.20.1-1.0.0-beta.15.jar
 5702144684263cd3996ad47ca183ff5c61fdaf0e7c79728df5eec8c26d50541b	1615667	mods/玩法备选/handson_delight-forge-1.20.1-1.6.1.jar
