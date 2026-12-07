@@ -1,3 +1,8 @@
+## CChat 互动关系图标
+
+- `cchat/actions/bridge_relation_display.js` 注册当前玩家的三枚对话气泡图标和「查看关系」按钮。心形与盾牌各用五档填充，表情随气氛正负切换。贴图在 `assets/rest/textures/gui/relations/`。
+- `cchat/actions/bridge_feeding_relationship.js` 将三项关系数值设为客户端可见。`client_scripts/cchat_relation_details.js` 读取 CChat 按接收玩家投影的快照，显示正式友谊等级及好感、信赖、气氛原值，打开期间随同步刷新。
+
 ## 2026-12-06 逐玩家互动好感
 
 - CChat `8bb74929`、Bridge `3092b3c` / `e462035`、实例玩法脚本 `dc8dbae`。Forge 加载 `creaturechat-forge-1.4.0-dev+25+1.20.1.jar`，SHA-256 为 `9bc23f77ce951102be49018a72c7e1ff18a852ee8cfbee93b5a64b6b01cf0d53`。

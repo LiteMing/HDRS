@@ -2,9 +2,9 @@
 ;(function () {
     var UUID = Java.loadClass('java.util.UUID')
     var stateKey = 'rest:feeding_state'
-    registerMetric('affection',{label:'好感',minValue:0,maxValue:100,defaultValue:0,promptVisible:false})
-    registerMetric('trust',{label:'信赖',minValue:0,maxValue:100,defaultValue:0,promptVisible:false})
-    registerMetric('mood',{label:'气氛',minValue:-50,maxValue:100,defaultValue:0,promptVisible:false,
+    registerMetric('affection',{label:'好感',minValue:0,maxValue:100,defaultValue:0,promptVisible:false,clientVisible:true})
+    registerMetric('trust',{label:'信赖',minValue:0,maxValue:100,defaultValue:0,promptVisible:false,clientVisible:true})
+    registerMetric('mood',{label:'气氛',minValue:-50,maxValue:100,defaultValue:0,promptVisible:false,clientVisible:true,
         decayIntervalTicks:400,decayStep:1,decayBaseline:0})
     var thresholds = [[0,0],[10,5],[30,20],[60,40]]
     var playful = ['REPEATED_WITHDRAWAL','PERIPHERAL_RUB','TOUCH_INAPPROPRIATE','ITEM_TAP']
