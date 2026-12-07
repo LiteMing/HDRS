@@ -22,6 +22,19 @@
     "right_arm": {
       "material": "肌",
       "bone": "右(?:腕.*|ひじ.*|手首.*|親指.*|人指.*|中指.*|薬指.*|小指.*)"
+    },
+    "bow_mount": {
+      "material": "前髪|後ろ髪|横髪|髪中",
+      "rest_min": [
+        -2.7,
+        18.3,
+        -2.6
+      ],
+      "rest_max": [
+        2.7,
+        20.5,
+        2.0
+      ]
     }
   },
   "transitions": [
@@ -37,6 +50,17 @@
       "threshold": 1.6,
       "set_morph": {
         "name": "隐藏·头饰"
+      }
+    },
+    {
+      "id": "rest:reimu_wear_bow",
+      "gesture": "item_use",
+      "part": "bow_mount",
+      "item": "youkaishomecoming:reimu_hairband",
+      "set_morph": {
+        "name": "隐藏·头饰",
+        "from": 1,
+        "to": 0
       }
     },
     {
