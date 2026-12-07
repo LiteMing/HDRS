@@ -16,6 +16,7 @@
     if (!producer.isSuccess()) throw Error(String(producer.getMessage()))
     var sessions = Object.create(null), refused = Object.create(null), requestRefused = Object.create(null), nextAsk = Object.create(null)
     var rematches = Object.create(null), rematchSpeech = new Set()
+    var wearBypass = null
     var reactions = ['dismiss','ignore','disgust']
     var requestFallbackChance = [.25,.5,.75,1]
     var uuidPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -463,20 +464,32 @@
     }
     function permitted(playerId,npcId) {
         var key = String(playerId), id = String(npcId), s = sessions[key]
+        var wearing = !!(wearBypass && wearBypass.player === key && wearBypass.npc === id)
         if (s && id !== s.focus) return false
         var entry = s && s.entries[id]
         if (!entry) {
             var p = Utils.server.getPlayerList().getPlayer(playerId), npc = p && actor(p,id)
+            if (wearing) return !!npc && modelAllowed(key,npc)
             return modelAllowed(key,npc) && !governed(npc)
         }
         if (!current(s,entry)) return false
         if (isBeaten(entry.npc)) { admitBeaten(s,entry); return true }
         if (entry.status === 'beaten') return false
         if (entry.latest && entry.releasedAt == null && s.player.isInvisible()) concealTouch(entry)
+        if (wearing) {
+            if (entry.status === 'unasked') return reviewSight(s,entry)
+            return entry.status === 'allowed' || entry.status === 'free' || entry.status === 'tools'
+        }
         if (entry.status === 'unasked') return reviewSight(s,entry) && entry.attempt !== null
         if (entry.status === 'allowed' && entry.awaitingRecognition)
             recognizeContact(s,entry,global.bodyContactState(entry.npc,s.player))
         return entry.status === 'allowed' || entry.status === 'free'
+    }
+    function withClothingWearPermission(playerId, npcId, fn) {
+        var prev = wearBypass
+        wearBypass = {player:String(playerId), npc:String(npcId)}
+        try { return fn() }
+        finally { wearBypass = prev }
     }
     function classify(s, entry, sample) {
         entry.lastClassified = now()
@@ -896,6 +909,7 @@
         var s = sessions[player], entry = s && s.entries[npc]
         return !!entry && (entry.status === 'allowed' || entry.status === 'unasked')
     }
+    global.restWithClothingWearPermission = withClothingWearPermission
     global.cchatPmxTouchAwaitingDecision = awaitingDecision
     PlayerEvents.loggedOut(function (e) {
         var key = String(e.player.uuid)
@@ -917,6 +931,7 @@
         if (global.bodyContactStop === stopTouch) delete global.bodyContactStop
         if (global.bodyContactSpongeSpeechActions === spongeSpeechActions) delete global.bodyContactSpongeSpeechActions
         if (global.bodyContactSpeechActions === speechActions) delete global.bodyContactSpeechActions
+        if (global.restWithClothingWearPermission === withClothingWearPermission) delete global.restWithClothingWearPermission
         if (global.cchatPmxTouchAwaitingDecision === awaitingDecision) delete global.cchatPmxTouchAwaitingDecision
         Object.keys(sessions).forEach(function (key) {
             var s = sessions[key]

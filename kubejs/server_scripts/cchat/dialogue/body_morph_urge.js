@@ -9,7 +9,10 @@
     var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
     var Events = Java.loadClass('com.owlmaddie.tracker.NearbyEventTracker')
     var Studio = Java.loadClass('com.owlmaddie.studio.CreatureChatStudioService')
+    var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
     var Mob = Java.loadClass('net.minecraft.world.entity.Mob')
+    var Player = Java.loadClass('net.minecraft.world.entity.player.Player')
+    var Component = Java.loadClass('net.minecraft.network.chat.Component')
     var UUID = Java.loadClass('java.util.UUID')
 
     var listenerId = 'rest:body_morph_urge'
@@ -274,6 +277,13 @@
 
         // Direct path: wear-back, loosening, or non-awake / beaten / non-governed NPCs.
         if (rule.requiresApproval !== true || !awake) {
+            if (rule.kind === 'wear' && Array.isArray(rule.clearMorphs)) {
+                var currentWeights = Transitions.getMorphWeights(npc, model)
+                for (var ci = 0; ci < rule.clearMorphs.length; ci++) {
+                    var cm = rule.clearMorphs[ci]
+                    if (weightOf(currentWeights, cm) > 0) Transitions.setMorphWeight(npc, model, cm, 0)
+                }
+            }
             if (beaten) {
                 if (typeof global.restBeatenItemContact === 'function') {
                     global.restBeatenItemContact(npcId, playerId, rule.itemLabel || part)
@@ -416,6 +426,155 @@
         return JSON.stringify({ summary: '当前衣着状态：' + labels.join('，') + '。' })
     }
 
+    function battleDamageOwnedMorphs(npc, model) {
+        var owned = Object.create(null)
+        if (!npc || typeof npc.getPersistentData !== 'function') return owned
+        try {
+            var root = npc.getPersistentData().getCompound('rest:battle_damage')
+            if (!root || String(root.getString('model') || '') !== model) return owned
+            var list = root.getList('ownedMorphs', 8)
+            if (!list) return owned
+            var n = Number(list.size())
+            for (var i = 0; i < n; i++) {
+                var name = String(list.getString(i) || '')
+                if (name) owned[name] = true
+            }
+        } catch (ignored) {}
+        return owned
+    }
+
+    function cancelPendingFor(npcId) {
+        var prefix = String(npcId) + '|'
+        Object.keys(pendingApprovals).forEach(function (key) {
+            if (key.indexOf(prefix) === 0) {
+                pendingApprovals[key].settled = true
+                delete pendingApprovals[key]
+            }
+        })
+    }
+
+    function restoreClothes(npc, options) {
+        if (!npc || (typeof Living === 'function' && !(npc instanceof Living)) || npc.isRemoved()) return null
+        var model = currentModel(npc)
+        if (!model || !Object.prototype.hasOwnProperty.call(modelStates, model)) return null
+        var entries = modelStates[model]
+        if (!entries || !entries.length) return null
+        var weights = Transitions.getMorphWeights(npc, model)
+        var force = !!(options && options.force)
+        var damageOwned = force ? Object.create(null) : battleDamageOwnedMorphs(npc, model)
+        cancelPendingFor(String(npc.uuid))
+        var restored = []
+        var restoredLabels = []
+        var seenLabels = Object.create(null)
+        var skippedBattleDamage = []
+        for (var i = 0; i < entries.length; i++) {
+            var entry = entries[i]
+            var w = weightOf(weights, entry.morph)
+            if (w <= 0) continue
+            if (damageOwned[entry.morph]) {
+                skippedBattleDamage.push(entry.itemLabel || entry.morph)
+                continue
+            }
+            Transitions.setMorphWeight(npc, model, entry.morph, 0)
+            restored.push(entry.morph)
+            var label = entry.itemLabel || entry.morph
+            if (!seenLabels[label]) {
+                seenLabels[label] = true
+                restoredLabels.push(label)
+            }
+        }
+        return {
+            npcId: String(npc.uuid),
+            model: model,
+            restored: restored,
+            restoredLabels: restoredLabels,
+            skippedBattleDamage: skippedBattleDamage
+        }
+    }
+
+    function entityDistSq(a, b) {
+        var dx = Number(a.getX()) - Number(b.getX())
+        var dy = Number(a.getY()) - Number(b.getY())
+        var dz = Number(a.getZ()) - Number(b.getZ())
+        return dx * dx + dy * dy + dz * dz
+    }
+
+    function hasConfiguredModel(entity) {
+        var model = currentModel(entity)
+        return !!(model && Object.prototype.hasOwnProperty.call(modelStates, model))
+    }
+
+    function defaultRestoreTarget(executor) {
+        if (!executor || (typeof Living === 'function' && !(executor instanceof Living))) return null
+        var range = 12
+        var isOther = function (e) {
+            return e && (typeof Living !== 'function' || e instanceof Living)
+                && (typeof Player !== 'function' || !(e instanceof Player))
+                && !e.isRemoved() && String(e.uuid) !== String(executor.uuid)
+        }
+        if (typeof executor.rayTrace === 'function') {
+            var hit = executor.rayTrace(range, false)
+            var aimed = hit && hit.entity
+            if (isOther(aimed) && entityDistSq(executor, aimed) <= range * range && hasConfiguredModel(aimed)) return aimed
+        }
+        if (executor.level && typeof executor.level.getEntitiesWithin === 'function') {
+            var nearby = executor.level.getEntitiesWithin(executor.getBoundingBox().inflate(range))
+            var closest = null, least = Infinity
+            for (var i = 0; i < nearby.size(); i++) {
+                var other = nearby.get(i)
+                if (!isOther(other)) continue
+                var d = entityDistSq(executor, other)
+                if (d <= range * range && d < least && hasConfiguredModel(other)) { closest = other; least = d }
+            }
+            if (closest) return closest
+        }
+        return hasConfiguredModel(executor) ? executor : null
+    }
+
+    function buildRestoreSubcommand(rootNode, Commands, Arguments, event) {
+        var Entity = Arguments.ENTITY
+        function execute(ctx, explicitTarget) {
+            var source = ctx.getSource()
+            var target = explicitTarget ? Entity.getResult(ctx, 'target') : defaultRestoreTarget(source.getEntity())
+            var result = restoreClothes(target, { force: false })
+            if (!result) {
+                source.sendFailure(Component.literal('未找到可恢复衣着的目标（请对准角色或指定 target）。'))
+                return 0
+            }
+            var displayName = target.getDisplayName ? String(target.getDisplayName().getString()) : result.npcId
+            var msg
+            if (result.restoredLabels.length) {
+                msg = '[' + displayName + '] 已恢复 ' + result.restoredLabels.length + ' 件衣着：' + result.restoredLabels.join('、')
+            } else {
+                msg = '[' + displayName + '] 当前没有需要恢复的手动脱下衣着'
+            }
+            if (result.skippedBattleDamage.length) {
+                msg += '（另有 ' + result.skippedBattleDamage.length + ' 项属于战损破损，未覆盖）'
+            }
+            source.sendSuccess(function () { return Component.literal(msg) }, false)
+            return 1
+        }
+        rootNode.then(
+            Commands.literal('clothes_restore')
+                .requires(function (src) { return src.hasPermission(2) })
+                .executes(function (ctx) { return execute(ctx, false) })
+                .then(Commands.argument('target', Entity.create(event))
+                    .executes(function (ctx) { return execute(ctx, true) }))
+        )
+    }
+
+    function registerSubcommand(name, builder) {
+        if (typeof global.registerCchatScriptSubcommand === 'function') {
+            global.registerCchatScriptSubcommand(name, builder)
+            return
+        }
+        if (!global.cchatScriptSubcommandBuilders) global.cchatScriptSubcommandBuilders = []
+        global.cchatScriptSubcommandBuilders = global.cchatScriptSubcommandBuilders.filter(function (item) {
+            return item && item.name !== name
+        })
+        global.cchatScriptSubcommandBuilders.push({ name: name, builder: builder })
+    }
+
     ServerEvents.tick(function () {
         if (retired) return
         var now = Date.now()
@@ -439,6 +598,8 @@
     requireRegistration(CreatureChatEvents.registerPerceptionObserver(stateProducerId, observeClothingState), stateProducerId)
 
     global.restBodyMorphRequiresApproval = requiresApproval
+    global.restClothesRestore = restoreClothes
+    registerSubcommand('clothes_restore', buildRestoreSubcommand)
     Transitions.register(listenerId, onTransition)
 
     CreatureChatEvents.onScriptUnload(function () {
@@ -446,5 +607,6 @@
         Transitions.unregister(listenerId)
         pendingApprovals = Object.create(null)
         if (global.restBodyMorphRequiresApproval === requiresApproval) delete global.restBodyMorphRequiresApproval
+        if (global.restClothesRestore === restoreClothes) delete global.restClothesRestore
     })
 })()

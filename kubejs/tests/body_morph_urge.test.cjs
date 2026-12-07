@@ -25,6 +25,7 @@ function createHarness(opts = {}) {
     const receiveMessageHooks = []
     const tickHooks = []
     const unloadHooks = []
+    const subcommands = {}
     let clothingObserver = null
     let activeQueueId = ''
     let currentSpeech = null
@@ -33,19 +34,40 @@ function createHarness(opts = {}) {
 
     const npcId = id(1)
     const playerId = id(2)
-    class Mob {
+    class LivingEntity {
         constructor(uuid) {
             this.uuid = uuid
             this.alive = true
             this.removed = false
             this.level = level
+            this.x = 0; this.y = 64; this.z = 0
+            this.damageOwned = []
         }
         isAlive() { return this.alive }
         isRemoved() { return this.removed }
+        getX() { return this.x }
+        getY() { return this.y }
+        getZ() { return this.z }
+        getDisplayName() { return { getString: () => '博丽灵梦' } }
+        getPersistentData() {
+            const owned = this.damageOwned
+            return {
+                getCompound: k => k === 'rest:battle_damage' ? {
+                    getString: f => f === 'model' ? MODEL : '',
+                    getList: f => f === 'ownedMorphs' ? {
+                        size: () => owned.length,
+                        getString: i => owned[i]
+                    } : null
+                } : null
+            }
+        }
     }
+    class Mob extends LivingEntity {}
+    class Player extends LivingEntity {}
     const level = {
         dimension: 'minecraft:overworld',
         getEntity(u) { return String(u) === npcId ? npc : null },
+        getEntitiesWithin() { return { size: () => 1, get: () => npc } },
         getTime() { return tick }
     }
     const npc = new Mob(npcId)
@@ -133,6 +155,7 @@ function createHarness(opts = {}) {
         }),
         restBodyContactBeaten: () => beaten,
         restBeatenItemContact(n, p, item) { beatenContacts.push({ n, p, item }) },
+        registerCchatScriptSubcommand(name, builder) { subcommands[name] = builder },
         cchatPmxTouchConsumeGesture(n, p, gid) { consumedGestures.push({ n, p, gid }); return true },
         bodyContactDecision(mob, person, kind, observation, callback, anonymous, observedState) {
             decisionCalls.push({ mob, person, kind, observation, callback, anonymous, observedState })
@@ -164,7 +187,10 @@ function createHarness(opts = {}) {
             isEmpty() { return this.length === 0 }
             get(i) { return this[i] }
         },
+        LivingEntity,
         Mob,
+        Player,
+        Component: { literal: s => String(s) },
         UUID: { fromString: s => String(s) }
     }
 
@@ -286,6 +312,8 @@ function createHarness(opts = {}) {
         setWeight: (morph, w) => getMap(npc).set(morph, w),
         observeClothing: () => clothingObserver ? JSON.parse(clothingObserver(JSON.stringify({ npcId })) || 'null') : null,
         fireTransition, startAutonomousSpeech, deliverChatMessage, runTick,
+        global: globalObj,
+        subcommands,
         extActions, rewardsGiven, hints, recordedEvents, emittedFixtures, decisionCalls, beatenContacts, consumedGestures, eventLogFacts,
         unload: () => unloadHooks.forEach(fn => fn())
     }
@@ -485,4 +513,155 @@ test('clothing state observer supersedes loosened sleeve once sleeve is removed'
 
     h.setWeight('隐藏·外褂', 1)
     assert.equal(h.observeClothing().summary, '当前衣着状态：左袖已被拆下，外褂已被脱下。')
+})
+
+test('body_morph_urge.json covers every set_morph rule in reimu_clothes.json', () => {
+    const profile = JSON.parse(read('data/rest/mmd_body_profiles/reimu_clothes.json'))
+    const urgeCfg = JSON.parse(read('config/body_morph_urge.json'))
+    const setMorphRules = profile.transitions.filter(t => t.set_morph)
+    for (const rule of setMorphRules) {
+        assert.ok(urgeCfg.rules[rule.id], 'missing rule in body_morph_urge.json: ' + rule.id)
+        if (rule.gesture === 'item_use') {
+            assert.equal(urgeCfg.rules[rule.id].requiresApproval, false)
+            assert.equal(urgeCfg.rules[rule.id].path, 'itemUse')
+        }
+    }
+})
+
+test('wear-back clears paired loosen morphs automatically', () => {
+    const h = createHarness()
+    h.setWeight('衣装·左袖放宽', 1)
+    h.setWeight('隐藏·左袖', 1)
+    h.fireTransition({
+        ruleId: 'rest:reimu_wear_left_sleeve',
+        part: 'left_arm',
+        morph: '隐藏·左袖',
+        fromWeight: 1,
+        weight: 0,
+        gesture: 'item_use',
+        item: 'kubejs:reimu_left_sleeve'
+    })
+    assert.equal(h.getWeight('隐藏·左袖'), 0)
+    assert.equal(h.getWeight('衣装·左袖放宽'), 0)
+    assert.equal(h.observeClothing(), null)
+})
+
+test('/cchat_script clothes_restore resets manual removals/loosenings but skips battle_damage ownedMorphs', () => {
+    const h = createHarness()
+    h.setWeight('隐藏·外褂', 1)
+    h.setWeight('衣装·左袖放宽', 1)
+    h.setWeight('隐藏·左袖', 1)
+    h.setWeight('隐藏·头饰', 1)
+    // Mark coat as owned by battle_damage (destroyed in combat)
+    h.npc.damageOwned = ['隐藏·外褂']
+
+    assert.equal(typeof h.subcommands.clothes_restore, 'function')
+    const msgs = []
+    let registeredNode = null
+    const makeNode = name => {
+        const node = { name, children: [], exec: null }
+        node.requires = () => node
+        node.executes = fn => { node.exec = fn; return node }
+        node.then = child => { node.children.push(child); return node }
+        return node
+    }
+    const rootNode = makeNode('cchat_script')
+    h.subcommands.clothes_restore(
+        rootNode,
+        { literal: makeNode, argument: makeNode },
+        { ENTITY: { create: () => 'entity_arg', getResult: () => h.npc } },
+        {}
+    )
+    registeredNode = rootNode.children[0]
+    assert.equal(registeredNode.name, 'clothes_restore')
+
+    const ctx = {
+        getSource: () => ({
+            getEntity: () => h.player,
+            sendSuccess: (supplier) => msgs.push(typeof supplier === 'function' ? supplier() : supplier),
+            sendFailure: (m) => msgs.push('FAIL:' + m)
+        })
+    }
+    // Execute explicit target branch
+    const targetBranch = registeredNode.children[0]
+    const ret = targetBranch.exec(ctx)
+    assert.equal(ret, 1)
+    // Manual removals & loosenings restored
+    assert.equal(h.getWeight('隐藏·左袖'), 0)
+    assert.equal(h.getWeight('衣装·左袖放宽'), 0)
+    assert.equal(h.getWeight('隐藏·头饰'), 0)
+    // Battle-damage owned coat preserved
+    assert.equal(h.getWeight('隐藏·外褂'), 1)
+    assert.match(msgs[0], /已恢复 2 件衣着/)
+    assert.match(msgs[0], /战损破损/)
+})
+
+test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard while keeping bare-hand guard strict', () => {
+    let guard = null
+    const unload = []
+    const receivers = {}
+    const playerId = id(20), npcId = id(21), screenId = id(22)
+    let npc
+    const level = { getEntity: u => String(u) === npcId ? npc : null, getTime: () => 100 }
+    class Mob {
+        constructor(u) { this.uuid = u; this.level = level }
+    }
+    npc = new Mob(npcId)
+    const player = {
+        uuid: playerId, level,
+        mainHandItem: { id: 'kubejs:reimu_left_sleeve' },
+        isAlive: () => true, isSpectator: () => false, isInvisible: () => false,
+        sendData() {}
+    }
+    const globalObj = {
+        restBodyContactBeaten: () => false,
+        bodyContactState: () => ({ sleeping: true, hypnotized: false, aroused: false, visibility: 'unseen' })
+    }
+    const classes = {
+        UUID: { fromString: s => String(s), randomUUID: () => id(99) },
+        LivingEntity: Mob, Mob,
+        ModelStateApi: { getState: () => ({ modelId: () => MODEL }) },
+        CreatureChatStudioService: { isPersonaEnabled: () => true, resolveActivePersona: () => 'Reimu' },
+        AttentiveTalkGoal: { holdPosition: () => ({ close() {} }) },
+        BodyContactMovement: { activelyWalking: () => false },
+        BodyInteractionApi: {
+            registerServerContactGuard(owner, fn) { guard = fn },
+            canReach: () => true, interrupt() {}, register() {}, unregister() {}, unregisterServerContactGuard() {}
+        }
+    }
+    const ok = { isSuccess: () => true }
+    const ctx = vm.createContext({
+        global: globalObj,
+        Utils: { server: { tickCount: 100, getPlayerList: () => ({ getPlayer: () => player }), playerList: { getPlayer: () => player } } },
+        Text: { of: String },
+        JsonIO: {
+            read: () => ({}),
+            readString: f => read(f.slice('kubejs/'.length))
+        },
+        console: { info() {}, warn() {}, error() {} },
+        Java: { loadClass: name => classes[name.split('.').pop()] },
+        ServerEvents: { tick() {} },
+        PlayerEvents: { loggedOut() {} },
+        NetworkEvents: { dataReceived(ch, fn) { receivers[ch] = fn } },
+        CreatureChatEvents: {
+            registerCustomInteraction: () => ok,
+            registerPerceptionProducer: () => ok,
+            onScriptUnload: fn => unload.push(fn)
+        }
+    })
+    vm.runInContext(read('server_scripts/f8_dialogue_focus.js'), ctx, { filename: 'f8_dialogue_focus.js' })
+
+    // Open F8 while Reimu is sleeping -> status becomes 'unasked' with entry.attempt = null
+    receivers['rest:body_contact']({
+        player,
+        data: { getString: k => ({ op: 'open', screen: screenId, target: npcId, attempt: '' })[k] }
+    })
+
+    // Bare-hand guard without probe attempt is still false
+    assert.equal(guard(playerId, npcId), false)
+    // Scoped clothing wear permission succeeds in 'unasked' (sleeping) state
+    const allowedDuringWear = globalObj.restWithClothingWearPermission(playerId, npcId, () => guard(playerId, npcId))
+    assert.equal(allowedDuringWear, true)
+    // After wear finishes, bare-hand guard is immediately strict again
+    assert.equal(guard(playerId, npcId), false)
 })

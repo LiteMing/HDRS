@@ -38,8 +38,14 @@
 
         var rest = click.rest ? new Point(click.rest[0], click.rest[1], click.rest[2]) : null
         var world = new Vec3(click.world[0], click.world[1], click.world[2])
-        if (Transitions.useItem(player, target, click.model, click.slot, click.material, click.bone,
-                click.index, rest, world)) {
+        var runUse = function () {
+            return Transitions.useItem(player, target, click.model, click.slot, click.material, click.bone,
+                click.index, rest, world)
+        }
+        var applied = typeof global.restWithClothingWearPermission === 'function'
+            ? global.restWithClothingWearPermission(key, click.target, runUse)
+            : runUse()
+        if (applied) {
             event.player.sendData(channel, {session: click.session})
         }
     })

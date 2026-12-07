@@ -23,6 +23,39 @@
       "doneNamed": "帮你重新戴上了蝴蝶结头饰。",
       "doneAnonymous": "有人帮你重新戴上了蝴蝶结头饰。"
     },
+    "rest:reimu_loosen_scarf": {
+      "kind": "loosen",
+      "requiresApproval": false,
+      "path": "tactileContact",
+      "factor": 5,
+      "repeatFloor": 1.0,
+      "itemLabel": "领巾",
+      "doneNamed": "松开了你的领巾。",
+      "doneAnonymous": "你的领巾被松开了。"
+    },
+    "rest:reimu_remove_scarf": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 9,
+      "repeatFloor": 1.0,
+      "itemLabel": "领巾",
+      "attemptNamed": "试图解下你的领巾。",
+      "attemptAnonymous": "有人试图解下你的领巾。",
+      "doneNamed": "解下了你的领巾。",
+      "doneAnonymous": "你的领巾被解下了。"
+    },
+    "rest:reimu_wear_scarf": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "领巾",
+      "clearMorphs": ["衣装·领巾松开"],
+      "doneNamed": "帮你重新系上了领巾。",
+      "doneAnonymous": "有人帮你重新系上了领巾。"
+    },
     "rest:reimu_loosen_left_sleeve": {
       "kind": "loosen",
       "requiresApproval": false,
@@ -44,6 +77,17 @@
       "attemptAnonymous": "有人试图拆下你的左袖。",
       "doneNamed": "拆下了你的左袖。",
       "doneAnonymous": "你的左袖被拆下了。"
+    },
+    "rest:reimu_wear_left_sleeve": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "左袖",
+      "clearMorphs": ["衣装·左袖放宽"],
+      "doneNamed": "帮你重新穿上了左袖。",
+      "doneAnonymous": "有人帮你重新穿上了左袖。"
     },
     "rest:reimu_loosen_right_sleeve": {
       "kind": "loosen",
@@ -67,6 +111,17 @@
       "doneNamed": "拆下了你的右袖。",
       "doneAnonymous": "你的右袖被拆下了。"
     },
+    "rest:reimu_wear_right_sleeve": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "右袖",
+      "clearMorphs": ["衣装·右袖放宽"],
+      "doneNamed": "帮你重新穿上了右袖。",
+      "doneAnonymous": "有人帮你重新穿上了右袖。"
+    },
     "rest:reimu_remove_coat": {
       "kind": "remove",
       "requiresApproval": true,
@@ -78,6 +133,115 @@
       "attemptAnonymous": "有人试图脱下你的外褂。",
       "doneNamed": "脱下了你的外褂。",
       "doneAnonymous": "你的外褂被脱下了。"
+    },
+    "rest:reimu_wear_coat": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "外褂",
+      "doneNamed": "帮你重新穿上了外褂。",
+      "doneAnonymous": "有人帮你重新穿上了外褂。"
+    },
+    "rest:reimu_loosen_obi": {
+      "kind": "loosen",
+      "requiresApproval": false,
+      "path": "tactileContact",
+      "factor": 6,
+      "repeatFloor": 1.0,
+      "itemLabel": "腰带",
+      "doneNamed": "松开了你的腰带。",
+      "doneAnonymous": "你的腰带被松开了。"
+    },
+    "rest:reimu_remove_obi": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 12,
+      "repeatFloor": 1.0,
+      "itemLabel": "腰带",
+      "attemptNamed": "试图解下你的腰带。",
+      "attemptAnonymous": "有人试图解下你的腰带。",
+      "doneNamed": "解下了你的腰带。",
+      "doneAnonymous": "你的腰带被解下了。"
+    },
+    "rest:reimu_wear_obi": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "腰带",
+      "clearMorphs": ["衣装·腰带松开"],
+      "doneNamed": "帮你重新系上了腰带。",
+      "doneAnonymous": "有人帮你重新系上了腰带。"
+    },
+    "rest:reimu_remove_red_skirt": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 15,
+      "repeatFloor": 1.0,
+      "itemLabel": "红外裙",
+      "attemptNamed": "试图脱下你的红外裙。",
+      "attemptAnonymous": "有人试图脱下你的红外裙。",
+      "doneNamed": "脱下了你的红外裙。",
+      "doneAnonymous": "你的红外裙被脱下了。"
+    },
+    "rest:reimu_wear_red_skirt": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "红外裙",
+      "doneNamed": "帮你重新穿上了红外裙。",
+      "doneAnonymous": "有人帮你重新穿上了红外裙。"
+    },
+    "rest:reimu_remove_white_skirt": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 16,
+      "repeatFloor": 1.0,
+      "itemLabel": "白内裙",
+      "attemptNamed": "试图脱下你的白内裙。",
+      "attemptAnonymous": "有人试图脱下你的白内裙。",
+      "doneNamed": "脱下了你的白内裙。",
+      "doneAnonymous": "你的白内裙被脱下了。"
+    },
+    "rest:reimu_wear_white_skirt": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "白内裙",
+      "doneNamed": "帮你重新穿上了白内裙。",
+      "doneAnonymous": "有人帮你重新穿上了白内裙。"
+    },
+    "rest:reimu_remove_shoes": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 8,
+      "repeatFloor": 1.0,
+      "itemLabel": "木屐",
+      "attemptNamed": "试图脱下你的木屐。",
+      "attemptAnonymous": "有人试图脱下你的木屐。",
+      "doneNamed": "脱下了你的木屐。",
+      "doneAnonymous": "你的木屐被脱下了。"
+    },
+    "rest:reimu_wear_shoes": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 20,
+      "repeatFloor": 1.0,
+      "itemLabel": "木屐",
+      "doneNamed": "帮你重新穿上了木屐。",
+      "doneAnonymous": "有人帮你重新穿上了木屐。"
     }
   },
   "models": {
@@ -85,11 +249,28 @@
       {
         "morph": "隐藏·头饰",
         "min": 0.99,
+        "itemLabel": "蝴蝶结头饰",
         "label": "蝴蝶结头饰已被摘下"
+      },
+      {
+        "morph": "隐藏·领巾",
+        "min": 0.99,
+        "itemLabel": "领巾",
+        "label": "领巾已被解下",
+        "supersedes": [
+          "衣装·领巾松开"
+        ]
+      },
+      {
+        "morph": "衣装·领巾松开",
+        "min": 0.65,
+        "itemLabel": "领巾",
+        "label": "领巾被松开了"
       },
       {
         "morph": "隐藏·左袖",
         "min": 0.99,
+        "itemLabel": "左袖",
         "label": "左袖已被拆下",
         "supersedes": [
           "衣装·左袖放宽"
@@ -98,11 +279,13 @@
       {
         "morph": "衣装·左袖放宽",
         "min": 0.65,
+        "itemLabel": "左袖",
         "label": "左袖被拉松了"
       },
       {
         "morph": "隐藏·右袖",
         "min": 0.99,
+        "itemLabel": "右袖",
         "label": "右袖已被拆下",
         "supersedes": [
           "衣装·右袖放宽"
@@ -111,12 +294,47 @@
       {
         "morph": "衣装·右袖放宽",
         "min": 0.65,
+        "itemLabel": "右袖",
         "label": "右袖被拉松了"
       },
       {
         "morph": "隐藏·外褂",
         "min": 0.99,
+        "itemLabel": "外褂",
         "label": "外褂已被脱下"
+      },
+      {
+        "morph": "隐藏·腰带",
+        "min": 0.99,
+        "itemLabel": "腰带",
+        "label": "腰带已被解下",
+        "supersedes": [
+          "衣装·腰带松开"
+        ]
+      },
+      {
+        "morph": "衣装·腰带松开",
+        "min": 0.65,
+        "itemLabel": "腰带",
+        "label": "腰带被松开了"
+      },
+      {
+        "morph": "隐藏·红外裙",
+        "min": 0.99,
+        "itemLabel": "红外裙",
+        "label": "红外裙已被脱下"
+      },
+      {
+        "morph": "隐藏·白内裙",
+        "min": 0.99,
+        "itemLabel": "白内裙",
+        "label": "白内裙已被脱下"
+      },
+      {
+        "morph": "隐藏·鞋",
+        "min": 0.99,
+        "itemLabel": "木屐",
+        "label": "木屐已被脱下"
       }
     ]
   }
