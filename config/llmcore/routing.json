@@ -42,9 +42,9 @@
       "outputReserveTokens": 3000
     },
     "ACTION_DECISION": {
-      "route": "openrouter/typesafe%2Fjev-router",
+      "route": "(openrouter/typesafe%2Fjev-router | deepseek/deepseek-v4-flash)",
       "temperature": 0.0,
-      "maxOutputTokens": 128,
+      "maxOutputTokens": 256,
       "timeoutSeconds": 15
     },
     "WORLD_DIRECTOR_AGENT": {
