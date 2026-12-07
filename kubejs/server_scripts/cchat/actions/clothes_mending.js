@@ -7,7 +7,6 @@
     var UUID = Java.loadClass('java.util.UUID')
     var config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var settings = config.mending
-    var skinMaterials = ['肌', '身体', 'Body', '肌1', '肌2']
     var lastPrick = Object.create(null)
 
     function point(value) {
@@ -124,7 +123,7 @@
         drag.path = {target: target, model: state.model, last: now, mend: mend}
         if (!continuous) return
         var step = Math.sqrt(distanceSquared(selected.rest, prev.point))
-        var skin = skinMaterials.indexOf(m.materialName) >= 0 || (model.skinMaterials || []).indexOf(m.materialName) >= 0
+        var skin = Array.isArray(model.skinMaterials) && model.skinMaterials.indexOf(m.materialName) >= 0
         if (skin && step / dt >= 1.15) {
             if (lastPrick[actor] == null || now - lastPrick[actor] >= 16) {
                 lastPrick[actor] = now

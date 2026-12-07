@@ -42,7 +42,7 @@
         var part = own(model.parts, hole.part)
         return part && Array.isArray(hole.materials) && hole.materials.length === part.materials.length &&
             hole.materials.every(function (name, i) {
-                return name === part.materials[i] && name !== '肌' && (model.skinMaterials || []).indexOf(name) < 0
+                return name === part.materials[i] && (model.skinMaterials || []).indexOf(name) < 0
             }) && vector(hole.center, 3) && vector(hole.radii, 3) && hole.radii.every(function (n) { return n > 0 && n <= 6 }) &&
             number(hole.strength) && hole.strength > 0 && hole.strength <= 1 && number(hole.jagged) && hole.jagged >= 0 && hole.jagged <= 1 &&
             number(hole.edgeWidth) && hole.edgeWidth >= 0 && hole.edgeWidth <= 0.5 && number(hole.edgeRgb) && number(hole.seed)

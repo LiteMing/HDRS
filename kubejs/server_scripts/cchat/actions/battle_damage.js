@@ -20,9 +20,7 @@
     var StringTag = Java.loadClass('net.minecraft.nbt.StringTag')
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var channel = 'rest:battle_damage_', nbtKey = 'rest:battle_damage'
-    var wearListener = 'rest:battle_damage_wear', wearRulePrefix = 'rest:reimu_wear_'
-    var loosenMorphs = {left_sleeve: '衣装·左袖放宽', right_sleeve: '衣装·右袖放宽',
-        scarf: '衣装·领巾松开', obi: '衣装·腰带松开'}
+    var wearListener = 'rest:battle_damage_wear'
     var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
     var maxHoles = Math.floor(Math.max(1, Math.min(24, cfg.maxHoles)))
     var occupied = 0, pendingByTarget = Object.create(null)
@@ -65,12 +63,14 @@
 
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
     Object.keys(cfg.models).forEach(function (name) {
-        var model = cfg.models[name], materialPart = Object.create(null)
+        var model = cfg.models[name], materialPart = Object.create(null), skinMaterials = model.skinMaterials
+        if (!Array.isArray(skinMaterials) || !skinMaterials.every(function (material) { return typeof material === 'string' }))
+            throw new Error('[battle_damage] Expected skinMaterials to be an array of strings for ' + name)
         model.materialPart = materialPart
         Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id]
             part.materials.forEach(function (material) {
-                if (material === '肌' || (model.skinMaterials || []).indexOf(material) >= 0 || materialPart[material])
+                if (skinMaterials.indexOf(material) >= 0 || materialPart[material])
                     throw new Error('[battle_damage] Unsafe or duplicate clothing material ' + name + '/' + material)
                 materialPart[material] = id
             })
@@ -500,10 +500,13 @@
     }
 
     function onWear(fact) {
-        if (String(fact.get('profileId')) !== 'rest:reimu_clothes' || String(fact.get('gesture')) !== 'item_use') return
         var rule = String(fact.get('ruleId')), model = String(fact.get('model'))
-        if (rule.indexOf(wearRulePrefix) !== 0 || !own(cfg.models, model)) return
-        var id = rule.slice(wearRulePrefix.length), part = own(cfg.models[model].parts, id)
+        var modelCfg = own(cfg.models, model)
+        if (!modelCfg || typeof modelCfg.clothesProfileId !== 'string' ||
+                String(fact.get('profileId')) !== modelCfg.clothesProfileId || String(fact.get('gesture')) !== 'item_use') return
+        var prefix = modelCfg.wearRulePrefix
+        if (typeof prefix !== 'string' || !prefix || rule.indexOf(prefix) !== 0) return
+        var id = rule.slice(prefix.length), part = own(modelCfg.parts, id)
         if (!part) return
 
         // Item use completes on the server thread with the actor and target in the same level.
@@ -512,7 +515,7 @@
         var npc = player && player.level.getEntity(UUID.fromString(String(fact.get('target'))))
         var entry = npc && active(npc)
         if (!entry || entry.model !== model) return
-        var weights = damageWeights(entry), loosen = own(loosenMorphs, id)
+        var weights = damageWeights(entry), loosen = modelCfg.loosenMorphs ? own(modelCfg.loosenMorphs, id) : null
         if (loosen && weight(weights, loosen) > 0) Morphs.setMorphWeight(npc, model, loosen, 0)
 
         if (!entry.state.parts[id].hiddenByDamage) {

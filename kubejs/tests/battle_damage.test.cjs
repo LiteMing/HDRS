@@ -146,7 +146,7 @@ class Projectile {
 }
 class Arrow extends Projectile {}
 
-function setup(configOverride = config) {
+function setup(configOverride = config, clientConfig = configOverride) {
     let serial = 0;
     const morphWrites = [], cutouts = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
     const verifyLogs = [];
@@ -216,7 +216,8 @@ function setup(configOverride = config) {
             if (!hit) return {orElse: () => null};
             const t = hit.fraction ?? .3;
             return {orElse: () => ({modelId: () => selected, materialName: () => hit.material,
-                materialIndex: () => materialNames.indexOf(hit.material), boneName: () => hit.bone || '上半身2',
+                materialIndex: () => configOverride.models[selected].materialNames.indexOf(hit.material),
+                boneName: () => hit.bone || '上半身2',
                 restPosition: () => vector(...hit.rest), modelPosition: () => vector(...(hit.pmx || hit.rest)),
                 worldPosition: () => vector(...ray.slice(0, 3).map((v, i) => v + t * (ray[i + 3] - v))),
                 fraction: () => t})};
@@ -228,7 +229,7 @@ function setup(configOverride = config) {
         const logger = {...console, info: message => verifyLogs.push(message), error: message => verifyLogs.push(message)};
         const ctx = vm.createContext({global, console: logger,
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
-            JsonIO: {readString: () => JSON.stringify(configOverride)},
+            JsonIO: {readString: () => JSON.stringify(client ? clientConfig : configOverride)},
             Platform: {isClientEnvironment: () => client},
             ForgeEvents: {onEvent: on}, NetworkEvents: {dataReceived: on},
             Utils: {server}, CreatureChatEvents: {onScriptUnload: fn => on('scriptUnload', fn)},
@@ -371,6 +372,73 @@ test('skin cannot be cut, uncovered face is ignored, and near-cloth skin grazes 
     assert.equal(f.api.applyDamage(f.npc, {part: '肌', damage: 99}), null);
     f.deliver();
     assert.ok(f.cutouts.filter(op => op[0] === 'put').every(op => !op[4].includes('肌')));
+});
+
+test('a second model protects its own skin and restores its torn hat through its own wear rule', () => {
+    const second = 'Kirisame Marisa (fixture)';
+    const hat = {...parts.scarf, label: 'Hat', materials: ['肌'], hideMorph: 'morph_hat_hidden', penetrateTo: undefined};
+    const cape = {...parts.right_sleeve, label: 'Cape', materials: ['Cape'], hideMorph: 'morph_cape_hidden',
+        penetrateTo: undefined};
+    const marisa = {...config.models[model], skinMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌', 'Cape'],
+        clothesProfileId: 'pack:marisa_clothes', wearRulePrefix: 'pack:marisa_wear_',
+        loosenMorphs: {hat: 'morph_hat_loose'}, parts: {hat, cape}};
+    const withModel = row => ({...config, models: {...config.models, [second]: row}});
+    const unsafe = {...marisa, parts: {...marisa.parts, skin: {...hat, materials: ['BodySkin']}}};
+    assert.throws(() => setup(withModel(unsafe)), /Unsafe or duplicate clothing material .*\/BodySkin/);
+    for (const skinMaterials of [undefined, 'BodySkin', ['BodySkin', 1]]) {
+        assert.throws(() => setup(withModel({...marisa, skinMaterials})), /skinMaterials to be an array of strings/);
+    }
+
+    // Give only the client an unsafe allowlist entry to exercise its independent skin guard.
+    const f = setup(withModel(marisa), withModel(unsafe));
+    f.npc.model = second;
+    f.watch(f.near);
+    function hit(material, rest) {
+        f.hurt({damage: 2});
+        f.rayHits.push({material, rest});
+        f.deliver();
+        f.render();
+        f.report(f.clientOutbound.pop());
+    }
+    hit('BodySkin', [0, 18, 1.2]);
+    assert.equal(f.state().holes.length, 0);
+    hit('肌', hat.fallbackCenter);
+    const [opening] = f.state().holes;
+    assert.equal(opening.part, 'hat');
+    assert.deepEqual(plain(opening.materials), ['肌']);
+    f.c.handlers[channels('sync')](nbtPacket({
+        dimension: 'overworld', targetUuid: f.npc.uuid, entityId: f.npc.id, model: second, tick: 0,
+        state: {...plain(f.state()), holes: [opening, {...opening, id: 'h99', part: 'skin', materials: ['BodySkin']}]}
+    }));
+    const client = f.c.global.restBattleDamageClient;
+    assert.deepEqual(plain(client.getState(f.npc).holes.map(hole => hole.materials)), [['肌']]);
+    assert.ok(f.cutouts.some(op => op[0] === 'put' && op[4].includes('肌')));
+    assert.ok(!f.cutouts.some(op => op[0] === 'put' && op[4].includes('BodySkin')));
+
+    const capeHole = f.api.applyDamage(f.npc, {part: 'cape', damage: 2}).holes.find(hole => hole.part === 'cape');
+    f.api.applyDamage(f.npc, {part: 'hat', damage: 35});
+    assert.equal(f.state().parts.hat.hiddenByDamage, true);
+    const weights = f.weights(f.npc, second);
+    weights.set('morph_hat_loose', .7);
+    const listener = f.transitionListeners.get(wearListener);
+    const fact = {profileId: 'pack:marisa_clothes', gesture: 'item_use', ruleId: 'pack:marisa_wear_hat',
+        model: second, player: f.near.uuid, target: f.npc.uuid};
+    for (const wrong of [{profileId: 'rest:reimu_clothes'}, {ruleId: 'rest:reimu_wear_hat'}, {gesture: 'tap'}]) {
+        listener(new Map(Object.entries({...fact, ...wrong})));
+        assert.equal(weights.get('morph_hat_loose'), .7);
+        assert.equal(f.state().parts.hat.durability, 0);
+    }
+    weights.set(hat.hideMorph, 0); // The item-use transition runs before the wear listener.
+    listener(new Map(Object.entries(fact)));
+    assert.equal(weights.get('morph_hat_loose'), 0);
+    assert.equal(f.state().parts.hat.durability, hat.maxDurability);
+    assert.equal(f.state().parts.hat.hiddenByDamage, false);
+    assert.deepEqual(plain(f.state().holes), plain([capeHole]));
+    const saved = f.npc.data.getCompound(key);
+    assert.equal(saved.getCompound('parts').getCompound('hat').getDouble('durability'), hat.maxDurability);
+    assert.deepEqual(Array.from(saved.getList('holes'), row => row.getString('part')), ['cape']);
+    f.deliver();
+    assert.deepEqual(plain(client.getState(f.npc).holes), plain([capeHole]));
 });
 
 test('retries ray past a strong cutout core to hit the underlying clothing', () => {

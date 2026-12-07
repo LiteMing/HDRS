@@ -199,8 +199,9 @@ function game(damageConfig = config) {
     function sample(entity, rest, {material = '肌', dt = 1, guide, selected = model} = {}) {
         server.tickCount += dt;
         const world = [0, 65, 0];
+        const names = damageConfig.models[selected]?.materialNames || materialNames;
         send('sample', {target: entity.uuid, model: selected,
-            ...(rest && {material: materialNames.indexOf(material), materialName: material, rest, pmx: rest, world}),
+            ...(rest && {material: names.indexOf(material), materialName: material, rest, pmx: rest, world}),
             ...(guide && {mendGuide: {...guide, world: guide.world || world}})});
     }
     return {globals, npc, player, metrics, sounds, particles, fixtures, sample,
@@ -314,6 +315,28 @@ test('fast skin contact skips work and is rate limited across regrabs, with mood
     assert.equal(f.sounds.at(-1)[4], 'prick');
     f.sample(f.npc, offset(a, [.13, 0, 0]));
     assert.ok(f.state().holes[0].strength < strength);
+});
+
+test('fast sewing on a second model pricks BodySkin and works normally on cloth named 肌', () => {
+    const selected = 'Kirisame Marisa (fixture)';
+    const otherModel = {...config.models[model], skinMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌'],
+        parts: {hat: {...parts.right_sleeve, label: 'Hat', materials: ['肌'], penetrateTo: undefined}}};
+    const f = game({...config, models: {...config.models, [selected]: otherModel}});
+    f.npc.model = selected;
+    const {center, strength} = f.hit('hat', 5).holes[0];
+    function stroke(material) {
+        f.begin();
+        f.sample(f.npc, offset(center, [-.6, 0, 0]), {material, selected});
+        f.sample(f.npc, offset(center, [.6, 0, 0]), {material, selected});
+        f.send('release');
+    }
+    stroke('BodySkin');
+    assert.equal(f.state().holes[0].strength, strength);
+    assert.deepEqual(f.changes().map(packet => packet.kind), ['prick']);
+    assert.deepEqual(f.facts().map(fact => fact.payload.latest), ['SEWING_PRICK']);
+    stroke('肌');
+    assert.ok(f.state().holes[0].strength < strength);
+    assert.equal(f.changes().filter(packet => packet.kind === 'prick').length, 1);
 });
 
 test('needle repairs worn parts whose older holes have fallen out of the cutout budget', () => {
