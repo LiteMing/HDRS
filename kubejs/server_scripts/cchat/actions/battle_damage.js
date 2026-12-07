@@ -34,6 +34,30 @@
     function lerp(a, b, t) { return a.map(function (v, i) { return v + (b[i] - v) * t }) }
     function dimension(entity) { return String(entity.level.dimension) }
     function tick(entity) { return Number(entity.level.server.tickCount) }
+    function sourceDirect(source) {
+        if (!source) return null
+        if (typeof source.getImmediate === 'function') return source.getImmediate()
+        if (typeof source.getDirectEntity === 'function') return source.getDirectEntity()
+        return source.immediate || null
+    }
+    function sourceActual(source) {
+        if (!source) return null
+        if (typeof source.getActual === 'function') return source.getActual()
+        if (typeof source.getEntity === 'function') return source.getEntity()
+        return source.actual || null
+    }
+    function sourceMsgId(source) {
+        if (!source) return ''
+        if (typeof source.getType === 'function') return String(source.getType() || '')
+        if (typeof source.getMsgId === 'function') return String(source.getMsgId() || '')
+        return String(source.type || '')
+    }
+    function entityDistanceSq(a, b) {
+        if (typeof a.distanceToEntitySqr === 'function') return Number(a.distanceToEntitySqr(b))
+        if (typeof a.distanceToSqr === 'function') return Number(a.distanceToSqr(b))
+        var dx = Number(a.getX()) - Number(b.getX()), dy = Number(a.getY()) - Number(b.getY()), dz = Number(a.getZ()) - Number(b.getZ())
+        return dx * dx + dy * dy + dz * dz
+    }
     function send(player, type, value) { player.sendData(channel + type, {json: JSON.stringify(value)}) }
 
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
@@ -425,7 +449,7 @@
         if (source.is(DamageTags.IS_EXPLOSION)) return 'explosion'
         if (source.is(DamageTags.IS_FIRE)) return 'fire'
         if (source.is(DamageTags.IS_PROJECTILE) || direct instanceof Projectile) return direct instanceof Arrow ? 'arrow' : 'projectile'
-        return source.getEntity() ? 'melee' : null
+        return sourceActual(source) ? 'melee' : null
     }
     function impact(npc, direct, style, source) {
         var x = Number(npc.getX()), y = Number(npc.getY()), z = Number(npc.getZ()), h = Number(npc.getBbHeight())
@@ -538,9 +562,9 @@
         if (!(Number(event.getAmount()) > 0)) return
         var npc = event.getEntity(), entry = active(npc)
         if (!entry) return
-        var source = event.getSource(), direct = source.getDirectEntity()
+        var source = event.getSource(), direct = sourceDirect(source)
         var damageKey = source.typeHolder().unwrapKey().orElse(null)
-        var type = damageKey ? String(damageKey.location().getPath()) : String(source.getMsgId())
+        var type = damageKey ? String(damageKey.location().getPath()) : sourceMsgId(source)
         var style = damageStyle(source, direct, type)
         if (!style) return
         var ray = impact(npc, direct, style, source)
@@ -548,7 +572,7 @@
         var hint = fallback(entry, geometry, Morphs.getMorphWeights(npc, entry.model))
         var observer = null, least = Infinity
         viewers(npc).forEach(function (player) {
-            var d = Number(player.distanceToSqr(npc))
+            var d = entityDistanceSq(player, npc)
             if (d < least) { observer = player; least = d }
         })
         var probe = {token: String(UUID.randomUUID()), entityId: Number(npc.getId()), targetUuid: String(npc.uuid),
@@ -601,7 +625,10 @@
     function arrival(npc) {
         if (npc instanceof Living) arrivals[String(npc.uuid)] = npc
     }
-    global.restBattleDamageEvents = {damage: damage, startTracking: function (npc) {
+    global.restBattleDamageEvents = {damage: function (event) {
+        try { damage(event) }
+        catch (error) { console.error('[battle_damage] damage handler failed: ' + error) }
+    }, startTracking: function (npc) {
         // StartTracking may precede the vanilla spawn packet. The server tick sends the snapshot.
         var entry = entries[String(npc.uuid)]
         if (entry && entry.npc === npc) entry.lastSync = -Infinity
@@ -649,7 +676,7 @@
                 var nearby = npc.level.getEntitiesOfClass(Living, npc.getBoundingBox().inflate(8))
                 var closest = null, least = Infinity
                 for (var i = 0; i < nearby.size(); i++) {
-                    var other = nearby.get(i), d = Number(npc.distanceToSqr(other))
+                    var other = nearby.get(i), d = entityDistanceSq(npc, other)
                     if (d < least && boundModel(other)) { closest = other; least = d }
                 }
                 npc = closest
