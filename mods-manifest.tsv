@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 202 个文件 / 800.0 MiB
+# 共 203 个文件 / 806.3 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -100,6 +100,7 @@ f2f256d1fb54dcf8c7c2d229b2328ef3ce7e4df0cd495b9bc8d417d84cca63b4	347737	mods/bac
 4fa14fb631ef3466e3422a21f301d44c4edd7e0256f263deea1daf86ec1a5627	6579210	mods/backup/creaturechat-forge-1.4.0-dev+15+1.20.1-before-dev16-20261204T153349Z.jar
 bffa095f3a96dfa055c0c09eb401aa4d5c649ea080f7141c232000a26d52d6be	6589971	mods/backup/creaturechat-forge-1.4.0-dev+23+1.20.1-before-dev24-20261206T064506Z.jar
 c141061252b78914e3d7584b7b66c70222cf170b86bc623a3af35c8ec2fdfcc5	6590874	mods/backup/creaturechat-forge-1.4.0-dev+24+1.20.1.jar
+a332b83102abdfbc270b2a7fa1c1b08b2029dc3919d3a61a86bdda44beb2a33f	6671546	mods/backup/creaturechat-forge-1.4.0-dev+26+1.20.1.jar
 a49ffb8fcf337c12f84a7cd49d8bce6d3663a0f9e2dc6328a2a5ea1a32b2d622	5879342	mods/backup/feeding-script-refactor-20261205-104923138/mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
 433ff7c025e613d16d557ae157c03ba79600d286a88e98298ee3680009858e7b	5366954	mods/backup/feeding-script-refactor-20261205-104923138/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.3-windows-x64.jar
 8a0fbf78b28df3b69451805914a933b0800fc754b372349c4c486d5164ebaa86	14209	mods/backup/item-drag-interaction-0.1.0.jar
@@ -162,7 +163,7 @@ b032f5fc3ae3f9439a8d9cf326a883d03c16de37ccc0a4fcb7d25104f9766a58	5832773	mods/cc
 7618b5aa9fec2fb3cf3ebe2df2ae460e9e7bd1a498be0682a610111cf5025c10	347896	mods/cmdcam-0.2.5.jar
 e645bae42e22a79c2b46e221327abb0faff60049c7471548f33d70f8682b3bee	32206	mods/command_structures_forge-4.1.0+1.20.1.jar
 11448808a42c17425cf2ea39701841008683d6ad6e2838a34eef0253251a870f	64187	mods/coroutil-forge-1.20.1-1.3.7.jar
-a332b83102abdfbc270b2a7fa1c1b08b2029dc3919d3a61a86bdda44beb2a33f	6671546	mods/creaturechat-forge-1.4.0-dev+26+1.20.1.jar
+48f917e7b096bcdd745b22560afab38ce9625c9eda2854acd01800c5a406c8c3	6675388	mods/creaturechat-forge-1.4.0-dev+27+1.20.1.jar
 1e817919a35b37cf30524aaec73f0ca5130452f23f168f844854df282eb8e51f	398066	mods/curios-forge-5.14.1+1.20.1.jar
 71ffc54d3f1fbe9497cf7b398c79a2724c60f7b06809941e9ded0888587347af	625488	mods/do_a_barrel_roll-forge-3.5.6+1.20.1.jar
 01658700e8e5fd891b540475fc31861a4a2b37b938cfb6b4d1be36f6c7927f31	609831	mods/dstage-forge-1.6.5.jar

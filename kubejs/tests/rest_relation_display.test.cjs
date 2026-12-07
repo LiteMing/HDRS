@@ -37,7 +37,7 @@ test('projects each recipient’s metrics into five fills and three expressions'
         newcomer: [{}, 0]
     }
     let project
-    run(actions + 'bridge_relation_display.js', {CreatureChatEvents: {
+    const events = {
         registerRelationDisplayProvider(namespace, name, priority, callback) {
             project = callback
             return ok
@@ -55,7 +55,14 @@ test('projects each recipient’s metrics into five fills and three expressions'
             assert.equal(npc, 'reimu')
             return table[player][1]
         }
-    }})
+    }
+    function projectWith(version) {
+        run(actions + 'bridge_relation_display.js', {
+            Platform: {getInfo: () => ({getVersion: () => version})},
+            CreatureChatEvents: events
+        })
+    }
+    projectWith('1.4.0-dev+27+1.20.1')
     const examples = [
         ['alice', 'affection_4', 'trust_3', 'mood_relaxed', 2],
         ['bob', 'affection_2', 'trust_1', 'mood_wary', -1],
@@ -67,7 +74,10 @@ test('projects each recipient’s metrics into five fills and three expressions'
         assert.deepEqual(view.tags, ['rest:friendship/' + grade])
         assert.equal(view.gauge, undefined)
         assert.deepEqual(view.slots, [heart, shield, face].map(name => 'rest:textures/gui/relations/' + name + '.png'))
+        assert.deepEqual(view.slotMetrics, ['rest:affection', 'rest:trust', 'rest:mood'])
     }
+    projectWith('1.4.0-dev+26+1.20.1')
+    assert.equal(JSON.parse(project('reimu', 'alice')).slotMetrics, undefined)
     const textures = fs.readdirSync(path.join(root, 'assets/rest/textures/gui/relations'))
     assert.equal(textures.length, 13)
     for (const texture of textures) {

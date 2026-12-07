@@ -6,12 +6,12 @@
   "updated_at": "2026-12-07T09:22:23+08:00",
   "mods": {
     "creaturechat": {
-      "jar": "creaturechat-forge-1.4.0-dev+26+1.20.1.jar",
-      "version": "1.4.0-dev+26+1.20.1",
-      "bytes": 6671546,
-      "sha256": "a332b83102abdfbc270b2a7fa1c1b08b2029dc3919d3a61a86bdda44beb2a33f",
+      "jar": "creaturechat-forge-1.4.0-dev+27+1.20.1.jar",
+      "version": "1.4.0-dev+27+1.20.1",
+      "bytes": 6675388,
+      "sha256": "48f917e7b096bcdd745b22560afab38ce9625c9eda2854acd01800c5a406c8c3",
       "source_repo": "D:/IdeaProjects/creature-chat",
-      "source_commit": "11d74391",
+      "source_commit": "5b98657d",
       "owned_scripts": [
         "kubejs/server_scripts/cchat/"
       ]

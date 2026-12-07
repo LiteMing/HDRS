@@ -1,3 +1,8 @@
+## CChat 气泡数字与外框
+
+- CChat `5b98657d` / Forge `1.4.0-dev+27+1.20.1`。气泡标题栏内绘制关系图标及其对应数值，发言冲动有有效进度时沿气泡外沿显示。紧凑卡片保留图标。
+- `cchat/actions/bridge_relation_display.js` 在 dev+27 起绑定三项账本数值到图标槽。旧 dev+26 继续接收贴图槽。1933 项 Java 测试、41 项脚本测试和安装版 Rhino 投影验证通过。ReSt 已换入新 JAR，游戏内显示待重启验证。
+
 ## CChat 互动关系图标
 
 - `cchat/actions/bridge_relation_display.js` 注册当前玩家的三枚对话气泡图标和「查看关系」按钮。心形与盾牌各用五档填充，表情随气氛正负切换。贴图在 `assets/rest/textures/gui/relations/`。

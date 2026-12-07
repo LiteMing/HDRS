@@ -2,6 +2,9 @@
 ;(function () {
     var buttonId = 'rest:relation_details'
     var textureRoot = 'rest:textures/gui/relations/'
+    var version = String(Platform.getInfo('creaturechat').getVersion())
+    var developmentBuild = /^1\.4\.0-dev\+(\d+)(?:\+|$)/.exec(version)
+    var numericSlots = !developmentBuild || Number(developmentBuild[1]) >= 27
 
     function fill(value) {
         if (value <= 0) return 0
@@ -15,7 +18,7 @@
         var trust = Number(metrics['rest:trust'] || 0)
         var mood = Number(metrics['rest:mood'] || 0)
         var face = mood > 0 ? 'relaxed' : mood < 0 ? 'wary' : 'neutral'
-        return JSON.stringify({
+        var projection = {
             mode: 'CUSTOM_SLOTS',
             slots: [
                 textureRoot + 'affection_' + fill(affection) + '.png',
@@ -23,7 +26,9 @@
                 textureRoot + 'mood_' + face + '.png'
             ],
             tags: ['rest:friendship/' + CreatureChatEvents.getFriendshipLevel(npc, player)]
-        })
+        }
+        if (numericSlots) projection.slotMetrics = ['rest:affection', 'rest:trust', 'rest:mood']
+        return JSON.stringify(projection)
     })
     if (!display.isSuccess()) throw Error(String(display.getMessage()))
 
