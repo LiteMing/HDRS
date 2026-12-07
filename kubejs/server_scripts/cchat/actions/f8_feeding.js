@@ -299,8 +299,9 @@
             global.restClothesMending.contact(player, npc, drag, m, now)
             return
         }
-        var profile = m.folder !== '$self' && Object.prototype.hasOwnProperty.call(profiles, m.folder) && profiles[m.folder]
-        if (!profile && npc === player) profile = profiles.$self
+        var profile = m.folder !== '$self' && m.folder !== '$default' &&
+            Object.prototype.hasOwnProperty.call(profiles, m.folder) && profiles[m.folder]
+        if (!profile) profile = npc === player ? profiles.$self : profiles.$default
         var local = point(m.local)
         var mouthPoint = m.mouthWorld == null ? null : point(m.mouthWorld)
         if (drag.bite && m.phase !== 'surface') {

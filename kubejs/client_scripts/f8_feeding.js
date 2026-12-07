@@ -90,7 +90,20 @@
     }
     function mouth(npc, folder) {
         if (!profiles || !npc || (npc instanceof Player && npc !== mc.player)) return null
-        return (folder !== '$self' && profiles[folder]) || (npc === mc.player && profiles.$self)
+        if (folder !== '$self' && folder !== '$default' && Object.prototype.hasOwnProperty.call(profiles, folder))
+            return profiles[folder]
+        if (npc === mc.player) return profiles.$self || null
+        return profiles.$default || null
+    }
+    function resolveHeadBone(npc, model, preferred) {
+        var candidates = [preferred, '頭', 'Head', 'head', '头', 'Bip001 Head', 'Bip01 Head', 'J_Bip_C_Head', 'mixamorig:Head']
+        for (var i = 0; i < candidates.length; i++) {
+            var name = candidates[i]
+            if (!name || candidates.indexOf(name) !== i) continue
+            var matrix = Bones.findWorldTransform(npc, model, name).orElse(null)
+            if (matrix) return {name: name, matrix: matrix}
+        }
+        return null
     }
     function holdCore() {
         return drag.core !== null && clientTick - drag.lastCore <= mouthGrace
@@ -342,7 +355,8 @@
         var model = hit ? String(hit.modelId()) : Models.resolveModelName(npc,npc === mc.player)
         var folder = model && String(Catalog.folderNameForId(model))
         var profile = model && !drag.sponge && mouth(npc,folder)
-        var bone = profile && Bones.findWorldTransform(npc,model,profile.bone).orElse(null)
+        var head = profile && resolveHeadBone(npc,model,profile.bone)
+        var bone = head && head.matrix
         var mouthPoint = bone && drag.edible && drag.probe && probeMouth(drag.probe,bone,profile,model)
         var world = mouthPoint ? new Vector(mouthPoint.x,mouthPoint.y,mouthPoint.z) :
             hit && new Vector(hit.worldPosition().x(),hit.worldPosition().y(),hit.worldPosition().z())
@@ -367,7 +381,7 @@
         if (!seatMode) return false
         seatMode=false
         var view=screen, stamp=epoch, slot=Number(mc.player.inventory.selected)
-        view.pickSurface('頭',e.getMouseX(),e.getMouseY(),function(hit) {
+        view.pickSurface(e.getMouseX(),e.getMouseY(),function(hit) {
             if (hit && view===mc.screen && stamp===epoch)
                 send({phase:'seat',id:++nextId,seq:0,slot:slot,target:String(hit.entity().uuid)})
         })
@@ -379,8 +393,10 @@
         isDragging:function(){return !!drag && mc.screen === screen},
         guide:function(e) {
             if (!epoch || !drag || drag.sponge || drag.mending || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
-            var p = mouth(e.getEntity(), String(Catalog.folderNameForId(String(e.getModelId()))))
-            if (p) e.setBoneReceiver(p.bone, p.x, p.y, p.z, 0, 0, -1, p.width * 2.5)
+            var npc = e.getEntity(), model = String(e.getModelId())
+            var p = mouth(npc, String(Catalog.folderNameForId(model)))
+            var head = p && resolveHeadBone(npc, model, p.bone)
+            if (head) e.setBoneReceiver(head.name, p.x, p.y, p.z, 0, 0, -1, p.width * 2.5)
         },
         draw:function(e){
             var session = drag || released
