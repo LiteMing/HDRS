@@ -13,6 +13,7 @@
     var UUID = Java.loadClass('java.util.UUID')
 
     var listenerId = 'rest:body_morph_urge'
+    var eventProducerId = 'rest:body_morph_event'
     var stateProducerId = 'rest:body_morph_state'
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/body_morph_urge.json')))
     var rules = cfg.rules || {}
@@ -99,8 +100,21 @@
         }
     }
 
-    function ruleFor(ruleId) {
-        return ruleId && Object.prototype.hasOwnProperty.call(rules, ruleId) ? rules[ruleId] : null
+    function ruleFor(ruleId, gesture, part) {
+        if (ruleId && Object.prototype.hasOwnProperty.call(rules, ruleId)) return rules[ruleId]
+        if (gesture === 'item_use') {
+            return {
+                kind: 'wear',
+                requiresApproval: false,
+                path: 'itemUse',
+                factor: 20,
+                repeatFloor: 1.0,
+                itemLabel: part || '衣物',
+                doneNamed: '帮你重新穿戴好了衣物。',
+                doneAnonymous: '有人帮你重新穿戴好了衣物。'
+            }
+        }
+        return null
     }
 
     function requiresApproval(fact) {
@@ -118,6 +132,51 @@
         if (!player || !npc || !isGoverned(npc) || isBeaten(npc)) return false
         var state = readState(npc, player)
         return !state.sleeping && !state.hypnotized
+    }
+
+    function resolveRecognizedName(npcId, playerId, policy) {
+        if (!policy || !policy.identifyPlayer || policy.sleeping || policy.hypnotized) return ''
+        var actor = CreatureChatEvents.beginPlayerObservation(npcId, playerId)
+        return actor ? String(actor.recognizedName() || '') : ''
+    }
+
+    function emitMorphFact(npc, player, npcId, playerId, ruleId, rule, part, morph, fromWeight, toWeight, policy, recognizedName) {
+        if (!npc || npc.isRemoved() || typeof CreatureChatEvents.emitPerceptionFixture !== 'function') return false
+        var identified = !!(recognizedName && policy && policy.identifyPlayer && !policy.sleeping && !policy.hypnotized)
+        var prefix = policy && policy.sleeping ? '睡梦中隐约感觉到，'
+            : policy && policy.hypnotized ? '催眠中隐约感觉到，' : ''
+        var namedBody = rule.doneNamed || rule.attemptNamed || ''
+        var anonBody = rule.doneAnonymous || rule.attemptAnonymous || ''
+        var summary = identified ? (recognizedName + namedBody) : (prefix + anonBody)
+        if (!summary) return false
+        var fixture = {
+            fixtureId: eventProducerId + '/' + (morph || ruleId),
+            producer: eventProducerId,
+            observerNpcId: npcId,
+            subject: identified ? { type: 'entity', id: playerId } : { type: 'region', id: 'npc-local' },
+            observedAt: Date.now(),
+            authority: 'P1_LOCAL_ENHANCED',
+            dimension: npc.level && npc.level.dimension != null ? String(npc.level.dimension) : 'minecraft:overworld',
+            confidence: 1,
+            summary: summary,
+            payload: {
+                kind: String(rule.kind || ''),
+                ruleId: String(ruleId || ''),
+                part: String(part || ''),
+                item: String(rule.itemLabel || part || ''),
+                morph: String(morph || ''),
+                fromWeight: Number(fromWeight),
+                weight: Number(toWeight),
+                gameTick: npc.level && typeof npc.level.getTime === 'function' ? Number(npc.level.getTime()) : 0
+            }
+        }
+        if (identified) fixture.playerId = playerId
+        var res = CreatureChatEvents.emitPerceptionFixture(npcId, JSON.stringify(fixture))
+        if (!res || !res.isSuccess()) {
+            console.warn('[BodyMorphUrge] fact emit failed: ' + (res ? res.getMessage() : 'no_result'))
+            return false
+        }
+        return true
     }
 
     function recordObservation(npc, player, npcId, playerId, path, namedText, anonText, factor, repeatFloor, policy) {
@@ -150,6 +209,8 @@
             var winner = req.jev === 'pass' && req.chat === 'pass' ? 'jev+chat' : req.jev === 'pass' ? 'jev' : 'chat'
             if (!req.npc || req.npc.isRemoved() || !req.npc.isAlive() || currentModel(req.npc) !== req.model) return
             Transitions.setMorphWeight(req.npc, req.model, req.morph, req.toWeight)
+            emitMorphFact(req.npc, req.player, req.npcId, req.playerId, req.ruleId, req.rule,
+                req.part, req.morph, req.fromWeight, req.toWeight, req.policy, req.recognizedName)
             if (typeof global.restGrantBodyMorphReward === 'function') {
                 var livePlayer = Utils.server && Utils.server.getPlayerList().getPlayer(UUID.fromString(req.playerId))
                 if (livePlayer && livePlayer.isAlive() && !livePlayer.isRemoved()) {
@@ -176,19 +237,19 @@
     function onTransition(fact) {
         if (retired || !fact) return
         var ruleId = String(fact.get('ruleId') || '')
-        var rule = ruleFor(ruleId)
+        var gesture = String(fact.get('gesture') || '')
+        var part = String(fact.get('part') || '')
+        var rule = ruleFor(ruleId, gesture, part)
         if (!rule) return
 
         var playerId = String(fact.get('player') || '')
         var npcId = String(fact.get('target') || '')
         var model = String(fact.get('model') || '')
-        var part = String(fact.get('part') || '')
         var morph = String(fact.get('morph') || '')
         var fromWeight = Number(fact.get('fromWeight'))
         var toWeight = Number(fact.get('weight'))
         var gestureId = String(fact.get('gestureId') || '')
         var transitionId = String(fact.get('transitionId') || '')
-        var gesture = String(fact.get('gesture') || '')
 
         if (!isFinite(fromWeight)) fromWeight = 0
         if (!isFinite(toWeight)) toWeight = 1
@@ -220,6 +281,8 @@
                 return
             }
             if (!governed) return
+            var recognized = resolveRecognizedName(npcId, playerId, policy)
+            emitMorphFact(npc, player, npcId, playerId, ruleId, rule, part, morph, fromWeight, toWeight, policy, recognized)
             var speech = null
             if (path === 'tactileContact' && awake && typeof global.cchatPmxTouchSpeechWindow === 'function') {
                 speech = global.cchatPmxTouchSpeechWindow(npcId, playerId, gestureId)
@@ -258,6 +321,8 @@
             toWeight: toWeight,
             gestureId: gestureId,
             transitionId: transitionId,
+            policy: policy,
+            recognizedName: resolveRecognizedName(npcId, playerId, policy),
             deadline: Date.now() + approvalTimeoutMs,
             jev: 'pending',
             chat: 'pending',
@@ -366,11 +431,12 @@
         })
     })
 
-    function requireRegistration(result) {
-        if (!result.isSuccess()) throw Error(stateProducerId + ' registration failed: ' + result.getMessage())
+    function requireRegistration(result, label) {
+        if (!result.isSuccess()) throw Error(label + ' registration failed: ' + result.getMessage())
     }
-    requireRegistration(CreatureChatEvents.registerPerceptionProducer(stateProducerId, 'P1_LOCAL_ENHANCED', 10000))
-    requireRegistration(CreatureChatEvents.registerPerceptionObserver(stateProducerId, observeClothingState))
+    requireRegistration(CreatureChatEvents.registerPerceptionProducer(eventProducerId, 'P1_LOCAL_ENHANCED', 300000), eventProducerId)
+    requireRegistration(CreatureChatEvents.registerPerceptionProducer(stateProducerId, 'P1_LOCAL_ENHANCED', 10000), stateProducerId)
+    requireRegistration(CreatureChatEvents.registerPerceptionObserver(stateProducerId, observeClothingState), stateProducerId)
 
     global.restBodyMorphRequiresApproval = requiresApproval
     Transitions.register(listenerId, onTransition)

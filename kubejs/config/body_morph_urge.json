@@ -17,7 +17,7 @@
       "kind": "wear",
       "requiresApproval": false,
       "path": "itemUse",
-      "factor": 10,
+      "factor": 20,
       "repeatFloor": 1.0,
       "itemLabel": "蝴蝶结头饰",
       "doneNamed": "帮你重新戴上了蝴蝶结头饰。",

@@ -16,6 +16,7 @@ function createHarness(opts = {}) {
     const rewardsGiven = []
     const hints = []
     const recordedEvents = []
+    const emittedFixtures = []
     const decisionCalls = []
     const beatenContacts = []
     const consumedGestures = []
@@ -43,6 +44,7 @@ function createHarness(opts = {}) {
         isRemoved() { return this.removed }
     }
     const level = {
+        dimension: 'minecraft:overworld',
         getEntity(u) { return String(u) === npcId ? npc : null },
         getTime() { return tick }
     }
@@ -186,6 +188,10 @@ function createHarness(opts = {}) {
                 if (producerId === 'rest:body_morph_state') clothingObserver = fn
                 return ok
             },
+            emitPerceptionFixture: (entityId, json) => {
+                emittedFixtures.push({ entityId, fixture: JSON.parse(json) })
+                return ok
+            },
             registerExtensionAction(ns, idName, scope, hint, exec, offer) {
                 extActions[ns + ':' + idName] = { exec, offer, hint }
                 return ok
@@ -280,7 +286,7 @@ function createHarness(opts = {}) {
         setWeight: (morph, w) => getMap(npc).set(morph, w),
         observeClothing: () => clothingObserver ? JSON.parse(clothingObserver(JSON.stringify({ npcId })) || 'null') : null,
         fireTransition, startAutonomousSpeech, deliverChatMessage, runTick,
-        extActions, rewardsGiven, hints, recordedEvents, decisionCalls, beatenContacts, consumedGestures, eventLogFacts,
+        extActions, rewardsGiven, hints, recordedEvents, emittedFixtures, decisionCalls, beatenContacts, consumedGestures, eventLogFacts,
         unload: () => unloadHooks.forEach(fn => fn())
     }
 }
@@ -299,11 +305,16 @@ test('awake removal holds morph & reward until JEV passes (OR gate)', () => {
     assert.equal(h.recordedEvents[0].path, 'tactileContact')
     assert.match(h.recordedEvents[0].description, /试图摘下你的蝴蝶结头饰/)
 
-    // JEV passes -> immediately commits morph & grants hairband once
+    // JEV passes -> immediately commits morph, emits fact & grants hairband once
+    assert.equal(h.emittedFixtures.length, 0)
     h.decisionCalls[0].callback({ allow: true, classification: 'APPROPRIATE', stop: false, feedback: '' })
     assert.equal(h.getWeight('隐藏·头饰'), 1)
     assert.equal(h.rewardsGiven.length, 1)
     assert.equal(h.rewardsGiven[0].item, 'youkaishomecoming:reimu_hairband')
+    assert.equal(h.emittedFixtures.length, 1)
+    assert.equal(h.emittedFixtures[0].fixture.producer, 'rest:body_morph_event')
+    assert.equal(h.emittedFixtures[0].fixture.playerId, h.playerId)
+    assert.equal(h.emittedFixtures[0].fixture.summary, 'Tester摘下了你的蝴蝶结头饰。')
     assert.equal(h.observeClothing().summary, '当前衣着状态：蝴蝶结头饰已被摘下。')
 })
 
@@ -359,6 +370,7 @@ test('awake removal: both JEV and CHAT reject -> morph stays on and no reward gi
 
     assert.equal(h.getWeight('隐藏·头饰'), 0)
     assert.equal(h.rewardsGiven.length, 0)
+    assert.equal(h.emittedFixtures.length, 0)
     assert.equal(h.hints.length, 1)
     assert.match(h.hints[0].msg, /没有允许取下蝴蝶结头饰/)
 })
@@ -384,7 +396,7 @@ test('stealth unseen awake removal sends anonymous JEV and anonymous urge', () =
     assert.equal(h.recordedEvents[0].disclosedName, '')
 })
 
-test('wear-back bypasses LLM approval and emits itemUse urge immediately', () => {
+test('wear-back bypasses LLM approval and emits both perception fact and itemUse urge immediately', () => {
     const h = createHarness()
     h.setWeight('隐藏·头饰', 1)
     h.fireTransition({
@@ -399,10 +411,41 @@ test('wear-back bypasses LLM approval and emits itemUse urge immediately', () =>
 
     assert.equal(h.getWeight('隐藏·头饰'), 0)
     assert.equal(h.decisionCalls.length, 0)
+    assert.equal(h.emittedFixtures.length, 1)
+    assert.equal(h.emittedFixtures[0].fixture.producer, 'rest:body_morph_event')
+    assert.equal(h.emittedFixtures[0].fixture.playerId, h.playerId)
+    assert.equal(h.emittedFixtures[0].fixture.subject.type, 'entity')
+    assert.equal(h.emittedFixtures[0].fixture.summary, 'Tester帮你重新戴上了蝴蝶结头饰。')
+    assert.equal(h.emittedFixtures[0].fixture.payload.kind, 'wear')
     assert.equal(h.recordedEvents.length, 1)
     assert.equal(h.recordedEvents[0].path, 'itemUse')
+    assert.equal(h.recordedEvents[0].factor, 20)
     assert.match(h.recordedEvents[0].description, /帮你重新戴上了蝴蝶结头饰/)
     assert.equal(h.observeClothing(), null)
+})
+
+test('anonymous and generic item_use wear-back emit anonymous/fallback fact and urge without LLM approval', () => {
+    const h = createHarness({ bodyState: { visibility: 'unseen' } })
+    h.fireTransition({
+        ruleId: 'rest:custom_wear_coat',
+        part: 'coat',
+        morph: '隐藏·外褂',
+        fromWeight: 1,
+        weight: 0,
+        gesture: 'item_use',
+        item: 'kubejs:custom_coat'
+    })
+
+    assert.equal(h.getWeight('隐藏·外褂'), 0)
+    assert.equal(h.decisionCalls.length, 0)
+    assert.equal(h.emittedFixtures.length, 1)
+    assert.equal(h.emittedFixtures[0].fixture.playerId, undefined)
+    assert.equal(h.emittedFixtures[0].fixture.subject.type, 'region')
+    assert.equal(h.emittedFixtures[0].fixture.summary, '有人帮你重新穿戴好了衣物。')
+    assert.equal(h.recordedEvents.length, 1)
+    assert.equal(h.recordedEvents[0].mode, 'anonymous')
+    assert.equal(h.recordedEvents[0].path, 'itemUse')
+    assert.equal(h.recordedEvents[0].factor, 20)
 })
 
 test('sleeping NPC bypasses approval, commits morph + reward immediately, and emits low-scale anonymous urge', () => {
