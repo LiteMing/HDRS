@@ -1023,7 +1023,7 @@ test('relationship bridge multiplies positive gains before daily caps and preser
         signals.push(plain(delta))
     }}
     for (const careOutcome of ['CARE', 'ROUGH', 'NEUTRAL', 'HELPFUL_BUT_ROUGH']) {
-        const signal = {...event, careOutcome, receipt: careOutcome}
+        const signal = {...event, careOutcome, receipt: careOutcome, region: careOutcome}
         scripts.restRelationship.settle(signal)
         scripts.restRelationship.settle(signal)
     }
@@ -1040,10 +1040,12 @@ test('relationship bridge multiplies positive gains before daily caps and preser
     scripts.cchatWishes.getRelationMultipliers = game.api.getRelationMultipliers
     assert.deepEqual(plain(game.api.getRelationMultipliers(player)),
         {'rest:affection': 1.2, 'rest:trust': 1.1, 'rest:mood': 1.45})
-    scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'upgraded'})
+    scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'upgraded', region: '上背'})
     assert.deepEqual(signals.at(-1), {a: 1.8, t: 1.65, m: 14.5, allowed: false})
     assert.deepEqual(['affection', 'trust', 'mood'].map(metric => values.get('rest:' + metric)), [4.8, 3.15, 22.5])
-    for (let i = 0; i < 10; i++) scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'cap-' + i})
+    for (let i = 0; i < 10; i++) {
+        scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'cap-' + i, region: 'region-' + i})
+    }
     assert.equal(values.get('rest:affection'), 15)
     assert.equal(values.get('rest:trust'), 10)
     const savedMood = values.get('rest:mood')

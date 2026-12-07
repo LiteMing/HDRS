@@ -140,7 +140,7 @@
         if (stats && stats.recentReceipts.indexOf(receipt) >= 0) return
         var entry = {npc:npc,player:player,recognizedName:name,receipt:receipt,outcome:outcome,
             gameTick:Number(event.gameTick),item:String(event.item),consumed:event.consumed === true,
-            stop:outcome === 'ITEM_TAP'}
+            region:event.region,stop:outcome === 'ITEM_TAP'}
         if (state.recognized !== !!name) clearStreak(state)
         var subject = state.subject = name || '有位玩家'
         if (state.recognized !== !!name) state.history = []

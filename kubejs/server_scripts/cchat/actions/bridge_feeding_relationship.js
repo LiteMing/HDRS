@@ -2,6 +2,9 @@
 ;(function () {
     var UUID = Java.loadClass('java.util.UUID')
     var stateKey = 'rest:feeding_state'
+    var careRestTicks = 400
+    var careRewardFactors = [1,.5,.25,0]
+    var careRegionLimit = 32
     registerMetric('affection',{label:'好感',minValue:0,maxValue:100,defaultValue:0,promptVisible:false,clientVisible:true})
     registerMetric('trust',{label:'信赖',minValue:0,maxValue:100,defaultValue:0,promptVisible:false,clientVisible:true})
     registerMetric('mood',{label:'气氛',minValue:-50,maxValue:100,defaultValue:0,promptVisible:false,clientVisible:true,
@@ -27,16 +30,21 @@
     }
     function key(player) { return 'bridge_feeding_era_' + player }
     function adminKey(npc, player) { return 'rest_relation_admin_' + npc + '_' + player }
-    function stateForDay(old, day) {
+    function stateForTick(old, tick) {
+        var day = tick == null ? null : Math.floor(tick / 24000)
+        var recentCare = Array.isArray(old.recentCare) ? old.recentCare : []
         return {day:day,
             affectionToday:old.day === day ? clamp(old.affectionToday,0,15) : 0,
             trustToday:old.day === day ? clamp(old.trustToday,0,10) : 0,
             recentFoods:(old.recentFoods || []).slice(-6),
+            recentCare:recentCare.filter(function (contact) {
+                return tick != null && Array.isArray(contact) && contact[1] <= tick && tick - contact[1] < careRestTicks
+            }).slice(-careRegionLimit),
             recentReceipts:(old.recentReceipts || (old.receipt ? [String(old.receipt)] : [])).slice(-16)}
     }
     function saveState(npcId, player, s) {
         var state = {day:s.day, affectionToday:s.affectionToday, trustToday:s.trustToday,
-            recentFoods:s.recentFoods, recentReceipts:s.recentReceipts}
+            recentFoods:s.recentFoods, recentCare:s.recentCare, recentReceipts:s.recentReceipts}
         if (!CreatureChatEvents.setPlayerExtensionJson(npcId,player,stateKey,JSON.stringify(state)))
             throw Error('Could not write ' + stateKey)
     }
@@ -86,17 +94,17 @@
         return mood - (mood < 0 ? -1 : 1) * Math.min(Math.abs(mood),steps)
     }
     function read(npc, player, tick, persist) {
-        var npcId = String(npc.uuid), day = Math.floor(tick / 24000)
+        var npcId = String(npc.uuid)
         if (CreatureChatEvents.hasPlayerExtension(npcId,player,stateKey)) {
             var state = JSON.parse(String(CreatureChatEvents.getPlayerExtensionJson(npcId,player,stateKey)))
-            return readMetrics(npcId,player,stateForDay(state,day))
+            return readMetrics(npcId,player,stateForTick(state,tick))
         }
 
         var data = npc.persistentData
         var legacyKey = key(player)
         var raw = String(data.getString(legacyKey) || '')
         var old = raw ? JSON.parse(raw) : {}
-        var s = stateForDay(old,day)
+        var s = stateForTick(old,tick)
         if (raw) {
             s.affection = clamp(old.affection,0,100)
             s.trust = clamp(old.trust,0,100)
@@ -148,7 +156,7 @@
             setMetric(npcId,player,'trust',Math.max(metric(npcId,player,'trust'),baseline[1]))
         }
         if (!hasState && !CreatureChatEvents.hasPlayerExtension(npcId,player,stateKey)) {
-            saveState(npcId,player,stateForDay({},tick == null ? null : Math.floor(tick / 24000)))
+            saveState(npcId,player,stateForTick({},tick))
         }
 
         // An offline override still claims the ledger, so stale entity NBT cannot win on load.
@@ -171,6 +179,16 @@
             s[daily] += amount
         }
         s[field] = clamp(s[field]+amount,0,100)
+    }
+    function careFactor(s, region, tick) {
+        // Merge the shoulder names used by massage profiles and finger observations.
+        var part = String(region || '').trim().replace(/肩膀$/,'肩').slice(0,20) || '身体'
+        var recent = s.recentCare
+        var index = recent.findIndex(function (contact) { return contact[0] === part })
+        var repeats = index < 0 ? 0 : Math.floor(clamp(recent.splice(index,1)[0][2],0,careRewardFactors.length-1))
+        recent.push([part,tick,Math.min(repeats+1,careRewardFactors.length-1)])
+        if (recent.length > careRegionLimit) recent.shift()
+        return careRewardFactors[repeats]
     }
     function settle(e) {
         if (!e.recognizedName || !e.receipt || e.npc === e.player) return ''
@@ -214,6 +232,13 @@
             else { a = -3; m = -25 }
             note = attitude(allowed)
         } else return ''
+        if (!e.stop && (a > 0 || t > 0 || m > 0) &&
+                (kind === 'MASSAGE_ROLL' || kind === 'TOUCH_APPROPRIATE' || kind === 'TOUCH_GROOMING')) {
+            var careScale = careFactor(s,e.region,tick)
+            if (a > 0) a *= careScale
+            if (t > 0) t *= careScale
+            if (m > 0) m *= careScale
+        }
         if (global.cchatWishes && typeof global.cchatWishes.getRelationMultipliers === 'function') {
             var mult = global.cchatWishes.getRelationMultipliers(e.player)
             if (mult) {
@@ -227,7 +252,7 @@
         gain(s,'trust',t,10)
         if (s.affection !== before.affection) s.affection = addMetric(e.npc,e.player,'affection',s.affection-before.affection)
         if (s.trust !== before.trust) s.trust = addMetric(e.npc,e.player,'trust',s.trust-before.trust)
-        s.mood = addMetric(e.npc,e.player,'mood',m)
+        if (m !== 0) s.mood = addMetric(e.npc,e.player,'mood',m)
         s.recentReceipts.push(e.receipt)
         s.recentReceipts = s.recentReceipts.slice(-16)
         saveState(e.npc,e.player,s)

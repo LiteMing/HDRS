@@ -214,6 +214,100 @@ test('confirmed relationship events send clamped deltas to the acting player onl
     assert.deepEqual(packets.at(-1).changes, [-8,-5,-40])
 })
 
+test('care rewards fade for one region across massage and touch, and recover after 400 idle ticks', () => {
+    const saved = new Map(), values = new Map(), feedback = [], perceptions = [], urges = [], signals = []
+    let tick = 23990
+    const level = {getTime: () => tick, getEntity: id => mobs.get(id)}
+    const mobs = new Map(['reimu', 'sanae'].map(uuid => [uuid, {uuid, level,
+        persistentData: {getString: () => ''}, getDisplayName: () => ({getString: () => uuid})}]))
+    const pair = (npc, player) => `${npc}/${player}`
+    const metricKey = (npc, player, metric) => `${pair(npc, player)}/${metric}`
+    const server = {get tickCount() { return tick }, getAllLevels: () => [level], persistentData: {getString: () => ''},
+        playerList: {getPlayer: player => ({sendData(channel, {json}) { feedback.push({player, ...JSON.parse(json)}) }})}}
+    const globals = {global: {}, Utils: {server}, Java: {loadClass: () => ({fromString: id => id})},
+        ServerEvents: {tick() {}}, CreatureChatEvents: {
+            registerRelationMetric: () => ok, registerPerceptionProducer: () => ok, onScriptUnload() {},
+            emitPerceptionFixture(npc, json) { perceptions.push(JSON.parse(json)); return ok },
+            beginPlayerObservation(npc, player) {
+                return {recognizedName: () => player === 'anonymous' ? '' : player,
+                    record(...args) { urges.push(args); return true }, recordAnonymous() { return true }}
+            },
+            hasPlayerExtension: (npc, player) => saved.has(pair(npc, player)),
+            getPlayerExtensionJson: (npc, player) => saved.get(pair(npc, player)),
+            setPlayerExtensionJson(npc, player, key, json) { saved.set(pair(npc, player), json); return true },
+            getRelationMetric: (npc, player, metric) => values.get(metricKey(npc, player, metric)) || 0,
+            addRelationMetric(npc, player, metric, delta) {
+                const key = metricKey(npc, player, metric)
+                const next = (values.get(key) || 0) + delta
+                values.set(key, next)
+                return next
+            },
+            recordFriendshipDecreaseSignal(...args) { signals.push(args) }
+        }}
+    function load() {
+        run(actions + 'bridge_feeding_relationship.js', globals)
+        run(actions + 'bridge_feeding_fact.js', globals)
+    }
+    const stats = (npc, player) => ['affection', 'trust', 'mood'].map(metric =>
+        globals.CreatureChatEvents.getRelationMetric(npc, player, 'rest:' + metric))
+    const base = {npc: 'reimu', player: 'alice', dimension: 'minecraft:overworld', region: '左肩',
+        item: 'kubejs:massage_ball', itemName: '按摩球', outcome: 'MASSAGE_ROLL'}
+    function roll(receipt, options = {}) {
+        globals.global.bridgeFeedingFact({...base, receipt, drag: receipt, gameTick: tick, ...options})
+    }
+    const savedAlice = () => JSON.parse(saved.get('reimu/alice'))
+    saved.set('reimu/alice', JSON.stringify({day: 0, affectionToday: 0, trustToday: 0, recentReceipts: ['legacy']}))
+    load()
+    roll('unrecognized', {player: 'anonymous'})
+    assert.equal(saved.has('reimu/anonymous'), false)
+    roll('roll-1')
+    assert.deepEqual(feedback.at(-1).changes, [1.5, 2, 12])
+    roll('visual-refresh', {drag: 'roll-1', refreshPath: true})
+    assert.equal(feedback.length, 1)
+
+    tick = 23996
+    globals.global.restRelationship.settle({...base, receipt: 'stroke-1', recognizedName: 'alice',
+        region: '左肩膀', outcome: 'TOUCH_APPROPRIATE', tier: 1})
+    assert.deepEqual(feedback.at(-1).changes, [.75, .5, 4])
+    tick = 24003
+    roll('roll-2')
+    assert.deepEqual(feedback.at(-1).changes, [.375, .5, 3])
+    assert.deepEqual(stats('reimu', 'alice'), [2.625, 3, 19])
+
+    tick = 24010
+    load()
+    roll('roll-2')
+    assert.equal(savedAlice().recentCare[0][1], 24003)
+    roll('roll-3')
+    assert.deepEqual(stats('reimu', 'alice'), [2.625, 3, 19])
+    assert.equal(feedback.length, 3)
+    assert.equal(perceptions.at(-1).payload.region, '左肩')
+    assert.equal(urges.at(-1)[0], 'itemUse')
+    assert.deepEqual(savedAlice().recentCare, [['左肩', 24010, 3]])
+
+    roll('other-shoulder', {region: '右肩'})
+    roll('other-player', {player: 'bob'})
+    roll('other-npc', {npc: 'sanae'})
+    assert.deepEqual(feedback.slice(-3).map(packet => packet.changes), [[1.5, 2, 12], [1.5, 2, 12], [1.5, 2, 12]])
+    assert.deepEqual(stats('reimu', 'alice'), [4.125, 5, 31])
+    assert.deepEqual(stats('reimu', 'bob'), [1.5, 2, 12])
+    assert.deepEqual(stats('sanae', 'alice'), [1.5, 2, 12])
+
+    tick = 24409
+    roll('too-soon')
+    assert.deepEqual(stats('reimu', 'alice'), [4.125, 5, 31])
+    tick = 24809
+    roll('rested')
+    assert.deepEqual(feedback.at(-1).changes, [1.5, 2, 12])
+    assert.deepEqual(savedAlice().recentCare, [['左肩', 24809, 1]])
+    globals.global.restRelationship.settle({...base, receipt: 'rough', recognizedName: 'alice',
+        region: '左肩膀', outcome: 'TOUCH_GROOMING', careOutcome: 'HELPFUL_BUT_ROUGH'})
+    assert.deepEqual(feedback.at(-1).changes, [.75, 0, -5])
+    globals.global.restRelationship.settle({...base, receipt: 'boundary', recognizedName: 'alice', outcome: 'BOUNDARY_VIOLATION'})
+    assert.deepEqual(signals, [['reimu', 'alice', 'boundary_violation']])
+    assert.deepEqual(stats('reimu', 'alice'), [0, 2, -2])
+})
+
 test('floating relation icons draw only signs or sneak values', () => {
     let read, draw, logout, now = 0
     let sneaking = false, holdingShift = false

@@ -1,3 +1,9 @@
+## 按摩与触摸的同部位奖励递减
+
+- `cchat/actions/bridge_feeding_fact.js` 传入按摩区域，实例 `server_scripts/f8_dialogue_focus.js` 在手势完成时传入 PMX 识别的部位。`cchat/actions/bridge_feeding_relationship.js` 在 `rest:feeding_state` 按 NPC、玩家和部位保存最近结算，左右肩分别计数。
+- 同一部位连续结算的正向好感、信赖和气氛按 100%、50%、25%、0% 发放，间隔满 400 游戏刻后恢复。现有每日额度仍适用。红晕续印继续按原手势处理，越界及粗暴动作仍按原判定扣分。
+- 定向 Node 回归 76 项通过，三份服务端脚本通过安装版 Rhino 编译。隔离 Forge 存档验证同肩递减、续印去重、换肩全额、400 刻恢复。已更新 ReSt 脚本，运行中的存档在服务端重载时加载。
+
 ## CChat 收起态关系数值与圆环反馈
 
 - CChat `0b3801da` / Forge `1.4.0-dev+29+1.20.1`。`cchat/actions/bridge_relation_display.js` 同时提供 `slotMetrics` 和 `slotRings`。对话气泡展开时，右上关系框容纳三枚圆环。头顶气泡收起后，每枚环下方直接显示当前数值。数值更新时，变化的弧段在 2.4 秒内闪亮并渐退。
