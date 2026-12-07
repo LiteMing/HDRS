@@ -288,7 +288,7 @@
         var mouthOnly = m.phase === 'mouth'
         if (!mouthOnly && m.phase !== 'sample' && m.phase !== 'surface') return
         if (player.isUsingItem()) { leave(player,drag,now,false); endPath(player,drag); return }
-        var npc = findTarget(player, m.target, true, drag.sponge)
+        var npc = findTarget(player, m.target, true, drag.sponge || drag.item === 'kubejs:sewing_needle')
         var world = point(m.world)
         if (drag.item === 'kubejs:sewing_needle') {
             if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||

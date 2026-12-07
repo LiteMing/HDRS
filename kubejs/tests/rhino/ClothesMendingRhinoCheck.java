@@ -2,13 +2,25 @@ import dev.latvian.mods.rhino.Context;
 import dev.latvian.mods.rhino.Scriptable;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
 
 /** Run the production mending scripts with host doubles and the launcher's JOML. */
 public class ClothesMendingRhinoCheck {
+    private int guideCalls;
+
     public Matrix4d bone() {
         return new Matrix4d().translation(0.1, 0.2, 0.5).rotateZ(Math.PI / 2).scale(0.09);
+    }
+
+    public void setGuide(Object entity, String model, String[] cutoutKeys, String[] materialNames,
+                         String activeCutoutKey, String[] activeMaterialNames) {
+        if (entity == null || model.isBlank() || !Arrays.equals(cutoutKeys, new String[]{"rest:battle_damage/h1"})
+                || materialNames.length != 0 || !activeCutoutKey.equals(cutoutKeys[0]) || activeMaterialNames.length != 0) {
+            throw new AssertionError("Unexpected selection passed by the mending script");
+        }
+        guideCalls++;
     }
 
     public static void main(String[] args) throws Exception {
@@ -19,6 +31,7 @@ public class ClothesMendingRhinoCheck {
         cx.addToScope(scope, "Pose", host);
         cx.addToScope(scope, "Matrix4d", Matrix4d.class);
         cx.addToScope(scope, "Vector3d", Vector3d.class);
+        cx.addToScope(scope, "InstalledGuide", Class.forName("com.shiroha.mmdskin.api.SurfaceCutoutGuideApi"));
         cx.addToScope(scope, "configText", Files.readString(scripts.resolve("config/battle_damage.json")));
         cx.evaluateString(scope, """
                 var config = JSON.parse(configText);
@@ -29,7 +42,7 @@ public class ClothesMendingRhinoCheck {
                 var mc = {player: npc, screen: null};
                 var state = {model: model, parts: {left_sleeve: {label: part.label, durability: 60, maxDurability: 80}},
                     holes: [{id: 'h1', part: 'left_sleeve', center: center, radii: [0.6, 0.6, 0.6], strength: 0.5}]};
-                var mended = 0, glow;
+                var mended = 0;
                 var global = {
                     restBattleDamage: {
                         getState: function () { return state },
@@ -40,8 +53,7 @@ public class ClothesMendingRhinoCheck {
                             return state;
                         }
                     },
-                    restBattleDamageClient: {getState: function () { return state }},
-                    restMassageMarker: function (fx, world) { glow = world; return fx; }
+                    restBattleDamageClient: {getState: function () { return state }}
                 };
                 var classes = {
                     Minecraft: {getInstance: function () { return mc }},
@@ -49,6 +61,9 @@ public class ClothesMendingRhinoCheck {
                     EntityBoneAttachmentApi: {findWorldTransform: function () {
                         return {orElse: function () { return Pose.bone() }};
                     }},
+                    SurfaceCutoutGuideApi: {setGuide: function (entity, model, keys, materials, activeKey, activeMaterials) {
+                        Pose.setGuide(entity, model, keys, materials, activeKey, activeMaterials);
+                    }, clear: function () {}},
                     Matrix4d: Matrix4d, Vector3d: Vector3d
                 };
                 var Java = {loadClass: function (name) { return classes[name.split('.').pop()] || {} }};
@@ -73,10 +88,17 @@ public class ClothesMendingRhinoCheck {
                 draw.sampled = 2;
                 draw.probe = {position: function () { return expected }};
                 var guide = global.restClothesMendingSurface.frame(event, draw, npc, null, 2);
-                if (!guide || guide.mendGuide.id !== 'h1' || expected.distance(glow) > 1e-8)
+                if (!guide || guide.mendGuide.id !== 'h1') throw Error('Rhino/JOML guide picking failed');
+                var point = guide.mendGuide.world;
+                if (expected.distance(new Vector3d(point[0], point[1], point[2])) > 1e-8)
                     throw Error('Rhino/JOML guide transform failed');
-                'PASS installed Rhino mending stroke and JOML guide';
+                // A null entity takes the deployed API's headless guard after Rhino converts each argument.
+                if (InstalledGuide.setGuide(null, model, ['rest:battle_damage/h1'], ['左袖'], '', ['左袖']) !== false ||
+                    InstalledGuide.setGuide(null, model, [], [], '', []) !== false)
+                    throw Error('Installed SurfaceCutoutGuideApi did not reject a null entity');
+                'PASS installed Rhino mending stroke, JOML guide, and deployed SurfaceCutoutGuideApi String[] coercion';
                 """, "mending_scenarios", 1, null);
+        if (host.guideCalls != 1) throw new AssertionError("Expected one guide selection");
         System.out.println(result);
     }
 }

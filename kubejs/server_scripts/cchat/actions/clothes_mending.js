@@ -100,9 +100,19 @@
     }
     function contact(player, npc, drag, m, now) {
         var target = String(npc.uuid), actor = String(player.uuid)
-        if (drag.item !== needle || m.target !== target || (actor !== target &&
-                (!global.restMassagePermitted || !global.restMassagePermitted(actor, target)))) {
+        if (drag.item !== needle || m.target !== target) {
             drag.path = null
+            return
+        }
+        var bodyState = actor !== target && global.bodyContactState ? global.bodyContactState(npc, player) : null
+        var unaware = !!bodyState && (bodyState.sleeping === true || bodyState.hypnotized === true)
+        var permitted = actor === target || unaware || (!!global.restMassagePermitted && global.restMassagePermitted(actor, target))
+        if (!permitted) {
+            drag.path = null
+            if (drag.mendDenyTick == null || now - drag.mendDenyTick >= 20) {
+                drag.mendDenyTick = now
+                feedback(player, drag, m, 'denied', '对方清醒着，请先获得触摸许可再缝补', null)
+            }
             return
         }
         var battle = global.restBattleDamage, state = battle && battle.getState(npc)
@@ -122,7 +132,7 @@
         if (!continuous) return
         var step = Math.sqrt(distanceSquared(selected.rest, prev.point))
         var skin = skinMaterials.indexOf(m.materialName) >= 0 || (model.skinMaterials || []).indexOf(m.materialName) >= 0
-        if (skin && step / dt >= 0.85) {
+        if (skin && step / dt >= 1.15) {
             if (lastPrick[actor] == null || now - lastPrick[actor] >= 16) {
                 lastPrick[actor] = now
                 effect(npc, selected.world, true)
@@ -131,7 +141,7 @@
             }
             return
         }
-        if (!same || step < 0.025 || step > 1.35) return
+        if (!same || step < 0.025 || step > 1.85) return
         mend.travel += step
         var next = null, label, percent, milestone
         if (row.hiddenByDamage && mend.travel < settings.restoreTravel) {

@@ -291,7 +291,7 @@
         if (!drag.pendingSample) return
         drag.pendingSample = false
         drag.pending = null
-        if (!npc || npc.isSleeping() || clientTick - drag.sampled > 1 || (!hit && !guide)) {
+        if (!npc || clientTick - drag.sampled > 1 || (!hit && !guide)) {
             if (drag.target) command('miss')
             drag.target = null
             if (clientTick % 20 === 0) command('idle')

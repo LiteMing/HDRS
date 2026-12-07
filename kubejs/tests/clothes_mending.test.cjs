@@ -107,9 +107,14 @@ class Player extends Living {}
 function game(damageConfig = config) {
     const outbox = [], fixtures = [], sounds = [], particles = [], unload = [];
     const callbacks = {}, receives = {}, metrics = new Map(), extensions = new Map();
-    let serial = 0, dragId = 0, seq, epoch, permit = true, blocked = false;
+    let serial = 0, dragId = 0, seq, epoch, permit = true, hypnotized = false, blocked = false;
     const handlers = (...names) => Object.fromEntries(names.map(name => [name, fn => (callbacks[name] ||= []).push(fn)]));
-    const globals = {restMassagePermitted: () => permit, registerCchatScriptSubcommand() {}, restBattleDamageViewers: () => [player]};
+    const globals = {restMassagePermitted: () => permit, registerCchatScriptSubcommand() {}, restBattleDamageViewers: () => [player],
+        bodyContactState: (entity, actor) => {
+            assert.equal(entity, npc);
+            assert.equal(actor, player);
+            return {sleeping: entity.isSleeping(), hypnotized};
+        }};
     const server = {tickCount: 0, get players() { return [player]; }, persistentData: new Compound(),
         overworld: () => level, getAllLevels: () => [level],
         getPlayerList: () => ({getPlayer: id => id === player.uuid ? player : null}),
@@ -200,6 +205,7 @@ function game(damageConfig = config) {
     return {globals, npc, player, metrics, sounds, particles, fixtures, sample,
         outbox, send, begin() { seq = -1; dragId++; send('begin'); },
         permit: value => { permit = value; }, block: value => { blocked = value; },
+        hypnotize: () => { hypnotized = true; },
         state: (entity = npc) => globals.restBattleDamage.getState(entity),
         hit(part, damage, options = {}, entity = npc) {
             return globals.restBattleDamage.applyDamage(entity, {part, damage, ...options});
@@ -228,6 +234,11 @@ test('F8 stitches a 3D hole through skin, enforces permission and model identity
     f.sample(f.npc, a);
     f.sample(f.npc, b);
     assert.equal(f.state().holes[0].strength, hole.strength);
+    f.sample(f.npc, a, {dt: 19});
+    assert.deepEqual(f.changes().map(({kind, label, part}) => ({kind, label, part})), Array(2).fill({
+        kind: 'denied', label: '对方清醒着，请先获得触摸许可再缝补', part: null
+    }));
+    assert.equal(f.state().holes[0].strength, hole.strength);
     f.permit(true);
     f.sample(f.npc, a);
     f.sample(f.npc, b, {selected: 'other-model'});
@@ -255,9 +266,39 @@ test('F8 stitches a 3D hole through skin, enforces permission and model identity
     assert.equal(f.facts().length, 1);
 });
 
+for (const condition of ['sleeping', 'hypnotized']) {
+    test(`F8 stitches a ${condition} NPC without a touch permission provider`, () => {
+        const f = game(), [hole] = f.hit('left_sleeve', 4).holes;
+        delete f.globals.restMassagePermitted;
+        if (condition === 'sleeping') f.npc.isSleeping = () => true;
+        else f.hypnotize();
+        f.begin();
+        for (let i = 0; i < 12; i++)
+            f.sample(f.npc, i % 2 ? offset(hole.center, [.3, .08, 0]) : hole.center);
+        assert.equal(f.state().holes.length, 0);
+        assert.equal(f.changes().at(-1).kind, 'closed');
+        assert.ok(f.changes().every(packet => packet.kind !== 'denied'));
+    });
+}
+
+test('steadier skin strokes and brisk cloth strokes both advance stitching', () => {
+    const f = game(), {center, strength} = f.hit('right_sleeve', 7).holes[0];
+    f.begin();
+    f.sample(f.npc, offset(center, [-.5, 0, 0]));
+    f.sample(f.npc, offset(center, [.5, 0, 0]));
+    const afterSkin = f.state().holes[0].strength;
+    assert.ok(afterSkin < strength);
+    f.send('release');
+    f.begin();
+    f.sample(f.npc, offset(center, [-.8, 0, 0]), {material: '右袖'});
+    f.sample(f.npc, offset(center, [.8, 0, 0]), {material: '右袖'});
+    assert.ok(f.state().holes[0].strength < afterSkin);
+    assert.ok(f.changes().every(packet => packet.kind !== 'prick'));
+});
+
 test('fast skin contact skips work and is rate limited across regrabs, with mood-only feedback', () => {
     const f = game(), {center, strength} = f.hit('right_sleeve', 5).holes[0];
-    const a = offset(center, [-.48, 0, 0]), b = offset(center, [.48, 0, 0]);
+    const a = offset(center, [-.6, 0, 0]), b = offset(center, [.6, 0, 0]);
     f.begin();
     f.sample(f.npc, a);
     f.sample(f.npc, b);
@@ -351,7 +392,7 @@ test('CChat dynamically offers a mending wish, pays the right NPC relationship a
     assert.equal(api.getPoints(f.player), 22);
 });
 
-test('F8 client sends animated guide samples, tracks bone motion, and clears guides on heal, switch and release', () => {
+test('F8 outlines cutouts, detached and worn materials and switches highlights without Photon', () => {
     class Bone {
         constructor(value) { this.shift = value instanceof Bone ? value.shift : value; this.inverse = false; }
         invert() { this.inverse = true; return this; }
@@ -372,13 +413,15 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
         cursorOnly() { return false; }
     }
     const makeId = value => ({toString: () => value, equals: other => String(other) === value});
-    const npc = {uuid: makeId('npc'), isSleeping: () => false, isRemoved: () => false};
-    const records = new Map(), draws = [], packets = [], receives = {}, clientEvents = {};
+    const npc = {uuid: makeId('npc'), isSleeping: () => true, isRemoved: () => false};
+    const draws = [], floating = [], packets = [], receives = {}, clientEvents = {}, calls = [];
+    let selection, markerCalls = 0, hasGuide = true;
     let sleeveShift = [-.1, -.2, .5], resolved = model, tip = null, hit = null;
     const stack = {id: needle, count: 1, isEmpty: () => false, isEdible: () => false, getUseDuration: () => 0};
     const player = {uuid: makeId('self'), inventory: {selected: 0}, mainHandItem: stack,
         sendData: (channel, {json}) => { if (json) packets.push(JSON.parse(json)); }};
-    const gameState = game();
+    const gameState = game({...config, maxHoles: 1});
+    gameState.hit('scarf', 4);
     const [opening] = gameState.hit('left_sleeve', 4).holes;
     let state = gameState.hit('right_sleeve', 50);
     const mc = {player, screen: new Body(), level: {entitiesForRendering: () => ({
@@ -387,17 +430,23 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
     const globals = {
         restBattleDamageClient: {getState: () => state, traceBehindCutout(entity, sample) {
             assert.equal(entity, npc);
-            assert.equal(sample.materialName, '左袖');
+            if (sample.materialName !== '左袖') return null;
             return {materialIndex: 5, materialName: '肌', rest: opening.center, world: [0,0,.37], pmx: opening.center};
         }},
-        restMassageMarker(effect, point, id, alpha, color, throughSurface) {
-            assert.equal(throughSurface, true);
-            records.set(id, {position: point.values, color});
-            return effect || {remove: () => records.delete(id)};
-        }
+        restMassageMarker() { markerCalls++; }
     };
     const classes = {
         Minecraft: {getInstance: () => mc}, BodyInteractionScreen: Body, Player, DragClient: {checkContainerUse() {}},
+        SurfaceCutoutGuideApi: {
+            setGuide(entity, selected, keys, materials, activeKey, activeMaterials) {
+                assert.equal(entity, npc);
+                assert.equal(selected, model);
+                selection = clean({keys, materials, activeKey, activeMaterials});
+                calls.push('setGuide');
+            },
+            drawOverlay() { calls.push('drawOverlay'); },
+            clear() { selection = null; calls.push('clear'); }
+        },
         NearbyMmdEntities: {resolveModelName: () => resolved},
         EntityBoneAttachmentApi: {findWorldTransform(entity, selected, name) {
             assert.equal(entity, npc);
@@ -409,7 +458,11 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
         Matrix4d: Bone, Matrix4f: Projection, Vector3d: Vec, Vector3f: Vec, Stage: {AFTER_ENTITIES: 'after'}
     };
     const context = vm.createContext({global: globals, console, Text: {of: String},
-        Java: {loadClass: name => classes[name.split(/[.$]/).at(-1)] || {}},
+        Java: {loadClass(name) {
+            assert.doesNotMatch(name, /photon/i);
+            if (!hasGuide && name.endsWith('.SurfaceCutoutGuideApi')) throw new Error('guide unavailable');
+            return classes[name.split(/[.$]/).at(-1)] || {};
+        }},
         JsonIO: {readString: () => JSON.stringify(config)}, Platform: {isLoaded: () => false},
         ClientEvents: {tick: fn => { clientEvents.tick = fn; }, loggedOut: fn => { clientEvents.logout = fn; }},
         NetworkEvents: {dataReceived: (channel, fn) => { receives[channel] = fn; }}
@@ -425,7 +478,14 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
     }
     function draw() {
         draws.length = 0;
-        tool.draw({getScreen: () => mc.screen, getGuiGraphics: () => ({drawWordWrap: (font, text) => draws.push(text)})});
+        floating.length = 0;
+        const start = calls.length;
+        tool.draw({getScreen: () => mc.screen, getGuiGraphics: () => ({drawWordWrap(font, text, x, y, width, color) {
+            draws.push(text);
+            calls.push('text');
+            if (width === 84) floating.push({text, x, y, color: color & 0xffffff});
+        }})});
+        if (hasGuide && draws.length) assert.equal(calls[start], 'drawOverlay');
     }
     receives['rest:feeding_offer'](packet({epoch: 'test', profiles: {}}));
     clientEvents.tick();
@@ -434,19 +494,27 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
     draw();
     assert.ok(draws.some(text => text.startsWith('左袖 · 破口')));
     assert.ok(draws.includes('右袖 · 已脱落'));
+    assert.ok(draws.some(text => text.startsWith('领巾 · 受损')));
     const leftAnchor = parts.left_sleeve.boneRestPos[0], rightAnchor = parts.right_sleeve.boneRestPos[1];
     function animated(center, anchor, shift) {
         return new Bone(shift).transformPosition(new Vec(...center.map((value, i) => value - anchor[i]))).values;
     }
-    const leftKey = 'mend/' + opening.id;
-    near(records.get(leftKey).position, animated(opening.center, leftAnchor, sleeveShift));
+    const leftKey = 'rest:battle_damage/' + opening.id;
+    assert.deepEqual(selection, {keys: [leftKey], materials: ['领巾', '右袖', '右袖·内侧'],
+        activeKey: '', activeMaterials: []});
+    function labelAt(text, position, color) {
+        const [x, y] = position;
+        const label = floating.find(row => row.text.startsWith(text));
+        assert.deepEqual(label, {text: label.text, x: Math.floor((1+x)*mc.screen.width/2)+4,
+            y: Math.floor((1-y)*mc.screen.height/2)-8, color});
+    }
+    labelAt('左袖 · 破口', animated(opening.center, leftAnchor, sleeveShift), 0x8ad4ff);
     const right = animated(parts.right_sleeve.fallbackCenter, rightAnchor, [.02, .38, .6]);
-    near(records.get('mend/right_sleeve').position, right);
-    assert.equal(records.get(leftKey).color, 0xffc48d);
-    assert.equal(records.get('mend/right_sleeve').color, 0xa2e7ca);
+    labelAt('右袖 · 已脱落', right, 0x8ad4ff);
     sleeveShift = [.07, -.15, .55];
     tool.world(render);
-    near(records.get(leftKey).position, animated(opening.center, leftAnchor, sleeveShift));
+    draw();
+    labelAt('左袖 · 破口', animated(opening.center, leftAnchor, sleeveShift), 0x8ad4ff);
     tip = new Vec(...right.map(x => x / 2));
     drag('TICK');
     tool.world(render);
@@ -458,18 +526,34 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
     near(sampled.mendGuide.world, right);
     draw();
     assert.equal(draws.at(-1), '右袖 · 已脱落');
+    assert.equal(selection.activeKey, '');
+    assert.deepEqual(selection.activeMaterials, ['右袖', '右袖·内侧']);
+    labelAt('右袖 · 已脱落', right, 0xd6f6ff);
     tip = null;
-    hit = {entityId: () => npc.uuid, modelId: () => model, material: () => materialNames.indexOf('左袖'), materialName: () => '左袖',
-        restPosition: () => new Vec(...opening.center), worldPosition: () => new Vec(0,0,.4), modelPosition: () => new Vec(...opening.center)};
+    const meshHit = (material, rest) => ({entityId: () => npc.uuid, modelId: () => model,
+        material: () => materialNames.indexOf(material), materialName: () => material,
+        restPosition: () => new Vec(...rest), worldPosition: () => new Vec(0,0,.4), modelPosition: () => new Vec(...rest)});
+    hit = meshHit('左袖', opening.center);
     drag('TICK');
     tool.world(render);
     assert.equal(packets.at(-1).materialName, '肌');
     assert.deepEqual(packets.at(-1).rest, Array.from(opening.center));
+    assert.equal(selection.activeKey, leftKey);
+    assert.deepEqual(selection.activeMaterials, []);
+    draw();
+    labelAt('左袖 · 破口', animated(opening.center, leftAnchor, sleeveShift), 0xd6f6ff);
 
+    hit = meshHit('领巾', parts.scarf.fallbackCenter);
+    drag('TICK');
+    tool.world(render);
+    assert.equal(selection.activeKey, '');
+    assert.deepEqual(selection.activeMaterials, ['领巾']);
+
+    const damaged = state;
     state = gameState.globals.restBattleDamage.repairAll(gameState.npc);
     tool.world(render);
     draw();
-    assert.equal(records.size, 0);
+    assert.equal(selection, null);
     assert.deepEqual(draws, ['衣物完好，无需修补']);
     const receipt = {epoch: 'test', id: sampled.id, target: 'npc', model, kind: 'closed', label: '左袖 · 破口已缝合'};
     receives['rest:feeding_mend'](packet({...receipt, epoch: 'expired'}));
@@ -478,19 +562,39 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
     receives['rest:feeding_mend'](packet(receipt));
     draw();
     assert.equal(draws.at(-1), receipt.label);
+    state = damaged;
+    tool.world(render);
+    assert.ok(selection);
     resolved = 'different';
     tool.world(render);
     draw();
     assert.deepEqual(draws, ['当前模型未配置战损衣物']);
+    assert.equal(selection, null);
     resolved = model;
     tool.world(render);
+    assert.ok(selection);
     receives['rest:feeding_mend'](packet(receipt));
     drag('RELEASE');
     draw();
     assert.equal(packets.at(-1).phase, 'release');
     assert.equal(draws.at(-1), receipt.label);
-    assert.equal(records.size, 0);
+    assert.equal(selection, null);
     for (let i = 0; i < 26; i++) clientEvents.tick();
     draw();
     assert.deepEqual(draws, []);
+
+    drag('START');
+    tool.world(render);
+    assert.ok(selection);
+    hasGuide = false;
+    run('client_scripts/clothes_mending.js', context);
+    assert.equal(selection, null);
+    assert.equal(calls.at(-1), 'clear');
+    hit = meshHit('左袖', opening.center);
+    drag('TICK');
+    tool.world(render);
+    draw();
+    assert.equal(packets.at(-1).materialName, '肌');
+    assert.ok(draws.some(text => text.startsWith('左袖 · 破口')));
+    assert.equal(markerCalls, 0);
 });

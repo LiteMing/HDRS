@@ -1604,14 +1604,15 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - `cchat/actions/battle_damage.js` 使用 Forge 的 `LivingDamageEvent` 结算实际伤害。`battle_damage_events.js` 转发伤害和实体追踪事件，最近的追踪客户端在 `AFTER_ENTITIES` 回报 PMX 射线命中。6 tick 未收到有效回报时按命中高度、朝向和分段衣料边界结算。玩家 F8 选模与 NPC 绑定均可进入系统。
 - 灵梦 `博麗霊夢 ver3.00 · 触摸与战损` 的新版 PMX 共 41 个材质。`battle_damage.json` 按 PMX 顺序登记材质索引，10 组战损衣料共 13 个材质，保留 8 个隐藏形态键和 3 个战损档位。衣料边界、分段与骨骼原点均经复测。`skin_care.json` 同步外褂、袖子、裙摆与鞋的 7 个清洁材质。破洞上限为 20。`kubejs/client_scripts/battle_damage.js` 同步衣料遮罩，并在切换模型或修复时清理遮罩。
 - 实体 NBT `rest:battle_damage`（v1）保存各模型的耐久、破洞与战损拥有的形态键。服务端 `global.restBattleDamage` 提供 `getState(entity)`、`findHoles(entity, rest, radius, part?)`、`applyDamage(entity, {part, damage, style?, rest?})`、`mendHole(entity, holeId, amount)`、`mendPart(entity, part, amount)`、`repairAll(entity)`。`mendHole` 的 `amount` 是破洞强度，`mendPart` 的 `amount` 是耐久点。首次恢复隐藏衣物会留下大破洞。客户端 `global.restBattleDamageClient.getState(entity)` 返回上次同步的快照。
-- 权限等级 2 可用 `/battle_damage status [<target>]`、`/battle_damage repair [<target>]`、`/battle_damage hit <part> <amount>`，也可用 `/battle_damage target <target> status`、`/battle_damage target <target> repair`、`/battle_damage target <target> hit <part> <amount>`。
+- 权限等级 2 可用 `/battle_damage status [<target>]`、`/battle_damage repair [<target>]`、`/battle_damage verify [<target>]`、`/battle_damage hit <part> <amount>`。显式目标也可用 `/battle_damage target <target> status|repair|verify` 或 `/battle_damage target <target> hit <part> <amount>`。
 - 省略目标时，优先使用 12 格内准星瞄到的已绑定战损模型的 NPC，其次选范围内最近的其他已绑定 NPC，最后使用执行实体。显式目标接受单实体选择器、玩家名或 UUID。瞄准实体后可在 `/battle_damage target ` 按 Tab 补全 UUID，`<part>` 也支持 Tab 补全。命令反馈以目标显示名开头。
-- 阶段 2 校验入口为 `kubejs/tests/run_cchat_checks.ps1 -BattleDamageOnly`，覆盖真实 PMX、ES5、安装版 Rhino 和客户端／服务端行为模拟。
+- `verify` 检查已绑定模型、服务端 `BodyMorphTransitionApi` 和战损衣料配置。它用临时完好快照在首个配置部件上模拟轻伤，验证破口写入 NBT、缝合及耐久回升，然后恢复原始状态和 NBT，再向追踪客户端同步。服务端日志使用 `[battle_damage][verify] PASS` 或 `FAIL` 前缀并附结构化详情。`SurfaceCutoutApi` 与 `SurfaceCutoutGuideApi` 的渲染由客户端验证。
+- 阶段 2 校验入口为 `kubejs/tests/run_cchat_checks.ps1 -BattleDamageOnly`，覆盖真实 PMX、ES5、安装版 Rhino、客户端／服务端行为模拟与自检命令的恢复路径。
 
 ## 2026-12-07 F8 裁缝针线（阶段 3）
 
 - `kubejs/startup_scripts/sewing_kit.js` 注册单件物品 `kubejs:sewing_needle`。铁粒、线和任意羊毛无序合成，Item Drag 从物品资源读取针尖和基点。首次注册需要重启客户端与服务端。
-- 服务端 `cchat/actions/f8_feeding.js` 仍负责校验拖动会话、手持物品、目标和可达性。`cchat/actions/clothes_mending.js` 支持修补自己，以及按摩许可为 allowed、free 或有效 beaten 的 NPC。命中洞下皮肤或内衬时按 PMX 静止坐标搜索活跃破口。脱落部件累计走针距离后复原，并留下新的大破口。走针过快扎到皮肤时暂停修补，单玩家提醒间隔 16 tick。
-- `kubejs/client_scripts/clothes_mending.js` 读取战损快照，用 `battle_damage.json` 中经过 PMX 核验的骨骼原点换算暖金色破口、青绿色部件引导光点。拾取命中已裁切的衣料时，战损客户端会补做一次穿洞取样以识别下方皮肤或内衬。没有网格可拾取时可沿引导光点走针，服务端校验位置、范围与对应战损。F8 底部通过 `rest:feeding_mend` 显示修补进度和回执。
+- 服务端 `cchat/actions/f8_feeding.js` 校验拖动会话、手持物品、目标和可达性。`cchat/actions/clothes_mending.js` 允许直接修补自己、睡眠中或被催眠的 NPC。清醒的 NPC 需要触摸许可，拒绝时 F8 显示「对方清醒着，请先获得触摸许可再缝补」，同次拖动的提示间隔至少 20 tick。命中洞下皮肤或内衬时按 PMX 静止坐标搜索活跃破口。脱落部件累计走针距离后复原，并留下新的大破口。扎针速度阈值为每 tick 1.15 PMX 单位，单步位移上限为 1.85 PMX 单位。扎针提醒间隔为每玩家 16 tick。
+- `kubejs/client_scripts/clothes_mending.js` 读取战损快照，经 MmdSkin 0.9.10 的 `SurfaceCutoutGuideApi` 为破口、脱落衣料和无破口的受损衣料绘制蓝色描边与淡色半透明填充，当前目标高亮。蓝色浮动标签随骨骼移动。拾取命中已裁切的衣料时，战损客户端会补做一次穿洞取样以识别下方皮肤或内衬。缺失网格可用骨骼锚点引导走针，服务端校验位置、范围与对应战损。F8 底部通过 `rest:feeding_mend` 显示修补进度和回执。
 - `bridge_feeding_fact.js`、`bridge_feeding_relationship.js` 处理 `CLOTHES_MENDED` 和 `SEWING_PRICK`。缝合破口、接回脱落部件和补满耐久分别记一次里程碑，关系增益沿用好感与信赖每日上限。扎针只减 4 气氛。心愿运行时以 `battle_damage` 状态提供者动态登记 `rest:npc_mend_clothes`，激活期间第一次缝补里程碑结算 22 积分和对应角色的关系奖励。
-- `kubejs/tests/clothes_mending.test.cjs` 覆盖物品资源、实际 PMX 骨骼、F8 请求、战损恢复、CChat 感知及心愿与客户端引导。安装版 Rhino 校验纳入 `run_cchat_checks.ps1 -BattleDamageOnly` 和 `-SurfaceCareOnly`。
+- `kubejs/tests/clothes_mending.test.cjs` 覆盖物品资源、实际 PMX 骨骼、F8 请求、睡眠与催眠通行、清醒拒绝回执、战损恢复、CChat 感知与心愿，以及客户端描边和高亮清理。`run_cchat_checks.ps1 -BattleDamageOnly` 用安装版 Rhino 实测 0.9.10 的 `setGuide` 原生数组转 `String[]`。`-SurfaceCareOnly` 也编译缝补脚本。

@@ -7,21 +7,19 @@
     var Projection = Java.loadClass('org.joml.Matrix4f')
     var Vector = Java.loadClass('org.joml.Vector3d')
     var Pixel = Java.loadClass('org.joml.Vector3f')
+    var Guide
+    try { Guide = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCutoutGuideApi') }
+    catch (e) { Guide = null }
     var mc = Minecraft.getInstance(), config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
-    var effects = Object.create(null), labels = [], hover = '', message = null, tracked = ''
-    var gold = 0xffc48d, green = 0xa2e7ca
+    var labels = [], hover = '', message = null, tracked = ''
+    var guideColor = (235 << 24) | 0x8ad4ff, activeColor = (235 << 24) | 0xd6f6ff
 
     function array(p) { return [Number(p.x()), Number(p.y()), Number(p.z())] }
     function squared(a, b) {
         return a.reduce(function (sum, n, i) { return sum + Math.pow(n - b[i], 2) }, 0)
     }
-    function clearMarkers(live) {
-        Object.keys(effects).forEach(function (id) {
-            if (!live[id]) { effects[id].remove(true); delete effects[id] }
-        })
-    }
     function release() {
-        clearMarkers({})
+        if (Guide) Guide.clear()
         labels = []
         hover = ''
         tracked = ''
@@ -32,14 +30,14 @@
         var active = Object.create(null)
         var list = state.holes.map(function (hole) {
             active[hole.part] = true
-            return {id: hole.id, part: model.parts[hole.part], center: hole.center, color: gold,
+            return {id: hole.id, hole: true, part: model.parts[hole.part], center: hole.center,
                 reach: Math.max(config.mending.holeMinimumReach, Math.max.apply(null, hole.radii) * config.mending.holeReachScale),
                 text: state.parts[hole.part].label + ' · 破口 ' + Math.max(1, Math.round(hole.strength * 100)) + '%'}
         })
         Object.keys(state.parts).forEach(function (id) {
             var row = state.parts[id], part = model.parts[id]
-            if (!part || active[id] || (!row.hiddenByDamage && row.durability >= row.maxDurability)) return
-            list.push({id: id, part: part, center: part.fallbackCenter, color: green, reach: config.mending.partReach,
+            if (!part || !(row.hiddenByDamage || (row.durability < row.maxDurability && !active[id]))) return
+            list.push({id: id, part: part, center: part.fallbackCenter, reach: config.mending.partReach,
                 text: row.label + (row.hiddenByDamage ? ' · 已脱落' : ' · 受损 ' +
                     Math.min(99, Math.round(row.durability * 100 / row.maxDurability)) + '%')})
         })
@@ -47,31 +45,34 @@
     }
     function frame(event, drag, npc, hit, tick) {
         labels = []
-        if (!drag || !npc || npc.isSleeping()) { clear(); return null }
+        if (!drag || !npc) { clear(); return null }
         var model = String(Models.resolveModelName(npc, npc === mc.player))
         var target = String(npc.uuid), next = key(drag.id, target, model)
         if (next !== tracked) { clear(); tracked = next }
         var battle = global.restBattleDamageClient, state = battle && battle.getState(npc)
         var definition = Object.prototype.hasOwnProperty.call(config.models, model) && config.models[model]
         if (!definition || !state || state.model !== model) {
-            clearMarkers({})
+            if (Guide) Guide.clear()
             hover = definition ? '正在同步衣物状态…' : '当前模型未配置战损衣物'
             return null
         }
         var guides = targets(state, definition)
         hover = guides.length ? '沿着破口来回轻拖针尖' : '衣物完好，无需修补'
-        if (!guides.length) { clearMarkers({}); return null }
+        if (!guides.length) { if (Guide) Guide.clear(); return null }
 
+        var cutoutKeys = state.holes.map(function (h) { return 'rest:battle_damage/' + h.id })
+        var materials = Object.create(null)
         var projection = mc.screen && new Projection(event.getProjectionMatrix()).mul(event.getPoseStack().last().pose())
-        var camera = event.getCamera().getPosition(), live = Object.create(null), bones = Object.create(null)
+        var camera = event.getCamera().getPosition(), bones = Object.create(null)
         var probe = drag.probe && tick - drag.sampled <= 1 && drag.probe.position()
         var eye = array(camera), ray = probe && array(probe).map(function (n, i) { return n - eye[i] })
         var rayLengthSquared = ray && squared(ray, [0, 0, 0])
         var surface = hit && String(hit.entityId()) === target && String(hit.modelId()) === model && hit.restPosition()
         var surfaceRest = surface && array(surface)
-        var best = null, nearest = Infinity, onMesh = null, meshDistance = Infinity
+        var best = null, bestSample = null, nearest = Infinity, onMesh = null, meshDistance = Infinity
         guides.forEach(function (guide) {
             var part = guide.part, p = guide.center
+            if (!guide.hole) part.materials.forEach(function (name) { materials[name] = true })
             var bone = null, anchor, i
             for (i = 0; i < part.bone.length && !bone; i++) {
                 var name = part.bone[i]
@@ -86,15 +87,12 @@
             }
             if (!bone) return
             var world = bone.transformPosition(new Vector(p[0]-anchor[0], p[1]-anchor[1], p[2]-anchor[2]))
-            if (global.restMassageMarker) {
-                effects[guide.id] = global.restMassageMarker(effects[guide.id], world, 'mend/' + guide.id, 210, guide.color, true)
-                live[guide.id] = true
-            }
             if (projection) {
                 var clip = projection.transformProject(new Pixel(world.x()-camera.x(), world.y()-camera.y(), world.z()-camera.z()))
                 if (clip.isFinite() && Math.abs(clip.x()) < 1 && Math.abs(clip.y()) < 1 && Math.abs(clip.z()) < 1) {
-                    labels.push({x: (1+clip.x())*mc.screen.width/2, y: (1-clip.y())*mc.screen.height/2,
-                        text: guide.text, color: (235 << 24) | guide.color})
+                    guide.label = {x: (1+clip.x())*mc.screen.width/2, y: (1-clip.y())*mc.screen.height/2,
+                        text: guide.text, color: guideColor}
+                    labels.push(guide.label)
                 }
             }
             if (!rayLengthSquared || (hit && !surface)) return
@@ -109,13 +107,23 @@
             var rest = [local.x()+anchor[0], local.y()+anchor[1], local.z()+anchor[2]]
             if (squared(p, rest) > guide.reach * guide.reach) return
             nearest = distance
-            best = {id: guide.id, rest: rest, world: at, text: guide.text}
+            best = guide
+            bestSample = {id: guide.id, rest: rest, world: at}
         })
-        clearMarkers(live)
-        if (best || onMesh) hover = (best || onMesh).text
-        return best && {target: target, model: model, mendGuide: {id: best.id, rest: best.rest, world: best.world}}
+        var hovered = best || onMesh
+        var activeCutoutKey = '', activeMaterialNames = []
+        if (hovered) {
+            hover = hovered.text
+            if (hovered.label) hovered.label.color = activeColor
+            if (hovered.hole) activeCutoutKey = 'rest:battle_damage/' + hovered.id
+            else activeMaterialNames = hovered.part.materials.slice()
+        }
+        var materialNames = Object.keys(materials)
+        if (Guide) Guide.setGuide(npc, model, cutoutKeys, materialNames, activeCutoutKey, activeMaterialNames)
+        return bestSample && {target: target, model: model, mendGuide: bestSample}
     }
     function draw(gui) {
+        if (Guide) Guide.drawOverlay()
         labels.forEach(function (p) {
             gui.drawWordWrap(mc.font, Text.of(p.text), Math.floor(p.x)+4, Math.floor(p.y)-8, 84, p.color)
         })
@@ -126,6 +134,9 @@
                 key(packet.id, packet.target, packet.model) !== (tracked || drag.mendTarget)) return
         message = {label: packet.label, until: tick + (packet.kind === 'progress' ? 8 : 24)}
     }
-    if (global.restClothesMendingSurface) global.restClothesMendingSurface.clear()
+    if (global.restClothesMendingSurface) {
+        global.restClothesMendingSurface.clear()
+        clear()
+    }
     global.restClothesMendingSurface = {frame: frame, draw: draw, label: label, feedback: feedback, clear: clear, release: release}
 })()

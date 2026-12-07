@@ -81,7 +81,15 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
         if ($LASTEXITCODE -ne 0) { throw "Battle damage Rhino Java interop failed (exit $LASTEXITCODE)." }
         $joml = @($version.libraries | Where-Object { $_.name.StartsWith('org.joml:joml:') })
         if ($joml.Count -ne 1) { throw 'Expected one JOML dependency in the launcher version JSON.' }
-        $mendingClasspath = $classpath + [IO.Path]::PathSeparator + (Resolve-Path -LiteralPath (Join-Path $LibrariesRoot $joml[0].downloads.artifact.path)).Path
+        $mmdskin = @(Get-ChildItem -LiteralPath (Join-Path $PackRoot 'mods') -Filter 'mmdskin-forge-*.jar')
+        if ($mmdskin.Count -ne 1) { throw 'Expected exactly one installed MmdSkin jar in PackRoot/mods.' }
+        $gameArgs = $version.arguments.game
+        $mcVersion = $gameArgs[[Array]::IndexOf($gameArgs, '--fml.mcVersion') + 1]
+        $mcpVersion = $gameArgs[[Array]::IndexOf($gameArgs, '--fml.mcpVersion') + 1]
+        $client = "net/minecraft/client/$mcVersion-$mcpVersion/client-$mcVersion-$mcpVersion-srg.jar"
+        $mendingClasspath = (@($classpath, $mmdskin[0].FullName) + @(foreach ($path in @($joml[0].downloads.artifact.path, $client)) {
+            (Resolve-Path -LiteralPath (Join-Path $LibrariesRoot $path)).Path
+        })) -join [IO.Path]::PathSeparator
         & java '-Dfile.encoding=UTF-8' --class-path $mendingClasspath (Join-Path $PSScriptRoot 'rhino/ClothesMendingRhinoCheck.java') $ScriptsRoot
         if ($LASTEXITCODE -ne 0) { throw "Clothes mending Rhino/JOML check failed (exit $LASTEXITCODE)." }
         & node --test '--test-name-pattern=^Node syntax .*(battle_damage|clothes_mending|sewing_kit|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)' `

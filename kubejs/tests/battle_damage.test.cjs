@@ -76,6 +76,7 @@ class Compound {
     putInt(k, v) { this.put(k, v); }
     putDouble(k, v) { this.put(k, v); }
     putString(k, v) { this.put(k, v); }
+    get(k) { return this.values.get(k); }
     putBoolean(k, v) { this.put(k, v); }
     getInt(k) { return this.values.get(k) || 0; }
     getDouble(k) { return this.getInt(k); }
@@ -146,6 +147,7 @@ class Arrow extends Projectile {}
 function setup(configOverride = config) {
     let serial = 0;
     const morphWrites = [], cutouts = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
+    const verifyLogs = [];
     const mobs = [];
     const server = {tickCount: 0, getEntities: () => list(mobs)};
     const level = {dimension: 'overworld', server, isClientSide: () => false, getEntity: id => mobs.find(m => m.id === id && !m.removed),
@@ -211,7 +213,8 @@ function setup(configOverride = config) {
     function context(client) {
         const handlers = {}, global = {};
         const on = (name, fn) => { handlers[name] = fn; };
-        const ctx = vm.createContext({global, console,
+        const logger = {...console, info: message => verifyLogs.push(message), error: message => verifyLogs.push(message)};
+        const ctx = vm.createContext({global, console: logger,
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
             JsonIO: {readString: () => JSON.stringify(configOverride)},
             Platform: {isClientEnvironment: () => client},
@@ -250,7 +253,7 @@ function setup(configOverride = config) {
     }
     function report(packet, player = near) { s.handlers[channels('hit')]({...nbtPacket(packet.value), player}); }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
-        morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles,
+        morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
         api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
@@ -626,6 +629,69 @@ test('native ENTITY branches apply status, hit and repair only to the resolved t
     assert.equal(run('status target', {target: f.far}), 0);
     assert.equal(run('status target', {target: {}}), 0);
     assert.equal(failures.length, 2);
+});
+
+test('all verify routes restore prior battle damage, raw NBT and morphs and only sync the restored state', () => {
+    const f = setup(), {command, entityType, messages, run} = admin(f, f.near);
+    f.watch(f.near);
+    f.advance(1);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 20});
+    f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 4});
+    f.npc.data.getCompound(key).putString('retainedExtraField', 'exact original NBT');
+    const before = f.state(), nbt = f.npc.data.copy();
+    const weights = new Map(f.weights(f.npc, model));
+    const counts = [f.morphWrites.length, f.sounds.length, f.particles.length];
+    assert.equal(before.parts.coat.hiddenByDamage, true);
+    assert.ok(before.holes.length);
+    assert.equal(command.children.verify.children.target.type, entityType);
+    for (const route of ['verify', 'verify target', 'target target verify']) {
+        f.near.outbox.length = 0;
+        assert.equal(run(route, {target: f.npc}), 1);
+        assert.match(messages.at(-1), /^\[npc-1\] 战损自检 PASS · coat/);
+        assert.deepEqual(f.state(), before);
+        assert.deepEqual(f.npc.data, nbt);
+        assert.deepEqual(new Map(f.weights(f.npc, model)), weights);
+        assert.deepEqual([f.morphWrites.length, f.sounds.length, f.particles.length], counts);
+        assert.equal(f.near.outbox.length, 1);
+        assert.equal(f.near.outbox[0].channel, channels('sync'));
+        assert.deepEqual(f.near.outbox[0].value.state, plain(before));
+        const log = f.verifyLogs.at(-1), prefix = '[battle_damage][verify] PASS ';
+        assert.ok(log.startsWith(prefix));
+        const report = JSON.parse(log.slice(prefix.length));
+        assert.equal(report.target, f.npc.uuid);
+        assert.equal(report.model, model);
+        assert.equal(report.parts, 10);
+        assert.equal(report.materials, 13);
+        assert.equal(report.bodyMorphTransitionApi, true);
+        assert.match(report.clientApis, /SurfaceCutoutApi\/SurfaceCutoutGuideApi/);
+    }
+
+    f.far.selected = model;
+    assert.equal(run('verify target', {target: f.far}), 1);
+    assert.match(messages.at(-1), /^\[npc-2\] 战损自检 PASS/);
+    assert.equal(f.far.data.contains(key), false);
+    assert.deepEqual(f.state(), before);
+});
+
+test('verify reports failure and restores state and absent NBT even if the synthetic write throws', () => {
+    const f = setup(), {failures, run} = admin(f, f.near);
+    const before = f.state();
+    f.watch(f.near);
+    f.advance(1);
+    f.near.outbox.length = 0;
+    const put = f.npc.data.put.bind(f.npc.data);
+    f.npc.data.put = (k, value) => {
+        put(k, value);
+        if (k === key) throw new Error('synthetic write failed');
+    };
+    assert.equal(run('verify'), 0);
+    assert.match(failures.at(-1), /FAIL.*synthetic write failed/);
+    assert.match(f.verifyLogs.at(-1), /^\[battle_damage\]\[verify\] FAIL /);
+    assert.equal(f.npc.data.contains(key), false);
+    assert.deepEqual(f.state(), before);
+    assert.deepEqual(f.near.outbox.at(-1).value.state, plain(before));
+    assert.equal(run('verify target', {target: f.far}), 0);
+    assert.match(failures.at(-1), /未绑定/);
 });
 
 test('default and explicit hit suggest every legal part ID and filter by the typed prefix', () => {

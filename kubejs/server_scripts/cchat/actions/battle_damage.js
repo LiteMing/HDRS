@@ -200,6 +200,9 @@
         return result
     }
     function weight(weights, name) { return name ? Number(weights.get(name)) || 0 : 0 }
+    function damageWeights(entry) {
+        return entry.verifying ? new HashMap() : Morphs.getMorphWeights(entry.npc, entry.model)
+    }
     function hidden(entry, state, id, weights) {
         return state.parts[id].hiddenByDamage || weight(weights, entry.config.parts[id].hideMorph) >= 0.999
     }
@@ -207,7 +210,7 @@
     function snapshot(entry) {
         if (!entry.state) return null
         var state = entry.state, model = entry.config, parts = {}, hiddenParts = []
-        var weights = Morphs.getMorphWeights(entry.npc, entry.model)
+        var weights = damageWeights(entry)
         Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id], row = state.parts[id], isHidden = hidden(entry, state, id, weights)
             parts[id] = {label: part.label, layer: part.layer, durability: row.durability, maxDurability: part.maxDurability,
@@ -339,6 +342,11 @@
     function commit(entry, state, weights, world) {
         var previous = entry.state, model = entry.config, changes = new HashMap(), released = [], torn = []
         state.stage = calculateStage(model, state)
+        if (entry.verifying) {
+            entry.state = state
+            save(entry)
+            return readOnly(snapshot(entry))
+        }
         Object.keys(model.parts).forEach(function (id) {
             var morph = model.parts[id].hideMorph
             if (!morph || previous.parts[id].hiddenByDamage === state.parts[id].hiddenByDamage) return
@@ -360,7 +368,7 @@
     function apply(entry, options) {
         var id = options.part, part = own(entry.config.parts, id)
         if (!part || !finite(options.damage) || options.damage <= 0 || (options.rest !== undefined && !point(options.rest))) return null
-        var state = JSON.parse(JSON.stringify(entry.state)), weights = Morphs.getMorphWeights(entry.npc, entry.model)
+        var state = JSON.parse(JSON.stringify(entry.state)), weights = damageWeights(entry)
         var rest = options.rest ? inside(options.rest, part.restBounds, 0) : programmaticCenter(part)
         var ratio = options.damage / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
         var amount = ratio * cfg.durabilityPerReference, style = styleFor(options.style)
@@ -396,7 +404,7 @@
     function mendHole(npc, holeId, amount) {
         var entry = active(npc)
         if (!entry || !finite(amount) || amount <= 0) return null
-        var state = JSON.parse(JSON.stringify(entry.state)), weights = Morphs.getMorphWeights(npc, entry.model)
+        var state = JSON.parse(JSON.stringify(entry.state)), weights = damageWeights(entry)
         for (var i = 0; i < state.holes.length; i++) {
             var hole = state.holes[i]
             if (hole.id !== holeId || hidden(entry, state, hole.part, weights)) continue
@@ -408,6 +416,52 @@
             return commit(entry, state, weights)
         }
         return null
+    }
+    function verify(npc, report) {
+        var before = getState(npc)
+        if (!before) throw new Error('目标未绑定已配置战损的模型')
+        var entry = entries[String(npc.uuid)], model = entry.config, partIds = Object.keys(model.parts)
+        var data = npc.getPersistentData(), savedTag = data.get(nbtKey), savedState = entry.state
+        if (savedTag != null) savedTag = savedTag.copy()
+        report.model = before.model
+        report.parts = partIds.length
+        report.materials = Object.keys(model.materialPart).length
+        report.bodyMorphTransitionApi = typeof Morphs.getMorphWeights === 'function' &&
+            typeof Morphs.setMorphWeights === 'function' && typeof Morphs.clearMorphWeight === 'function'
+        if (!report.bodyMorphTransitionApi || !report.parts || !report.materials)
+            throw new Error('服务端形态接口或衣料配置缺失')
+
+        var id = partIds[0], part = model.parts[id]
+        var reference = cfg.damageReference || Math.max(1, Number(npc.getMaxHealth()))
+        // Keep the probe below detachment and penetration thresholds.
+        var damage = Math.min(20, reference * cfg.penetrationThreshold / 2,
+            reference * part.maxDurability * 0.2 / cfg.durabilityPerReference)
+        report.part = id
+        report.damage = damage
+        try {
+            // Exercise the live entity's damage and NBT paths without publishing synthetic effects.
+            entry.verifying = true
+            entry.state = fresh(entry.model)
+            var hit = apply(entry, {part: id, damage: damage})
+            if (!hit || !(hit.parts[id].durability < part.maxDurability))
+                throw new Error('模拟命中未降低耐久')
+            var hole = hit.holes[0]
+            if (!hole || hole.part !== id || !load(npc, entry.model).holes.some(function (h) { return h.id === hole.id }))
+                throw new Error('模拟命中未生成并保存破口')
+            report.hole = hole.id
+            var mended = mendHole(npc, hole.id, hole.strength)
+            if (!mended || mended.holes.length || load(npc, entry.model).holes.length ||
+                    mended.parts[id].durability !== part.maxDurability)
+                throw new Error('缝补后破口或耐久未恢复')
+        } finally {
+            entry.state = savedState
+            delete entry.verifying
+            if (savedTag != null) data.put(nbtKey, savedTag)
+            else data.remove(nbtKey)
+            sync(entry)
+        }
+        if (JSON.stringify(getState(npc)) !== JSON.stringify(before))
+            throw new Error('原始战损快照恢复后不一致')
     }
     function mendPart(npc, id, amount) {
         var entry = active(npc), part = entry && own(entry.config.parts, id)
@@ -696,10 +750,13 @@
             }
             return closest || executor
         }
+        function resolveTarget(ctx, explicitTarget) {
+            return explicitTarget ? Entity.getResult(ctx, 'target') : defaultTarget(ctx.source.getEntity())
+        }
         function run(action, explicitTarget) {
             return function (ctx) {
                 var source = ctx.source
-                var npc = explicitTarget ? Entity.getResult(ctx, 'target') : defaultTarget(source.getEntity())
+                var npc = resolveTarget(ctx, explicitTarget)
                 var result = action(npc, ctx)
                 if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标或部位')); return 0 }
                 var summary = Object.keys(result.parts).map(function (id) {
@@ -709,6 +766,26 @@
                 var name = String(npc.getDisplayName().getString())
                 source.sendSuccess(Component.literal('[' + name + '] ' + result.model + ' · 战损 ' + result.stage +
                     ' · 破洞 ' + result.holes.length + ' · ' + summary), false)
+                return 1
+            }
+        }
+        function runVerify(explicitTarget) {
+            return function (ctx) {
+                var source = ctx.source, npc = resolveTarget(ctx, explicitTarget)
+                var report = {target: npc ? String(npc.uuid) : null,
+                    clientApis: 'SurfaceCutoutApi/SurfaceCutoutGuideApi require client verification'}
+                try {
+                    verify(npc, report)
+                } catch (error) {
+                    report.error = String(error)
+                    console.error('[battle_damage][verify] FAIL ' + JSON.stringify(report))
+                    source.sendFailure(Component.literal('战损自检 FAIL · ' + report.error))
+                    return 0
+                }
+                console.info('[battle_damage][verify] PASS ' + JSON.stringify(report))
+                var name = String(npc.getDisplayName().getString())
+                source.sendSuccess(Component.literal('[' + name + '] 战损自检 PASS · ' + report.part +
+                    ' 破口已缝合 · 原始战损已恢复'), false)
                 return 1
             }
         }
@@ -727,9 +804,11 @@
             .then(C.literal('status').executes(run(getState)).then(targetArgument().executes(run(getState, true))))
             .then(hit(false))
             .then(C.literal('repair').executes(run(repairAll)).then(targetArgument().executes(run(repairAll, true))))
+            .then(C.literal('verify').executes(runVerify(false)).then(targetArgument().executes(runVerify(true))))
             .then(C.literal('target').then(targetArgument()
                 .then(C.literal('status').executes(run(getState, true)))
                 .then(hit(true))
+                .then(C.literal('verify').executes(runVerify(true)))
                 .then(C.literal('repair').executes(run(repairAll, true))))))
     })
 })()
