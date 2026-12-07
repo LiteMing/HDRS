@@ -638,7 +638,9 @@ test('redemption debits only spendable points and preserves per-item cooldowns t
     assert.equal(snapshot.totalPointsEarned, 85)
     assert.deepEqual(snapshot.unlockedMilestones, [milestone])
     assert.deepEqual(snapshot.memories.slice(-2).map(entry => [entry.type, entry.points]), [['redeemed', -25], ['redeemed', -20]])
-    assert.deepEqual(snapshot.redemptions[0], {id: swift, title: '轻盈心境', description: cfg.redemptions[0].description,
+    assert.equal(snapshot.redemptions[0].id, 'rest:redeem_fresh_wish')
+    const swiftCfg = cfg.redemptions.find(entry => entry.id === swift)
+    assert.deepEqual(snapshot.redemptions.find(entry => entry.id === swift), {id: swift, title: '轻盈心境', description: swiftCfg.description,
         cost: 25, affordable: true, requiresWishSlot: false, cooldownRemainingSeconds: 300})
     const restored = runtime({cfg, stored: game.stored})
     restored.update({now: 25999})
@@ -781,7 +783,7 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     const walk = snapshot.active.find(wish => wish.kind === 'walk_distance')
     walk.progress = 12000
     snapshot.points = 30
-    snapshot.redemptions[0].affordable = true
+    snapshot.redemptions.find(entry => entry.id === 'rest:redeem_swift_mood').affordable = true
     const push = state => receive({getData: () => ({getString: () => JSON.stringify(state)})})
     const widgets = widget => [widget, ...widget.children.flatMap(widgets)]
     const all = () => widgets(mc.screen.ui.mainGroup)

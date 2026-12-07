@@ -668,6 +668,14 @@
   ],
   "redemptions": [
     {
+      "id": "rest:redeem_fresh_wish",
+      "title": "灵光一闪",
+      "description": "在空位写下一条新心愿。手账已满时，可换下一条已领奖的心愿。",
+      "cost": 15,
+      "cooldownTicks": 2400,
+      "reward": {"refreshPlayerWishes": true}
+    },
+    {
       "id": "rest:redeem_swift_mood",
       "title": "轻盈心境",
       "description": "消耗心愿积分，获得 5 分钟轻快步伐与专注（速度 I + 急迫 I）。",
@@ -693,14 +701,6 @@
       "cost": 20,
       "cooldownTicks": 6000,
       "reward": {"items": [{"id": "minecraft:wet_sponge", "count": 1}]}
-    },
-    {
-      "id": "rest:redeem_fresh_wish",
-      "title": "灵光一闪",
-      "description": "在空位写下一条新心愿。手账已满时，可换下一条已领奖的心愿。",
-      "cost": 15,
-      "cooldownTicks": 2400,
-      "reward": {"refreshPlayerWishes": true}
     }
   ]
 }
