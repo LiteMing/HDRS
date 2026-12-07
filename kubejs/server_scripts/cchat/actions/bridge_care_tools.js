@@ -3,7 +3,7 @@
     var rules = JSON.parse(String(JsonIO.readString('kubejs/config/care_tool_thresholds.json')))
     var items = {'minecraft:sponge':'sponge', 'minecraft:wet_sponge':'sponge',
         'kubejs:massage_ball':'massage', 'kubejs:sewing_needle':'mending'}
-    var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按揉', mending:'用裁缝针修补衣物'}
+    var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按摩', mending:'用裁缝针修补衣物'}
     var reviewTicks = 200
     var reviews = Object.create(null), live = true
     var npcRules = Object.create(null)
@@ -41,14 +41,32 @@
         return stats.affection >= minimum.affection && stats.mood >= minimum.mood
     }
 
-    function message(player, drag, npc, state, proposal, detail) {
-        var notice = npc+'/'+state
+    function ruleFor(npcId, tool) {
+        return (npcRules[npcId] && npcRules[npcId][tool]) || rules[tool]
+    }
+
+    function feedback(npc, tool, status) {
+        var proposal = proposals[tool]
+        if (status === 'ask') return '你请求'+proposal+'。'
+        if (status === 'pending') return '对方正在考虑是否接受你'+proposal+'。'
+        if (status === 'allow') return '对方默许你'+proposal+'。'
+        if (status === 'unseen') return '先让对方看见你和手上的工具。'
+        if (status === 'low') {
+            var minimum = ruleFor(String(npc.uuid),tool).refuseBelow
+            return '对方暂时不愿让你'+proposal+'。至少需要 '+minimum.affection+' 好感、'+minimum.mood+' 气氛。'
+        }
+        if (status === 'unavailable') return '暂时无法读取你和对方的关系数值。'
+        return '对方暂时不愿让你'+proposal+'。'
+    }
+
+    function message(player, npc, drag, tool, status) {
+        var notice = String(npc.uuid)+'/'+tool+'/'+status
         if (drag.careNotice !== notice) {
             drag.careNotice = notice
-            player.displayClientMessage(Text.of(detail || (state === 'pending' ? '对方正在考虑是否接受你'+proposal+'。' :
-                '对方暂时不愿让你'+proposal+'。')), true)
+            var text = feedback(npc,tool,status)
+            if (!global.restCareToolFeedback || !global.restCareToolFeedback(player,npc,tool,status,text))
+                player.displayClientMessage(Text.of(text),true)
         }
-        return false
     }
 
     function request(key, npc, player, tool, rule, stats, now) {
@@ -68,55 +86,60 @@
         return row
     }
 
+    function recognizes(player, npc, state) {
+        var actor = state.visibility === 'seen' && CreatureChatEvents.beginPlayerObservation(String(npc.uuid),String(player.uuid))
+        return actor && !!String(actor.recognizedName() || '')
+    }
+
+    function evaluate(player, npc, tool, now, recognized, approved) {
+        var book = global.restRelationship
+        if (!book) return 'unavailable'
+        var npcId = String(npc.uuid), playerId = String(player.uuid)
+        var stats = book.read(npc,playerId,Number(npc.level.getTime()),false)
+        var rule = ruleFor(npcId,tool), key = playerId+'/'+npcId+'/'+tool
+        if (!meets(stats,rule.refuseBelow)) {
+            delete reviews[key]
+            return 'low'
+        }
+        if (approved || meets(stats,rule.allowAt)) return 'allow'
+        var row = reviews[key]
+        if ((!row || row.until <= now) && recognized) row = request(key,npc,player,tool,rule,stats,now)
+        return row && row.until > now ? row.result : 'unseen'
+    }
+
+    function opening(player, npc, care, state, now) {
+        if (!live) return 'unavailable'
+        var recognized = recognizes(player,npc,state)
+        if (recognized) care.recognized = true
+        return care.recognized ? evaluate(player,npc,care.tool,now,recognized,false) : 'unseen'
+    }
+
     function contact(player, npc, drag, now) {
         var tool = kind(drag.item)
         if (!live || !tool) return false
         if (player === npc) return true
-        var visit = global.restCareToolVisit && global.restCareToolVisit(player,npc)
+        var visit = global.restCareToolVisit && global.restCareToolVisit(player,npc,tool)
         if (!visit) return false
         if (visit === 'free') return true
         var state = global.bodyContactState(npc,player)
-        var npcId = String(npc.uuid), playerId = String(player.uuid), proposal = proposals[tool]
-        var invisible = player.isInvisible()
-        if (state.sleeping || state.hypnotized) {
+        var unaware = state.sleeping === true || state.hypnotized === true
+        if (unaware || player.isInvisible()) {
             drag.careRecognized = null
-            return tool !== 'massage'
+            return tool === 'sponge' || (tool === 'mending' && unaware)
         }
-        if (invisible) {
-            drag.careRecognized = null
-            return tool === 'sponge'
-        }
-        var seen = state.visibility === 'seen'
-        var actor = seen && CreatureChatEvents.beginPlayerObservation(npcId,playerId)
-        var recognized = actor && !!String(actor.recognizedName() || '')
-        // The NPC can turn away during work after recognizing the player on this drag.
+        var approved = visit === 'approved'
+        var recognized = !approved && recognizes(player,npc,state)
         if (recognized) drag.careRecognized = npc
-        else if (drag.careRecognized !== npc) {
-            if (tool === 'sponge') return true
-            return message(player,drag,npcId,'unseen',proposal,'先让对方看见你和手上的工具。')
-        }
-        var book = global.restRelationship
-        if (!book) return false
-        var stats = book.read(npc,playerId,Number(npc.level.getTime()),false)
-        var rule = (npcRules[npcId] && npcRules[npcId][tool]) || rules[tool]
-        var key = playerId+'/'+npcId+'/'+tool
-        if (!meets(stats,rule.refuseBelow)) {
-            delete reviews[key]
-            return message(player,drag,npcId,'deny',proposal)
-        }
-        if (!meets(stats,rule.allowAt)) {
-            var row = reviews[key]
-            if ((!row || row.until <= now) && recognized)
-                row = request(key,npc,player,tool,rule,stats,now)
-            if (!row || row.until <= now || row.result !== 'allow')
-                return message(player,drag,npcId,row && row.until > now ? row.result : 'unseen',proposal,
-                    !row || row.until <= now ? '先让对方看见你和手上的工具。' : '')
-        }
-        drag.careNotice = null
-        return true
+        // Opening approval is already bound to this pair and tool. The NPC may turn during use.
+        if (!approved && drag.careRecognized !== npc && tool === 'sponge') return true
+        var status = approved || drag.careRecognized === npc ?
+            evaluate(player,npc,tool,now,recognized,approved) : 'unseen'
+        if (status !== 'allow' || !approved) message(player,npc,drag,tool,status)
+        else drag.careNotice = null
+        return status === 'allow'
     }
 
-    var api = global.restCareTools = {kind:kind,contact:contact}
+    var api = global.restCareTools = {kind:kind,contact:contact,opening:opening,feedback:feedback}
     ServerEvents.tick(function (event) {
         var now = Number(event.server.tickCount)
         if (now % 40 !== 0) return

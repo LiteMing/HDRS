@@ -71,7 +71,9 @@
             && Body.canReach(s.player, entry.npc)
     }
     function reply(s, entry, status, feedback, reaction) {
-        if (status !== 'pending' && status !== 'allowed') releaseGoal(entry,status)
+        if (status !== 'pending') entry.careRequest = null
+        if (status !== 'tools') entry.careTool = null
+        if (status !== 'pending' && status !== 'allowed' && !entry.careTool) releaseGoal(entry,status)
         console.info('[Body Contact] screen='+s.screen+' npc='+entry.id+' '+entry.status+' -> '+status+' '+(reaction || feedback || ''))
         entry.status = status
         packet(s.player, {screen:s.screen, target:entry.id, status:status, feedback:String(feedback || '').slice(0,160),
@@ -184,7 +186,7 @@
         return {stopped:true,speech:response.isSuccess() ? 'requested' : 'unavailable',reason:String(response.getMessage())}
     }
     function attend(s, entry) {
-        if (entry.id !== s.focus || (entry.status !== 'pending' && entry.status !== 'allowed')) return
+        if (entry.id !== s.focus || (entry.status !== 'pending' && entry.status !== 'allowed' && !entry.careTool)) return
         if (isBeaten(entry.npc)) { admitBeaten(s,entry); return }
         if (s.player.isInvisible()) { releaseGoal(entry,'player_invisible'); return }
         var state = global.bodyContactState(entry.npc,s.player)
@@ -234,6 +236,40 @@
             finishRequest(s,entry,result,failure)
         })
     }
+    function checkCareRequest(s, entry, tick) {
+        var request = entry.careRequest
+        if (!request || tick < request.nextCheck) return
+        var npc = entry.npc, care = global.restCareTools
+        var state = global.bodyContactState(npc,s.player)
+        if (!care || !governed(npc) || state.sleeping || state.hypnotized || s.player.isInvisible()) {
+            reply(s,entry,'unavailable','对方现在无法回应这次请求。')
+            return
+        }
+        if (care.kind(String(s.player.mainHandItem.id)) !== request.tool) {
+            reply(s,entry,'unavailable','你换了工具，请重新请求。')
+            return
+        }
+        if (tick >= request.deadline) {
+            reply(s,entry,'unavailable',request.recognized ?
+                '对方没有及时回应，可以重试。' : care.feedback(npc,request.tool,'unseen'))
+            return
+        }
+        var result = care.opening(s.player,npc,request,state,tick)
+        if (result === 'unseen' || result === 'pending') {
+            request.nextCheck = tick + 4
+            return
+        }
+        if (result === 'allow') entry.careTool = request.tool
+        reply(s,entry,result === 'allow' ? 'tools' : result === 'unavailable' ? 'unavailable' : 'denied',
+            care.feedback(npc,request.tool,result))
+    }
+    function askCare(s, entry, tool) {
+        var tick = now()
+        entry.careRequest = {tool:tool, deadline:tick+200, nextCheck:tick, recognized:false}
+        reply(s,entry,'pending',global.restCareTools.feedback(entry.npc,tool,'ask'))
+        attend(s,entry)
+        checkCareRequest(s,entry,tick)
+    }
     function clearVisit(s,entry) {
         cancelAdmission(s,entry)
         closeGesture(s,entry)
@@ -242,6 +278,7 @@
         entry.recognizedName = ''
         entry.visit = null
         entry.sponge = null
+        entry.careRequest = entry.careTool = null
         entry.latest = null
         entry.queued = null
         entry.speechOrigin = null
@@ -275,10 +312,15 @@
             return
         }
         if (!state) { reply(s,entry,fromPanel ? 'unavailable' : 'free'); return }
-        if (!askForTouch && !s.stealth && entry.status !== 'allowed' && global.restCareTools &&
-                global.restCareTools.kind(String(s.player.mainHandItem.id))) {
-            reply(s,entry,'tools')
-            return
+        if (!askForTouch && !fromPanel && !s.stealth && !state.sleeping && !state.hypnotized &&
+                entry.status !== 'allowed' && entry.status !== 'pending' && global.restCareTools) {
+            var tool = global.restCareTools.kind(String(s.player.mainHandItem.id))
+            if (tool) {
+                if (!s.player.isInvisible()) askCare(s,entry,tool)
+                else if (tool === 'sponge') reply(s,entry,'tools','可以用海绵擦拭。')
+                else reply(s,entry,'unavailable',global.restCareTools.feedback(npc,tool,'unseen'))
+                return
+            }
         }
         if (!s.stealth && requestRefused[s.playerId+'/'+id] > now()) {
             reply(s,entry,'denied','','cooldown')
@@ -842,6 +884,7 @@
                     return
                 }
                 if (entry.status === 'unasked' && s.focus === id) reviewSight(s,entry)
+                if (entry.careRequest && s.focus === id) checkCareRequest(s,entry,t)
                 if (entry.busy && t >= entry.deadline) {
                     entry.revision++; entry.busy = false
                     if (entry.status === 'pending') {
@@ -872,14 +915,27 @@
         if (entry && entry.status === 'beaten' && isBeaten(entry.npc))
             rememberBeatenContact(sessions[playerId],entry,part)
     }
-    function careToolVisit(player,npc) {
+    function careToolVisit(player,npc,tool) {
         var playerId = String(player.uuid), npcId = String(npc.uuid)
         var entry = activeFocus(playerId,npcId)
         if (!entry || entry.npc !== npc) return ''
         if (isBeaten(npc)) return 'free'
         if (refused[playerId+'/'+npcId] > now()) return ''
         if (entry.status === 'free') return 'free'
+        if (entry.status === 'tools' && entry.careTool === tool) return 'approved'
         return ['allowed','unasked','tools'].indexOf(entry.status) >= 0 ? 'check' : ''
+    }
+    function careToolFeedback(player,npc,tool,status,text) {
+        var playerId = String(player.uuid), npcId = String(npc.uuid)
+        var entry = activeFocus(playerId,npcId)
+        if (!entry || entry.npc !== npc) return false
+        var s = sessions[playerId]
+        if (status === 'low' && entry.careTool === tool) {
+            entry.careTool = null
+            releaseGoal(entry,'care_declined')
+        }
+        packet(player,{screen:s.screen,target:npcId,status:'tool_feedback',feedback:text})
+        return true
     }
     function itemTapPermitted(playerId,npcId) {
         var entry = activeFocus(playerId,npcId)
@@ -899,6 +955,7 @@
     global.restBeatenItemContact = beatenItemContact
     global.restSpongeContact = spongeContact
     global.restCareToolVisit = careToolVisit
+    global.restCareToolFeedback = careToolFeedback
     global.restItemTapPermitted = itemTapPermitted
     global.bodyContactReject = reject
     global.bodyContactStopScope = stopScope
@@ -925,6 +982,7 @@
         if (global.restBeatenItemContact === beatenItemContact) delete global.restBeatenItemContact
         if (global.restSpongeContact === spongeContact) delete global.restSpongeContact
         if (global.restCareToolVisit === careToolVisit) delete global.restCareToolVisit
+        if (global.restCareToolFeedback === careToolFeedback) delete global.restCareToolFeedback
         if (global.restItemTapPermitted === itemTapPermitted) delete global.restItemTapPermitted
         if (global.bodyContactReject === reject) global.bodyContactReject = null
         if (global.bodyContactStopScope === stopScope) delete global.bodyContactStopScope

@@ -28,7 +28,12 @@
         }
     }
     var screen = null, token = '', admitting = '', status = '', probe = null
+    var pendingText = '', screenText = '', screenTextUntil = 0
     var heartbeat = 0, lastPlayer = null, lastTick = -1, attached = false
+    function screenHint(text) {
+        screenText = text
+        screenTextUntil = Date.now()+2500
+    }
     function send(op, attempt) {
         if (mc.player && token)
             mc.player.sendData(owner,{op:op,screen:token,target:target,attempt:attempt || ''})
@@ -37,6 +42,7 @@
         if (screen && mc.screen === screen) screen.onClose()
         screen = null
         probe = null
+        screenText = ''
     }
     function close() {
         send('close')
@@ -47,6 +53,7 @@
         leaveScreen()
         target = id
         status = 'waiting'
+        pendingText = ''
         waitUntil = Date.now()+15000
     }
     function begin(id) {
@@ -111,7 +118,7 @@
         if (!screen && Date.now() >= waitUntil) { close(); hint(timeoutText); return }
         if (++heartbeat >= 10) {
             heartbeat = 0; send('keep')
-            if (status === 'pending') hint(requestText)
+            if (status === 'pending') hint(pendingText || requestText)
         }
     })
     NetworkEvents.dataReceived(owner,function (event) {
@@ -120,6 +127,10 @@
         if (m.status === 'reset' || !mc.isWindowActive()) { close(); return }
         if (m.target !== target) return
         if (!screen && Date.now() >= waitUntil) { close(); hint(timeoutText); return }
+        if (m.status === 'tool_feedback') {
+            if (screen && m.feedback) screenHint(m.feedback)
+            return
+        }
         if (m.status === 'probe') {
             if (status === 'unasked' && probe && probe.attempt === m.attempt) probe.granted = true
             return
@@ -128,13 +139,17 @@
             if (status !== m.status) {
                 waitFor(target)
                 status = m.status
-                if (status === 'pending') hint(requestText)
+                pendingText = m.feedback || ''
+                if (status === 'pending') hint(pendingText || requestText)
             }
             return
         }
         if (['allowed','unasked','blocked_probe','free','beaten','tools'].indexOf(m.status) < 0) {
             close()
-            if (m.status === 'denied') showReaction(m.target,m.reaction)
+            if (m.status === 'denied') {
+                if (m.feedback) hint(m.feedback)
+                else showReaction(m.target,m.reaction)
+            }
             else if (m.status === 'unavailable') hint(m.feedback || '请求暂时不可用。')
             else hint(m.feedback || '目标当前无法进入触摸模式')
             return
@@ -152,7 +167,15 @@
             screen = mc.screen
         }
         if (status === 'allowed') hint(allowedText)
+        else if (status === 'tools' && m.feedback) {
+            if (pendingText) hint('')
+            screenHint(m.feedback)
+        }
         else showReaction(target,m.reaction)
+    })
+    ClientEvents.paintScreen(function (event) {
+        if (!screen || event.screen !== screen || !screenText || Date.now() >= screenTextUntil) return
+        event.graphics.drawWordWrap(mc.font,Text.of(screenText),12,35,Math.min(280,screen.width-24),-1)
     })
     ClientEvents.loggedOut(function () {
         close()

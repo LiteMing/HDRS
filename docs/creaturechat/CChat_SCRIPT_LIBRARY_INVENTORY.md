@@ -3,9 +3,11 @@
 - `cchat/actions/bridge_feeding_relationship.js` 对互动好感采用 `0.25 + 0.005 × 信赖` 的正向倍率和 `0.25` 的负向倍率。信赖的正负倍率分别为 `0.12` 和 `0.20`。气氛按原事件值、部位递减和每 400 刻回归规则计算。食物、部位、日额度与回执在逐玩家账本结算。
 - `config/care_tool_thresholds.json` 以（好感，气氛）配置拒绝下限与直接同意线。干湿海绵分别是（0，−18）和（0，0），按摩球是（4，−8）和（12，18），裁缝针是（8，−5）和（20，22）。任一项低于下限即拒绝，两项都达到同意线即通过。
 - CChat Web Studio 的「数值管理」使用此配置文件。公共门槛适用所有有 CChat 角色的 NPC。可选的 `npcs` 按角色实体 UUID 保存各工具的独立门槛，缺省工具继承公共门槛。保存后执行 `/reload` 更新实机判定。
-- `cchat/actions/bridge_care_tools.js` 和 `server_scripts/body_contact_decision.js` 对中间区间发起一次 `tool_request`，按玩家、NPC 和工具缓存结论 200 刻。服务失败时按两条线的中点判定。持工具按中键打开工具互动，`f8_dialogue_focus.js` 客户端和服务端仍按普通流程处理手指触摸申请。
+- 清醒且可认出玩家的 NPC 会在持工具按中键时先收到对应工具的请求，`f8_dialogue_focus.js` 收到许可才开屏并显示「对方默许你…」。关系低于下限时直接显示门槛，达到通过线时直接同意。只在中间区间调用 `body_contact_decision.js` 的 `tool_request`，按玩家、NPC 和工具缓存 200 刻，服务失败时按两条线的中点判定。从背后请求时，先等待 NPC 看清发起者。
+- `cchat/actions/bridge_care_tools.js` 对本次获准工具继续检查拒绝下限。NPC 转身后仍可使用同一工具，跌破下限后撤销当前工具许可。界面内换用其他工具时按其门槛判定并显示结果。手指触摸通过通用申请处理，隐身海绵清洁保留免询问路径。
 - `cchat/actions/f8_feeding.js` 在服务端采样时授权海绵与按摩球，`clothes_mending.js` 在实际破口命中后授权走针。`skin_care.js` 在全身脏污低于清洁线时经 `bridge_feeding_fact.js` 提交一次具名海绵清洁结算。`config/cchat_wishes.json` 和裁缝心愿定义调低一次性好感、信赖奖励。
 - `kubejs/tests/care_tool_admission.test.cjs` 覆盖三个工具的直接通过、拒绝、边界缓存、异常降级和叫停。关系数值、擦洗与缝补的结算由 `rest_relation_display.test.cjs`、`surface_care.test.cjs` 和 `clothes_mending.test.cjs` 验证。
+- 本次 103 项定向脚本回归通过。隔离 Forge 47.4.16 用拖拽采样验证了请求、明确拒绝、一次临界 JEV 同意与上背按摩结算。运行中的 ReSt 需依次执行 `/reload` 和 `/kubejs reload client_scripts`。
 
 ## 按摩与触摸的同部位奖励递减
 
