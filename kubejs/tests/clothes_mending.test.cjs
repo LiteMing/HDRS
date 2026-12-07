@@ -353,37 +353,52 @@ test('needle repairs worn parts whose older holes have fallen out of the cutout 
     assert.deepEqual(Array.from(f.state().holes, h => h.part), ['right_sleeve']);
 });
 
-test('guide samples restore missing clothing after sustained work, then mend the large hole and regress the stage', () => {
+test('air sewing cannot restore destroyed parts and only remaining mendable damage offers a wish', () => {
     const f = game();
     const missing = ['left_sleeve', 'right_sleeve', 'bow'];
     for (const id of missing) f.hit(id, 50, {rest: parts[id].fallbackCenter});
     assert.equal(f.state().stage, 1);
+    const wishes = f.globals.cchatWishes;
+    wishes.scanNow();
+    assert.notEqual(wishes.getNpcWishes(f.npc, f.player).globalWish?.id, wishId);
     f.begin();
     for (const id of missing) {
         const center = parts[id].fallbackCenter;
         const a = offset(center, [-.27, .02, 0]), b = offset(center, [.27, -.02, .04]);
         const guide = rest => f.sample(f.npc, null, {guide: {id, rest}});
-        f.block(true);
-        guide(a); guide(b);
-        f.block(false);
-        guide(a); guide(b);
+        for (let i = 0; i < 15; i++) guide(i % 2 ? b : a);
         assert.equal(f.state().parts[id].hiddenByDamage, true);
-        for (let i = 0; i < 3; i++) guide(i % 2 ? b : a);
-        const state = f.state(), hole = state.holes.find(h => h.part === id);
-        assert.equal(state.parts[id].hiddenByDamage, false);
-        assert.equal(f.npc.weights.has(parts[id].hideMorph), false);
-        assert.equal(hole.strength, .88);
-        for (let i = 0; i < 14; i++)
-            f.sample(f.npc, null, {guide: {id: hole.id, rest: i % 2 ? b : a}});
-        assert.ok(!f.state().holes.some(h => h.part === id));
-        assert.equal(f.state().parts[id].durability, parts[id].maxDurability);
+        assert.equal(f.state().parts[id].durability, 0);
+        assert.equal(f.npc.weights.get(parts[id].hideMorph), 1);
     }
-    assert.equal(f.state().stage, 0);
-    assert.equal(f.facts().filter(row => row.payload.milestone === 'restored').length, 3);
+    assert.equal(f.state().holes.length, 0);
+    assert.deepEqual(f.changes(), []);
+    assert.deepEqual(f.facts(), []);
+    const {center} = f.hit('scarf', 4).holes[0];
+    wishes.scanNow();
+    assert.equal(wishes.getNpcWishes(f.npc, f.player).globalWish.id, wishId);
+    for (let i = 0; i < 14; i++) f.sample(f.npc, i % 2 ? offset(center, [.24, .12, 0]) : center);
+    assert.equal(f.state().holes.length, 0);
+    assert.equal(f.state().stage, 1);
     assert.equal(f.facts().at(-1).payload.restoredAll, true);
+    assert.equal(f.changes().at(-1).label, '可修补衣物已全部修好（损毁部件需重制穿戴）');
+    wishes.scanNow();
+    assert.notEqual(wishes.getNpcWishes(f.npc, f.player).globalWish?.id, wishId);
+});
+
+test('needle stitches a Yuyuko kimono cutout without stage morphs', () => {
+    const f = game(), selected = '宝改-幽々子';
+    f.npc.model = selected;
+    f.npc.type = 'minecraft:villager';
+    const {center} = f.hit('kimono', 4).holes[0];
+    f.begin();
+    for (let i = 0; i < 14; i++)
+        f.sample(f.npc, i % 2 ? offset(center, [.24, .12, 0]) : center, {selected, material: '着物'});
+    assert.equal(f.state().holes.length, 0);
+    assert.equal(f.state().stage, 0);
+    assert.equal(f.state().parts.kimono.durability, 110);
+    assert.equal(f.changes().at(-1).kind, 'closed');
     assert.equal(f.changes().at(-1).label, '衣物已全部修好');
-    assert.ok(Math.abs(f.metrics.get('rest:affection') - 3.045) < 1e-9);
-    assert.ok(Math.abs(f.metrics.get('rest:trust') - 1.8) < 1e-9);
 });
 
 test('CChat dynamically offers a mending wish, pays the right NPC relationship and pays the wish once across reload', () => {
@@ -416,7 +431,7 @@ test('CChat dynamically offers a mending wish, pays the right NPC relationship a
     assert.equal(api.getPoints(f.player), 22);
 });
 
-test('F8 outlines cutouts, detached and worn materials and switches highlights without Photon', () => {
+test('F8 outlines mendable cutouts and worn materials and gives a destroyed garment hint', () => {
     class Bone {
         constructor(value) { this.shift = value instanceof Bone ? value.shift : value; this.inverse = false; }
         invert() { this.inverse = true; return this; }
@@ -475,9 +490,9 @@ test('F8 outlines cutouts, detached and worn materials and switches highlights w
         EntityBoneAttachmentApi: {findWorldTransform(entity, selected, name) {
             assert.equal(entity, npc);
             assert.equal(selected, model);
-            // Deliberately omit the primary bone for the torn sleeve to verify its fallback anchor.
-            if (name === parts.right_sleeve.bone[0]) return {orElse: () => null};
-            return {orElse: () => new Bone(name === parts.left_sleeve.bone[0] ? sleeveShift : [.02, .38, .6])};
+            // Deliberately omit the primary bone for the cutout to verify its fallback anchor.
+            if (name === parts.left_sleeve.bone[0]) return {orElse: () => null};
+            return {orElse: () => new Bone(name === parts.left_sleeve.bone[1] ? sleeveShift : [.02, .38, .6])};
         }},
         Matrix4d: Bone, Matrix4f: Projection, Vector3d: Vec, Vector3f: Vec, Stage: {AFTER_ENTITIES: 'after'}
     };
@@ -517,14 +532,14 @@ test('F8 outlines cutouts, detached and worn materials and switches highlights w
     tool.world(render);
     draw();
     assert.ok(draws.some(text => text.startsWith('左袖 · 破口')));
-    assert.ok(draws.includes('右袖 · 已脱落'));
+    assert.ok(!draws.some(text => text.includes('右袖')));
     assert.ok(draws.some(text => text.startsWith('领巾 · 受损')));
-    const leftAnchor = parts.left_sleeve.boneRestPos[0], rightAnchor = parts.right_sleeve.boneRestPos[1];
+    const leftAnchor = parts.left_sleeve.boneRestPos[1], rightAnchor = parts.right_sleeve.boneRestPos[0];
     function animated(center, anchor, shift) {
         return new Bone(shift).transformPosition(new Vec(...center.map((value, i) => value - anchor[i]))).values;
     }
     const leftKey = 'rest:battle_damage/' + opening.id;
-    assert.deepEqual(selection, {keys: [leftKey], materials: ['领巾', '右袖', '右袖·内侧'],
+    assert.deepEqual(selection, {keys: [leftKey], materials: ['领巾'],
         activeKey: '', activeMaterials: []});
     function labelAt(text, position, color) {
         const [x, y] = position;
@@ -534,7 +549,6 @@ test('F8 outlines cutouts, detached and worn materials and switches highlights w
     }
     labelAt('左袖 · 破口', animated(opening.center, leftAnchor, sleeveShift), 0x8ad4ff);
     const right = animated(parts.right_sleeve.fallbackCenter, rightAnchor, [.02, .38, .6]);
-    labelAt('右袖 · 已脱落', right, 0x8ad4ff);
     sleeveShift = [.07, -.15, .55];
     tool.world(render);
     draw();
@@ -542,17 +556,21 @@ test('F8 outlines cutouts, detached and worn materials and switches highlights w
     tip = new Vec(...right.map(x => x / 2));
     drag('TICK');
     tool.world(render);
+    assert.ok(!packets.some(packet => packet.mendGuide?.id === 'right_sleeve'));
+    const left = animated(opening.center, leftAnchor, sleeveShift);
+    tip = new Vec(...left.map(x => x / 2));
+    drag('TICK');
+    tool.world(render);
     const sampled = packets.at(-1);
     assert.equal(sampled.phase, 'sample');
-    assert.equal(sampled.mendGuide.id, 'right_sleeve');
+    assert.equal(sampled.mendGuide.id, opening.id);
     assert.equal(sampled.material, undefined);
-    near(sampled.mendGuide.rest, parts.right_sleeve.fallbackCenter);
-    near(sampled.mendGuide.world, right);
+    near(sampled.mendGuide.rest, opening.center);
+    near(sampled.mendGuide.world, left);
     draw();
-    assert.equal(draws.at(-1), '右袖 · 已脱落');
-    assert.equal(selection.activeKey, '');
-    assert.deepEqual(selection.activeMaterials, ['右袖', '右袖·内侧']);
-    labelAt('右袖 · 已脱落', right, 0xd6f6ff);
+    assert.equal(selection.activeKey, leftKey);
+    assert.deepEqual(selection.activeMaterials, []);
+    labelAt('左袖 · 破口', left, 0xd6f6ff);
     tip = null;
     const meshHit = (material, rest) => ({entityId: () => npc.uuid, modelId: () => model,
         material: () => materialNames.indexOf(material), materialName: () => material,
@@ -574,6 +592,11 @@ test('F8 outlines cutouts, detached and worn materials and switches highlights w
     assert.deepEqual(selection.activeMaterials, ['领巾']);
 
     const damaged = state;
+    state = gameState.globals.restBattleDamage.repairDamaged(gameState.npc);
+    tool.world(render);
+    draw();
+    assert.equal(selection, null);
+    assert.deepEqual(draws, ['右袖已完全损毁，需重新制作后穿戴']);
     state = gameState.globals.restBattleDamage.repairAll(gameState.npc);
     tool.world(render);
     draw();

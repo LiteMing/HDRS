@@ -36,10 +36,9 @@
         })
         Object.keys(state.parts).forEach(function (id) {
             var row = state.parts[id], part = model.parts[id]
-            if (!part || !(row.hiddenByDamage || (row.durability < row.maxDurability && !active[id]))) return
+            if (!part || row.hiddenByDamage || row.hidden || row.durability >= row.maxDurability || active[id]) return
             list.push({id: id, part: part, center: part.fallbackCenter, reach: config.mending.partReach,
-                text: row.label + (row.hiddenByDamage ? ' · 已脱落' : ' · 受损 ' +
-                    Math.min(99, Math.round(row.durability * 100 / row.maxDurability)) + '%')})
+                text: row.label + ' · 受损 ' + Math.min(99, Math.round(row.durability * 100 / row.maxDurability)) + '%'})
         })
         return list
     }
@@ -57,8 +56,15 @@
             return null
         }
         var guides = targets(state, definition)
-        hover = guides.length ? '沿着破口来回轻拖针尖' : '衣物完好，无需修补'
-        if (!guides.length) { if (Guide) Guide.clear(); return null }
+        if (!guides.length) {
+            var destroyed = Object.keys(state.parts).filter(function (id) {
+                return state.parts[id] && state.parts[id].hiddenByDamage
+            }).map(function (id) { return state.parts[id].label })
+            hover = destroyed.length ? destroyed.join('、') + '已完全损毁，需重新制作后穿戴' : '衣物完好，无需修补'
+            if (Guide) Guide.clear()
+            return null
+        }
+        hover = '沿着破口来回轻拖针尖'
 
         var cutoutKeys = state.holes.map(function (h) { return 'rest:battle_damage/' + h.id })
         var materials = Object.create(null)
@@ -96,7 +102,7 @@
                 }
             }
             if (!rayLengthSquared || (hit && !surface)) return
-            // A missing sleeve has no mesh depth for Item Drag to follow. Test the needle's pick ray at the guide.
+            // Test the needle's pick ray at the animated location of the guide.
             var center = array(world)
             var depth = ray.reduce(function (sum, n, axis) { return sum + n * (center[axis] - eye[axis]) }, 0) / rayLengthSquared
             if (depth <= 0) return

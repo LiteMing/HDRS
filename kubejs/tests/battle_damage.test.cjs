@@ -9,6 +9,8 @@ const root = path.resolve(__dirname, '../..');
 const script = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
 const config = JSON.parse(script('config/battle_damage.json'));
 const [model] = Object.keys(config.models);
+const migrated = '博麗霊夢r18·衣装迁移';
+const yuyuko = '宝改-幽々子';
 const {parts, damageStageMorphs, materialNames} = config.models[model];
 const channels = type => 'rest:battle_damage_' + type;
 const key = 'rest:battle_damage';
@@ -19,21 +21,39 @@ const cloneEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$Clone';
 const renderEvent = 'net.minecraftforge.client.event.RenderLevelStageEvent';
 const wearListener = 'rest:battle_damage_wear';
 const clothesProfile = JSON.parse(script('data/rest/mmd_body_profiles/reimu_clothes.json'));
+const profiles = {'rest:reimu_clothes': clothesProfile,
+    'rest:reimu_underlayers': JSON.parse(script('data/rest/mmd_body_profiles/reimu_underlayers.json'))};
 
-test('real PMX matches all clothing, indices, geometry, bone names and morph calibration', () => {
-    const expectedMaterials = {coat: ['外褂'], scarf: ['领巾'], obi: ['腰带'],
-        left_sleeve: ['左袖', '左袖·内侧'], right_sleeve: ['右袖', '右袖·内侧'],
-        red_skirt: ['红外裙'], white_skirt: ['白内裙', '白内裙·腰紐'], bow: ['头饰'],
-        drawers: ['ドロワーズ'], sarashi: ['その他']};
-    for (const data of Object.values(config.models)) {
+const reimuMaterials = {coat: ['外褂'], scarf: ['领巾'], obi: ['腰带'],
+    left_sleeve: ['左袖', '左袖·内侧'], right_sleeve: ['右袖', '右袖·内侧'],
+    red_skirt: ['红外裙'], white_skirt: ['白内裙', '白内裙·腰紐'], bow: ['头饰'],
+    drawers: ['ドロワーズ'], sarashi: ['その他']};
+const calibration = {
+    '博麗霊夢 ver3.00 · 触摸与战损': {count: 41, materials: reimuMaterials, profiles: ['rest:reimu_clothes']},
+    [migrated]: {count: 47, materials: {...reimuMaterials, red_skirt: ['红外裙', '红外裙·腰扣'], white_skirt: ['白内裙']},
+        profiles: ['rest:reimu_clothes', 'rest:reimu_underlayers']},
+    [yuyuko]: {count: 47, materials: {kimono: ['着物'], obi: ['帯1', '帯2', '帯フリル2'],
+        skirt: ['スカート1', 'スカート2', 'スカート3', 'スカート4', 'スカート5'], hat: ['帽子1', '帽子2', '帽子3', 'Dreamcast']}}
+};
+
+assert.deepEqual(Object.keys(config.models), Object.keys(calibration));
+for (const [name, expected] of Object.entries(calibration)) {
+    test(`real PMX, morph and wear calibration for ${name}`, () => {
+        const data = config.models[name];
         const pmx = readPmx(path.join(root, data.pmx));
-        const names = new Set(), bones = new Set(pmx.bones.map(b => b.name));
-        assert.equal(data.materialNames.length, 41);
+        const names = new Set(), bones = new Map(pmx.bones.map(b => [b.name, b.position]));
+        assert.equal(data.materialNames.length, expected.count);
         assert.deepEqual(data.materialNames, pmx.materials.map(m => m.name));
         assert.deepEqual(data.restBounds, measure(pmx, data.materialNames).restBounds);
-        assert.deepEqual(Object.keys(data.parts).sort(), Object.keys(expectedMaterials).sort());
+        assert.deepEqual(data.clothesProfileIds, expected.profiles);
+        assert.equal(Object.hasOwn(data, 'clothesProfileId'), false);
+        const transitions = (expected.profiles || []).flatMap(id => {
+            assert.ok(profiles[id].models.includes(name), id);
+            return profiles[id].transitions;
+        });
+        assert.deepEqual(Object.keys(data.parts).sort(), Object.keys(expected.materials).sort());
         for (const [id, part] of Object.entries(data.parts)) {
-            assert.deepEqual(part.materials, expectedMaterials[id], id);
+            assert.deepEqual(part.materials, expected.materials[id], id);
             for (const name of part.materials) {
                 assert.ok(name !== '肌' && !data.skinMaterials.includes(name) && !names.has(name), name);
                 names.add(name);
@@ -44,16 +64,53 @@ test('real PMX matches all clothing, indices, geometry, bone names and morph cal
             assert.deepEqual(part.fallbackCenter, measured.fallbackCenter, id);
             assert.deepEqual(part.fallbackSections, measured.fallbackSections, id);
             assert.deepEqual(part.weightedBones, measured.weightedBones.slice(0, 4), id);
-            for (const name of part.bone) assert.ok(bones.has(name), name);
-            if (part.hideMorph) assert.equal(pmx.morphs.filter(name => name === part.hideMorph).length, 1, id);
+            assert.deepEqual(part.boneRestPos, part.bone.map(bone => {
+                assert.ok(bones.has(bone), bone);
+                const [x, y, z] = bones.get(bone);
+                return [x, y, -z];
+            }), id);
+            if (part.hideMorph) {
+                assert.equal(pmx.morphs.filter(morph => morph === part.hideMorph).length, 1, id);
+                const rule = part.wearRuleId || data.wearRulePrefix + id;
+                assert.ok(transitions.some(t => t.id === rule && t.gesture === 'item_use' &&
+                    t.set_morph.name === part.hideMorph), rule);
+            }
             if (part.penetrateTo) assert.ok(data.parts[part.penetrateTo]);
         }
-        assert.equal(names.size, 13);
-        for (const name of [...data.damageStageMorphs, ...data.skinMaterials]) {
-            assert.ok(pmx.morphs.includes(name) || pmx.materials.some(material => material.name === name), name);
-        }
-    }
-    assert.ok(config.maxHoles <= 24);
+        assert.equal(data.damageStageMorphs.length, data.damageStageThresholds.length);
+        for (const morph of [...data.damageStageMorphs, ...Object.values(data.loosenMorphs || {})])
+            assert.ok(pmx.morphs.includes(morph), morph);
+        for (const material of data.skinMaterials) assert.ok(data.materialNames.includes(material), material);
+        assert.ok(config.maxHoles <= 24);
+    });
+}
+
+test('migrated Reimu skirt and underlayer hide morphs affect the expected PMX indices', () => {
+    const pmx = readPmx(path.join(root, config.models[migrated].pmx));
+    assert.equal(pmx.materials[46].name, '红外裙·腰扣');
+    assert.deepEqual(pmx.morphMaterials.get('隐藏·红外裙'), [39, 46]);
+    assert.deepEqual(pmx.morphMaterials.get('隐藏·白内裙'), [38]);
+    assert.deepEqual(pmx.morphMaterials.get('隐藏·灯笼裤'), [37]);
+    assert.deepEqual(pmx.morphMaterials.get('隐藏·胸前裹布'), [42]);
+    assert.equal(config.models[migrated].parts.drawers.wearRuleId, 'rest:reimu_wear_bloomers');
+    assert.equal(config.models[migrated].parts.sarashi.wearRuleId, 'rest:reimu_wear_chest_wrap');
+});
+
+test('Yuyuko measures both 帯フリル2 slots and includes Dreamcast in the hat', () => {
+    const data = config.models[yuyuko], pmx = readPmx(path.join(root, data.pmx));
+    assert.deepEqual(pmx.materials.flatMap((m, i) => m.name === '帯フリル2' ? [i] : []), [5, 6]);
+    assert.equal(data.materialNames[43], 'Dreamcast');
+    const unique = {...pmx, materials: pmx.materials.map((m, i) => i === 6 ? {...m, name: 'second frill'} : m)};
+    const combined = measure(pmx, ['帯フリル2']);
+    assert.equal(combined.vertexCount, 3012);
+    assert.deepEqual(combined, measure(unique, ['帯フリル2', 'second frill']));
+    assert.deepEqual(combined, measure(pmx, ['帯フリル2', '帯フリル2']));
+    assert.throws(() => measure(pmx, ['missing']), /Missing PMX material/);
+    assert.deepEqual(data.damageStageMorphs, []);
+    assert.deepEqual(data.damageStageThresholds, []);
+    assert.equal(data.fallbackHeight, 21.6);
+    assert.equal(+measure(pmx, ['顔']).restBounds.max[1].toFixed(2), 21.47);
+    assert.equal(+pmx.bones.find(b => b.name === '頭').position[1].toFixed(2), 19.12);
 });
 
 function vector(x, y, z) { return {x: () => x, y: () => y, z: () => z}; }
@@ -139,6 +196,7 @@ class Living {
     sendData(channel, {json}) { this.outbox.push({channel, value: JSON.parse(json)}); }
 }
 class Player extends Living {}
+class Villager extends Living {}
 class Projectile {
     constructor(location, velocity) { this.location = location; this.velocity = velocity; }
     position() { return vector(...this.location); }
@@ -232,7 +290,10 @@ function setup(configOverride = config, clientConfig = configOverride) {
             JsonIO: {readString: () => JSON.stringify(client ? clientConfig : configOverride)},
             Platform: {isClientEnvironment: () => client},
             ForgeEvents: {onEvent: on}, NetworkEvents: {dataReceived: on},
-            Utils: {server}, CreatureChatEvents: {onScriptUnload: fn => on('scriptUnload', fn)},
+            Utils: {server}, CreatureChatEvents: {onScriptUnload(fn) {
+                if (handlers.scriptUnload) throw new Error('Expected a single script unload registration');
+                on('scriptUnload', () => { delete handlers.scriptUnload; fn(); });
+            }},
             EntityEvents: {spawned: fn => on('spawned', fn)}, PlayerEvents: {respawned: fn => on('respawned', fn)},
             ClientEvents: {tick: fn => on('clientTick', fn)},
             ServerEvents: {tick: fn => on('serverTick', fn), loaded: fn => on('loaded', fn),
@@ -267,13 +328,13 @@ function setup(configOverride = config, clientConfig = configOverride) {
         }
     }
     function report(packet, player = near) { s.handlers[channels('hit')]({...nbtPacket(packet.value), player}); }
-    function wear(part, target = npc) {
-        const rule = clothesProfile.transitions.find(r => r.id === 'rest:reimu_wear_' + part);
+    function wear(part, target = npc, profileId = 'rest:reimu_clothes') {
+        const rule = profiles[profileId].transitions.find(r => r.id === 'rest:reimu_wear_' + part);
         const {name, from, to} = rule.set_morph;
-        assert.equal(weights(target, model).get(name), from);
-        weights(target, model).set(name, to);
-        const fact = new Map(Object.entries({profileId: 'rest:reimu_clothes', gesture: rule.gesture, ruleId: rule.id,
-            model, player: near.uuid, target: target.uuid, item: rule.item, morph: name, fromWeight: from, weight: to}));
+        assert.equal(weights(target, target.model).get(name), from);
+        weights(target, target.model).set(name, to);
+        const fact = new Map(Object.entries({profileId, gesture: rule.gesture, ruleId: rule.id,
+            model: target.model, player: near.uuid, target: target.uuid, item: rule.item, morph: name, fromWeight: from, weight: to}));
         for (const listener of transitionListeners.values()) listener(fact);
     }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
@@ -380,7 +441,7 @@ test('a second model protects its own skin and restores its torn hat through its
     const cape = {...parts.right_sleeve, label: 'Cape', materials: ['Cape'], hideMorph: 'morph_cape_hidden',
         penetrateTo: undefined};
     const marisa = {...config.models[model], skinMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌', 'Cape'],
-        clothesProfileId: 'pack:marisa_clothes', wearRulePrefix: 'pack:marisa_wear_',
+        clothesProfileIds: ['pack:marisa_clothes'], wearRulePrefix: 'pack:marisa_wear_',
         loosenMorphs: {hat: 'morph_hat_loose'}, parts: {hat, cape}};
     const withModel = row => ({...config, models: {...config.models, [second]: row}});
     const unsafe = {...marisa, parts: {...marisa.parts, skin: {...hat, materials: ['BodySkin']}}};
@@ -388,6 +449,14 @@ test('a second model protects its own skin and restores its torn hat through its
     for (const skinMaterials of [undefined, 'BodySkin', ['BodySkin', 1]]) {
         assert.throws(() => setup(withModel({...marisa, skinMaterials})), /skinMaterials to be an array of strings/);
     }
+    for (const clothesProfileIds of ['pack:marisa_clothes', [''], [1]]) {
+        assert.throws(() => setup(withModel({...marisa, clothesProfileIds})), /array of non-empty strings/);
+    }
+    assert.throws(() => setup(withModel({...marisa, clothesProfileId: 'pack:marisa_clothes'})), /Replace clothesProfileId/);
+    assert.throws(() => setup(withModel({...marisa, damageStageThresholds: []})), /matching damage stage/);
+    assert.throws(() => setup(withModel({...marisa, damageStageMorphs: 'morph'})), /matching damage stage/);
+    assert.throws(() => setup(withModel({...marisa, parts: {hat, cape: {...cape, wearRuleId: 'pack:marisa_wear_hat'}}})),
+        /Duplicate wear rule/);
 
     // Give only the client an unsafe allowlist entry to exercise its independent skin guard.
     const f = setup(withModel(marisa), withModel(unsafe));
@@ -439,6 +508,53 @@ test('a second model protects its own skin and restores its torn hat through its
     assert.deepEqual(Array.from(saved.getList('holes'), row => row.getString('part')), ['cape']);
     f.deliver();
     assert.deepEqual(plain(client.getState(f.npc).holes), plain([capeHole]));
+});
+
+test('a Yuyuko-bound villager takes combat cutouts and mends without stage morphs', () => {
+    const f = setup(), villager = new Villager(f.level, 4, yuyuko, 0, 0);
+    f.mobs.push(villager);
+    f.watch(f.near, villager);
+    const obi = config.models[yuyuko].parts.obi;
+    f.hurt({entity: villager, damage: 2});
+    f.rayHits.push({material: '帯フリル2', rest: obi.fallbackCenter});
+    f.deliver();
+    f.render();
+    f.report(f.clientOutbound.pop());
+    f.deliver();
+    const damaged = f.state(villager), [hole] = damaged.holes;
+    assert.equal(hole.part, 'obi');
+    assert.ok(damaged.parts.obi.durability < obi.maxDurability);
+    assert.equal(damaged.stage, 0);
+    assert.deepEqual(plain(damaged.ownedMorphs), []);
+    assert.deepEqual(f.cutouts.find(op => op[0] === 'put').slice(1, 5),
+        [villager.id, yuyuko, 'rest:battle_damage/' + hole.id, obi.materials]);
+    const mended = f.api.mendHole(villager, hole.id, hole.strength);
+    assert.equal(mended.parts.obi.durability, obi.maxDurability);
+    assert.equal(mended.holes.length, 0);
+    const clearStart = f.cutouts.length;
+    f.deliver();
+    assert.deepEqual(f.cutouts.slice(clearStart), [['clearModel', villager.id, yuyuko]]);
+    assert.equal(f.c.global.restBattleDamageClient.getState(villager).holes.length, 0);
+    assert.deepEqual(f.morphWrites, []);
+});
+
+test('migrated Reimu can re-equip destroyed underlayers through their item-use rules', () => {
+    const f = setup();
+    f.npc.model = migrated;
+    const migratedParts = config.models[migrated].parts;
+    for (const [id, suffix] of [['drawers', 'bloomers'], ['sarashi', 'chest_wrap']]) {
+        const destroyed = f.api.applyDamage(f.npc, {part: id, damage: 50});
+        const part = migratedParts[id], weights = f.weights(f.npc, migrated);
+        assert.equal(destroyed.parts[id].hiddenByDamage, true);
+        assert.equal(weights.get(part.hideMorph), 1);
+        assert.equal(f.api.mendPart(f.npc, id, part.maxDurability), null);
+        f.wear(suffix, f.npc, 'rest:reimu_underlayers');
+        const repaired = f.state().parts[id];
+        assert.equal(repaired.durability, part.maxDurability);
+        assert.equal(repaired.hiddenByDamage, false);
+        assert.equal(repaired.hidden, false);
+        assert.equal(f.state().holes.length, 0);
+    }
 });
 
 test('retries ray past a strong cutout core to hit the underlying clothing', () => {
@@ -570,6 +686,7 @@ test('wear-back restores every torn garment, recomputes stage, saves NBT and kee
     assert.deepEqual(plain(f.state().holes), otherHoles);
     f.deliver();
     assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc)), plain(f.state()));
+    f.s.handlers.scriptUnload();
     f.s.reload();
     assert.deepEqual(plain(f.state().holes), otherHoles.map(hole => ({...hole,
         center: hole.center.map((v, axis) => Math.max(parts[hole.part].restBounds.min[axis],
@@ -586,13 +703,25 @@ test('wear-back listener follows script reload and integrated server lifecycle',
     assert.ok(f.transitionListeners.has(wearListener));
     f.s.handlers.scriptUnload();
     assert.equal(f.transitionListeners.size, 0);
+    assert.equal(f.s.global.cchatScriptSubcommandBuilders.length, 0);
+    const registered = [];
+    f.s.global.registerCchatScriptSubcommand = (name, builder) => {
+        registered.push(name);
+        f.s.global.cchatScriptSubcommandBuilders.push({name, builder});
+    };
     f.s.reload();
+    assert.deepEqual(registered, ['battle_damage']);
     assert.equal(f.transitionListeners.size, 1);
+    const unrelated = {name: 'relation', builder() {}};
+    f.s.global.cchatScriptSubcommandBuilders.push(unrelated);
+    f.s.handlers.scriptUnload();
+    assert.deepEqual(Array.from(f.s.global.cchatScriptSubcommandBuilders), [unrelated]);
 });
 
 test('three mutually exclusive stages advance and reverse with durability repair and preserved manual hides', () => {
     const f = setup();
     const manual = parts.bow.hideMorph;
+    f.api.applyDamage(f.npc, {part: 'bow', damage: 1});
     f.weights(f.npc, model).set(manual, 1);
     f.weights(f.npc, model).set('unrelated', .5);
     const outer = ['coat', 'scarf', 'obi', 'left_sleeve', 'right_sleeve', 'red_skirt'];
@@ -606,15 +735,12 @@ test('three mutually exclusive stages advance and reverse with durability repair
         stage(i < 1 ? 0 : i < 3 ? 1 : i < 5 ? 2 : 3);
     });
     assert.equal(f.api.mendPart(f.npc, 'bow', 99), null);
-    const mended = f.api.mendPart(f.npc, 'left_sleeve', 200);
-    assert.equal(mended.parts.left_sleeve.hidden, false);
-    assert.ok(mended.holes.some(h => h.part === 'left_sleeve' && h.strength >= .8));
+    assert.equal(f.api.mendPart(f.npc, 'left_sleeve', 200), null);
     stage(3);
-    f.api.mendPart(f.npc, 'left_sleeve', 200);
+    f.wear('left_sleeve');
     stage(2);
-    assert.equal(f.state().parts.left_sleeve.durability, parts.left_sleeve.maxDurability);
     for (const part of ['coat', 'scarf', 'obi', 'right_sleeve', 'red_skirt']) {
-        f.api.mendPart(f.npc, part, 200); f.api.mendPart(f.npc, part, 200);
+        f.wear(part);
         if (part === 'scarf') stage(1);
     }
     stage(0);
@@ -658,6 +784,7 @@ test('full hole budget evicts oldest key before writing a replacement and model 
     hit('scarf'); f.deliver();
     f.npc.model = model; f.advance(1); f.deliver();
     assert.deepEqual(plain(f.state().holes.map(h => h.id)), ['h2', 'h3']);
+    f.s.handlers.scriptUnload();
     f.s.reload(); f.advance(1); f.deliver();
     assert.deepEqual(plain(f.state().holes.map(h => h.id)), ['h2', 'h3']);
     assert.equal(f.c.global.restBattleDamageClient.getState(f.npc).holes.length, 2);
@@ -706,16 +833,23 @@ function admin(f, executor) {
         executes(fn) { this.run = fn; return this; }
         suggests(fn) { this.suggest = fn; return this; }
     }
-    let command;
     const event = {
         commands: {literal: name => new Node(name), argument: (name, type) => new Node(name, type)},
         arguments: {ENTITY: {
             create(ctx) { assert.equal(ctx, event); return entityType; },
-            getResult(ctx, name) { assert.equal(name, 'target'); return ctx.args[name]; }
-        }},
-        register: root => { command = root; }
+            getResult(ctx, name) {
+                assert.equal(name, 'target');
+                if (ctx.args.invalidSelector) throw new Error('No matching entity');
+                return ctx.args[name];
+            }
+        }}
     };
-    f.s.handlers.commands(event);
+    assert.equal(f.s.handlers.commands, undefined, 'battle_damage must not register a root command');
+    const root = new Node('cchat_script');
+    const [entry] = f.s.global.cchatScriptSubcommandBuilders;
+    assert.equal(entry.name, 'battle_damage');
+    entry.builder(root, event.commands, event.arguments, event);
+    const command = root.children.battle_damage;
     assert.equal(command.name, 'battle_damage');
     const source = {
         getEntity: () => executor, hasPermission: required => required === 2,
@@ -729,7 +863,8 @@ function admin(f, executor) {
             failures.push(message.getString());
         }
     };
-    const run = (route, args) => route.split(' ').reduce((node, segment) => node.children[segment], command).run({source, args});
+    const run = (route, args) => (route ? route.split(' ').reduce((node, segment) => node.children[segment], command) :
+        command).run(args ? {getSource: () => source, args} : {source});
     return {command, entityType, source, messages, failures, run};
 }
 
@@ -742,6 +877,8 @@ test('default status, hit and repair return direct components and prefer a nearb
     f.mobs.push(new Living(f.level, 4, null, 1, 0), new Living(f.level, 5, model, 4, 0));
     assert.equal(command.allowed(source), true);
     assert.equal(command.allowed({hasPermission: required => required <= 1}), false);
+    assert.equal(run(''), 1);
+    assert.match(messages.pop(), /^\/cchat_script battle_damage .*reset/);
     assert.equal(run('status'), 1);
     assert.equal(run('hit part amount', {part: 'left_sleeve', amount: 4}), 1);
     assert.equal(f.state().holes.length, 1);
@@ -776,7 +913,7 @@ test('native ENTITY branches apply status, hit and repair only to the resolved t
     const target = new Living(f.level, 4, model, 26, 0);
     f.mobs.push(target);
     f.near.selected = model;
-    for (const name of ['target', 'status', 'repair']) assert.equal(command.children[name].children.target.type, entityType);
+    for (const name of ['target', 'status', 'repair', 'reset']) assert.equal(command.children[name].children.target.type, entityType);
     const args = {target, part: 'coat', amount: 4};
     for (const route of ['status target', 'target target status', 'target target hit part amount']) {
         assert.equal(run(route, args), 1);
@@ -861,20 +998,65 @@ test('verify reports failure and restores state and absent NBT even if the synth
     assert.match(failures.at(-1), /未绑定/);
 });
 
-test('default and explicit hit suggest every legal part ID and filter by the typed prefix', () => {
-    const {command} = admin(setup(), null);
-    const expected = ['coat', 'left_sleeve', 'right_sleeve', 'red_skirt', 'white_skirt', 'obi', 'scarf', 'bow', 'drawers', 'sarashi'].sort();
-    for (const hit of [command.children.hit, command.children.target.children.target.children.hit]) {
-        function suggest(prefix) {
-            const values = [], future = {};
-            const builder = {getRemainingLowerCase: () => prefix, suggest: value => values.push(value), buildFuture: () => future};
-            assert.equal(hit.children.part.suggest({}, builder), future);
-            return values.sort();
-        }
-        assert.deepEqual(suggest(''), expected);
-        assert.deepEqual(suggest('sa'), ['sarashi']);
-        assert.deepEqual(suggest('tail'), []);
+test('hit suggestions follow the selected model and omit destroyed or manually hidden parts', () => {
+    const f = setup(), {command, source} = admin(f, f.near);
+    const villager = new Villager(f.level, 4, yuyuko, 4, 0);
+    f.mobs.push(villager);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 35});
+    f.weights(f.npc, model).set(parts.bow.hideMorph, 1);
+    const aimed = command.children.hit, explicit = command.children.target.children.target.children.hit;
+    function suggest(hit, prefix, args = {}) {
+        const values = [], future = {};
+        const builder = {getRemainingLowerCase: () => prefix, suggest: value => values.push(value), buildFuture: () => future};
+        assert.equal(hit.children.part.suggest({getSource: () => source, args}, builder), future);
+        return values;
     }
+    const reimuParts = Object.keys(parts).filter(id => id !== 'coat' && id !== 'bow');
+    assert.deepEqual(suggest(aimed, ''), reimuParts);
+    assert.deepEqual(suggest(aimed, 'sa'), ['sarashi']);
+    assert.deepEqual(suggest(explicit, '', {target: f.npc}), reimuParts);
+    assert.deepEqual(suggest(explicit, '', {target: villager}), ['kimono', 'obi', 'skirt', 'hat']);
+    assert.deepEqual(suggest(explicit, 'sk', {target: villager}), ['skirt']);
+    assert.deepEqual(suggest(explicit, 'sa', {target: villager}), []);
+    assert.deepEqual(suggest(explicit, '', {target: f.far}), []);
+    assert.deepEqual(suggest(explicit, ''), []);
+    assert.deepEqual(suggest(explicit, '', {invalidSelector: true}), []);
+    f.near.aimed = villager;
+    assert.deepEqual(suggest(aimed, 'ki'), ['kimono']);
+    f.npc.removed = villager.removed = true;
+    assert.deepEqual(suggest(aimed, ''), []);
+});
+
+test('OP repair preserves destroyed parts and recomputes stage, while reset restores them', () => {
+    const f = setup(), {messages, run} = admin(f, f.near);
+    const args = {target: f.npc};
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 35});
+    f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 35});
+    for (const part of ['scarf', 'obi', 'right_sleeve', 'red_skirt'])
+        f.api.applyDamage(f.npc, {part, damage: 8});
+    assert.ok(f.state().stage >= 2);
+    assert.ok(f.state().holes.length);
+    assert.equal(run('target target repair', args), 1);
+    assert.match(messages.at(-1), /已跳过完全损毁部件：coat、left_sleeve/);
+    const repaired = f.state();
+    assert.equal(repaired.stage, 1);
+    assert.equal(repaired.holes.length, 0);
+    for (const id of ['coat', 'left_sleeve']) {
+        assert.equal(repaired.parts[id].durability, 0);
+        assert.equal(repaired.parts[id].hiddenByDamage, true);
+        assert.equal(f.weights(f.npc, model).get(parts[id].hideMorph), 1);
+    }
+    assert.equal(repaired.parts.obi.durability, parts.obi.maxDurability);
+    assert.ok(Object.isFrozen(f.api.repairDamaged(f.npc).parts));
+    assert.equal(run('target target reset', args), 1);
+    assert.equal(f.state().stage, 0);
+    assert.ok(Object.values(f.state().parts).every(p => !p.hiddenByDamage && p.durability === p.maxDurability));
+    for (const id of ['coat', 'left_sleeve']) assert.equal(f.weights(f.npc, model).has(parts[id].hideMorph), false);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 35});
+    assert.equal(run('reset target', args), 1);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 35});
+    assert.equal(run('reset'), 1);
+    assert.equal(f.state().parts.coat.hiddenByDamage, false);
 });
 
 test('a rejected server morph write leaves durable state and effects untouched', () => {

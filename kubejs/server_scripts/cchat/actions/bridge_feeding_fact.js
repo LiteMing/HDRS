@@ -175,8 +175,6 @@
         }
         var food = String(event.itemName || event.item)
         var description = actions[outcome]
-        if (outcome === 'CLOTHES_MENDED' && event.milestone === 'restored')
-            description = '用裁缝针线帮你把脱落的{region}重新接好了'
         description = description.replace('{region}',String(event.region || '')).split('{food}').join(food)
         if (outcome === 'COMPLETED' && event.withdrawnCount)
             description += '，此前有 ' + event.withdrawnCount + ' 次投喂中断'

@@ -29,6 +29,7 @@
     function clamp(v, min, max) { return Math.max(min, Math.min(max, v)) }
     function durability(v, max) { return max - v < 1e-8 ? max : clamp(v, 0, max) }
     function finite(v) { return typeof v === 'number' && isFinite(v) }
+    function nonEmptyString(v) { return typeof v === 'string' && v.length > 0 }
     function point(v) { return Array.isArray(v) && v.length === 3 && v.every(finite) }
     function vec(v) { return [Number(v.x()), Number(v.y()), Number(v.z())] }
     function distance2(a, b) { return Math.pow(a[0]-b[0], 2) + Math.pow(a[1]-b[1], 2) + Math.pow(a[2]-b[2], 2) }
@@ -64,11 +65,27 @@
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
     Object.keys(cfg.models).forEach(function (name) {
         var model = cfg.models[name], materialPart = Object.create(null), skinMaterials = model.skinMaterials
+        var wearRulePart = Object.create(null)
         if (!Array.isArray(skinMaterials) || !skinMaterials.every(function (material) { return typeof material === 'string' }))
             throw new Error('[battle_damage] Expected skinMaterials to be an array of strings for ' + name)
+        if (!Array.isArray(model.damageStageMorphs) || !Array.isArray(model.damageStageThresholds) ||
+                model.damageStageMorphs.length !== model.damageStageThresholds.length)
+            throw new Error('[battle_damage] Expected matching damage stage morphs and thresholds for ' + name)
+        if (Object.prototype.hasOwnProperty.call(model, 'clothesProfileId'))
+            throw new Error('[battle_damage] Replace clothesProfileId with clothesProfileIds for ' + name)
+        if (Object.prototype.hasOwnProperty.call(model, 'clothesProfileIds') &&
+                (!Array.isArray(model.clothesProfileIds) || !model.clothesProfileIds.every(nonEmptyString)))
+            throw new Error('[battle_damage] Expected clothesProfileIds to be an array of non-empty strings for ' + name)
         model.materialPart = materialPart
+        model.wearRulePart = wearRulePart
         Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id]
+            var rule = nonEmptyString(part.wearRuleId) ? part.wearRuleId :
+                nonEmptyString(model.wearRulePrefix) ? model.wearRulePrefix + id : null
+            if (rule) {
+                if (own(wearRulePart, rule)) throw new Error('[battle_damage] Duplicate wear rule ' + name + '/' + rule)
+                wearRulePart[rule] = id
+            }
             part.materials.forEach(function (material) {
                 if (skinMaterials.indexOf(material) >= 0 || materialPart[material])
                     throw new Error('[battle_damage] Unsafe or duplicate clothing material ' + name + '/' + material)
@@ -132,8 +149,6 @@
             var d = Number(saved.getDouble('durability'))
             if (finite(d)) row.durability = durability(d, part.maxDurability)
             row.hiddenByDamage = !!part.hideMorph && row.durability === 0 && saved.getBoolean('hiddenByDamage')
-            var center = readPoint(saved, 'breakCenter')
-            if (point(center)) row.breakCenter = inside(center, part.restBounds, 0)
         })
         var holes = tag.getList('holes', 10)
         for (var i = 0; i < holes.size() && state.holes.length < maxHoles; i++) {
@@ -163,7 +178,6 @@
             var row = state.parts[id], part = new Compound()
             part.putDouble('durability', row.durability)
             part.putBoolean('hiddenByDamage', row.hiddenByDamage)
-            if (row.breakCenter) putPoint(part, 'breakCenter', row.breakCenter)
             parts.put(id, part)
         })
         state.holes.forEach(function (hole) {
@@ -298,10 +312,10 @@
     function programmaticCenter(part) {
         return nearestSurface(part, part.fallbackCenter, [0, 0, 1]).rest
     }
-    function addHole(state, part, id, rest, style, severity, wear, large) {
-        var scale = large ? 2.4 : 0.7 + 1.65 * severity
+    function addHole(state, part, id, rest, style, severity, wear) {
+        var scale = 0.7 + 1.65 * severity
         var radii = style.radii.map(function (r) { return r * scale })
-        var strength = large ? 0.88 : 0.28 + 0.64 * severity
+        var strength = 0.28 + 0.64 * severity
         var nearest = null, least = Infinity
         state.holes.forEach(function (hole) {
             if (hole.part !== id) return
@@ -329,11 +343,10 @@
         row.durability = Math.max(0, previous - amount)
         if (row.durability === 0 && part.hideMorph && weight(weights, part.hideMorph) === 0) {
             row.hiddenByDamage = true
-            row.breakCenter = rest.slice()
             state.holes = state.holes.filter(function (hole) { return hole.part !== id })
         } else {
             var severity = clamp(0.62 * ratio + 0.38 * (1 - row.durability / part.maxDurability), 0, 1)
-            addHole(state, part, id, rest, style, severity, previous - row.durability, false)
+            addHole(state, part, id, rest, style, severity, previous - row.durability)
         }
         return true
     }
@@ -469,25 +482,32 @@
     function mendPart(npc, id, amount) {
         var entry = active(npc), part = entry && own(entry.config.parts, id)
         if (!part || !finite(amount) || amount <= 0) return null
-        var state = JSON.parse(JSON.stringify(entry.state)), row = state.parts[id], weights = Morphs.getMorphWeights(npc, entry.model)
+        var weights = damageWeights(entry)
+        if (hidden(entry, entry.state, id, weights)) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), row = state.parts[id]
         var loss = part.maxDurability - row.durability
-        if (row.hiddenByDamage) {
-            row.hiddenByDamage = false
-            row.durability = Math.min(amount, part.maxDurability * 0.25)
-            addHole(state, part, id, row.breakCenter || programmaticCenter(part), styleFor('slash'), 1, part.maxDurability - row.durability, true)
-            delete row.breakCenter
-        } else {
-            if (loss <= 0 && !state.holes.some(function (h) { return h.part === id })) return null
-            var fraction = loss > 0 ? Math.max(0, 1 - amount / loss) : 0
-            row.durability = Math.min(part.maxDurability, row.durability + amount)
-            state.holes = state.holes.filter(function (hole) {
-                if (hole.part !== id) return true
-                if (fraction * hole.strength < 0.0001) return false
-                shrink(hole, fraction)
-                return true
-            })
-        }
+        if (loss <= 0 && !state.holes.some(function (h) { return h.part === id })) return null
+        var fraction = loss > 0 ? Math.max(0, 1 - amount / loss) : 0
+        row.durability = Math.min(part.maxDurability, row.durability + amount)
+        state.holes = state.holes.filter(function (hole) {
+            if (hole.part !== id) return true
+            if (fraction * hole.strength < 0.0001) return false
+            shrink(hole, fraction)
+            return true
+        })
         return commit(entry, state, weights)
+    }
+    function repairDamaged(npc) {
+        var entry = active(npc)
+        if (!entry) return null
+        var state = JSON.parse(JSON.stringify(entry.state))
+        Object.keys(state.parts).forEach(function (id) {
+            if (!state.parts[id].hiddenByDamage) state.parts[id].durability = entry.config.parts[id].maxDurability
+        })
+        state.holes = state.holes.filter(function (hole) { return state.parts[hole.part].hiddenByDamage })
+        var result = commit(entry, state, damageWeights(entry))
+        if (result) entry.generation++
+        return result
     }
     function repairAll(npc) {
         var entry = active(npc)
@@ -502,11 +522,10 @@
     function onWear(fact) {
         var rule = String(fact.get('ruleId')), model = String(fact.get('model'))
         var modelCfg = own(cfg.models, model)
-        if (!modelCfg || typeof modelCfg.clothesProfileId !== 'string' ||
-                String(fact.get('profileId')) !== modelCfg.clothesProfileId || String(fact.get('gesture')) !== 'item_use') return
-        var prefix = modelCfg.wearRulePrefix
-        if (typeof prefix !== 'string' || !prefix || rule.indexOf(prefix) !== 0) return
-        var id = rule.slice(prefix.length), part = own(modelCfg.parts, id)
+        if (!modelCfg || !Array.isArray(modelCfg.clothesProfileIds) ||
+                modelCfg.clothesProfileIds.indexOf(String(fact.get('profileId'))) < 0 ||
+                String(fact.get('gesture')) !== 'item_use') return
+        var id = own(modelCfg.wearRulePart, rule), part = id && own(modelCfg.parts, id)
         if (!part) return
 
         // Item use completes on the server thread with the actor and target in the same level.
@@ -710,7 +729,7 @@
     global.restBattleDamage = {
         getState: getState, findHoles: findHoles,
         applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
-        mendHole: mendHole, mendPart: mendPart, repairAll: repairAll
+        mendHole: mendHole, mendPart: mendPart, repairDamaged: repairDamaged, repairAll: repairAll
     }
     function arrival(npc) {
         if (npc instanceof Living) arrivals[String(npc.uuid)] = npc
@@ -750,10 +769,18 @@
             if (now - entry.lastSync >= cfg.syncIntervalTicks) sync(entry)
         })
     })
+    registerSubcommand('battle_damage', buildCommand)
     registerWear()
     ServerEvents.loaded(registerWear)
     if (typeof CreatureChatEvents !== 'undefined' && typeof CreatureChatEvents.onScriptUnload === 'function') {
-        CreatureChatEvents.onScriptUnload(unregisterWear)
+        CreatureChatEvents.onScriptUnload(function () {
+            unregisterWear()
+            if (Array.isArray(global.cchatScriptSubcommandBuilders)) {
+                global.cchatScriptSubcommandBuilders = global.cchatScriptSubcommandBuilders.filter(function (item) {
+                    return item && item.builder !== buildCommand
+                })
+            }
+        })
     }
     ServerEvents.unloaded(function () {
         unregisterWear()
@@ -761,17 +788,26 @@
         occupied = 0; nextScan = 0
     })
 
-    ServerEvents.commandRegistry(function (event) {
-        var C = event.commands, Entity = event.arguments.ENTITY
+    function registerSubcommand(name, builder) {
+        if (typeof global.registerCchatScriptSubcommand === 'function') {
+            global.registerCchatScriptSubcommand(name, builder)
+            return
+        }
+        if (!global.cchatScriptSubcommandBuilders) global.cchatScriptSubcommandBuilders = []
+        global.cchatScriptSubcommandBuilders = global.cchatScriptSubcommandBuilders.filter(function (item) {
+            return item && item.name !== name
+        })
+        global.cchatScriptSubcommandBuilders.push({name: name, builder: builder})
+    }
+    function commandSource(ctx) {
+        return typeof ctx.getSource === 'function' ? ctx.getSource() : ctx.source
+    }
+    function buildCommand(rootNode, C, Arguments, event) {
+        var Entity = Arguments.ENTITY
         var Word = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType')
         var Amount = Java.loadClass('com.mojang.brigadier.arguments.DoubleArgumentType')
         var Component = Java.loadClass('net.minecraft.network.chat.Component')
-        var range = 12, partIds = []
-        Object.keys(cfg.models).forEach(function (name) {
-            Object.keys(cfg.models[name].parts).forEach(function (id) {
-                if (partIds.indexOf(id) < 0) partIds.push(id)
-            })
-        })
+        var range = 12
         function isOtherNpc(entity, executor) {
             return entity instanceof Living && !(entity instanceof Player) && !entity.isRemoved() &&
                 String(entity.uuid) !== String(executor.uuid)
@@ -793,11 +829,28 @@
             return closest || executor
         }
         function resolveTarget(ctx, explicitTarget) {
-            return explicitTarget ? Entity.getResult(ctx, 'target') : defaultTarget(ctx.source.getEntity())
+            return explicitTarget ? Entity.getResult(ctx, 'target') : defaultTarget(commandSource(ctx).getEntity())
+        }
+        function suggestPresentParts(explicitTarget) {
+            return function (ctx, builder) {
+                try {
+                    var npc = resolveTarget(ctx, explicitTarget), entry = npc && active(npc)
+                    if (entry) {
+                        var weights = damageWeights(entry), prefix = String(builder.getRemainingLowerCase())
+                        Object.keys(entry.config.parts).forEach(function (id) {
+                            if (!hidden(entry, entry.state, id, weights) && id.toLowerCase().indexOf(prefix) === 0)
+                                builder.suggest(id)
+                        })
+                    }
+                } catch (error) {
+                    // A selector may be incomplete or resolve to no single entity during completion.
+                }
+                return builder.buildFuture()
+            }
         }
         function run(action, explicitTarget) {
             return function (ctx) {
-                var source = ctx.source
+                var source = commandSource(ctx)
                 var npc = resolveTarget(ctx, explicitTarget)
                 var result = action(npc, ctx)
                 if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标或部位')); return 0 }
@@ -805,6 +858,10 @@
                     var part = result.parts[id]
                     return id + '=' + Math.round(part.durability) + '/' + part.maxDurability + (part.hidden ? ' 隐藏' : '')
                 }).join('，')
+                if (action === repairDamaged) {
+                    var destroyed = Object.keys(result.parts).filter(function (id) { return result.parts[id].hiddenByDamage })
+                    if (destroyed.length) summary += ' · 已跳过完全损毁部件：' + destroyed.join('、')
+                }
                 var name = String(npc.getDisplayName().getString())
                 source.sendSuccess(Component.literal('[' + name + '] ' + result.model + ' · 战损 ' + result.stage +
                     ' · 破洞 ' + result.holes.length + ' · ' + summary), false)
@@ -813,7 +870,7 @@
         }
         function runVerify(explicitTarget) {
             return function (ctx) {
-                var source = ctx.source, npc = resolveTarget(ctx, explicitTarget)
+                var source = commandSource(ctx), npc = resolveTarget(ctx, explicitTarget)
                 var report = {target: npc ? String(npc.uuid) : null,
                     clientApis: 'SurfaceCutoutApi/SurfaceCutoutGuideApi require client verification'}
                 try {
@@ -833,24 +890,28 @@
         }
         function targetArgument() { return C.argument('target', Entity.create(event)) }
         function hit(explicitTarget) {
-            return C.literal('hit').then(C.argument('part', Word.word()).suggests(function (ctx, builder) {
-                var prefix = String(builder.getRemainingLowerCase())
-                partIds.forEach(function (id) { if (id.indexOf(prefix) === 0) builder.suggest(id) })
-                return builder.buildFuture()
-            }).then(C.argument('amount', Amount.doubleArg(0.01)).executes(run(function (npc, ctx) {
+            return C.literal('hit').then(C.argument('part', Word.word()).suggests(suggestPresentParts(explicitTarget))
+                .then(C.argument('amount', Amount.doubleArg(0.01)).executes(run(function (npc, ctx) {
                 return global.restBattleDamage.applyDamage(npc, {part: String(Word.getString(ctx, 'part')),
                     damage: Number(Amount.getDouble(ctx, 'amount'))})
             }, explicitTarget))))
         }
-        event.register(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
+        rootNode.then(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
+            .executes(function (ctx) {
+                commandSource(ctx).sendSuccess(Component.literal('/cchat_script battle_damage ' +
+                    'status|repair|reset|verify [target] · hit <part> <amount> · target <target> <action>'), false)
+                return 1
+            })
             .then(C.literal('status').executes(run(getState)).then(targetArgument().executes(run(getState, true))))
             .then(hit(false))
-            .then(C.literal('repair').executes(run(repairAll)).then(targetArgument().executes(run(repairAll, true))))
+            .then(C.literal('repair').executes(run(repairDamaged)).then(targetArgument().executes(run(repairDamaged, true))))
+            .then(C.literal('reset').executes(run(repairAll)).then(targetArgument().executes(run(repairAll, true))))
             .then(C.literal('verify').executes(runVerify(false)).then(targetArgument().executes(runVerify(true))))
             .then(C.literal('target').then(targetArgument()
                 .then(C.literal('status').executes(run(getState, true)))
                 .then(hit(true))
                 .then(C.literal('verify').executes(runVerify(true)))
-                .then(C.literal('repair').executes(run(repairAll, true))))))
-    })
+                .then(C.literal('repair').executes(run(repairDamaged, true)))
+                .then(C.literal('reset').executes(run(repairAll, true))))))
+    }
 })()

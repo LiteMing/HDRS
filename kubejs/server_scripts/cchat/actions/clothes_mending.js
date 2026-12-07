@@ -26,10 +26,12 @@
         }
         return sum
     }
-    function damagedPart(part) { return part.hiddenByDamage || part.durability < part.maxDurability }
-    function damaged(state) {
-        return !!state && (state.stage > 0 || state.holes.length > 0 || Object.keys(state.parts).some(function (id) {
-            return damagedPart(state.parts[id])
+    function mendablePart(part) {
+        return !!part && !part.hiddenByDamage && !part.hidden && part.durability < part.maxDurability
+    }
+    function mendable(state) {
+        return !!state && (state.holes.length > 0 || Object.keys(state.parts).some(function (id) {
+            return mendablePart(state.parts[id])
         }))
     }
     function nearestHole(state, p, id) {
@@ -44,8 +46,7 @@
     }
     function canMendPart(state, id) {
         var row = state.parts[id]
-        return row && (row.hiddenByDamage || (damagedPart(row) &&
-            !state.holes.some(function (hole) { return hole.part === id })))
+        return mendablePart(row) && !state.holes.some(function (hole) { return hole.part === id })
     }
     function nearestPart(state, model, p) {
         var best = null, edge = settings.partReach * settings.partReach, center = Infinity
@@ -119,7 +120,7 @@
         if (prev && dt <= 0) return
         var continuous = prev && dt <= 3
         var same = continuous && prev.id === id && prev.kind === kind
-        var mend = {kind: kind, id: id, tick: now, point: selected.rest, travel: same ? prev.travel : 0}
+        var mend = {kind: kind, id: id, tick: now, point: selected.rest}
         drag.path = {target: target, model: state.model, last: now, mend: mend}
         if (!continuous) return
         var step = Math.sqrt(distanceSquared(selected.rest, prev.point))
@@ -134,36 +135,30 @@
             return
         }
         if (!same || step < 0.025 || step > 1.85) return
-        mend.travel += step
-        var next = null, label, percent, milestone
-        if (row.hiddenByDamage && mend.travel < settings.restoreTravel) {
-            percent = Math.floor(100 * mend.travel / settings.restoreTravel)
-            label = region + ' · 复原 ' + percent + '%'
+        var next = hole ? battle.mendHole(npc, id, step * settings.holeMendPerPmxUnit) :
+            battle.mendPart(npc, part, step * settings.partMendPerPmxUnit)
+        if (!next) return
+        var updated = next.parts[part]
+        var remaining = hole && next.holes.filter(function (candidate) { return candidate.id === id })[0]
+        var label, percent, milestone
+        if (hole && !remaining) milestone = 'closed'
+        else if (!mendablePart(updated)) milestone = 'repaired'
+        if (remaining) {
+            percent = Math.max(1, Math.round(remaining.strength * 100))
+            label = region + ' · 破口 ' + percent + '%'
         } else {
-            next = hole ? battle.mendHole(npc, id, step * settings.holeMendPerPmxUnit) :
-                battle.mendPart(npc, part, (row.hiddenByDamage ? mend.travel : step) * settings.partMendPerPmxUnit)
-            if (!next) return
-            var updated = next.parts[part]
-            var remaining = hole && next.holes.filter(function (candidate) { return candidate.id === id })[0]
-            if (hole && !remaining) milestone = 'closed'
-            else if (row.hiddenByDamage && !updated.hiddenByDamage) milestone = 'restored'
-            else if (!damagedPart(updated)) milestone = 'repaired'
-            if (remaining) {
-                percent = Math.max(1, Math.round(remaining.strength * 100))
-                label = region + ' · 破口 ' + percent + '%'
-            } else {
-                percent = Math.min(99, Math.round(100 * updated.durability / updated.maxDurability))
-                label = region + ' · 受损 ' + percent + '%'
-            }
+            percent = Math.min(99, Math.round(100 * updated.durability / updated.maxDurability))
+            label = region + ' · 受损 ' + percent + '%'
         }
         if (!milestone && drag.mendEffect != null && now - drag.mendEffect < 5) return
         drag.mendEffect = now
         effect(npc, selected.world, false)
         if (milestone) {
-            var restoredAll = !damaged(next)
-            label = restoredAll ? '衣物已全部修好' : region + (milestone === 'restored' ? ' · 已复原，继续缝合破口' :
-                milestone === 'closed' ? ' · 破口已缝合' : ' · 已修好')
-            feedback(player, drag, m, milestone, label, part, milestone === 'restored' ? percent : 100)
+            var restoredAll = !mendable(next)
+            var hasDestroyed = Object.keys(next.parts).some(function (id) { return next.parts[id].hiddenByDamage })
+            if (restoredAll) label = hasDestroyed ? '可修补衣物已全部修好（损毁部件需重制穿戴）' : '衣物已全部修好'
+            else label = region + (milestone === 'closed' ? ' · 破口已缝合' : ' · 已修好')
+            feedback(player, drag, m, milestone, label, part, 100)
             report(player, npc, drag, 'CLOTHES_MENDED', region, part, milestone, restoredAll)
         } else feedback(player, drag, m, 'progress', label, part, percent)
     }
@@ -179,7 +174,7 @@
     var wishes = global.cchatWishes
     if (wishes && !wishes.clothesMendingRegistered) {
         wishes.registerStateProvider('battle_damage', function (npc) {
-            return {clothesDamaged: damaged(global.restBattleDamage && global.restBattleDamage.getState(npc))}
+            return {clothesDamaged: mendable(global.restBattleDamage && global.restBattleDamage.getState(npc))}
         })
         wishes.registerNpcWish({id: 'rest:npc_mend_clothes', title: '缝补破损的衣裳', scope: 'global', npcFilter: '*',
             triggerCondition: 'CLOTHES_DAMAGED', completeActions: ['CLOTHES_MENDED'],

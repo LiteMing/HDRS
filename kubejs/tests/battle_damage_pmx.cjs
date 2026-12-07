@@ -76,6 +76,7 @@ function readPmx(file) {
         }
         return {name, position};
     });
+    const morphMaterials = new Map();
     const morphs = Array.from({length: i32()}, () => {
         const name = str(); str();
         u8();
@@ -84,10 +85,18 @@ function readPmx(file) {
         const size = [morph + 4, vertex + 12, bone + 28, vertex + 16, vertex + 16, vertex + 16,
             vertex + 16, vertex + 16, material + 113, morph + 4, rigidBody + 25][kind];
         if (!size) throw new Error('Unsupported PMX morph type ' + kind);
-        at += count * size;
+        if (kind === 8) {
+            morphMaterials.set(name, Array.from({length: count}, () => {
+                const id = index(material);
+                at += 113;
+                return id;
+            }));
+        } else {
+            at += count * size;
+        }
         return name;
     });
-    return {vertices, materials, bones, morphs};
+    return {vertices, materials, bones, morphs, morphMaterials};
 }
 
 function renderPosition(vertex) {
@@ -99,11 +108,13 @@ function renderPosition(vertex) {
 function measure(pmx, names) {
     const ids = new Set();
     const triangles = [];
-    for (const name of names) {
+    for (const name of new Set(names)) {
         const matches = pmx.materials.filter(material => material.name === name);
-        if (matches.length !== 1) throw new Error(`Expected one PMX material ${name}, found ${matches.length}`);
-        for (const id of matches[0].ids) ids.add(id);
-        triangles.push(...matches[0].triangles);
+        if (matches.length === 0) throw new Error(`Missing PMX material ${name}`);
+        for (const match of matches) {
+            for (const id of match.ids) ids.add(id);
+            for (const id of match.triangles) triangles.push(id);
+        }
     }
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     const weights = new Map();
