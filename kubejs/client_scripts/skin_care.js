@@ -9,7 +9,8 @@
     function dirtKey(zone) { return 'rest:dirt/'+zone }
     function heatKey(slot) { return 'rest:massage/mark/'+slot }
     function clearModel(npc,model) {
-        Object.keys(cfg.models[model].regions).forEach(function (zone) {
+        var skin = cfg.models[model]
+        Object.keys(Object.assign({},skin.regions,skin.garments)).forEach(function (zone) {
             Overlay.clear(npc,model,dirtKey(zone))
         })
         for (var slot=0; slot<cfg.heatSlots; slot++) Overlay.clear(npc,model,heatKey(slot))
@@ -39,14 +40,20 @@
             seen = {model:state.model, marks:{}}
             applied.put(npc,seen)
         }
-        var cleaned = [], zones = Object.keys(skin.regions), dirtyCount = 0
+        var cleaned = [], regions = Object.assign({},skin.regions,skin.garments)
+        var zones = Object.keys(regions), activeDirt = {}
+        var budget = Math.min(cfg.overlayLimit,16)
+        var dirt = zones.map(function (zone,index) {
+            var profile = cfg.deposition[regions[zone].deposition]
+            return {zone:zone, index:index, profile:profile, opacity:profile ? Number(state.dirt[zone] || 0)*profile.opacity : 0}
+        }).filter(function (patch) { return patch.opacity >= .004 })
+        dirt.sort(function (a,b) { return b.opacity-a.opacity || a.index-b.index })
+        dirt = dirt.slice(0,Math.max(0,budget-cfg.reserveHeatSlots))
+        dirt.forEach(function (patch) { activeDirt[patch.zone] = true })
         zones.forEach(function (zone) {
-            if (Number(state.dirt[zone]) > 0) {
-                dirtyCount++
-                return
-            }
+            if (activeDirt[zone]) return
             Overlay.clear(npc,state.model,dirtKey(zone))
-            if (seen.dirt && seen.dirt[zone] > 0) cleaned.push(zone)
+            if (seen.dirt && seen.dirt[zone] > 0 && !state.dirt[zone]) cleaned.push(zone)
         })
 
         var candidates = [], kept = {}
@@ -58,7 +65,7 @@
                     material:mark.material || region.material || skin.material})
         }
         candidates.sort(function (a,b) { return b.mark.serial-a.mark.serial })
-        var heatBudget = Math.max(0,Math.min(cfg.overlayLimit || 16,16)-dirtyCount)
+        var heatBudget = Math.max(0,budget-dirt.length)
         var visible = candidates.slice(0,heatBudget)
         visible.forEach(function (item) { kept[item.slot] = item.mark.start+'/'+item.mark.serial })
         for (var j=0; j<cfg.heatSlots; j++) {
@@ -69,13 +76,11 @@
         }
 
         // Free all obsolete keys before adding dirt or heat to the entity's shared budget.
-        zones.forEach(function (zone,index) {
-            var amount = Number(state.dirt[zone])
-            if (!(amount > 0)) return
-            var region = skin.regions[zone], c = region.center, r = region.radii
-            var opacity = .89*amount/(.18+.82*amount)
-            Overlay.put(npc,state.model,dirtKey(zone),region.material || skin.material,20,c[0],c[1],c[2],r[0],r[1],r[2],
-                0x6c4933,opacity,.64,state.seed+index*17,0,0)
+        dirt.forEach(function (patch) {
+            var region = regions[patch.zone], c = region.center, r = region.radii, scale = patch.profile.radius
+            Overlay.put(npc,state.model,dirtKey(patch.zone),region.material || skin.material,20,
+                c[0],c[1],c[2],r[0]*scale,r[1]*scale,r[2]*scale,
+                0x6c4933,patch.opacity,.8,state.seed+patch.index*17,0,0)
         })
         if (!seen.dirt || cleaned.length) {
             console.log('[Skin Care] npc='+state.target+' cleaned='+cleaned.join(',')+' dirt='+JSON.stringify(state.dirt))

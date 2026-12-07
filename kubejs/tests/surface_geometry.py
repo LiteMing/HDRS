@@ -275,13 +275,21 @@ def verify():
         skin = skin_cfg['models'][model]
         massage = massage_cfg['models'][model]
         assert set(materials(skin)) == set(materials(massage)) == set(counts)
-        material_names = set(counts)
-        if model == '宝改-早苗':
-            material_names.add('shose')
+        garments = skin.get('garments', {})
+        material_names = set(counts) | {region['material'] for region in garments.values()}
         meshes, bones = read_materials(ROOT / '3d-skin/EntityPlayer' / model / file, material_names)
         names = {name: (index, position) for index, (name, position, _) in enumerate(bones)}
         verify_weights(model, meshes, names)
         dirt_regions, massage_regions = skin['regions'], massage['regions']
+        for key, region in {**dirt_regions, **garments}.items():
+            assert region['deposition'] in skin_cfg['deposition']
+            assert all(layer in skin['layers'] for layer in region.get('coveredBy', []))
+            if key in garments:
+                assert region['layer'] in skin['layers']
+                radius = skin_cfg['deposition'][region['deposition']]['radius']
+                radii = [r * radius for r in region['radii']]
+                inside = sum(score(point, region['center'], radii) < 1 for point, _, _ in meshes[region['material']])
+                assert inside >= 10, (model, key, region['material'], inside)
         assert {key: region['bone'] for key, region in massage_regions.items()} == expected_bones(model, suffix)
         assert set(dirt_regions) == {DIRT_FOR_MASSAGE.get(key, key) for key in massage_regions}
         assert len(dirt_regions) == 12

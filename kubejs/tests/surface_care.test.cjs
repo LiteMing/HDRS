@@ -9,6 +9,7 @@ const config = JSON.parse(read('config/skin_care.json'))
 const massage = JSON.parse(read('config/massage_regions.json'))
 const [original, alternate, sanae, yuyuko] = Object.keys(config.models)
 const zones = Object.keys(config.models[original].regions)
+const dirtZones = model => Object.keys({...config.models[model].regions, ...config.models[model].garments})
 const uuid = '137e872d-a64c-4bd2-9616-bb295085e6b2'
 const player = {uuid: 'player'}
 const dimension = 'minecraft:overworld'
@@ -42,7 +43,7 @@ function skinServer(saved, cfg = config) {
         const id = 17 + entities.length
         const npc = Object.assign(living ? new LivingEntity() : {}, {
             uuid: entities.length ? uuid.slice(0, -2) + id.toString(16).padStart(2, '0') : uuid,
-            type, binding: model, stateReads: 0,
+            type, binding: model, weights: new Map(), stateReads: 0,
             level: {
                 dimension,
                 getChunkSource: () => ({chunkMap: {getPlayers: () => ({size: () => 1, get: () => viewer})}}),
@@ -61,12 +62,13 @@ function skinServer(saved, cfg = config) {
             move(value) { x = value },
             bind(value) { npc.binding = value },
             ground(value) { ground = value },
+            morph(name, weight) { npc.weights.set(name,weight) },
             immerse(value) { immersed = value },
             remove() { removed = true; entities.splice(entities.indexOf(npc), 1) },
             data: () => dirtData ? JSON.parse(dirtData) : null,
             snapshot: () => snapshots.filter(state => state.target === npc.uuid).at(-1),
             contact(drag, tick, model, zone, offset = 0, gesture, material) {
-                const skin = cfg.models[model], region = skin.regions[zone], rest = region.center.slice()
+                const skin = cfg.models[model], region = skin.regions[zone] || skin.garments[zone], rest = region.center.slice()
                 rest[0] += offset
                 global.restSkinCare.contact(player, npc, drag,
                     {phase: 'sample', model, rest, materialName: material || region.material || skin.material}, tick, gesture)
@@ -78,6 +80,9 @@ function skinServer(saved, cfg = config) {
         ModelStateApi: {getState(npc) {
             npc.stateReads++
             return npc.binding && {modelId: () => npc.binding}
+        }},
+        BodyMorphTransitionApi: {getMorphWeights(npc) {
+            return {getOrDefault: (name, value) => npc.weights.get(name) ?? value}
         }},
         ForgeMod: {WATER_TYPE: {get: () => ({})}},
         ForgeRegistries: {BLOCKS: {getKey: id => id}},
@@ -93,59 +98,55 @@ function skinServer(saved, cfg = config) {
     }
 }
 
-test('skin care migrates five NBT keys, uses all configured dirt rates and keeps the seed across bindings', () => {
-    const rates = [
-        [.063, .0025, ['leftLeg', 'rightLeg']],
-        [.042, .0016, ['leftThigh', 'rightThigh']],
-        [.028, .0011, ['waist', 'leftArm', 'rightArm']],
-        [.023, .0008, ['left', 'right', 'back', 'chest', 'abdomen']],
-    ]
-    for (const skin of Object.values(config.models)) {
-        assert.equal(Object.keys(skin.regions).length, 12)
-        for (const [mudRate, dryRate, group] of rates) {
-            for (const zone of group) {
-                assert.equal(skin.regions[zone].mudRate, mudRate, zone)
-                assert.equal(skin.regions[zone].dryRate, dryRate, zone)
-            }
-        }
-    }
-    const old = {left: .23, right: .15, back: .27, leftLeg: .51, rightLeg: .37}
-    const f = skinServer({version: 1, model: original, seed: 22, dirt: old})
+test('skin care preserves old skin dirt and adds separate garment zones across model bindings', () => {
+    const saved = {left: .23, right: .15, back: .27, leftLeg: .51, rightLeg: .37}
+    const f = skinServer({version: 1, model: original, seed: 22, dirt: saved})
     f.bind(alternate)
     f.tick(20)
-    let expected = Object.fromEntries(zones.map(zone => [zone, old[zone] || 0]))
+    const expected = Object.fromEntries(dirtZones(alternate).map(zone => [zone, saved[zone] || 0]))
     assert.deepEqual(f.data(), {version: 2, model: alternate, seed: 22, dirt: expected})
-    const addRates = (model, rate) => {
-        expected = Object.fromEntries(zones.map(zone => [
-            zone, +(expected[zone] + config.models[model].regions[zone][rate]).toFixed(4),
-        ]))
-        assert.deepEqual(f.data().dirt, expected)
-    }
-    f.tick(40, 1)
-    addRates(alternate, 'mudRate')
-    f.ground('minecraft:stone')
-    f.tick(60, 2)
-    addRates(alternate, 'dryRate')
+    f.tick(40,1)
+    assert.equal(f.data().dirt.left,saved.left)
+    assert.equal(f.data().dirt.leftLeg,.51157)
+    assert.equal(f.data().dirt.shoes,.00422)
     f.bind(original)
-    f.tick(65)
-    assert.deepEqual(f.data(), {version: 2, model: original, seed: 22, dirt: expected})
-    f.tick(80, 2)
-    f.tick(100, 3)
-    addRates(original, 'dryRate')
+    f.tick(45)
+    assert.equal(f.data().seed,22)
+    assert.equal(f.data().dirt.leftLeg,.51157)
     f.bind(null)
-    f.tick(105)
-    assert.equal(f.snapshot().model, null)
-    assert.deepEqual(f.snapshot().dirt, {})
-    assert.deepEqual(f.data().dirt, expected)
+    f.tick(50)
+    assert.equal(f.snapshot().model,null)
+    assert.deepEqual(f.snapshot().dirt,{})
+    assert.equal(f.data().dirt.leftLeg,.51157)
+})
+
+test('mud favors outer material and only exposes a region after its covering morph changes', () => {
+    const f = skinServer()
     f.bind(alternate)
-    f.tick(110)
-    assert.equal(f.snapshot().model, null)
-    f.tick(120)
-    assert.deepEqual(f.snapshot().dirt, expected)
+    f.tick(20,0)
+    for (let second=1; second<=60; second++) f.tick(20+20*second,second)
+    let dirt = f.data().dirt
+    assert.equal(dirt.chest,0)
+    assert.equal(dirt.leftArm,0)
+    assert.ok(dirt.shoes > .20 && dirt.shoes < .30)
+    assert.ok(dirt.redHem > dirt.leftLeg)
+    f.morph('隐藏·左袖',1)
+    f.morph('隐藏·外褂',1)
+    f.tick(1240,61)
+    const exposed = f.data().dirt
+    assert.ok(exposed.leftArm > 0 && exposed.chest > 0)
+    assert.equal(exposed.rightArm,0)
+    assert.equal(exposed.leftSleeve,dirt.leftSleeve)
+    f.morph('隐藏·外褂',0)
+    f.ground('minecraft:farmland')
+    f.tick(1260,62)
+    dirt = f.data().dirt
+    assert.equal(dirt.chest,exposed.chest)
+    assert.equal(dirt.leftArm,.00032)
 })
 
 test('sponge samples only wipe the current model, material and zone; a bath washes every zone', () => {
-    const dirt = Object.fromEntries(zones.map(zone => [zone, .3]))
+    let dirt = Object.fromEntries(dirtZones(original).map(zone => [zone, .3]))
     const f = skinServer({version: 2, model: original, seed: 22, dirt})
     const drag = {sponge: true, path: {}}
     f.tick(5)
@@ -158,10 +159,15 @@ test('sponge samples only wipe the current model, material and zone; a bath wash
     f.contact(drag, 11, original, 'back', .6)
     dirt.back = .262
     assert.deepEqual(f.data().dirt, dirt)
-    f.bind(alternate)
-    f.contact(drag, 12, alternate, 'back', .4)
+    f.contact(drag, 12, original, 'shoes')
+    f.contact(drag, 13, original, 'shoes', .2)
+    dirt.shoes = .262
     assert.deepEqual(f.data().dirt, dirt)
-    f.contact(drag, 13, alternate, 'back', .5)
+    f.bind(alternate)
+    dirt = Object.fromEntries(dirtZones(alternate).map(zone => [zone, dirt[zone] || 0]))
+    f.contact(drag, 14, alternate, 'back', .4)
+    assert.deepEqual(f.data().dirt, dirt)
+    f.contact(drag, 15, alternate, 'back', .5)
     dirt.back = .243
     assert.deepEqual(f.data().dirt, dirt)
     f.immerse(true)
@@ -169,7 +175,7 @@ test('sponge samples only wipe the current model, material and zone; a bath wash
     f.tick(75)
     assert.deepEqual(f.data().dirt, dirt)
     for (const tick of [80, 100, 120, 140, 160, 180]) f.tick(tick)
-    assert.deepEqual(f.data().dirt, Object.fromEntries(zones.map(zone => [zone, 0])))
+    assert.deepEqual(f.data().dirt, Object.fromEntries(dirtZones(alternate).map(zone => [zone, 0])))
 })
 
 test('massage heat prefers the gesture zone and falls back to the contacted skin for finer regions', () => {
@@ -284,8 +290,9 @@ test('only eligible bound NPCs enter the frequent update loop, including binding
     ghost.move(1)
     pig.move(1)
     f.tick(40)
-    assert.equal(maid.data().dirt.leftLeg, config.models[sanae].regions.leftLeg.mudRate)
-    assert.equal(ghost.data().dirt.leftLeg, config.models[yuyuko].regions.leftLeg.mudRate)
+    assert.equal(maid.data().dirt.leftLeg,.00157)
+    assert.equal(ghost.data().dirt.leftLeg,0)
+    assert.equal(ghost.data().dirt.shoes,.00422)
     const sponge = {sponge: true, path: {}}
     for (const entity of [wrongType, pig, playerModel, display]) {
         entity.contact(sponge, 41, entity.npc.binding || sanae, 'chest')
@@ -341,7 +348,7 @@ test('overlapping ellipsoids on separate materials keep independent sponge strok
 
 test('new models wash, receive material-specific massage patches and clear old patches on model switches', () => {
     const f = skinServer()
-    const fullDirt = Object.fromEntries(zones.map(zone => [zone, .1]))
+    const fullDirt = Object.fromEntries(dirtZones(yuyuko).map(zone => [zone, zones.includes(zone) ? .1 : 0]))
     const ghost = f.addEntity({type: 'custom:ghost', model: yuyuko, record: {
         version: 2, model: yuyuko, seed: 22, dirt: fullDirt,
     }})
@@ -395,7 +402,7 @@ test('new models wash, receive material-specific massage patches and clear old p
     f.tick(85)
     receiveState(ghost.snapshot())
     assert.deepEqual(ghost.snapshot().marks, {})
-    assert.equal(patches.size, 12)
+    assert.equal(patches.size, 10)
     assert.ok([...patches.keys()].every(key => key.startsWith(sanae + '/')))
     ghost.contact(sponge, 86, sanae, 'leftLeg')
     ghost.contact(sponge, 87, sanae, 'leftLeg', .2)

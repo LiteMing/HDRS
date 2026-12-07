@@ -1,6 +1,7 @@
 // requires: mmdskin
 ;(function () {
     var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
+    var Morphs = Java.loadClass('com.shiroha.mmdskin.api.BodyMorphTransitionApi')
     var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
     var Fluids = Java.loadClass('net.minecraft.tags.FluidTags')
     var waterType = Java.loadClass('net.minecraftforge.common.ForgeMod').WATER_TYPE.get()
@@ -34,7 +35,7 @@
         var seed = valid && saved.seed
         entry.seed = typeof seed === 'number' && seed % 1 === 0 ? seed : parseInt(String(npc.uuid).slice(0,8),16) % 1024
         entry.dirt = {}
-        Object.keys(entry.skin.regions).forEach(function (zone) {
+        Object.keys(entry.regions).forEach(function (zone) {
             entry.dirt[zone] = valid && saved.dirt ? Math.max(0,Math.min(1,Number(saved.dirt[zone]) || 0)) : 0
         })
     }
@@ -45,12 +46,12 @@
     }
     function change(entry,zone,delta) {
         var old = entry.dirt[zone]
-        var next = Math.round(Math.max(0,Math.min(1,old + delta))*10000)/10000
+        var next = Math.round(Math.max(0,Math.min(1,old + delta))*1000000)/1000000
         entry.dirt[zone] = next
         return old !== next
     }
     function maxDirt(entry) {
-        return Math.max.apply(null, Object.keys(entry.skin.regions).map(function (zone) { return entry.dirt[zone] }))
+        return Math.max.apply(null, Object.keys(entry.regions).map(function (zone) { return entry.dirt[zone] }))
     }
     function modelConfig(model) {
         return Object.prototype.hasOwnProperty.call(cfg.models,model) ? cfg.models[model] : null
@@ -65,6 +66,7 @@
         if (entry.model === model) return
         entry.model = model
         entry.skin = modelConfig(model)
+        entry.regions = entry.skin ? Object.assign({},entry.skin.regions,entry.skin.garments) : null
         entry.nextWash = null
         entry.lastXZ = null
         entry.marks = {}
@@ -103,14 +105,14 @@
         drag.path.wipe = null
         var skin = modelConfig(m.model)
         if (!skin || !isNpc(npc) || typeof m.materialName !== 'string' ||
-                !(skin.materials ? skin.materials.indexOf(m.materialName) >= 0 : m.materialName === skin.material) ||
+                (!sponge && !(skin.materials ? skin.materials.indexOf(m.materialName) >= 0 : m.materialName === skin.material)) ||
                 !Array.isArray(m.rest) || m.rest.length !== 3 ||
                 !m.rest.every(function (n) { return typeof n === 'number' && isFinite(n) })) return
         if (!sponge && (!global.restMassagePermitted || !global.restMassagePermitted(String(player.uuid),String(npc.uuid)))) return
         if (currentModel(npc) !== m.model) return
         var entry = register(npc,m.model)
         bind(entry,m.model,tick)
-        var zone = regionAt(m.rest,m.materialName,skin.regions,skin.material)
+        var zone = regionAt(m.rest,m.materialName,sponge ? entry.regions : skin.regions,skin.material)
         if (!sponge) {
             if (drag.item !== 'kubejs:massage_ball' || (gesture.outcome !== 'ITEM_TAP' && gesture.outcome !== 'MASSAGE_ROLL')) return
             if (Object.prototype.hasOwnProperty.call(skin.regions,gesture.zone) && skin.regions[gesture.zone].heatRadii)
@@ -158,7 +160,7 @@
         var npc = entry.npc
         bind(entry,currentModel(npc),now)
         if (!entry.skin) return false
-        var zones = Object.keys(entry.skin.regions)
+        var zones = Object.keys(entry.regions)
         var immersed = inBath(npc), changed = false, bathCleaned = false
         if (!immersed) entry.nextWash = null
         else if (entry.nextWash === null) {
@@ -178,11 +180,24 @@
             entry.lastXZ = [x,z]
             if (!immersed && distance >= .1 && distance < 16 && npc.onGround()) {
                 var ground = String(Blocks.BLOCKS.getKey(npc.level.getBlockState(npc.getOnPos()).getBlock()))
-                var mud = cfg.muddyGround.indexOf(ground) >= 0
+                var mud = Object.prototype.hasOwnProperty.call(cfg.muddyGround,ground) ? cfg.muddyGround[ground] : 0
+                var layers = entry.skin.layers || {}, hidden = {}
+                var weights = null
+                Object.keys(layers).forEach(function (layer) {
+                    var morphs = layers[layer].hiddenBy
+                    if (!morphs) return
+                    if (!weights) weights = Morphs.getMorphWeights(npc,entry.model)
+                    if (!Array.isArray(morphs)) morphs = [morphs]
+                    hidden[layer] = morphs.every(function (morph) {
+                        return Number(weights.getOrDefault(morph,0)) >= .99
+                    })
+                })
                 zones.forEach(function (zone) {
-                    var region = entry.skin.regions[zone]
-                    var rate = mud ? region.mudRate : region.dryRate
-                    if (typeof rate !== 'number' || !isFinite(rate) || rate < 0) rate = mud ? .023 : .0008
+                    var region = entry.regions[zone], profile = cfg.deposition[region.deposition]
+                    if (!profile || hidden[region.layer] || (region.coveredBy || []).some(function (layer) {
+                        return !hidden[layer]
+                    })) return
+                    var rate = profile.dry + mud * profile.mud
                     if (change(entry,zone,rate*Math.min(1,distance))) changed = true
                 })
             }
