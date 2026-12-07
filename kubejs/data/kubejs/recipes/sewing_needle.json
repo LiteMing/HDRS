@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {"item": "minecraft:iron_nugget"},
+    {"item": "minecraft:string"},
+    {"tag": "minecraft:wool"}
+  ],
+  "result": {"item": "kubejs:sewing_needle"}
+}

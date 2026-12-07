@@ -183,6 +183,10 @@
         return eye.distanceToSqr(world) <= reach*reach
             && String(player.level.clip(new Clip(eye,world,Block.COLLIDER,Fluid.NONE,player)).getType()) === 'MISS'
     }
+    function validSurface(player, npc, m, world) {
+        return Number.isInteger(m.material) && m.material >= 0 && point(m.pmx) &&
+            !m.pmx.some(function (n) { return Math.abs(n) > 100000 }) && reachablePoint(player, npc, world)
+    }
     function logUnfinished(drag, reason) {
         if (!drag.bite) return
         console.info('[F8 Feeding] unfinished drag='+drag.id+' item='+drag.item+' end='+reason
@@ -285,9 +289,18 @@
         if (!mouthOnly && m.phase !== 'sample' && m.phase !== 'surface') return
         if (player.isUsingItem()) { leave(player,drag,now,false); endPath(player,drag); return }
         var npc = findTarget(player, m.target, true, drag.sponge)
+        var world = point(m.world)
+        if (drag.item === 'kubejs:sewing_needle') {
+            if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||
+                    !global.restClothesMending) { endPath(player, drag); return }
+            if (!validSurface(player, npc, m, world)) m.rest = m.materialName = null
+            if (m.mendGuide && !reachablePoint(player, npc, point(m.mendGuide.world))) m.mendGuide = null
+            global.restClothesMending.contact(player, npc, drag, m, now)
+            return
+        }
         var profile = m.folder !== '$self' && Object.prototype.hasOwnProperty.call(profiles, m.folder) && profiles[m.folder]
         if (!profile && npc === player) profile = profiles.$self
-        var world = point(m.world), local = point(m.local)
+        var local = point(m.local)
         var mouthPoint = m.mouthWorld == null ? null : point(m.mouthWorld)
         if (drag.bite && m.phase !== 'surface') {
             drag.bite.samples++
@@ -298,8 +311,7 @@
         if (!npc || typeof m.model !== 'string' || !m.model || m.model.length > 200
                 || (mouthOnly && (!mouthPoint || !local || !profile || !drag.stack.isEdible()))
                 || (m.mouthWorld != null && !reachablePoint(player,npc,mouthPoint))
-                || (!mouthOnly && (!Number.isInteger(m.material) || m.material < 0 || !point(m.pmx)
-                    || m.pmx.some(function (n) { return Math.abs(n) > 100000 }) || !reachablePoint(player,npc,world)))) {
+                || (!mouthOnly && !validSurface(player, npc, m, world))) {
             leave(player, drag, now, false)
             endPath(player, drag)
             return

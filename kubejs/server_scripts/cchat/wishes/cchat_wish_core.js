@@ -3,11 +3,11 @@
         'wishLifetimeTicks', 'wishCooldownTicks', 'npcScanIntervalTicks', 'npcWishCooldownTicks',
         'npcCompanionIdleTicks', 'bondEveryNWishes']
     var careActions = ['FEED_COMPLETED', 'TOUCH_APPROPRIATE', 'TOUCH_GROOMING_CARE',
-        'MASSAGE_ROLL', 'SPONGE_CLEAN', 'WEATHER_WIPE']
+        'MASSAGE_ROLL', 'SPONGE_CLEAN', 'WEATHER_WIPE', 'CLOTHES_MENDED']
     var playfulActions = ['REPEATED_WITHDRAWAL', 'PERIPHERAL_RUB', 'TOUCH_INAPPROPRIATE', 'ITEM_TAP']
     var actions = careActions.concat(playfulActions, ['PLAYFUL_ALLOWED', 'NPC_WISH_HELPED',
         'TOUCH_GROOMING', 'BOUNDARY_VIOLATION', 'chat', 'companion_tick', 'gift_flower', 'walk_companion'])
-    var conditions = ['DIRT_HIGH', 'RAIN_EXPOSED', 'HUNGRY_OR_SEASONAL', 'AFTER_EFFORT', 'RUMPLED_AFTER_REST']
+    var conditions = ['DIRT_HIGH', 'RAIN_EXPOSED', 'HUNGRY_OR_SEASONAL', 'AFTER_EFFORT', 'RUMPLED_AFTER_REST', 'CLOTHES_DAMAGED']
     var situationFlags = {CLEAR_NIGHT: 'clearNight', RAINING: 'raining',
         FLOWER_AVAILABLE: 'flowerAvailable', OUTDOORS: 'outdoors'}
     var categories = ['food', 'travel', 'home', 'craft', 'leisure', 'social', 'bond']
@@ -627,6 +627,7 @@
             if (condition === 'RAIN_EXPOSED') return state.inRain === true
             if (condition === 'HUNGRY_OR_SEASONAL') return state.hungryOrSeasonal === true
             if (condition === 'AFTER_EFFORT') return state.afterEffort === true
+            if (condition === 'CLOTHES_DAMAGED') return state.clothesDamaged === true
             return state.rumpled === true
         }
         function npcWishView(active) {

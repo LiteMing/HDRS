@@ -1,0 +1,496 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {test} = require('node:test');
+const {readPmx} = require('./battle_damage_pmx.cjs');
+
+const root = path.resolve(__dirname, '../..');
+const read = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
+const config = JSON.parse(read('config/battle_damage.json'));
+const [model] = Object.keys(config.models);
+const {parts, materialNames} = config.models[model];
+const needle = 'kubejs:sewing_needle';
+const wishId = 'rest:npc_mend_clothes';
+const action = 'server_scripts/cchat/actions/';
+const wish = 'server_scripts/cchat/wishes/';
+const clean = value => JSON.parse(JSON.stringify(value));
+const near = (a, b) => assert.ok(a.every((n, i) => Math.abs(n - b[i]) < 1e-8), `${a} vs ${b}`);
+const offset = (center, delta) => center.map((v, i) => v + delta[i]);
+const packet = value => ({data: {getString: () => JSON.stringify(value)}});
+const ok = {isSuccess: () => true};
+
+function run(file, context) {
+    vm.runInContext(read(file), context, {filename: file});
+}
+
+test('needle registers a modeled singleton with a fitted tip and a valid wool recipe', () => {
+    const item = {};
+    const builder = {
+        displayName(name) { item.name = name; return this; },
+        maxStackSize(size) { item.size = size; return this; },
+        modelJson(json) { item.model = clean(json); return this; }
+    };
+    run('startup_scripts/sewing_kit.js', vm.createContext({StartupEvents: {
+        registry(type, fn) {
+            assert.equal(type, 'item');
+            fn({create(id) { assert.equal('kubejs:' + id, needle); return builder; }});
+        }
+    }}));
+    assert.equal(item.name, '裁缝针线');
+    assert.equal(item.size, 1);
+    const {elements, textures} = item.model;
+    assert.ok(elements.length >= 5);
+    for (const {from, to, faces} of elements) {
+        assert.ok(from.every((n, i) => n >= 0 && n < to[i] && to[i] <= 16));
+        assert.equal(Object.keys(faces).length, 6);
+        assert.ok(Object.values(faces).every(face => textures[face.texture.slice(1)].startsWith('minecraft:block/')));
+    }
+    const end = JSON.parse(read('assets/kubejs/itemdrag/work_ends/sewing_needle.json'));
+    assert.deepEqual(end.tip, [8, elements[0].from[1], 8]);
+    assert.ok(end.base[1] > end.tip[1]);
+    assert.deepEqual(JSON.parse(read('data/kubejs/recipes/sewing_needle.json')), {
+        type: 'minecraft:crafting_shapeless', ingredients: [
+            {item: 'minecraft:iron_nugget'}, {item: 'minecraft:string'}, {tag: 'minecraft:wool'}
+        ], result: {item: needle}
+    });
+});
+
+test('all mending anchors match installed PMX bone origins in MmdSkin rest coordinates', () => {
+    for (const entry of Object.values(config.models)) {
+        const pmx = readPmx(path.join(root, entry.pmx));
+        for (const part of Object.values(entry.parts)) {
+            assert.deepEqual(part.boneRestPos, part.bone.map(name => {
+                const matches = pmx.bones.filter(bone => bone.name === name);
+                assert.equal(matches.length, 1, name);
+                const [x, y, z] = matches[0].position;
+                return [x, y, -z];
+            }), part.label);
+        }
+    }
+});
+
+class Vec {
+    constructor(x, y, z) { this.values = [x, y, z]; }
+    x() { return this.values[0]; }
+    y() { return this.values[1]; }
+    z() { return this.values[2]; }
+    distanceToSqr(other) { return this.values.reduce((sum, n, i) => sum + (n - other.values[i]) ** 2, 0); }
+    isFinite() { return this.values.every(Number.isFinite); }
+}
+class Compound extends Map {
+    copy() { return new Compound(this); }
+    put(key, value) { this.set(key, value); }
+    putDouble(key, value) { this.put(key, value); }
+    putInt(key, value) { this.put(key, value); }
+    putBoolean(key, value) { this.put(key, value); }
+    putString(key, value) { this.put(key, value); }
+    getCompound(key) { return this.get(key) || new Compound(); }
+    getList(key) { return this.get(key) || new ListTag(); }
+    getInt(key) { return this.get(key) || 0; }
+    getDouble(key) { return this.getInt(key); }
+    getBoolean(key) { return !!this.get(key); }
+    getString(key) { return this.get(key) || ''; }
+    contains(key) { return this.has(key); }
+    isEmpty() { return !this.size; }
+    remove(key) { this.delete(key); }
+}
+class ListTag extends Array {
+    add(value) { this.push(value); }
+    size() { return this.length; }
+    getDouble(i) { return this[i]; }
+    getCompound(i) { return this[i]; }
+}
+class Living {}
+class Player extends Living {}
+
+function game(damageConfig = config) {
+    const outbox = [], fixtures = [], sounds = [], particles = [], unload = [];
+    const callbacks = {}, receives = {}, metrics = new Map(), extensions = new Map();
+    let serial = 0, dragId = 0, seq, epoch, permit = true, blocked = false;
+    const handlers = (...names) => Object.fromEntries(names.map(name => [name, fn => (callbacks[name] ||= []).push(fn)]));
+    const globals = {restMassagePermitted: () => permit, registerCchatScriptSubcommand() {}, restBattleDamageViewers: () => [player]};
+    const server = {tickCount: 0, get players() { return [player]; }, persistentData: new Compound(),
+        overworld: () => level, getAllLevels: () => [level],
+        getPlayerList: () => ({getPlayer: id => id === player.uuid ? player : null}),
+        getEntities: () => [npc, player], getPlayers: () => [player]};
+    const level = {dimension: 'minecraft:overworld', server, getTime: () => 1800 + server.tickCount, dayTime: () => 1800,
+        isClientSide: () => false, isRaining: () => false, getEntity: id => [npc, player].find(entity => entity.uuid === id),
+        clip: () => ({getType: () => blocked ? 'BLOCK' : 'MISS'}), playSound: (...args) => sounds.push(args),
+        sendParticles: (...args) => particles.push(args)};
+    const stack = {id: needle, count: 1, isEmpty: () => false, isEdible: () => false, copyWithCount: () => stack,
+        getHoverName: () => ({getString: () => '裁缝针线'}), getUseDuration: () => 0};
+    function living(entity, id, type, boundModel) {
+        const persistentData = new Compound();
+        return Object.assign(entity, {uuid: '10000000-0000-4000-8000-00000000000' + id, type, level, model: boundModel,
+            persistentData, weights: new Map(), getId: () => id, getUUID: () => entity.uuid, getPersistentData: () => persistentData,
+            isRemoved: () => false, isAlive: () => true, isLiving: () => true, isSleeping: () => false, isSpectator: () => false,
+            getX: () => 0, getY: () => 64, getZ: () => 0, getBbHeight: () => 1.8, distanceToSqr: () => 1,
+            getEyePosition: () => new Vec(0, 65, 1), getBoundingBox: () => ({inflate: () => ({contains: () => true})}),
+            getSoundSource: () => 'player', sendData: (channel, {json}) => outbox.push({channel, value: JSON.parse(json)})});
+    }
+    const npc = living(new Living(), 1, 'youkaishomecoming:shrine_maiden', model);
+    const player = Object.assign(living(new Player(), 2, 'minecraft:player', model), {
+        inventory: {selected: 0}, mainHandItem: stack, isUsingItem: () => false, displayClientMessage() {}
+    });
+    const classes = {
+        UUID: {randomUUID: () => 'id-' + ++serial, fromString: id => id},
+        LivingEntity: Living, ServerPlayer: Player, Vec3: Vec, ClipContext: class {}, Block: {}, Fluid: {},
+        ChatDataManager: {getServerInstance: () => ({entityChatDataMap: new Map()})},
+        ItemStack: {isSameItemSameTags: (a, b) => a.id === b.id},
+        BodyInteractionApi: {canReach: () => true, entityReach: () => 4},
+        ModelStateApi: {getState: e => ({modelId: () => e.model})},
+        BodyMorphTransitionApi: {
+            getMorphWeights: e => e.weights,
+            setMorphWeights(e, model, updates) { for (const [k,v] of updates) e.weights.set(k, v); return true; },
+            clearMorphWeight(e, model, name) { e.weights.delete(name); return true; }
+        },
+        CompoundTag: Compound, ListTag,
+        HashMap: class extends Compound { containsKey(key) { return this.has(key); } },
+        DoubleTag: {valueOf: Number}, StringTag: {valueOf: String}, Float: {valueOf: Number},
+        SoundEvents: {WOOL_BREAK: 'tear', WOOL_PLACE: 'thread', EXPERIENCE_ORB_PICKUP: 'prick'},
+        ParticleTypes: {CLOUD: 'cloud', CRIT: 'crit', WAX_ON: 'stitch'}
+    };
+    const context = vm.createContext({
+        global: globals, console, Utils: {server}, Text: {of: String},
+        Java: {loadClass: name => classes[name.split(/[.$]/).at(-1)] || {}},
+        JsonIO: {readString: file => file === 'kubejs/config/battle_damage.json' ? JSON.stringify(damageConfig) :
+            read(file.slice('kubejs/'.length)), read: () => ({})},
+        NetworkEvents: {dataReceived: (channel, fn) => { receives[channel] = fn; }},
+        ServerEvents: handlers('tick', 'loaded', 'unloaded', 'commandRegistry'),
+        PlayerEvents: handlers('respawned', 'loggedIn', 'loggedOut', 'inventoryChanged'),
+        EntityEvents: handlers('spawned'), ItemEvents: handlers('foodEaten', 'crafted', 'entityInteracted'),
+        BlockEvents: handlers('placed', 'rightClicked'),
+        CreatureChatEvents: {
+            onScriptUnload: fn => unload.push(fn), onPlayerSendMessage() {},
+            registerPerceptionProducer: () => ok, registerRelationMetric: () => ok,
+            emitPerceptionFixture: (id, json) => { fixtures.push(JSON.parse(json)); return ok; },
+            hasCharacterSheet: id => id === npc.uuid,
+            getNpcIdentity: () => ({modelId: () => model}),
+            beginPlayerObservation: () => ({recognizedName: () => '裁缝'}),
+            hasPlayerExtension: (n, p, k) => extensions.has(k),
+            getPlayerExtensionJson: (n, p, k) => extensions.get(k),
+            setPlayerExtensionJson: (n, p, k, v) => { extensions.set(k, v); return true; },
+            getRelationMetric: (n,p,k) => metrics.get(k) || 0,
+            addRelationMetric(n,p,k,delta) {
+                const value = (metrics.get(k) || 0) + delta;
+                metrics.set(k, value);
+                return value;
+            }
+        }
+    });
+    function load() {
+        for (const file of [action + 'battle_damage.js', action + 'f8_feeding.js',
+            action + 'bridge_feeding_relationship.js', action + 'bridge_feeding_fact.js',
+            wish + 'cchat_wish_core.js', wish + 'cchat_wish_runtime.js', action + 'clothes_mending.js']) run(file, context);
+        receives['rest:feeding_hello']({player});
+        epoch = outbox.findLast(p => p.channel === 'rest:feeding_offer').value.epoch;
+    }
+    load();
+    function send(phase, detail = {}) {
+        receives['rest:feeding_input']({...packet({phase, epoch, id: dragId, seq: ++seq, slot: 0, ...detail}), player, server});
+    }
+    function sample(entity, rest, {material = '肌', dt = 1, guide, selected = model} = {}) {
+        server.tickCount += dt;
+        const world = [0, 65, 0];
+        send('sample', {target: entity.uuid, model: selected,
+            ...(rest && {material: materialNames.indexOf(material), materialName: material, rest, pmx: rest, world}),
+            ...(guide && {mendGuide: {...guide, world: guide.world || world}})});
+    }
+    return {globals, npc, player, metrics, sounds, particles, fixtures, sample,
+        outbox, send, begin() { seq = -1; dragId++; send('begin'); },
+        permit: value => { permit = value; }, block: value => { blocked = value; },
+        state: (entity = npc) => globals.restBattleDamage.getState(entity),
+        hit(part, damage, options = {}, entity = npc) {
+            return globals.restBattleDamage.applyDamage(entity, {part, damage, ...options});
+        },
+        reload() {
+            callbacks.unloaded.forEach(fn => fn({server}));
+            unload.splice(0).forEach(fn => fn());
+            assert.equal(globals.restClothesMending, undefined);
+            load();
+        },
+        reloadMending() {
+            unload.pop()();
+            run(action + 'clothes_mending.js', context);
+        },
+        changes: () => outbox.filter(p => p.channel === 'rest:feeding_mend').map(p => p.value),
+        facts: () => fixtures.filter(f => f.producer === 'bridge:apple_feeding')
+    };
+}
+
+test('F8 stitches a 3D hole through skin, enforces permission and model identity, and skips generic contact', () => {
+    const f = game();
+    const [hole] = f.hit('left_sleeve', 4).holes;
+    const a = hole.center, b = offset(a, [.18, .16, -.09]);
+    f.begin();
+    f.permit(false);
+    f.sample(f.npc, a);
+    f.sample(f.npc, b);
+    assert.equal(f.state().holes[0].strength, hole.strength);
+    f.permit(true);
+    f.sample(f.npc, a);
+    f.sample(f.npc, b, {selected: 'other-model'});
+    f.sample(f.npc, b);
+    assert.equal(f.state().holes[0].strength, hole.strength);
+    f.sample(f.npc, a, {dt: 4});
+    assert.equal(f.state().holes[0].strength, hole.strength);
+    f.sample(f.npc, b);
+    assert.ok(f.state().holes[0].strength < hole.strength);
+    assert.ok(f.state().holes[0].strength > 0);
+    for (let i = 0; i < 12; i++) f.sample(f.npc, i % 2 ? b : a);
+    f.send('surface', {target: f.npc.uuid, model});
+    f.send('release');
+    assert.equal(f.state().holes.length, 0);
+    assert.equal(f.state().parts.left_sleeve.durability, 80);
+    assert.deepEqual(f.facts().map(fact => fact.payload.latest), ['CLOTHES_MENDED']);
+    assert.equal(f.changes().at(-1).kind, 'closed');
+    assert.ok(f.particles.some(p => p[0] === 'stitch'));
+
+    f.permit(false);
+    const own = f.hit('left_sleeve', 4, {}, f.player).holes[0];
+    f.begin();
+    for (let i = 0; i < 13; i++) f.sample(f.player, i % 2 ? offset(own.center, [.2, .15, -.1]) : own.center);
+    assert.equal(f.state(f.player).holes.length, 0);
+    assert.equal(f.facts().length, 1);
+});
+
+test('fast skin contact skips work and is rate limited across regrabs, with mood-only feedback', () => {
+    const f = game(), {center, strength} = f.hit('right_sleeve', 5).holes[0];
+    const a = offset(center, [-.48, 0, 0]), b = offset(center, [.48, 0, 0]);
+    f.begin();
+    f.sample(f.npc, a);
+    f.sample(f.npc, b);
+    f.sample(f.npc, a);
+    f.send('release');
+    f.begin();
+    f.sample(f.npc, b);
+    f.sample(f.npc, a);
+    assert.equal(f.state().holes[0].strength, strength);
+    assert.deepEqual(f.changes().map(m => m.kind), ['prick']);
+    assert.deepEqual(f.facts().map(fact => fact.payload.latest), ['SEWING_PRICK']);
+    assert.equal(f.metrics.get('rest:mood'), -4);
+    assert.equal(f.metrics.get('rest:affection') || 0, 0);
+    assert.equal(f.sounds.at(-1)[4], 'prick');
+    f.sample(f.npc, offset(a, [.13, 0, 0]));
+    assert.ok(f.state().holes[0].strength < strength);
+});
+
+test('needle repairs worn parts whose older holes have fallen out of the cutout budget', () => {
+    const f = game({...config, maxHoles: 1});
+    f.hit('left_sleeve', 4);
+    f.hit('right_sleeve', 4);
+    assert.deepEqual(Array.from(f.state().holes, h => h.part), ['right_sleeve']);
+    const a = parts.left_sleeve.fallbackCenter, b = offset(a, [.25, .1, 0]);
+    f.begin();
+    for (let i = 0; i < 6; i++) f.sample(f.npc, i % 2 ? b : a, {material: '袖'});
+    assert.equal(f.state().parts.left_sleeve.durability, 80);
+    assert.equal(f.changes().at(-1).kind, 'repaired');
+    assert.equal(f.facts().at(-1).payload.restoredAll, false);
+    assert.deepEqual(Array.from(f.state().holes, h => h.part), ['right_sleeve']);
+});
+
+test('guide samples restore missing clothing after sustained work, then mend the large hole and regress the stage', () => {
+    const f = game();
+    const missing = ['left_sleeve', 'right_sleeve', 'bow'];
+    for (const id of missing) f.hit(id, 50, {rest: parts[id].fallbackCenter});
+    assert.equal(f.state().stage, 1);
+    f.begin();
+    for (const id of missing) {
+        const center = parts[id].fallbackCenter;
+        const a = offset(center, [-.27, .02, 0]), b = offset(center, [.27, -.02, .04]);
+        const guide = rest => f.sample(f.npc, null, {guide: {id, rest}});
+        f.block(true);
+        guide(a); guide(b);
+        f.block(false);
+        guide(a); guide(b);
+        assert.equal(f.state().parts[id].hiddenByDamage, true);
+        for (let i = 0; i < 3; i++) guide(i % 2 ? b : a);
+        const state = f.state(), hole = state.holes.find(h => h.part === id);
+        assert.equal(state.parts[id].hiddenByDamage, false);
+        assert.equal(f.npc.weights.has(parts[id].hideMorph), false);
+        assert.equal(hole.strength, .88);
+        for (let i = 0; i < 14; i++)
+            f.sample(f.npc, null, {guide: {id: hole.id, rest: i % 2 ? b : a}});
+        assert.ok(!f.state().holes.some(h => h.part === id));
+        assert.equal(f.state().parts[id].durability, parts[id].maxDurability);
+    }
+    assert.equal(f.state().stage, 0);
+    assert.equal(f.facts().filter(row => row.payload.milestone === 'restored').length, 3);
+    assert.equal(f.facts().at(-1).payload.restoredAll, true);
+    assert.equal(f.changes().at(-1).label, '衣物已全部修好');
+    assert.equal(f.metrics.get('rest:affection'), 12);
+    assert.equal(f.metrics.get('rest:trust'), 10);
+});
+
+test('CChat dynamically offers a mending wish, pays the right NPC relationship and pays the wish once across reload', () => {
+    const f = game();
+    let api = f.globals.cchatWishes;
+    const active = () => api.getNpcWishes(f.npc, f.player).globalWish;
+    api.scanNow();
+    assert.notEqual(active()?.id, wishId);
+    const {center} = f.hit('left_sleeve', 4).holes[0];
+    api.scanNow();
+    assert.equal(active().id, wishId);
+    f.reloadMending();
+    f.reload();
+    api = f.globals.cchatWishes;
+    assert.equal(active().id, wishId);
+    f.begin();
+    for (let i = 0; i < 14; i++) f.sample(f.npc, i % 2 ? offset(center, [.24, .12, 0]) : center);
+    assert.equal(active(), null);
+    assert.equal(api.getPoints(f.player), 22);
+    assert.deepEqual(Object.fromEntries(f.metrics), {'rest:affection': 7, 'rest:trust': 7.5, 'rest:mood': 38});
+    assert.match(f.facts().at(-1).summary, /裁缝用裁缝针线帮你缝补好了左袖/);
+    const [completed] = f.fixtures.filter(row => row.payload.event === 'npc_completed');
+    assert.equal(completed.payload.part, 'left_sleeve');
+    assert.equal(completed.payload.restoredAll, true);
+    f.reload();
+    api = f.globals.cchatWishes;
+    api.reportAction(f.player, f.npc, 'CLOTHES_MENDED', {part: 'left_sleeve', restoredAll: true});
+    assert.equal(api.getPoints(f.player), 22);
+});
+
+test('F8 client sends animated guide samples, tracks bone motion, and clears guides on heal, switch and release', () => {
+    class Bone {
+        constructor(value) { this.shift = value instanceof Bone ? value.shift : value; this.inverse = false; }
+        invert() { this.inverse = true; return this; }
+        transformPosition(point) {
+            const [x, y, z] = point.values, [a, b, c] = this.shift;
+            return this.inverse ? new Vec((y-b)/.09, (a-x)/.09, (z-c)/.09) :
+                new Vec(a-y*.09, b+x*.09, c+z*.09);
+        }
+    }
+    class Projection {
+        mul() { return this; }
+        transformProject(point) { return point; }
+    }
+    class Body {
+        width = 300;
+        height = 220;
+        focusEntityId() { return npc.uuid; }
+        cursorOnly() { return false; }
+    }
+    const makeId = value => ({toString: () => value, equals: other => String(other) === value});
+    const npc = {uuid: makeId('npc'), isSleeping: () => false, isRemoved: () => false};
+    const records = new Map(), draws = [], packets = [], receives = {}, clientEvents = {};
+    let sleeveShift = [-.1, -.2, .5], resolved = model, tip = null, hit = null;
+    const stack = {id: needle, count: 1, isEmpty: () => false, isEdible: () => false, getUseDuration: () => 0};
+    const player = {uuid: makeId('self'), inventory: {selected: 0}, mainHandItem: stack,
+        sendData: (channel, {json}) => { if (json) packets.push(JSON.parse(json)); }};
+    const gameState = game();
+    const [opening] = gameState.hit('left_sleeve', 4).holes;
+    let state = gameState.hit('right_sleeve', 50);
+    const mc = {player, screen: new Body(), level: {entitiesForRendering: () => ({
+        iterator: () => { let found = false; return {hasNext: () => !found, next: () => { found = true; return npc; }}; }
+    })}};
+    const globals = {
+        restBattleDamageClient: {getState: () => state, traceBehindCutout(entity, sample) {
+            assert.equal(entity, npc);
+            assert.equal(sample.materialName, '袖');
+            return {materialIndex: 5, materialName: '肌', rest: opening.center, world: [0,0,.37], pmx: opening.center};
+        }},
+        restMassageMarker(effect, point, id, alpha, color, throughSurface) {
+            assert.equal(throughSurface, true);
+            records.set(id, {position: point.values, color});
+            return effect || {remove: () => records.delete(id)};
+        }
+    };
+    const classes = {
+        Minecraft: {getInstance: () => mc}, BodyInteractionScreen: Body, Player, DragClient: {checkContainerUse() {}},
+        NearbyMmdEntities: {resolveModelName: () => resolved},
+        EntityBoneAttachmentApi: {findWorldTransform(entity, selected, name) {
+            assert.equal(entity, npc);
+            assert.equal(selected, model);
+            // Deliberately omit the primary bone for the torn sleeve to verify its fallback anchor.
+            if (name === parts.right_sleeve.bone[0]) return {orElse: () => null};
+            return {orElse: () => new Bone(name === parts.left_sleeve.bone[0] ? sleeveShift : [.02, .38, .6])};
+        }},
+        Matrix4d: Bone, Matrix4f: Projection, Vector3d: Vec, Vector3f: Vec, Stage: {AFTER_ENTITIES: 'after'}
+    };
+    const context = vm.createContext({global: globals, console, Text: {of: String},
+        Java: {loadClass: name => classes[name.split(/[.$]/).at(-1)] || {}},
+        JsonIO: {readString: () => JSON.stringify(config)}, Platform: {isLoaded: () => false},
+        ClientEvents: {tick: fn => { clientEvents.tick = fn; }, loggedOut: fn => { clientEvents.logout = fn; }},
+        NetworkEvents: {dataReceived: (channel, fn) => { receives[channel] = fn; }}
+    });
+    run('client_scripts/clothes_mending.js', context);
+    run('client_scripts/f8_feeding.js', context);
+    const tool = globals.restFeedingClient;
+    const render = {getStage: () => ({equals: id => id === 'after'}), getCamera: () => ({getPosition: () => new Vec(0,0,0)}),
+        getProjectionMatrix: () => ({}), getPoseStack: () => ({last: () => ({pose: () => ({})})})};
+    function drag(phase) {
+        tool.contact({getAction: () => phase, getSession: () => 1, getStack: () => stack, getSurface: () => hit,
+            getBlockHit: () => null, getTick: () => 2, getProbe: () => tip && {position: () => tip}});
+    }
+    function draw() {
+        draws.length = 0;
+        tool.draw({getScreen: () => mc.screen, getGuiGraphics: () => ({drawWordWrap: (font, text) => draws.push(text)})});
+    }
+    receives['rest:feeding_offer'](packet({epoch: 'test', profiles: {}}));
+    clientEvents.tick();
+    drag('START');
+    tool.world(render);
+    draw();
+    assert.ok(draws.some(text => text.startsWith('左袖 · 破口')));
+    assert.ok(draws.includes('右袖 · 已脱落'));
+    const leftAnchor = parts.left_sleeve.boneRestPos[0], rightAnchor = parts.right_sleeve.boneRestPos[1];
+    function animated(center, anchor, shift) {
+        return new Bone(shift).transformPosition(new Vec(...center.map((value, i) => value - anchor[i]))).values;
+    }
+    const leftKey = 'mend/' + opening.id;
+    near(records.get(leftKey).position, animated(opening.center, leftAnchor, sleeveShift));
+    const right = animated(parts.right_sleeve.fallbackCenter, rightAnchor, [.02, .38, .6]);
+    near(records.get('mend/right_sleeve').position, right);
+    assert.equal(records.get(leftKey).color, 0xffc48d);
+    assert.equal(records.get('mend/right_sleeve').color, 0xa2e7ca);
+    sleeveShift = [.07, -.15, .55];
+    tool.world(render);
+    near(records.get(leftKey).position, animated(opening.center, leftAnchor, sleeveShift));
+    tip = new Vec(...right.map(x => x / 2));
+    drag('TICK');
+    tool.world(render);
+    const sampled = packets.at(-1);
+    assert.equal(sampled.phase, 'sample');
+    assert.equal(sampled.mendGuide.id, 'right_sleeve');
+    assert.equal(sampled.material, undefined);
+    near(sampled.mendGuide.rest, parts.right_sleeve.fallbackCenter);
+    near(sampled.mendGuide.world, right);
+    draw();
+    assert.equal(draws.at(-1), '右袖 · 已脱落');
+    tip = null;
+    hit = {entityId: () => npc.uuid, modelId: () => model, material: () => materialNames.indexOf('袖'), materialName: () => '袖',
+        restPosition: () => new Vec(...opening.center), worldPosition: () => new Vec(0,0,.4), modelPosition: () => new Vec(...opening.center)};
+    drag('TICK');
+    tool.world(render);
+    assert.equal(packets.at(-1).materialName, '肌');
+    assert.deepEqual(packets.at(-1).rest, Array.from(opening.center));
+
+    state = gameState.globals.restBattleDamage.repairAll(gameState.npc);
+    tool.world(render);
+    draw();
+    assert.equal(records.size, 0);
+    assert.deepEqual(draws, ['衣物完好，无需修补']);
+    const receipt = {epoch: 'test', id: sampled.id, target: 'npc', model, kind: 'closed', label: '左袖 · 破口已缝合'};
+    receives['rest:feeding_mend'](packet({...receipt, epoch: 'expired'}));
+    draw();
+    assert.ok(!draws.includes(receipt.label));
+    receives['rest:feeding_mend'](packet(receipt));
+    draw();
+    assert.equal(draws.at(-1), receipt.label);
+    resolved = 'different';
+    tool.world(render);
+    draw();
+    assert.deepEqual(draws, ['当前模型未配置战损衣物']);
+    resolved = model;
+    tool.world(render);
+    receives['rest:feeding_mend'](packet(receipt));
+    drag('RELEASE');
+    draw();
+    assert.equal(packets.at(-1).phase, 'release');
+    assert.equal(draws.at(-1), receipt.label);
+    assert.equal(records.size, 0);
+    for (let i = 0; i < 26; i++) clientEvents.tick();
+    draw();
+    assert.deepEqual(draws, []);
+});

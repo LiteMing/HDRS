@@ -14,7 +14,7 @@
     var tint=new Tint(1,1,1,1)
     var mc=Java.loadClass('net.minecraft.client.Minecraft').getInstance()
     var texture=new Resource('minecraft:textures/particle/glow.png')
-    global.restMassageMarker=function(effect,point,id,alpha,color) {
+    global.restMassageMarker=function(effect,point,id,alpha,color,throughSurface) {
         var pos=new Vec(point.x(),point.y(),point.z())
         var rgb=Number(color)
         if (color==null || !isFinite(rgb) || rgb<0 || rgb>0xffffff) rgb=0xa7deee
@@ -37,7 +37,7 @@
         p.emission.setEmissionRate(new Constant(1))
         p.physics.setEnable(false)
         p.material.setMaterial(new Texture(texture))
-        p.material.setDepthTest(true)
+        p.material.setDepthTest(!throughSurface)
         p.material.setDepthMask(false)
         p.renderer.setLayer(Layer.Translucent)
         p.renderer.setBloomEffect(false)

@@ -17,6 +17,8 @@
         ITEM_CONTACT: '用{food}碰到了你',
         ITEM_TAP: '用{food}快速敲了一下你的{region}',
         MASSAGE_ROLL: '用{food}在你的{region}缓缓滚压了一遍',
+        CLOTHES_MENDED: '用裁缝针线帮你缝补好了{region}',
+        SEWING_PRICK: '在缝补{region}时不小心用针尖碰了一下你的皮肤',
         APPROACHED: '把{food}移到了你脸旁',
         LIP_CONTACT: '把{food}递到了你嘴边',
         PERIPHERAL_HOVER: '让{food}在你嘴旁停了一会儿',
@@ -74,6 +76,11 @@
             var first = event.trajectory[0], last = event.trajectory[event.trajectory.length-1]
             payload.pmx_from = first.pmx_path[0]
             payload.pmx_to = last.pmx_path[last.pmx_path.length-1]
+        }
+        if (kind === 'CLOTHES_MENDED') {
+            payload.part = event.part
+            payload.milestone = event.milestone
+            payload.restoredAll = event.restoredAll === true
         }
         var result = CreatureChatEvents.emitPerceptionFixture(state.npc, JSON.stringify({
             fixtureId: producer + '/recent', producer: producer, observerNpcId: state.npc, playerId: state.player,
@@ -167,6 +174,8 @@
         }
         var food = String(event.itemName || event.item)
         var description = actions[outcome]
+        if (outcome === 'CLOTHES_MENDED' && event.milestone === 'restored')
+            description = '用裁缝针线帮你把脱落的{region}重新接好了'
         description = description.replace('{region}',String(event.region || '')).split('{food}').join(food)
         if (outcome === 'COMPLETED' && event.withdrawnCount)
             description += '，此前有 ' + event.withdrawnCount + ' 次投喂中断'

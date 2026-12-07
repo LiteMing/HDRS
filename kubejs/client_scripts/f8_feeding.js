@@ -42,13 +42,21 @@
         actor = null
     }
     function end(phase) {
-        released = phase === 'release' && drag && massage && global.restMassageSurface ? drag : null
+        released = phase === 'release' && drag && (drag.mending ? global.restClothesMendingSurface :
+            massage && global.restMassageSurface) ? drag : null
         if (released) {
             released.until = clientTick + 24
             released.released = true
             released.probe = released.pending = null
-            global.restMassageSurface.release()
-        } else if (global.restMassageSurface) global.restMassageSurface.clear()
+        }
+        if (global.restMassageSurface) {
+            if (released && !released.mending) global.restMassageSurface.release()
+            else global.restMassageSurface.clear()
+        }
+        if (global.restClothesMendingSurface) {
+            if (released && released.mending) global.restClothesMendingSurface.release()
+            else global.restClothesMendingSurface.clear()
+        }
         if (drag) command(phase)
         drag = null
         clearFace()
@@ -189,7 +197,10 @@
     }
     function setItem(stack) {
         if (global.restMassageSurface) global.restMassageSurface.clear()
+        if (global.restClothesMendingSurface) global.restClothesMendingSurface.clear()
         drag.item = String(stack.id)
+        drag.mending = drag.item === 'kubejs:sewing_needle'
+        drag.mendTarget = null
         drag.sponge = drag.item === 'minecraft:sponge' || drag.item === 'minecraft:wet_sponge'
         drag.guideStart = clientTick
         drag.probe = drag.probeTick = null
@@ -230,7 +241,7 @@
         }
         if (phase === 'RELEASE' || phase === 'CANCEL') {
             var hit = event.getSurface()
-            if (phase === 'RELEASE' && !drag.filling && hit) {
+            if (phase === 'RELEASE' && !drag.filling && hit && !drag.mending) {
                 command('surface',surfaceSample(hit, String(Catalog.folderNameForId(String(hit.modelId())))))
             }
             end(phase.toLowerCase())
@@ -244,7 +255,7 @@
             if (drag.probe) drag.probeTick = Number(event.getTick())
             drag.sampled = clientTick
             // The probe is already suppressed by Item Drag when the pickup ray is obstructed.
-            drag.pendingSample = !!drag.pending || !!(drag.edible && drag.probe)
+            drag.pendingSample = !!drag.pending || !!((drag.edible || drag.mending) && drag.probe)
             if (!drag.pendingSample) {
                 if (block && drag.target) { command('reset'); drag.target = drag.core = null }
                 update(null)
@@ -272,10 +283,44 @@
         var fraction = distance > 0 ? Math.min(1,radius/distance) : 0
         return {model:model,x:world.x()+dx*fraction,y:world.y()+dy*fraction,z:world.z()+dz*fraction}
     }
+    function applyMending(event, hit) {
+        var focus = screen && screen === mc.screen && screen.focusEntityId()
+        var npc = focus && findActor(focus, drag), surface = global.restClothesMendingSurface
+        var guide = surface && surface.frame(event, drag, npc, hit, clientTick)
+        if (hit && (!focus || !focus.equals(hit.entityId()))) hit = null
+        if (!drag.pendingSample) return
+        drag.pendingSample = false
+        drag.pending = null
+        if (!npc || npc.isSleeping() || clientTick - drag.sampled > 1 || (!hit && !guide)) {
+            if (drag.target) command('miss')
+            drag.target = null
+            if (clientTick % 20 === 0) command('idle')
+            return
+        }
+        var sample = hit ? surfaceSample(hit, '') : guide
+        var battle = global.restBattleDamageClient
+        var behind = hit && battle && battle.traceBehindCutout &&
+            battle.traceBehindCutout(npc, sample, event.getCamera().getPosition())
+        if (behind) {
+            sample.material = behind.materialIndex
+            sample.materialName = behind.materialName
+            sample.rest = behind.rest
+            sample.world = behind.world
+            sample.pmx = behind.pmx
+        }
+        if (guide && sample.model === guide.model) sample.mendGuide = guide.mendGuide
+        drag.target = sample.target
+        drag.mendTarget = drag.id + '/' + sample.target + '/' + sample.model
+        command('sample', sample)
+    }
     function applyContact(e) {
         var session = drag || released
         if (!session || !e.getStage().equals(Stage.AFTER_ENTITIES)) return
         var hit = drag && drag.pending, massageSample = null
+        if (session.mending) {
+            if (drag) applyMending(e, hit)
+            return
+        }
         if (massage && !massageError && global.restMassageSurface) {
             var focus = screen && screen === mc.screen && screen.focusEntityId()
             var npc = focus && findActor(focus,session)
@@ -333,12 +378,19 @@
         press:function(e){return seat('press',e)}, contact:contact,
         isDragging:function(){return !!drag && mc.screen === screen},
         guide:function(e) {
-            if (!epoch || !drag || drag.sponge || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
+            if (!epoch || !drag || drag.sponge || drag.mending || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
             var p = mouth(e.getEntity(), String(Catalog.folderNameForId(String(e.getModelId()))))
             if (p) e.setBoneReceiver(p.bone, p.x, p.y, p.z, 0, 0, -1, p.width * 2.5)
         },
         draw:function(e){
             var session = drag || released
+            var surface = global.restClothesMendingSurface
+            if (session && session.mending && surface && screen === e.getScreen()) {
+                var graphics = e.getGuiGraphics()
+                surface.draw(graphics)
+                var mendingHint = surface.label(clientTick)
+                if (mendingHint) graphics.drawWordWrap(mc.font, Text.of(mendingHint), 12, screen.height-39, screen.width-24, -1)
+            }
             if (!labelError && session && massage && session.item === String(massage.ball) && screen === e.getScreen()) {
                 var alpha = guideAlpha(session)
                 try {
@@ -399,6 +451,11 @@
             global.restMassageSurface.pulse(m,clientTick)
         }
     })
+    NetworkEvents.dataReceived(channel+'mend', function (event) {
+        var session = drag || released
+        if (session && session.mending && global.restClothesMendingSurface)
+            global.restClothesMendingSurface.feedback(read(event), clientTick, session, epoch)
+    })
     NetworkEvents.dataReceived(channel+'chew', function (event) {
         var m=read(event)
         if (m.epoch!==epoch || !mc.level || !mc.player) return
@@ -426,6 +483,7 @@
         if (released && clientTick >= released.until) {
             released = null
             if (global.restMassageSurface) global.restMassageSurface.clear()
+            if (global.restClothesMendingSurface) global.restClothesMendingSurface.clear()
         }
         if (tool.failed || !mc.player) return
         if (!epoch && clientTick-lastHello>=60) {

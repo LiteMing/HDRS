@@ -186,7 +186,8 @@ function setup(configOverride = config) {
             const t = hit.fraction ?? .3;
             return {orElse: () => ({modelId: () => selected, materialName: () => hit.material,
                 materialIndex: () => materialNames.indexOf(hit.material), boneName: () => hit.bone || '上半身2',
-                restPosition: () => vector(...hit.rest), worldPosition: () => vector(...ray.slice(0, 3).map((v, i) => v + t * (ray[i + 3] - v))),
+                restPosition: () => vector(...hit.rest), modelPosition: () => vector(...(hit.pmx || hit.rest)),
+                worldPosition: () => vector(...ray.slice(0, 3).map((v, i) => v + t * (ray[i + 3] - v))),
                 fraction: () => t})};
         }}
     }));
@@ -344,6 +345,26 @@ test('retries ray past a strong cutout core to hit the underlying clothing', () 
     assert.ok(hit.value.fraction > 0.3);
     f.report(hit);
     assert.ok(f.state().holes.some(h => h.part === 'sarashi'));
+});
+
+test('needle picking only traces behind an applied cutout and can return exposed skin', () => {
+    const f = setup();
+    f.watch(f.near);
+    const rest = [0, 14.9, 1.08], skin = [0, 14.85, .86], pmx = [.03, 14.88, .91];
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 6, rest});
+    f.deliver();
+    const client = f.c.global.restBattleDamageClient;
+    const eye = vector(0, 65.2, 1), sample = {target: f.npc.uuid, model, rest, world: [0, 65.2, .2], materialName: '巫女服'};
+    assert.equal(client.traceBehindCutout(f.npc, {...sample, rest: [2, 14.9, 1.08]}, eye), null);
+    assert.equal(f.rayCalls.length, 0);
+    f.rayHits.push({material: '巫女服', rest}, {material: '肌', rest: skin, pmx});
+    const behind = client.traceBehindCutout(f.npc, sample, eye);
+    assert.equal(f.rayCalls.length, 2);
+    assert.ok(f.rayCalls[0].ray[2] < sample.world[2]);
+    assert.equal(behind.materialName, '肌');
+    assert.deepEqual(plain(behind.rest), skin);
+    assert.deepEqual(plain(behind.pmx), pmx);
+    assert.equal(client.traceBehindCutout(f.npc, sample, eye), null);
 });
 
 test('actual damage classification ignores non-combat and canceled hits', () => {

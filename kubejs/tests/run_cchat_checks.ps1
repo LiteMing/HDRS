@@ -45,6 +45,21 @@ if ($BattleDamageOnly) {
     $routine = Join-Path $ScriptsRoot 'reimu_daily_routine.js'
     $adventure = Join-Path $ScriptsRoot 'reimu_adventure_mode.js'
 }
+if ($packLayout) {
+    $mendingFiles = @(foreach ($script in @(
+        'startup_scripts/sewing_kit.js'
+        'server_scripts/cchat/actions/clothes_mending.js'
+        'server_scripts/cchat/actions/f8_feeding.js'
+        'server_scripts/cchat/actions/bridge_feeding_fact.js'
+        'server_scripts/cchat/actions/bridge_feeding_relationship.js'
+        'server_scripts/cchat/wishes/cchat_wish_core.js'
+        'server_scripts/cchat/wishes/cchat_wish_runtime.js'
+        'client_scripts/clothes_mending.js'
+        'client_scripts/f8_feeding.js'
+        'client_scripts/massage_photon.js'
+    )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })
+    $files = @(($files + $mendingFiles) | Sort-Object -Property FullName -Unique)
+}
 if (!$files.Count) { throw 'No scripts selected; refusing an empty pass.' }
 if (!$LibrariesRoot) { $LibrariesRoot = Join-Path $PackRoot '../../libraries' }
 $versionFile = Join-Path $PackRoot ((Split-Path $PackRoot -Leaf) + '.json')
@@ -64,10 +79,15 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
     if ($BattleDamageOnly) {
         & java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'rhino/BattleDamageRhinoCheck.java')
         if ($LASTEXITCODE -ne 0) { throw "Battle damage Rhino Java interop failed (exit $LASTEXITCODE)." }
-        & node --test '--test-name-pattern=^Node syntax .*battle_damage' `
+        $joml = @($version.libraries | Where-Object { $_.name.StartsWith('org.joml:joml:') })
+        if ($joml.Count -ne 1) { throw 'Expected one JOML dependency in the launcher version JSON.' }
+        $mendingClasspath = $classpath + [IO.Path]::PathSeparator + (Resolve-Path -LiteralPath (Join-Path $LibrariesRoot $joml[0].downloads.artifact.path)).Path
+        & java '-Dfile.encoding=UTF-8' --class-path $mendingClasspath (Join-Path $PSScriptRoot 'rhino/ClothesMendingRhinoCheck.java') $ScriptsRoot
+        if ($LASTEXITCODE -ne 0) { throw "Clothes mending Rhino/JOML check failed (exit $LASTEXITCODE)." }
+        & node --test '--test-name-pattern=^Node syntax .*(battle_damage|clothes_mending|sewing_kit|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)' `
             (Join-Path $PSScriptRoot 'creaturechat_rhino_syntax.test.cjs')
         if ($LASTEXITCODE -ne 0) { throw "Battle damage ES5 parsing failed (exit $LASTEXITCODE)." }
-        & node --test (Join-Path $PSScriptRoot 'battle_damage.test.cjs')
+        & node --test (Join-Path $PSScriptRoot 'battle_damage.test.cjs') (Join-Path $PSScriptRoot 'clothes_mending.test.cjs')
         if ($LASTEXITCODE -ne 0) { throw "Battle damage behavior check failed (exit $LASTEXITCODE)." }
     }
     return

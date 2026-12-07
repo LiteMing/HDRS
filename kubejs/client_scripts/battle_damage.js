@@ -92,9 +92,14 @@
         for (var i = 0; i < 3; i++) d += Math.pow((rest[i] - hole.center[i]) / hole.radii[i], 2)
         return d < extent
     }
-    function trace(entity, probe) {
+    function throughCutout(entry, sample) {
+        return entry.state.holes.some(function (hole) {
+            return entry.applied[hole.id] && hole.materials.indexOf(sample.materialName) >= 0 && cutOut(hole, sample.rest)
+        })
+    }
+    function trace(entity, probe, behind) {
         var r = probe.ray, at = 0, first = null, entry = entries[probe.targetUuid]
-        var holes = entry && entry.model === probe.model ? entry.state.holes : []
+        if (entry && entry.model !== probe.model) entry = null
         for (var i = 0; i < 3 && at < 1; i++) {
             var hit = Raycast.raycastModel(entity, probe.model, r[0] + (r[3]-r[0])*at,
                 r[1] + (r[4]-r[1])*at, r[2] + (r[5]-r[2])*at, r[3], r[4], r[5]).orElse(null)
@@ -103,14 +108,26 @@
                 boneName: String(hit.boneName() || ''), rest: vec(hit.restPosition()), world: vec(hit.worldPosition()),
                 fraction: at + (1 - at) * Number(hit.fraction())}
             if (!first) first = sample
-            var through = holes.some(function (hole) {
-                return entry.applied[hole.id] && hole.materials.indexOf(sample.materialName) >= 0 && cutOut(hole, sample.rest)
-            })
-            if (!through) return sample
+            if (!entry || !throughCutout(entry, sample)) {
+                if (behind) sample.pmx = vec(hit.modelPosition())
+                return sample
+            }
             at = sample.fraction + 0.0002
         }
         // A ray leaving the model can still widen the opening it passed through.
-        return first
+        return behind ? null : first
+    }
+    function traceBehindCutout(entity, sample, camera) {
+        var entry = world() && entries[sample.target]
+        if (!entry || entry.entity !== entity || entry.model !== sample.model || !sample.rest || !throughCutout(entry, sample))
+            return null
+        // Item Drag's picker can still return the cloth triangle discarded by the cutout shader.
+        var eye = vec(camera), delta = sample.world.map(function (n, i) { return n - eye[i] })
+        var length = Math.sqrt(delta[0]*delta[0] + delta[1]*delta[1] + delta[2]*delta[2])
+        if (!(length > 0)) return null
+        var from = sample.world.map(function (n, i) { return n + delta[i] * 0.002 / length })
+        var to = sample.world.map(function (n, i) { return n + delta[i] * 0.8 / length })
+        return trace(entity, {ray: from.concat(to), model: sample.model, targetUuid: sample.target}, true)
     }
     function render(event) {
         if (!event.getStage().equals(Stage.AFTER_ENTITIES) || !world() || !mc.player) return
@@ -134,7 +151,7 @@
         var row = entries[String(entity.uuid)]
         return row && row.entity === entity ? JSON.parse(JSON.stringify(row.state)) : null
     }
-    global.restBattleDamageClient = {getState: getState, render: render, dispose: reset}
+    global.restBattleDamageClient = {getState: getState, traceBehindCutout: traceBehindCutout, render: render, dispose: reset}
     NetworkEvents.dataReceived(channel + 'sync', receiveSync)
     NetworkEvents.dataReceived(channel + 'probe', receiveProbe)
     ClientEvents.tick(function () {

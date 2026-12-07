@@ -69,6 +69,7 @@ const isPack = fs.existsSync(path.join(packRoot, 'server_scripts'));
 const targetDirs = isPack
     ? ['server_scripts', 'startup_scripts', 'client_scripts'].map(dir => path.join(packRoot, dir))
     : [path.resolve(__dirname, '../examples/kubejs')];
+const strictEs5 = /^(battle_damage(_events)?|clothes_mending|sewing_kit|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)\.js$/;
 
 function scriptFiles(dir) {
     assert.ok(fs.existsSync(dir), `Missing script directory: ${dir}`);
@@ -76,7 +77,8 @@ function scriptFiles(dir) {
         const file = path.join(dir, entry.name);
         if (entry.isDirectory()) return scriptFiles(file);
         return entry.name.endsWith('.js') && (!isPack ||
-            /creaturechat|reimu|structure_location|^cchat_wish_(core|runtime)\.js$|^cchat_wishes_(client|keybind)\.js$|^(battle_damage(_events)?|bridge_feeding_relationship|skin_care|weather_wipe|f8_feeding|massage_(contact|surface|photon))\.js$/i.test(entry.name)) ? [file] : [];
+            strictEs5.test(entry.name) ||
+            /creaturechat|reimu|structure_location|^cchat_wishes_(client|keybind)\.js$|^(skin_care|weather_wipe|massage_(contact|surface))\.js$/i.test(entry.name)) ? [file] : [];
     });
 }
 
@@ -92,7 +94,7 @@ for (const dir of targetDirs) {
             const quirks = checkRhinoQuirks(fp, code);
             assert.equal(quirks.length, 0, `Suspicious script patterns found in ${file}:\n${quirks.join('\n')}`);
 
-            if (/^battle_damage(_events)?\.js$/.test(path.basename(fp))) {
+            if (strictEs5.test(path.basename(fp))) {
                 const es5 = spawnSync(process.execPath, ['--expose-internals', '-e',
                     'require("internal/deps/acorn/acorn/dist/acorn").parse(require("node:fs").readFileSync(process.argv[1], "utf8"), {ecmaVersion: 5})', fp],
                     { encoding: 'utf8' });

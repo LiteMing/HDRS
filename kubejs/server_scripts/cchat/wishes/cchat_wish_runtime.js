@@ -331,6 +331,10 @@
             var payload = {event: event.type, wishId: event.wish.id, scope: event.wish.scope}
             if (details && details.zone) payload.zone = details.zone
             if (details && details.tool) payload.tool = details.tool
+            if (details && details.part) {
+                payload.part = details.part
+                payload.restoredAll = details.restoredAll
+            }
             var result = CreatureChatEvents.emitPerceptionFixture(npcId, JSON.stringify({
                 fixtureId: producer + '/' + event.wish.scope, producer: producer, observerNpcId: npcId, playerId: playerId,
                 subject: {type: 'entity', id: playerId || npcId}, observedAt: Date.now(), authority: authority,
@@ -578,7 +582,7 @@
             try {
                 var supplied = stateProviders[id](npc, ctx)
                 if (!supplied) return
-                ;['hungryOrSeasonal', 'afterEffort', 'rumpled', 'inRain'].forEach(function (flag) {
+                ;['hungryOrSeasonal', 'afterEffort', 'rumpled', 'inRain', 'clothesDamaged'].forEach(function (flag) {
                     if (supplied[flag] === true) state[flag] = true
                 })
                 if (typeof supplied.dirtMax === 'number' && isFinite(supplied.dirtMax))
@@ -819,6 +823,8 @@
         onRelationshipSettled: function (npc, event, stats, delta) {
             if (!event) return []
             var kind = event.outcome
+            // Mending reports the milestone directly, including its part and overall damage state.
+            if (kind === 'CLOTHES_MENDED' || kind === 'SEWING_PRICK') return []
             if (kind === 'TOUCH_GROOMING' &&
                     (event.careOutcome === 'CARE' || event.careOutcome === 'HELPFUL_BUT_ROUGH') && !event.stop) {
                 kind = 'TOUCH_GROOMING_CARE'
@@ -830,6 +836,10 @@
             var details = {}
             if (meta && /^[a-zA-Z0-9_]{1,32}$/.test(meta.zone || '')) details.zone = String(meta.zone)
             if (meta && (meta.tool === 'sponge' || meta.tool === 'finger')) details.tool = meta.tool
+            if (kind === 'CLOTHES_MENDED' && meta && /^[a-zA-Z0-9_]{1,32}$/.test(meta.part || '')) {
+                details.part = String(meta.part)
+                details.restoredAll = meta.restoredAll === true
+            }
             if (kind === 'FEED_WITHDRAWAL') {
                 if (!load(serverHost()) || !isNpc(npc)) return []
                 var playerId = idOf(player), npcId = idOf(npc), now = tick()

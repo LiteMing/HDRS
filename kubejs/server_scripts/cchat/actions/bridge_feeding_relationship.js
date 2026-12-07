@@ -176,7 +176,8 @@
         if (!e.recognizedName || !e.receipt || e.npc === e.player) return ''
         var kind = e.outcome
         if (kind === 'FEED_COMPLETED' && !e.consumed) return ''
-        if (['FEED_COMPLETED','MASSAGE_ROLL','TOUCH_APPROPRIATE','TOUCH_GROOMING','BOUNDARY_VIOLATION'].indexOf(kind) < 0
+        if (['FEED_COMPLETED','MASSAGE_ROLL','TOUCH_APPROPRIATE','TOUCH_GROOMING','BOUNDARY_VIOLATION',
+                'CLOTHES_MENDED','SEWING_PRICK'].indexOf(kind) < 0
                 && playful.indexOf(kind) < 0) return ''
         var npc = findNpc(e.npc)
         if (!npc) return ''
@@ -192,6 +193,11 @@
             note = e.withdrew ? '你先前落了空，现在终于吃到了' : '这次顺利的投喂让你感到放松'
         } else if (kind === 'MASSAGE_ROLL') {
             a = 1.5; t = 2; m = 12
+        } else if (kind === 'CLOTHES_MENDED') {
+            a = 2; t = 2.5; m = 14
+        } else if (kind === 'SEWING_PRICK') {
+            m = -4
+            note = '你轻轻提醒对方把针放慢些'
         } else if (kind === 'TOUCH_APPROPRIATE') {
             if (e.tier >= 3) m = -5
             else { a = 1.5; t = 1; m = 8 }

@@ -26,6 +26,7 @@
 
     function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
     function clamp(v, min, max) { return Math.max(min, Math.min(max, v)) }
+    function durability(v, max) { return max - v < 1e-8 ? max : clamp(v, 0, max) }
     function finite(v) { return typeof v === 'number' && isFinite(v) }
     function point(v) { return Array.isArray(v) && v.length === 3 && v.every(finite) }
     function vec(v) { return [Number(v.x()), Number(v.y()), Number(v.z())] }
@@ -99,7 +100,7 @@
             if (!savedParts.contains(id, 10)) return
             var saved = savedParts.getCompound(id), part = model.parts[id], row = state.parts[id]
             var d = Number(saved.getDouble('durability'))
-            if (finite(d)) row.durability = clamp(d, 0, part.maxDurability)
+            if (finite(d)) row.durability = durability(d, part.maxDurability)
             row.hiddenByDamage = !!part.hideMorph && row.durability === 0 && saved.getBoolean('hiddenByDamage')
             var center = readPoint(saved, 'breakCenter')
             if (point(center)) row.breakCenter = inside(center, part.restBounds, 0)
@@ -374,7 +375,7 @@
             if (hole.id !== holeId || hidden(entry, state, hole.part, weights)) continue
             var remaining = Math.max(0, hole.strength - amount), row = state.parts[hole.part]
             var fraction = remaining < 0.0001 ? 0 : remaining / hole.strength
-            row.durability = Math.min(entry.config.parts[hole.part].maxDurability, row.durability + hole.wear * (1 - fraction))
+            row.durability = durability(row.durability + hole.wear * (1 - fraction), entry.config.parts[hole.part].maxDurability)
             if (fraction) shrink(hole, fraction)
             else state.holes.splice(i, 1)
             return commit(entry, state, weights)
