@@ -1,0 +1,384 @@
+// requires: creaturechat
+// requires: mmdskin
+// Routes body morph transitions (clothing removal / wear / loosening) into CChat urge & perception,
+// gating awake clothing removals on dual-channel (CHAT || JEV) approval.
+;(function () {
+    if (!Platform.isLoaded('mmdskin')) return
+
+    var Transitions = Java.loadClass('com.shiroha.mmdskin.api.BodyMorphTransitionApi')
+    var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
+    var Events = Java.loadClass('com.owlmaddie.tracker.NearbyEventTracker')
+    var Studio = Java.loadClass('com.owlmaddie.studio.CreatureChatStudioService')
+    var Mob = Java.loadClass('net.minecraft.world.entity.Mob')
+    var UUID = Java.loadClass('java.util.UUID')
+
+    var listenerId = 'rest:body_morph_urge'
+    var stateProducerId = 'rest:body_morph_state'
+    var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/body_morph_urge.json')))
+    var rules = cfg.rules || {}
+    var modelStates = cfg.models || {}
+    var approvalTimeoutMs = Number(cfg.approvalTimeoutMs) || 15000
+    var pendingApprovals = Object.create(null)
+    var retired = false
+
+    function findEntity(npcId, player) {
+        if (!npcId) return null
+        var uuid
+        try { uuid = UUID.fromString(String(npcId)) } catch (invalid) { return null }
+        if (player && player.level) {
+            var direct = player.level.getEntity(uuid)
+            if (direct) return direct
+        }
+        var server = Utils.server
+        if (!server || typeof server.getAllLevels !== 'function') return null
+        var levels = server.getAllLevels()
+        if (Array.isArray(levels)) {
+            for (var i = 0; i < levels.length; i++) {
+                var found = levels[i] && levels[i].getEntity(uuid)
+                if (found) return found
+            }
+            return null
+        }
+        if (levels && typeof levels.iterator === 'function') {
+            var it = levels.iterator()
+            while (it.hasNext()) {
+                var lvl = it.next()
+                var ent = lvl && lvl.getEntity(uuid)
+                if (ent) return ent
+            }
+        }
+        return null
+    }
+
+    function currentModel(npc) {
+        if (!npc) return ''
+        var binding = Models.getState(npc)
+        return binding ? String(binding.modelId() || '') : ''
+    }
+
+    function isGoverned(npc) {
+        if (!npc) return false
+        if (typeof Mob === 'function' && !(npc instanceof Mob)) return false
+        var id = String(npc.uuid)
+        return Studio.isPersonaEnabled(id) && !!String(Studio.resolveActivePersona(id))
+    }
+
+    function isBeaten(npc) {
+        return typeof global.restBodyContactBeaten === 'function' && global.restBodyContactBeaten(npc) === true
+    }
+
+    function readState(npc, player) {
+        if (typeof global.bodyContactState === 'function') {
+            try { return global.bodyContactState(npc, player) || { sleeping: false, hypnotized: false, aroused: false, visibility: 'unknown' } }
+            catch (error) { /* fall through */ }
+        }
+        return { sleeping: false, hypnotized: false, aroused: false, visibility: 'seen' }
+    }
+
+    function readPolicy(npcId, playerId, state) {
+        if (typeof global.cchatPmxTouchPolicy === 'function') {
+            try {
+                var p = global.cchatPmxTouchPolicy(npcId, playerId)
+                var scale = p && p.urgeScale
+                return {
+                    identifyPlayer: !!p && p.identifyPlayer === true,
+                    sleeping: !!p && p.sleeping === true,
+                    hypnotized: !!p && p.hypnotized === true,
+                    urgeScale: typeof scale === 'number' && isFinite(scale) && scale >= 0 && scale <= 1 ? scale : 1
+                }
+            } catch (error) {
+                return { identifyPlayer: false, sleeping: false, hypnotized: false, urgeScale: 1 }
+            }
+        }
+        var asleep = !!(state && (state.sleeping || state.hypnotized))
+        return {
+            identifyPlayer: !asleep && (!state || state.visibility === 'seen'),
+            sleeping: !!(state && state.sleeping),
+            hypnotized: !!(state && state.hypnotized),
+            urgeScale: asleep ? 0.1 : 1
+        }
+    }
+
+    function ruleFor(ruleId) {
+        return ruleId && Object.prototype.hasOwnProperty.call(rules, ruleId) ? rules[ruleId] : null
+    }
+
+    function requiresApproval(fact) {
+        if (retired || !fact) return false
+        var ruleId = String(fact.get('ruleId') || '')
+        var rule = ruleFor(ruleId)
+        if (!rule || rule.requiresApproval !== true) return false
+        var playerId = String(fact.get('player') || '')
+        var npcId = String(fact.get('target') || '')
+        var server = Utils.server
+        if (!server) return false
+        var player
+        try { player = server.getPlayerList().getPlayer(UUID.fromString(playerId)) } catch (invalid) { return false }
+        var npc = findEntity(npcId, player)
+        if (!player || !npc || !isGoverned(npc) || isBeaten(npc)) return false
+        var state = readState(npc, player)
+        return !state.sleeping && !state.hypnotized
+    }
+
+    function recordObservation(npc, player, npcId, playerId, path, namedText, anonText, factor, repeatFloor, policy) {
+        var scaledFactor = Math.max(0, Number(factor) || 0) * policy.urgeScale
+        var floor = Math.max(0, Math.min(1, Number(repeatFloor) || 0))
+        if (policy.identifyPlayer && !policy.sleeping && !policy.hypnotized) {
+            var actor = CreatureChatEvents.beginPlayerObservation(npcId, playerId)
+            if (actor && String(actor.recognizedName() || '')) {
+                return !!actor.record(path, namedText, scaledFactor, floor)
+            }
+        }
+        var prefix = policy.sleeping ? '睡梦中隐约感觉到，' : policy.hypnotized ? '催眠中隐约感觉到，' : ''
+        if (!npc.isAlive() || npc.isRemoved() || !player.isAlive() || player.isRemoved() || player.isSpectator()
+                || npc.level !== player.level) {
+            return false
+        }
+        return !!Events.recordPlayerObservation(npc, player, path, prefix + anonText, '', scaledFactor, floor)
+    }
+
+    function notifyPlayer(player, text) {
+        if (!player || !text || typeof player.displayClientMessage !== 'function') return
+        try { player.displayClientMessage(Text.of(text), true) } catch (ignored) {}
+    }
+
+    function trySettle(req) {
+        if (req.settled) return
+        if (req.jev === 'pass' || req.chat === 'pass') {
+            req.settled = true
+            delete pendingApprovals[req.key]
+            var winner = req.jev === 'pass' && req.chat === 'pass' ? 'jev+chat' : req.jev === 'pass' ? 'jev' : 'chat'
+            if (!req.npc || req.npc.isRemoved() || !req.npc.isAlive() || currentModel(req.npc) !== req.model) return
+            Transitions.setMorphWeight(req.npc, req.model, req.morph, req.toWeight)
+            if (typeof global.restGrantBodyMorphReward === 'function') {
+                var livePlayer = Utils.server && Utils.server.getPlayerList().getPlayer(UUID.fromString(req.playerId))
+                if (livePlayer && livePlayer.isAlive() && !livePlayer.isRemoved()) {
+                    global.restGrantBodyMorphReward(req.ruleId, livePlayer, req.npcId, req.transitionId)
+                }
+            }
+            console.info('[BodyMorphUrge] approved rule=' + req.ruleId + ' by=' + winner + ' npc=' + req.npcId)
+            return
+        }
+        if (req.jev === 'fail' && req.chat === 'fail') {
+            req.settled = true
+            delete pendingApprovals[req.key]
+            if (req.npc && !req.npc.isRemoved() && req.npc.isAlive() && currentModel(req.npc) === req.model) {
+                Transitions.setMorphWeight(req.npc, req.model, req.morph, req.fromWeight)
+            }
+            var livePlayer = Utils.server && Utils.server.getPlayerList().getPlayer(UUID.fromString(req.playerId))
+            if (livePlayer && !livePlayer.isRemoved()) {
+                notifyPlayer(livePlayer, '对方没有允许取下' + (req.rule.itemLabel || '衣物') + '。')
+            }
+            console.info('[BodyMorphUrge] rejected rule=' + req.ruleId + ' npc=' + req.npcId)
+        }
+    }
+
+    function onTransition(fact) {
+        if (retired || !fact) return
+        var ruleId = String(fact.get('ruleId') || '')
+        var rule = ruleFor(ruleId)
+        if (!rule) return
+
+        var playerId = String(fact.get('player') || '')
+        var npcId = String(fact.get('target') || '')
+        var model = String(fact.get('model') || '')
+        var part = String(fact.get('part') || '')
+        var morph = String(fact.get('morph') || '')
+        var fromWeight = Number(fact.get('fromWeight'))
+        var toWeight = Number(fact.get('weight'))
+        var gestureId = String(fact.get('gestureId') || '')
+        var transitionId = String(fact.get('transitionId') || '')
+        var gesture = String(fact.get('gesture') || '')
+
+        if (!isFinite(fromWeight)) fromWeight = 0
+        if (!isFinite(toWeight)) toWeight = 1
+
+        var server = Utils.server
+        if (!server) return
+        var player
+        try { player = server.getPlayerList().getPlayer(UUID.fromString(playerId)) } catch (invalid) { return }
+        var npc = findEntity(npcId, player)
+        if (!player || !npc) return
+
+        if (gesture !== 'item_use' && gestureId && typeof global.cchatPmxTouchConsumeGesture === 'function') {
+            global.cchatPmxTouchConsumeGesture(npcId, playerId, gestureId)
+        }
+
+        var governed = isGoverned(npc)
+        var beaten = isBeaten(npc)
+        var state = readState(npc, player)
+        var policy = readPolicy(npcId, playerId, state)
+        var awake = governed && !beaten && !state.sleeping && !state.hypnotized
+        var path = String(rule.path || (gesture === 'item_use' ? 'itemUse' : 'tactileContact'))
+
+        // Direct path: wear-back, loosening, or non-awake / beaten / non-governed NPCs.
+        if (rule.requiresApproval !== true || !awake) {
+            if (beaten) {
+                if (typeof global.restBeatenItemContact === 'function') {
+                    global.restBeatenItemContact(npcId, playerId, rule.itemLabel || part)
+                }
+                return
+            }
+            if (!governed) return
+            var speech = null
+            if (path === 'tactileContact' && awake && typeof global.cchatPmxTouchSpeechWindow === 'function') {
+                speech = global.cchatPmxTouchSpeechWindow(npcId, playerId, gestureId)
+                if (speech && !speech.accepts()) speech = null
+            }
+            var ok = recordObservation(npc, player, npcId, playerId, path,
+                rule.doneNamed || rule.attemptNamed,
+                rule.doneAnonymous || rule.attemptAnonymous,
+                rule.factor, rule.repeatFloor, policy)
+            if (ok && speech) speech.recorded()
+            else if (speech && speech.release) speech.release()
+            return
+        }
+
+        // Awake clothing removal: revert immediately and hold until CHAT or JEV approves.
+        Transitions.setMorphWeight(npc, model, morph, fromWeight)
+
+        var slotKey = npcId + '|' + model + '|' + morph
+        if (pendingApprovals[slotKey]) {
+            notifyPlayer(player, '对方还在对刚才的动作作出反应。')
+            return
+        }
+
+        var req = {
+            key: slotKey,
+            ruleId: ruleId,
+            rule: rule,
+            npcId: npcId,
+            playerId: playerId,
+            npc: npc,
+            player: player,
+            model: model,
+            part: part,
+            morph: morph,
+            fromWeight: fromWeight,
+            toWeight: toWeight,
+            gestureId: gestureId,
+            transitionId: transitionId,
+            deadline: Date.now() + approvalTimeoutMs,
+            jev: 'pending',
+            chat: 'pending',
+            settled: false
+        }
+        pendingApprovals[slotKey] = req
+
+        var anonymous = !policy.identifyPlayer
+        var obsText = anonymous ? rule.attemptAnonymous : rule.attemptNamed
+
+        // Channel A: JEV (ACTION_DECISION)
+        if (typeof global.bodyContactDecision === 'function') {
+            var dispatched = global.bodyContactDecision(npc, player, 'clothing_removal', obsText, function (result) {
+                if (req.settled) return
+                req.jev = (result && result.allow === true && result.stop !== true) ? 'pass' : 'fail'
+                trySettle(req)
+            }, anonymous, {
+                sleeping: false,
+                hypnotized: false,
+                aroused: state.aroused === true,
+                removal: { ruleId: ruleId, item: rule.itemLabel || part, part: part }
+            })
+            if (!dispatched && !req.settled && req.jev === 'pending') {
+                req.jev = 'fail'
+                trySettle(req)
+            }
+        } else {
+            req.jev = 'fail'
+        }
+
+        // Channel B: CHAT (tactileContact urge + speech action window)
+        var chatWindow = typeof global.restBodyMorphSpeechWindow === 'function'
+            ? global.restBodyMorphSpeechWindow(npcId, playerId, gestureId, { itemLabel: rule.itemLabel || part }, function (outcome) {
+                if (req.settled) return
+                req.chat = (outcome === 'CONTINUE') ? 'pass' : 'fail'
+                trySettle(req)
+            }) : null
+
+        var recorded = recordObservation(npc, player, npcId, playerId, path,
+            rule.attemptNamed, rule.attemptAnonymous,
+            rule.factor, rule.repeatFloor, policy)
+        if (recorded && chatWindow) {
+            chatWindow.recorded()
+        } else {
+            if (chatWindow && chatWindow.release) chatWindow.release()
+            if (!req.settled && req.chat === 'pending') {
+                req.chat = 'fail'
+                trySettle(req)
+            }
+        }
+    }
+
+    function weightOf(weights, name) {
+        if (!weights) return 0
+        if (typeof weights.getOrDefault === 'function') return Number(weights.getOrDefault(name, 0)) || 0
+        if (typeof weights.get === 'function') {
+            var v = weights.get(name)
+            return v == null ? 0 : (Number(v) || 0)
+        }
+        return Object.prototype.hasOwnProperty.call(weights, name) ? (Number(weights[name]) || 0) : 0
+    }
+
+    function observeClothingState(json) {
+        if (retired) return null
+        var req = JSON.parse(json)
+        var npc = findEntity(req.npcId, null)
+        if (!npc) return null
+        var model = currentModel(npc)
+        if (!model || !Object.prototype.hasOwnProperty.call(modelStates, model)) return null
+        var entries = modelStates[model]
+        if (!entries || !entries.length) return null
+        var weights = Transitions.getMorphWeights(npc, model)
+        if (!weights) return null
+
+        var superseded = Object.create(null)
+        var active = []
+        for (var i = 0; i < entries.length; i++) {
+            var entry = entries[i]
+            if (weightOf(weights, entry.morph) >= Number(entry.min)) {
+                active.push(entry)
+                if (Array.isArray(entry.supersedes)) {
+                    for (var j = 0; j < entry.supersedes.length; j++) superseded[entry.supersedes[j]] = true
+                }
+            }
+        }
+        var labels = []
+        for (var k = 0; k < active.length; k++) {
+            if (!superseded[active[k].morph]) labels.push(active[k].label)
+        }
+        if (!labels.length) return null
+        return JSON.stringify({ summary: '当前衣着状态：' + labels.join('，') + '。' })
+    }
+
+    ServerEvents.tick(function () {
+        if (retired) return
+        var now = Date.now()
+        Object.keys(pendingApprovals).forEach(function (key) {
+            var req = pendingApprovals[key]
+            if (!req || req.settled) { delete pendingApprovals[key]; return }
+            var invalid = !req.npc || req.npc.isRemoved() || !req.npc.isAlive()
+            if (invalid || now >= req.deadline) {
+                if (req.jev === 'pending') req.jev = 'fail'
+                if (req.chat === 'pending') req.chat = 'fail'
+                trySettle(req)
+            }
+        })
+    })
+
+    function requireRegistration(result) {
+        if (!result.isSuccess()) throw Error(stateProducerId + ' registration failed: ' + result.getMessage())
+    }
+    requireRegistration(CreatureChatEvents.registerPerceptionProducer(stateProducerId, 'P1_LOCAL_ENHANCED', 10000))
+    requireRegistration(CreatureChatEvents.registerPerceptionObserver(stateProducerId, observeClothingState))
+
+    global.restBodyMorphRequiresApproval = requiresApproval
+    Transitions.register(listenerId, onTransition)
+
+    CreatureChatEvents.onScriptUnload(function () {
+        retired = true
+        Transitions.unregister(listenerId)
+        pendingApprovals = Object.create(null)
+        if (global.restBodyMorphRequiresApproval === requiresApproval) delete global.restBodyMorphRequiresApproval
+    })
+})()

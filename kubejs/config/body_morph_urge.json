@@ -1,0 +1,123 @@
+{
+  "approvalTimeoutMs": 20000,
+  "rules": {
+    "rest:reimu_remove_bow": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 8,
+      "repeatFloor": 1.0,
+      "itemLabel": "蝴蝶结头饰",
+      "attemptNamed": "试图摘下你的蝴蝶结头饰。",
+      "attemptAnonymous": "有人试图摘下你的蝴蝶结头饰。",
+      "doneNamed": "摘下了你的蝴蝶结头饰。",
+      "doneAnonymous": "你的蝴蝶结头饰被摘下了。"
+    },
+    "rest:reimu_wear_bow": {
+      "kind": "wear",
+      "requiresApproval": false,
+      "path": "itemUse",
+      "factor": 10,
+      "repeatFloor": 1.0,
+      "itemLabel": "蝴蝶结头饰",
+      "doneNamed": "帮你重新戴上了蝴蝶结头饰。",
+      "doneAnonymous": "有人帮你重新戴上了蝴蝶结头饰。"
+    },
+    "rest:reimu_loosen_left_sleeve": {
+      "kind": "loosen",
+      "requiresApproval": false,
+      "path": "tactileContact",
+      "factor": 5,
+      "repeatFloor": 1.0,
+      "itemLabel": "左袖",
+      "doneNamed": "拉松了你的左袖。",
+      "doneAnonymous": "你的左袖被拉松了。"
+    },
+    "rest:reimu_remove_left_sleeve": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 10,
+      "repeatFloor": 1.0,
+      "itemLabel": "左袖",
+      "attemptNamed": "试图拆下你的左袖。",
+      "attemptAnonymous": "有人试图拆下你的左袖。",
+      "doneNamed": "拆下了你的左袖。",
+      "doneAnonymous": "你的左袖被拆下了。"
+    },
+    "rest:reimu_loosen_right_sleeve": {
+      "kind": "loosen",
+      "requiresApproval": false,
+      "path": "tactileContact",
+      "factor": 5,
+      "repeatFloor": 1.0,
+      "itemLabel": "右袖",
+      "doneNamed": "拉松了你的右袖。",
+      "doneAnonymous": "你的右袖被拉松了。"
+    },
+    "rest:reimu_remove_right_sleeve": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 10,
+      "repeatFloor": 1.0,
+      "itemLabel": "右袖",
+      "attemptNamed": "试图拆下你的右袖。",
+      "attemptAnonymous": "有人试图拆下你的右袖。",
+      "doneNamed": "拆下了你的右袖。",
+      "doneAnonymous": "你的右袖被拆下了。"
+    },
+    "rest:reimu_remove_coat": {
+      "kind": "remove",
+      "requiresApproval": true,
+      "path": "tactileContact",
+      "factor": 14,
+      "repeatFloor": 1.0,
+      "itemLabel": "外褂",
+      "attemptNamed": "试图脱下你的外褂。",
+      "attemptAnonymous": "有人试图脱下你的外褂。",
+      "doneNamed": "脱下了你的外褂。",
+      "doneAnonymous": "你的外褂被脱下了。"
+    }
+  },
+  "models": {
+    "博麗霊夢 ver3.00 · 触摸与战损": [
+      {
+        "morph": "隐藏·头饰",
+        "min": 0.99,
+        "label": "蝴蝶结头饰已被摘下"
+      },
+      {
+        "morph": "隐藏·左袖",
+        "min": 0.99,
+        "label": "左袖已被拆下",
+        "supersedes": [
+          "衣装·左袖放宽"
+        ]
+      },
+      {
+        "morph": "衣装·左袖放宽",
+        "min": 0.65,
+        "label": "左袖被拉松了"
+      },
+      {
+        "morph": "隐藏·右袖",
+        "min": 0.99,
+        "label": "右袖已被拆下",
+        "supersedes": [
+          "衣装·右袖放宽"
+        ]
+      },
+      {
+        "morph": "衣装·右袖放宽",
+        "min": 0.65,
+        "label": "右袖被拉松了"
+      },
+      {
+        "morph": "隐藏·外褂",
+        "min": 0.99,
+        "label": "外褂已被脱下"
+      }
+    ]
+  }
+}
