@@ -34,7 +34,8 @@
                 {progress:trust / 100, rgb:0x7DCAFC},
                 {progress:mood < 0 ? -mood / 50 : mood / 100, rgb:mood < 0 ? 0xF68F70 : 0xF7D582}
             ]
-        } else if (numericSlots) projection.slotMetrics = ['rest:affection', 'rest:trust', 'rest:mood']
+        }
+        if (numericSlots) projection.slotMetrics = ['rest:affection', 'rest:trust', 'rest:mood']
         return JSON.stringify(projection)
     })
     if (!display.isSuccess()) throw Error(String(display.getMessage()))

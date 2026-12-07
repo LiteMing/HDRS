@@ -1,3 +1,8 @@
+## CChat 收起态关系数值与圆环反馈
+
+- CChat `0b3801da` / Forge `1.4.0-dev+29+1.20.1`。`cchat/actions/bridge_relation_display.js` 同时提供 `slotMetrics` 和 `slotRings`。对话气泡展开时，右上关系框容纳三枚圆环。头顶气泡收起后，每枚环下方直接显示当前数值。数值更新时，变化的弧段在 2.4 秒内闪亮并渐退。
+- 1940 项 Java 单测、7 项脚本测试和 Forge 构建通过。默认皮肤与蓝色资源包在 Forge 47.4.16 隔离存档验证了展开、收起、增减高亮及侧栏按钮。ReSt 已安装新 JAR，运行中的实例在下次启动时加载。
+
 ## CChat 对话关系圆环
 
 - CChat `96235e44` / Forge `1.4.0-dev+28+1.20.1`。`cchat/actions/bridge_relation_display.js` 为心形、盾牌、表情各提供一个圆环。好感和信赖按 0 至 100 填充，气氛按照正值 0 至 100、负值 0 至 −50 各自映射。精确数值可在「查看关系」读取。

@@ -3,15 +3,15 @@
   "modpack": "归家之梦ReSt",
   "minecraft_version": "1.20.1",
   "loader": "forge",
-  "updated_at": "2026-12-07T13:51:23+08:00",
+  "updated_at": "2026-12-07T13:54:41+08:00",
   "mods": {
     "creaturechat": {
-      "jar": "creaturechat-forge-1.4.0-dev+28+1.20.1.jar",
-      "version": "1.4.0-dev+28+1.20.1",
-      "bytes": 6681075,
-      "sha256": "e2f7c2acdabc4d66e57a0254c99bd628dd1804e55c4a18fd803a2d5f9f2a842e",
+      "jar": "creaturechat-forge-1.4.0-dev+29+1.20.1.jar",
+      "version": "1.4.0-dev+29+1.20.1",
+      "bytes": 6689760,
+      "sha256": "a66502fcbfce98761e2075a7a9929b1a5217545867a793a5ad31e177655f778e",
       "source_repo": "D:/IdeaProjects/creature-chat",
-      "source_commit": "96235e44",
+      "source_commit": "0b3801da",
       "owned_scripts": [
         "kubejs/server_scripts/cchat/"
       ]

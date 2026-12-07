@@ -89,7 +89,7 @@ test('projects each recipient’s metrics into five fills and three expressions'
         assert.deepEqual(view.slotRings.map(ring => ring.rgb), [0xF58D9E, 0x7DCAFC, moodColor])
         assert.deepEqual(view.slots.map(texture => texture.split('/').at(-1)),
             ['affection_4.png', 'trust_4.png', 'mood_' + face + '.png'])
-        assert.equal(view.slotMetrics, undefined)
+        assert.deepEqual(view.slotMetrics, ['rest:affection', 'rest:trust', 'rest:mood'])
         assert.equal(view.gauge, undefined)
     }
     const textures = fs.readdirSync(path.join(root, 'assets/rest/textures/gui/relations'))
