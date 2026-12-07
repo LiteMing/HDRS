@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["SWS", "W W"],
+  "key": {
+    "W": {"item": "minecraft:white_wool"},
+    "S": {"item": "minecraft:string"}
+  },
+  "result": {"item": "kubejs:reimu_bloomers", "count": 1}
+}

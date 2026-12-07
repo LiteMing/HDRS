@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["L L", "S S"],
+  "key": {
+    "L": {"item": "minecraft:leather"},
+    "S": {"tag": "minecraft:wooden_slabs"}
+  },
+  "result": {"item": "kubejs:reimu_shoes", "count": 1}
+}

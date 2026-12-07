@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["R R", " S "],
+  "key": {
+    "R": {"item": "minecraft:red_wool"},
+    "S": {"item": "minecraft:string"}
+  },
+  "result": {"item": "kubejs:reimu_scarf", "count": 1}
+}
