@@ -20,6 +20,9 @@
     var StringTag = Java.loadClass('net.minecraft.nbt.StringTag')
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var channel = 'rest:battle_damage_', nbtKey = 'rest:battle_damage'
+    var wearListener = 'rest:battle_damage_wear', wearRulePrefix = 'rest:reimu_wear_'
+    var loosenMorphs = {left_sleeve: '衣装·左袖放宽', right_sleeve: '衣装·右袖放宽',
+        scarf: '衣装·领巾松开', obi: '衣装·腰带松开'}
     var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
     var maxHoles = Math.floor(Math.max(1, Math.min(24, cfg.maxHoles)))
     var occupied = 0, pendingByTarget = Object.create(null)
@@ -496,6 +499,36 @@
         return result
     }
 
+    function onWear(fact) {
+        if (String(fact.get('profileId')) !== 'rest:reimu_clothes' || String(fact.get('gesture')) !== 'item_use') return
+        var rule = String(fact.get('ruleId')), model = String(fact.get('model'))
+        if (rule.indexOf(wearRulePrefix) !== 0 || !own(cfg.models, model)) return
+        var id = rule.slice(wearRulePrefix.length), part = own(cfg.models[model].parts, id)
+        if (!part) return
+
+        // Item use completes on the server thread with the actor and target in the same level.
+        var server = Utils.server
+        var player = server && server.getPlayerList().getPlayer(UUID.fromString(String(fact.get('player'))))
+        var npc = player && player.level.getEntity(UUID.fromString(String(fact.get('target'))))
+        var entry = npc && active(npc)
+        if (!entry || entry.model !== model) return
+        var weights = damageWeights(entry), loosen = own(loosenMorphs, id)
+        if (loosen && weight(weights, loosen) > 0) Morphs.setMorphWeight(npc, model, loosen, 0)
+
+        if (!entry.state.parts[id].hiddenByDamage) {
+            sync(entry)
+            return
+        }
+        var state = JSON.parse(JSON.stringify(entry.state))
+        state.parts[id] = {durability: part.maxDurability, hiddenByDamage: false}
+        state.holes = state.holes.filter(function (hole) { return hole.part !== id })
+        // The item-use transition already wrote the hide morph to zero.
+        commit(entry, state, weights)
+    }
+
+    function registerWear() { Morphs.register(wearListener, onWear) }
+    function unregisterWear() { Morphs.unregister(wearListener) }
+
     function damageStyle(source, direct, type) {
         if (cfg.ignoredDamageTypes.indexOf(type) >= 0) return null
         var style = own(cfg.damageTypes, type)
@@ -714,7 +747,13 @@
             if (now - entry.lastSync >= cfg.syncIntervalTicks) sync(entry)
         })
     })
+    registerWear()
+    ServerEvents.loaded(registerWear)
+    if (typeof CreatureChatEvents !== 'undefined' && typeof CreatureChatEvents.onScriptUnload === 'function') {
+        CreatureChatEvents.onScriptUnload(unregisterWear)
+    }
     ServerEvents.unloaded(function () {
+        unregisterWear()
         entries = Object.create(null); pending = Object.create(null); pendingByTarget = Object.create(null); arrivals = Object.create(null)
         occupied = 0; nextScan = 0
     })

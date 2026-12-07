@@ -17,6 +17,8 @@ const startEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$StartTrac
 const stopEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$StopTracking';
 const cloneEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$Clone';
 const renderEvent = 'net.minecraftforge.client.event.RenderLevelStageEvent';
+const wearListener = 'rest:battle_damage_wear';
+const clothesProfile = JSON.parse(script('data/rest/mmd_body_profiles/reimu_clothes.json'));
 
 test('real PMX matches all clothing, indices, geometry, bone names and morph calibration', () => {
     const expectedMaterials = {coat: ['外褂'], scarf: ['领巾'], obi: ['腰带'],
@@ -148,9 +150,12 @@ function setup(configOverride = config) {
     let serial = 0;
     const morphWrites = [], cutouts = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
     const verifyLogs = [];
+    const transitionListeners = new Map();
     const mobs = [];
-    const server = {tickCount: 0, getEntities: () => list(mobs)};
-    const level = {dimension: 'overworld', server, isClientSide: () => false, getEntity: id => mobs.find(m => m.id === id && !m.removed),
+    const server = {tickCount: 0, getEntities: () => list(mobs),
+        getPlayerList: () => ({getPlayer: uuid => mobs.find(m => m instanceof Player && m.uuid === uuid && !m.removed)})};
+    const level = {dimension: 'overworld', server, isClientSide: () => false,
+        getEntity: id => mobs.find(m => (m.id === id || m.uuid === id) && !m.removed),
         getEntitiesWithin: ({x, z, radius}) => list(mobs.filter(e => Math.abs(e.x - x) <= radius && Math.abs(e.z - z) <= radius)),
         playSound: (...args) => sounds.push(args), sendParticles: (...args) => particles.push(args)};
     const npc = new Living(level, 1, model, 0, 0);
@@ -167,14 +172,21 @@ function setup(configOverride = config) {
         KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
         Projectile, AbstractArrow: Arrow, HashMap, HashSet, WeakHashMap: WeakMapJava, Float: {valueOf: Number},
         CompoundTag: Compound, ListTag, DoubleTag: {valueOf: Number}, StringTag: {valueOf: String},
-        UUID: {randomUUID: () => 'token-' + ++serial},
+        UUID: {randomUUID: () => 'token-' + ++serial, fromString: String},
         StringArgumentType: {word: () => 'word', getString: (ctx, name) => ctx.args[name]},
         DoubleArgumentType: {doubleArg: min => min, getDouble: (ctx, name) => ctx.args[name]},
         Component,
         ModelStateApi: {getState: e => e.model ? {modelId: () => e.model} : null},
         ServerModelRegistry: {modelName: id => mobs.find(e => e.uuid === id)?.selected || ''},
         BodyMorphTransitionApi: {
+            register: (id, listener) => transitionListeners.set(id, listener),
+            unregister: id => transitionListeners.delete(id),
             getMorphWeights: weights,
+            setMorphWeight(e, selected, name, value) {
+                morphWrites.push(['single', selected, name, value]);
+                weights(e, selected).set(name, value);
+                return true;
+            },
             setMorphWeights(e, selected, changes) {
                 if (e.rejectMorphs) return false;
                 morphWrites.push(['set', selected, Object.fromEntries(changes)]);
@@ -219,9 +231,11 @@ function setup(configOverride = config) {
             JsonIO: {readString: () => JSON.stringify(configOverride)},
             Platform: {isClientEnvironment: () => client},
             ForgeEvents: {onEvent: on}, NetworkEvents: {dataReceived: on},
+            Utils: {server}, CreatureChatEvents: {onScriptUnload: fn => on('scriptUnload', fn)},
             EntityEvents: {spawned: fn => on('spawned', fn)}, PlayerEvents: {respawned: fn => on('respawned', fn)},
             ClientEvents: {tick: fn => on('clientTick', fn)},
-            ServerEvents: {tick: fn => on('serverTick', fn), unloaded: fn => on('unloaded', fn), commandRegistry: fn => on('commands', fn)}
+            ServerEvents: {tick: fn => on('serverTick', fn), loaded: fn => on('loaded', fn),
+                unloaded: fn => on('unloaded', fn), commandRegistry: fn => on('commands', fn)}
         });
         vm.runInContext(script('startup_scripts/battle_damage_events.js'), ctx);
         function reload() {
@@ -252,8 +266,17 @@ function setup(configOverride = config) {
         }
     }
     function report(packet, player = near) { s.handlers[channels('hit')]({...nbtPacket(packet.value), player}); }
+    function wear(part, target = npc) {
+        const rule = clothesProfile.transitions.find(r => r.id === 'rest:reimu_wear_' + part);
+        const {name, from, to} = rule.set_morph;
+        assert.equal(weights(target, model).get(name), from);
+        weights(target, model).set(name, to);
+        const fact = new Map(Object.entries({profileId: 'rest:reimu_clothes', gesture: rule.gesture, ruleId: rule.id,
+            model, player: near.uuid, target: target.uuid, item: rule.item, morph: name, fromWeight: from, weight: to}));
+        for (const listener of transitionListeners.values()) listener(fact);
+    }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
-        morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
+        wear, transitionListeners, morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
         api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
@@ -421,6 +444,82 @@ test('nearby rips merge, heavy hits penetrate, destroyed cloth hides and release
     assert.equal(f.weights(f.npc, model).get(parts.red_skirt.hideMorph), 1);
     assert.equal(f.sounds.length, 1); assert.equal(f.particles.length, 1);
     assert.ok(f.npc.data.getCompound(key).getList('ownedMorphs').includes(parts.red_skirt.hideMorph));
+});
+
+test('wear-back closes all four loosen morphs and exposes the same mendable holes after manual removal', () => {
+    const f = setup(), weights = f.weights(f.npc, model);
+    const loosen = {scarf: '衣装·领巾松开', obi: '衣装·腰带松开',
+        left_sleeve: '衣装·左袖放宽', right_sleeve: '衣装·右袖放宽'};
+    f.watch(f.near);
+    for (const [part, morph] of Object.entries(loosen)) {
+        const before = f.api.applyDamage(f.npc, {part, damage: 3});
+        const saved = f.npc.data.getCompound(key);
+        const holes = before.holes.filter(h => h.part === part);
+        assert.ok(holes.length);
+        weights.set(morph, part === 'scarf' ? 0.4 : 1);
+        weights.set(parts[part].hideMorph, 1);
+        assert.equal(f.state().holes.filter(h => h.part === part).length, 0);
+        f.wear(part);
+        assert.equal(weights.get(morph), 0);
+        assert.equal(f.npc.data.getCompound(key), saved);
+        assert.equal(f.state().parts[part].durability, before.parts[part].durability);
+        assert.deepEqual(f.state().holes.filter(h => h.part === part), holes);
+        assert.ok(f.api.findHoles(f.npc, holes[0].center, 0.1, part).length);
+        f.deliver();
+        assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc).holes.filter(h => h.part === part)), plain(holes));
+    }
+    assert.deepEqual(f.morphWrites.filter(op => op[0] === 'single'),
+        Object.values(loosen).map(morph => ['single', model, morph, 0]));
+});
+
+test('wear-back restores every torn garment, recomputes stage, saves NBT and keeps other holes', () => {
+    const f = setup(), weights = f.weights(f.npc, model);
+    f.watch(f.near);
+    const garments = ['coat', 'scarf', 'obi', 'left_sleeve', 'right_sleeve', 'red_skirt', 'white_skirt', 'bow'];
+    for (const part of garments) f.api.applyDamage(f.npc, {part, damage: 35});
+    const otherHoles = plain(f.state().holes);
+    assert.ok(otherHoles.length && otherHoles.every(h => !garments.includes(h.part)));
+    assert.equal(f.state().stage, 3);
+    for (const part of garments) {
+        assert.equal(f.state().parts[part].hiddenByDamage, true, part);
+        f.wear(part);
+        const saved = f.npc.data.getCompound(key);
+        const row = saved.getCompound('parts').getCompound(part);
+        assert.equal(row.getBoolean('hiddenByDamage'), false, part);
+        assert.equal(row.getDouble('durability'), parts[part].maxDurability, part);
+        assert.equal(row.contains('breakCenter'), false, part);
+        assert.ok(!saved.getList('ownedMorphs').includes(parts[part].hideMorph));
+        assert.ok(!f.state().holes.some(h => h.part === part));
+        assert.equal(weights.get(parts[part].hideMorph), 0);
+    }
+    weights.set('隐藏·鞋', 1);
+    const saved = f.npc.data.getCompound(key);
+    f.wear('shoes');
+    assert.equal(f.npc.data.getCompound(key), saved);
+    assert.equal(weights.get('隐藏·鞋'), 0);
+    assert.equal(saved.getInt('stage'), 0);
+    assert.ok(damageStageMorphs.every(morph => !weights.get(morph)));
+    assert.deepEqual(plain(f.state().holes), otherHoles);
+    f.deliver();
+    assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc)), plain(f.state()));
+    f.s.reload();
+    assert.deepEqual(plain(f.state().holes), otherHoles.map(hole => ({...hole,
+        center: hole.center.map((v, axis) => Math.max(parts[hole.part].restBounds.min[axis],
+            Math.min(parts[hole.part].restBounds.max[axis], v)))})));
+});
+
+test('wear-back listener follows script reload and integrated server lifecycle', () => {
+    const f = setup();
+    assert.equal(f.transitionListeners.size, 1);
+    assert.ok(f.transitionListeners.has(wearListener));
+    f.s.handlers.unloaded();
+    assert.equal(f.transitionListeners.size, 0);
+    f.s.handlers.loaded();
+    assert.ok(f.transitionListeners.has(wearListener));
+    f.s.handlers.scriptUnload();
+    assert.equal(f.transitionListeners.size, 0);
+    f.s.reload();
+    assert.equal(f.transitionListeners.size, 1);
 });
 
 test('three mutually exclusive stages advance and reverse with durability repair and preserved manual hides', () => {

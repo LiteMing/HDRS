@@ -1626,3 +1626,10 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - `kubejs/client_scripts/clothes_mending.js` 读取战损快照，经 MmdSkin 0.9.10 的 `SurfaceCutoutGuideApi` 为破口、脱落衣料和无破口的受损衣料绘制蓝色描边与淡色半透明填充，当前目标高亮。蓝色浮动标签随骨骼移动。拾取命中已裁切的衣料时，战损客户端会补做一次穿洞取样以识别下方皮肤或内衬。缺失网格可用骨骼锚点引导走针，服务端校验位置、范围与对应战损。F8 底部通过 `rest:feeding_mend` 显示修补进度和回执。
 - `bridge_feeding_fact.js`、`bridge_feeding_relationship.js` 处理 `CLOTHES_MENDED` 和 `SEWING_PRICK`。缝合破口、接回脱落部件和补满耐久分别记一次里程碑，关系增益沿用好感与信赖每日上限。扎针只减 4 气氛。心愿运行时以 `battle_damage` 状态提供者动态登记 `rest:npc_mend_clothes`，激活期间第一次缝补里程碑结算 22 积分和对应角色的关系奖励。
 - `kubejs/tests/clothes_mending.test.cjs` 覆盖物品资源、实际 PMX 骨骼、F8 请求、睡眠与催眠通行、清醒拒绝回执、战损恢复、CChat 感知与心愿，以及客户端描边和高亮清理。`run_cchat_checks.ps1 -BattleDamageOnly` 用安装版 Rhino 实测 0.9.10 的 `setGuide` 原生数组转 `String[]`。`-SurfaceCareOnly` 也编译缝补脚本。
+
+## 2026-12-07 灵梦衣物物品与 F8 穿回
+
+- `kubejs/startup_scripts/reimu_clothes_items.js` 注册八件单件衣物及其 16×16 图标，头饰沿用 `youkaishomecoming:reimu_hairband`。MmdSkin 0.9.12 从 `3d-skin/Equipment/defaults.json` 读取九件衣物的独立 PMX 绑定，供第一人称、第三人称和 F8 拖动物品使用。新增物品随游戏重启加载。
+- `kubejs/data/rest/mmd_body_profiles/reimu_clothes.json` 定义九件衣物的拆卸和穿回。领巾、腰带和两只袖子需要先松开，红外裙需要先解下腰带，白内裙需要先脱下红外裙。`body_morph_rewards.json` 发放对应物品，`body_morph_item_drag.json` 启用 F8 拖回穿戴区域。各穿戴区域使用 PMX 静止坐标，Z 轴按 MmdSkin 的取样坐标翻转。
+- `cchat/actions/battle_damage.js` 在穿回时收紧领巾、腰带或袖子。穿回因战损脱落的衣物会补满其耐久并更新战损档位和客户端状态。手动拆卸的衣物穿回后仍可缝补原有破口。木屐通过 PMX 形态键穿回。
+- `kubejs/tests/reimu_clothes_items.test.cjs` 直接验证运行目录中的装备绑定、独立 PMX、真实穿戴区域及九组物品映射。`run_cchat_checks.ps1 -BattleDamageOnly` 另用安装版 Rhino 编译登记脚本，并检查安装版 MmdSkin 的装备 API。

@@ -19,7 +19,8 @@ if ($BattleDamageOnly) {
     $files = @(foreach ($script in @(
         'server_scripts/cchat/actions/battle_damage.js',
         'client_scripts/battle_damage.js',
-        'startup_scripts/battle_damage_events.js'
+        'startup_scripts/battle_damage_events.js',
+        'startup_scripts/reimu_clothes_items.js'
     )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })
 } elseif ($SurfaceCareOnly) {
     if (!$packLayout) { throw 'Surface care checks require the pack script layout.' }
@@ -83,6 +84,13 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
         if ($joml.Count -ne 1) { throw 'Expected one JOML dependency in the launcher version JSON.' }
         $mmdskin = @(Get-ChildItem -LiteralPath (Join-Path $PackRoot 'mods') -Filter 'mmdskin-forge-*.jar')
         if ($mmdskin.Count -ne 1) { throw 'Expected exactly one installed MmdSkin jar in PackRoot/mods.' }
+        $equipmentApi = & javap -classpath $mmdskin[0].FullName `
+            com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry com.shiroha.mmdskin.player.render.EquipmentAttachments
+        if ($LASTEXITCODE -ne 0 -or !($equipmentApi -match 'findEquipment\(java\.lang\.String\)') -or
+                !($equipmentApi -match 'class com\.shiroha\.mmdskin\.player\.render\.EquipmentAttachments')) {
+            throw 'Installed MmdSkin equipment API check failed.'
+        }
+        Write-Host 'PASS installed MmdSkin ModelCatalogEntry.findEquipment and EquipmentAttachments'
         $gameArgs = $version.arguments.game
         $mcVersion = $gameArgs[[Array]::IndexOf($gameArgs, '--fml.mcVersion') + 1]
         $mcpVersion = $gameArgs[[Array]::IndexOf($gameArgs, '--fml.mcpVersion') + 1]
@@ -92,10 +100,11 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
         })) -join [IO.Path]::PathSeparator
         & java '-Dfile.encoding=UTF-8' --class-path $mendingClasspath (Join-Path $PSScriptRoot 'rhino/ClothesMendingRhinoCheck.java') $ScriptsRoot
         if ($LASTEXITCODE -ne 0) { throw "Clothes mending Rhino/JOML check failed (exit $LASTEXITCODE)." }
-        & node --test '--test-name-pattern=^Node syntax .*(battle_damage|clothes_mending|sewing_kit|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)' `
+        & node --test '--test-name-pattern=^Node syntax .*(battle_damage|clothes_mending|sewing_kit|reimu_clothes_items|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)' `
             (Join-Path $PSScriptRoot 'creaturechat_rhino_syntax.test.cjs')
         if ($LASTEXITCODE -ne 0) { throw "Battle damage ES5 parsing failed (exit $LASTEXITCODE)." }
-        & node --test (Join-Path $PSScriptRoot 'battle_damage.test.cjs') (Join-Path $PSScriptRoot 'clothes_mending.test.cjs')
+        & node --test (Join-Path $PSScriptRoot 'battle_damage.test.cjs') (Join-Path $PSScriptRoot 'clothes_mending.test.cjs') `
+            (Join-Path $PSScriptRoot 'reimu_clothes_items.test.cjs')
         if ($LASTEXITCODE -ne 0) { throw "Battle damage behavior check failed (exit $LASTEXITCODE)." }
     }
     return

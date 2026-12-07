@@ -146,6 +146,7 @@ function game(damageConfig = config) {
         BodyInteractionApi: {canReach: () => true, entityReach: () => 4},
         ModelStateApi: {getState: e => ({modelId: () => e.model})},
         BodyMorphTransitionApi: {
+            register() {}, unregister() {},
             getMorphWeights: e => e.weights,
             setMorphWeights(e, model, updates) { for (const [k,v] of updates) e.weights.set(k, v); return true; },
             clearMorphWeight(e, model, name) { e.weights.delete(name); return true; }

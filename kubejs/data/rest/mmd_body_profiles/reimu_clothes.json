@@ -33,7 +33,88 @@
       "rest_max": [
         2.7,
         20.5,
-        2.0
+        2
+      ]
+    },
+    "scarf": {
+      "material": "领巾"
+    },
+    "obi": {
+      "material": "腰带"
+    },
+    "red_skirt": {
+      "material": "红外裙"
+    },
+    "white_skirt": {
+      "material": "白内裙(?:·.*)?"
+    },
+    "shoes": {
+      "material": "靴"
+    },
+    "scarf_mount": {
+      "material": "肌|外褂|ちくわ",
+      "rest_min": [
+        -1.55,
+        14.9,
+        -0.8
+      ],
+      "rest_max": [
+        1.55,
+        17.8,
+        1.8
+      ]
+    },
+    "coat_mount": {
+      "material": "肌|ちくわ|领巾|腰带",
+      "rest_min": [
+        -2.15,
+        12.6,
+        -1.5
+      ],
+      "rest_max": [
+        2.15,
+        17.8,
+        2
+      ]
+    },
+    "obi_mount": {
+      "material": "肌|外褂|红外裙|白内裙|白内裙·腰紐|ドロワーズ",
+      "rest_min": [
+        -2.4,
+        11.6,
+        -1.75
+      ],
+      "rest_max": [
+        2.4,
+        13.55,
+        1.95
+      ]
+    },
+    "skirt_mount": {
+      "material": "肌|红外裙|白内裙|白内裙·腰紐|ドロワーズ|腰带",
+      "rest_min": [
+        -3.1,
+        8.6,
+        -3.1
+      ],
+      "rest_max": [
+        3.1,
+        13.25,
+        2.7
+      ]
+    },
+    "feet_mount": {
+      "material": "肌",
+      "bone": "(?:左|右)(?:足|ひざ|足首|足つま先)",
+      "rest_min": [
+        -1.65,
+        0,
+        -1.35
+      ],
+      "rest_max": [
+        1.65,
+        3.25,
+        1.75
       ]
     }
   },
@@ -84,7 +165,7 @@
         -1,
         0
       ],
-      "threshold": 2.0,
+      "threshold": 2,
       "requires_morphs": {
         "衣装·左袖放宽": 1
       },
@@ -112,7 +193,7 @@
         -1,
         0
       ],
-      "threshold": 2.0,
+      "threshold": 2,
       "requires_morphs": {
         "衣装·右袖放宽": 1
       },
@@ -173,6 +254,201 @@
       ],
       "set_morph": {
         "name": "隐藏·外褂"
+      }
+    },
+    {
+      "id": "rest:reimu_loosen_scarf",
+      "gesture": "alt",
+      "part": "scarf",
+      "input_morph": "衣装·领巾松开",
+      "threshold": 0.65,
+      "set_morph": {
+        "name": "衣装·领巾松开"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_scarf",
+      "guide_label": "解下领巾",
+      "gesture": "ctrl",
+      "part": "scarf",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 1.6,
+      "requires_morphs": {
+        "衣装·领巾松开": 1
+      },
+      "set_morph": {
+        "name": "隐藏·领巾"
+      }
+    },
+    {
+      "id": "rest:reimu_loosen_obi",
+      "gesture": "alt",
+      "part": "obi",
+      "input_morph": "衣装·腰带松开",
+      "threshold": 0.65,
+      "set_morph": {
+        "name": "衣装·腰带松开"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_obi",
+      "guide_label": "解下腰带",
+      "gesture": "ctrl",
+      "part": "obi",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 1.8,
+      "requires_morphs": {
+        "衣装·腰带松开": 1
+      },
+      "set_morph": {
+        "name": "隐藏·腰带"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_red_skirt",
+      "guide_label": "脱下红外裙",
+      "gesture": "ctrl",
+      "part": "red_skirt",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 2.2,
+      "requires_morphs": {
+        "隐藏·腰带": 1
+      },
+      "set_morph": {
+        "name": "隐藏·红外裙"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_white_skirt",
+      "guide_label": "脱下白内裙",
+      "gesture": "ctrl",
+      "part": "white_skirt",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 2.2,
+      "requires_morphs": {
+        "隐藏·红外裙": 1
+      },
+      "set_morph": {
+        "name": "隐藏·白内裙"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_shoes",
+      "guide_label": "脱下木屐",
+      "gesture": "ctrl",
+      "part": "shoes",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 1.6,
+      "set_morph": {
+        "name": "隐藏·鞋"
+      }
+    },
+    {
+      "id": "rest:reimu_wear_scarf",
+      "gesture": "item_use",
+      "part": "scarf_mount",
+      "item": "kubejs:reimu_scarf",
+      "set_morph": {
+        "name": "隐藏·领巾",
+        "from": 1,
+        "to": 0
+      }
+    },
+    {
+      "id": "rest:reimu_wear_coat",
+      "gesture": "item_use",
+      "part": "coat_mount",
+      "item": "kubejs:reimu_coat",
+      "set_morph": {
+        "name": "隐藏·外褂",
+        "from": 1,
+        "to": 0
+      }
+    },
+    {
+      "id": "rest:reimu_wear_obi",
+      "gesture": "item_use",
+      "part": "obi_mount",
+      "item": "kubejs:reimu_obi",
+      "set_morph": {
+        "name": "隐藏·腰带",
+        "from": 1,
+        "to": 0
+      }
+    },
+    {
+      "id": "rest:reimu_wear_left_sleeve",
+      "gesture": "item_use",
+      "part": "left_arm",
+      "item": "kubejs:reimu_left_sleeve",
+      "set_morph": {
+        "name": "隐藏·左袖",
+        "from": 1,
+        "to": 0
+      }
+    },
+    {
+      "id": "rest:reimu_wear_right_sleeve",
+      "gesture": "item_use",
+      "part": "right_arm",
+      "item": "kubejs:reimu_right_sleeve",
+      "set_morph": {
+        "name": "隐藏·右袖",
+        "from": 1,
+        "to": 0
+      }
+    },
+    {
+      "id": "rest:reimu_wear_red_skirt",
+      "gesture": "item_use",
+      "part": "skirt_mount",
+      "item": "kubejs:reimu_red_skirt",
+      "set_morph": {
+        "name": "隐藏·红外裙",
+        "from": 1,
+        "to": 0
+      }
+    },
+    {
+      "id": "rest:reimu_wear_white_skirt",
+      "gesture": "item_use",
+      "part": "skirt_mount",
+      "item": "kubejs:reimu_white_skirt",
+      "set_morph": {
+        "name": "隐藏·白内裙",
+        "from": 1,
+        "to": 0
+      }
+    },
+    {
+      "id": "rest:reimu_wear_shoes",
+      "gesture": "item_use",
+      "part": "feet_mount",
+      "item": "kubejs:reimu_shoes",
+      "set_morph": {
+        "name": "隐藏·鞋",
+        "from": 1,
+        "to": 0
       }
     }
   ]
