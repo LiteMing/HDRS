@@ -914,9 +914,11 @@ test('relationship bridge emits one post-settlement signal with the grooming del
 
 test('surface hooks report the final dirt zone crossing and autonomous bath cleaning', () => {
     const cfg = JSON.parse(read('config/skin_care.json'))
+    const model = '不思幻式灵梦r18改'
+    const skin = cfg.models[model]
     const global = {}, actions = [], self = []
     let update, immersed = false
-    let dirtData = JSON.stringify({version: 1, model: cfg.model, seed: 1, dirt: {left: .11, right: .11}})
+    let dirtData = JSON.stringify({version: 1, model, seed: 1, dirt: {left: .11, right: .11}})
     const empty = {size: () => 0}
     const level = {dimension: 'minecraft:overworld',
         getChunkSource: () => ({chunkMap: {getPlayers: () => empty}}),
@@ -932,7 +934,7 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
         global, JsonIO: {readString: () => JSON.stringify(cfg)}, EntityEvents: {spawned() {}},
         ServerEvents: {tick: fn => { update = fn }}, console: {info() {}, warn() {}},
         Java: {loadClass(name) {
-            if (name.endsWith('ModelStateApi')) return {getState: () => ({modelId: () => cfg.model})}
+            if (name.endsWith('ModelStateApi')) return {getState: () => ({modelId: () => model})}
             if (name.endsWith('ForgeMod')) return {WATER_TYPE: {get: () => ({})}}
             return {}
         }}
@@ -943,10 +945,10 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
     }
     const drag = {sponge: true, path: {}}
     const wipe = (zone, amount, tick) => {
-        const rest = cfg.regions[zone].center.slice()
+        const rest = skin.regions[zone].center.slice()
         rest[0] += amount
         global.restSkinCare.contact({uuid: player}, mob, drag,
-            {phase: 'sample', model: cfg.model, materialName: cfg.material, rest}, tick)
+            {phase: 'sample', model, materialName: skin.material, rest}, tick)
     }
     wipe('left', 0, 1)
     wipe('left', .2, 2)
@@ -958,7 +960,7 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
     assert.deepEqual(self, [])
 
     const bathMob = {...mob}
-    dirtData = JSON.stringify({version: 1, model: cfg.model, seed: 1, dirt: {left: .11, right: .11}})
+    dirtData = JSON.stringify({version: 1, model, seed: 1, dirt: {left: .11, right: .11}})
     immersed = true
     for (const tickCount of [20, 75, 80, 100]) {
         update({server: {tickCount, getEntities: () => ({size: () => 1, get: () => bathMob})}})
@@ -1519,4 +1521,27 @@ test('acquiring new player or nearby NPC wishes sends one actionbar reminder wit
     const refreshBar = game.bars.at(-1)
     assert.equal(refreshBar.actionbar, true)
     assert.match(refreshBar.text, /^获得 4 条新心愿：/)
+})
+
+test('three individual feeding withdrawals complete wish_tease_withdraw with live actionbar progress even across long gaps', () => {
+    const game = runtime({cfg: focusedConfig(['wish_tease_withdraw'])})
+    game.update({now: 24000, dirt: 0, sky: false})
+    game.login()
+    assert.equal(game.api.getPlayerSnapshot(player).active[0].id, tease)
+    assert.equal(game.api.getPlayerSnapshot(player).active[0].completed, false)
+
+    game.api.reportAction(game.players[0], game.mob, 'FEED_WITHDRAWAL')
+    assert.equal(game.bars.at(-1).text, '欲擒故纵进度：1 / 3')
+    assert.equal(game.api.getPlayerSnapshot(player).active[0].completed, false)
+
+    // Exceeds bridge_feeding_fact's 400-tick window; wish progress still carries over.
+    game.update({now: 25200})
+    game.api.reportAction(game.players[0], game.mob, 'FEED_WITHDRAWAL')
+    assert.equal(game.bars.at(-1).text, '欲擒故纵进度：2 / 3')
+    assert.equal(game.api.getPlayerSnapshot(player).active[0].completed, false)
+
+    game.update({now: 26400})
+    game.api.reportAction(game.players[0], game.mob, 'FEED_WITHDRAWAL')
+    assert.equal(game.api.getPlayerSnapshot(player).active[0].completed, true)
+    assert.match(game.bars.at(-1).text, /心愿达成：欲擒故纵/)
 })

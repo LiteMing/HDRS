@@ -24,7 +24,7 @@
     var world = null, savedRevision = 0, nextScan = 0, retired = false
     var npcs = Object.create(null), sentSnapshots = Object.create(null), warned = Object.create(null)
     var stateProviders = Object.create(null), registeredWishes = []
-    var sampled = Object.create(null), pots = Object.create(null), nextSample = 0
+    var sampled = Object.create(null), pots = Object.create(null), withdrawals = Object.create(null), nextSample = 0
 
     function safely(read, fallback) {
         try {
@@ -99,6 +99,7 @@
         npcs = Object.create(null)
         sampled = Object.create(null)
         pots = Object.create(null)
+        withdrawals = Object.create(null)
         sentSnapshots = Object.create(null)
         warned = Object.create(null)
     }
@@ -463,11 +464,29 @@
         })
     }
 
+    function incompleteIds(playerId, now) {
+        var map = Object.create(null)
+        ;(engine.buildClientSnapshot(playerId, [], now).active || []).forEach(function (wish) {
+            if (wish && !wish.completed) map[wish.id] = wish.title
+        })
+        return map
+    }
+    function notifyNewlyCompleted(player, playerId, before, now) {
+        if (!daily || !player) return
+        var completed = []
+        ;(engine.buildClientSnapshot(playerId, [], now).active || []).forEach(function (wish) {
+            if (wish && wish.completed && before[wish.id]) completed.push(wish.title)
+        })
+        if (completed.length === 1) actionbar(player, '心愿达成：' + completed[0] + '，打开手账领取奖励。')
+        else if (completed.length > 1) actionbar(player, '达成 ' + completed.length + ' 条心愿，打开手账领取奖励。')
+    }
     function recordAction(player, npc, kind, playfulAllowed, details) {
         if (!load(serverHost()) || !isNpc(npc)) return []
         var playerId = idOf(player), npcId = idOf(npc), now = tick()
         if (!/^[a-zA-Z0-9_:-]{1,128}$/.test(playerId) || playerId === npcId) return []
+        if (kind === 'REPEATED_WITHDRAWAL') withdrawals[playerId] = 0
         var row = track(npc), current = online(playerId)
+        var before = daily && current ? incompleteIds(playerId, now) : null
         var meta = situation(npc, current)
         meta.npcId = npcId
         meta.flowerAvailable = kind === 'gift_flower'
@@ -476,6 +495,7 @@
         if (playfulAllowed) events = events.concat(engine.reportPlayerAction(playerId, 'PLAYFUL_ALLOWED', 1, now, meta))
         save()
         applyEvents(row, events, now, current, details)
+        if (before && !events.length) notifyNewlyCompleted(current, playerId, before, now)
         return events
     }
 
@@ -802,6 +822,26 @@
             var details = {}
             if (meta && /^[a-zA-Z0-9_]{1,32}$/.test(meta.zone || '')) details.zone = String(meta.zone)
             if (meta && (meta.tool === 'sponge' || meta.tool === 'finger')) details.tool = meta.tool
+            if (kind === 'FEED_WITHDRAWAL') {
+                if (!load(serverHost()) || !isNpc(npc)) return []
+                var playerId = idOf(player), npcId = idOf(npc), now = tick()
+                if (!/^[a-zA-Z0-9_:-]{1,128}$/.test(playerId) || playerId === npcId) return []
+                var count = (withdrawals[playerId] || 0) + 1
+                withdrawals[playerId] = count
+                if (count >= 3) {
+                    withdrawals[playerId] = 0
+                    return recordAction(player, npc, 'REPEATED_WITHDRAWAL', false, details)
+                }
+                var current = online(playerId)
+                if (current) {
+                    var active = engine.buildClientSnapshot(playerId, [], now).active || []
+                    var chasing = active.some(function (wish) {
+                        return wish && !wish.completed && wish.id === 'rest:wish_tease_withdraw'
+                    })
+                    if (chasing) actionbar(current, '欲擒故纵进度：' + count + ' / 3')
+                }
+                return []
+            }
             return recordAction(player, npc, kind, false, details)
         },
         reportNpcSelfClean: function (npc, kind) {
@@ -969,6 +1009,7 @@
         var id = idOf(member(event, 'player'))
         delete sentSnapshots[id]
         delete sampled[id]
+        delete withdrawals[id]
         if (engine) engine.forgetSample(id)
     })
     ServerEvents.loaded(function (event) { load(member(event, 'server')) })

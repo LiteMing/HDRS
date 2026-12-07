@@ -26,7 +26,8 @@
 - 倒地期间，普通中键、Shift+中键和 CChat 面板可直接打开触摸界面。服务端暂停触摸叫停和准入冷却判定。NPC 恢复行动时强制关闭界面，再发起一次 CHAT 选择是否再战。空手触摸、海绵和按摩球的已确认接触可进入该次判断。多人同时打开时每名 NPC 只发一次恢复 CHAT，优先采用已认出的真实接触者。
 - Bridge `9224c37`。四份服务端脚本与一份客户端脚本已部署。170 项脚本测试通过，安装版 Rhino 编译通过。存档内请重载服务端和客户端脚本，实际复战及台词表现待游戏内验收。
 
-- MmdSkin 0.9.1 从 `kubejs/data/rest/mmd_body_profiles/reimu_clothes.json` 加载灵梦的模型部位和动作。通用脚本 `server_scripts/body_contact_morph_rewards.js` 读取 `kubejs/config/body_morph_rewards.json`，按已完成的规则 ID 给操作玩家发物品。
+- MmdSkin 0.9.2 从 `kubejs/data/rest/mmd_body_profiles/reimu_clothes.json` 加载灵梦的模型部位和动作。通用脚本 `server_scripts/body_contact_morph_rewards.js` 读取 `kubejs/config/body_morph_rewards.json`，按已完成的规则 ID 给操作玩家发物品。
+- Item Drag 0.5.2 提供 PMX 表面右键事件。`startup_scripts/body_contact_item_wear_events.js` 将事件交给客户端的 `body_contact_item_wear.js`。服务端同名脚本验证选中物品和目标部位，并提交形态键切换。灵梦的蝴蝶结通过头顶发丝区域佩戴，成功时扣除一件。
 
 ## F8 连续触摸的对话
 
