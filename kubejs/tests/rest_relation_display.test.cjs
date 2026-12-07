@@ -30,6 +30,68 @@ test('registers only the three relation metrics for client display', () => {
     }
 })
 
+test('interaction care eligibility accepts only integer levels within the threshold table', () => {
+    const global = {}
+    run(actions + 'bridge_feeding_relationship.js', {
+        global, Java: {loadClass() {}}, CreatureChatEvents: {registerRelationMetric: () => ok}
+    })
+    const {eligible} = global.restRelationship
+    for (const level of [-1, -.5, 1.5, 4, Infinity, NaN, undefined, null, '1']) {
+        assert.equal(eligible({affection: 100, trust: 100}, level), false, String(level))
+    }
+    for (const [level, affection, trust] of [[0, 0, 0], [1, 10, 5], [2, 30, 20], [3, 60, 40]]) {
+        assert.equal(eligible({affection, trust}, level), true)
+        assert.equal(eligible({affection: affection - .01, trust}, level), false)
+        assert.equal(eligible({affection, trust: trust - .01}, level), false)
+    }
+})
+
+test('interaction care uses wish-only metrics offline and projects legacy NBT when loaded', () => {
+    const global = {}, evaluators = {}
+    let entity = null, hasState = false
+    const metrics = {'rest:affection': 30, 'rest:trust': 20}
+    const globals = {
+        global, Java: {loadClass: () => ({fromString: id => id})},
+        Utils: {server: {getAllLevels: () => [{getEntity: () => entity}]}},
+        CreatureChatEvents: {
+            registerRelationMetric: () => ok,
+            registerPromotionAlternative(namespace, id, label, evaluator) {
+                assert.equal(namespace, 'rest')
+                evaluators[id] = evaluator
+                return ok
+            },
+            onFriendshipChanged() {},
+            hasPlayerExtension: (npc, player, key) => hasState && key === 'rest:feeding_state',
+            getRelationMetric: (npc, player, key) => metrics[key]
+        }
+    }
+    run(actions + 'bridge_feeding_relationship.js', globals)
+    run(actions + 'bridge_relationship_promotion.js', globals)
+    const evaluate = level => JSON.parse(evaluators.interaction_care({npcId: () => 'npc',
+        playerId: () => 'alice', targetLevel: () => level}))
+    const satisfied = {current: 1, required: 1, satisfied: true}
+    const unmet = {current: 0, required: 1, satisfied: false}
+    assert.deepEqual(evaluate(2), satisfied)
+    assert.deepEqual(evaluate(3), unmet)
+    for (const invalid of [null, undefined, NaN, Infinity, -Infinity]) {
+        metrics['rest:trust'] = invalid
+        assert.deepEqual(evaluate(0), unmet, String(invalid))
+    }
+    metrics['rest:trust'] = 0
+    metrics['rest:affection'] = null
+    assert.deepEqual(evaluate(0), unmet)
+    entity = {uuid: 'npc', level: {getTime: () => 200}, persistentData: {getString(key) {
+        assert.equal(key, 'bridge_feeding_era_alice')
+        return JSON.stringify({affection: 60, trust: 40})
+    }}}
+    assert.deepEqual(evaluate(3), satisfied)
+    hasState = true
+    metrics['rest:affection'] = 30
+    metrics['rest:trust'] = 20
+    assert.deepEqual(evaluate(2), satisfied)
+    assert.deepEqual(evaluate(3), unmet)
+})
+
 test('projects each recipient’s metrics into five fills and three expressions', () => {
     const table = {
         alice: [{'rest:affection': 100, 'rest:trust': 73, 'rest:mood': 15}, 2],

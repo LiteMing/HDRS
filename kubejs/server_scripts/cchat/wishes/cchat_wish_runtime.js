@@ -439,6 +439,10 @@
             })
             var feedbackNpc = hasRelationReward && book && typeof book.feedbackSnapshot === 'function'
                 ? (npc || book.findNpc(npcId)) : null
+            if (feedbackNpc && typeof book.read === 'function' && feedbackNpc.level &&
+                    typeof feedbackNpc.level.getTime === 'function' &&
+                    !CreatureChatEvents.hasPlayerExtension(npcId,playerId,'rest:feeding_state'))
+                book.read(feedbackNpc,playerId,Number(feedbackNpc.level.getTime()),true)
             var before = feedbackNpc && book.feedbackSnapshot(npcId,playerId)
             keys.forEach(function (metric) {
                 try {
@@ -447,6 +451,11 @@
                 } catch (error) { warnOnce('reward ' + metric, error) }
             })
             if (before) book.notifyChange(feedbackNpc,playerId,before)
+            if (feedbackNpc && (Number(metrics['rest:affection']) > 0 || Number(metrics['rest:trust']) > 0) &&
+                    typeof global.restInteractionPromotion === 'function') {
+                var after = book.feedbackSnapshot(npcId,playerId)
+                if (after) global.restInteractionPromotion(feedbackNpc,playerId,after)
+            }
             ;(reward.relationTags || []).forEach(function (tag) {
                 try { CreatureChatEvents.addRelationTag(npcId, playerId, tag) }
                 catch (error) { warnOnce('reward relation tag ' + tag, error) }

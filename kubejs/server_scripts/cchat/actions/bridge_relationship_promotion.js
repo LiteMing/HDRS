@@ -17,14 +17,16 @@
         if (!result.isSuccess()) throw Error(String(result.getMessage()))
     }
     register('interaction_care','互动照料',function (book,npcId,player,level) {
-        if (CreatureChatEvents.hasPlayerExtension(npcId,player,'rest:feeding_state')) {
-            return book.eligible({
-                affection:Number(CreatureChatEvents.getRelationMetric(npcId,player,'rest:affection')),
-                trust:Number(CreatureChatEvents.getRelationMetric(npcId,player,'rest:trust'))
-            },level)
+        if (!CreatureChatEvents.hasPlayerExtension(npcId,player,'rest:feeding_state')) {
+            var npc = book.findNpc(npcId)
+            if (npc) return book.eligible(book.read(npc,player,Number(npc.level.getTime()),false),level)
         }
-        var npc = book.findNpc(npcId)
-        return !!npc && book.eligible(book.read(npc,player,Number(npc.level.getTime()),false),level)
+        var affection = CreatureChatEvents.getRelationMetric(npcId,player,'rest:affection')
+        var trust = CreatureChatEvents.getRelationMetric(npcId,player,'rest:trust')
+        if (affection == null || trust == null) return false
+        affection = Number(affection)
+        trust = Number(trust)
+        return isFinite(affection) && isFinite(trust) && book.eligible({affection:affection,trust:trust},level)
     })
     register('reimu_meal','灵梦餐食',function (book,npcId,player,level) {
         var npc = book.findNpc(npcId)

@@ -415,6 +415,7 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig(), yh = false} = {
     return {
         api, globals, mob, extraMobs, players, fixtures, packets, metrics, bonds, bars, tells, warnings, relationships,
         tags, items, effects, stories, level, server, itemEvents, blockEvents, playerEvents, uuidRequests, SpellItem,
+        creatureChatEvents: context.CreatureChatEvents,
         spellCard(outcome, caster, opponent) {
             forgeListeners.get(spellCardEvent)({getOutcome: () => ({name: () => outcome}),
                 getCaster: () => caster, getOpponent: () => opponent})
@@ -681,6 +682,60 @@ test('all wish reward sources settle ledger points and deliver contextual reward
     assert.deepEqual(restored.effects, [])
     assert.deepEqual(restored.tags, [])
 })
+
+for (const [scenario, reward, before, after, promotes, hasState] of [
+    ['affection and trust cross the thresholds', {affection: 1, trust: 1}, [9, 4, 0], [10, 5, 0], true, false],
+    ['affection increases', {affection: 1}, [9, 5, 0], [10, 5, 0], true, true],
+    ['trust increases', {trust: 1}, [10, 4, 0], [10, 5, 0], true, true],
+    ['only mood increases', {mood: 4}, [12, 7, 0], [12, 7, 4], false, true],
+    ['affection and trust decrease', {affection: -1, trust: -2}, [12, 7, 0], [11, 5, 0], false, true]
+]) {
+    test(`wish reward checks interaction promotion when ${scenario}`, () => {
+        const cfg = startImmediately()
+        cfg.npc_wishes[0].reward = reward
+        const game = runtime({cfg}), calls = []
+        const keys = ['affection', 'trust', 'mood']
+        const stats = values => Object.fromEntries(keys.map((key, index) => [key, values[index]]))
+        let saved = hasState ? stats(before) : stats([0, 0, 0])
+        let migrated = hasState
+        game.creatureChatEvents.hasPlayerExtension = (...args) => {
+            assert.deepEqual(args, [npc, player, 'rest:feeding_state'])
+            return migrated
+        }
+        game.creatureChatEvents.addRelationMetric = (npcId, playerId, metric, delta) => {
+            assert.deepEqual([npcId, playerId], [npc, player])
+            assert.equal(migrated, true)
+            calls.push(metric)
+            return saved[metric.slice(5)] += delta
+        }
+        game.globals.restRelationship = {
+            read(target, playerId, time, persist) {
+                assert.deepEqual([target, playerId, time, persist], [game.mob, player, game.level.getTime(), true])
+                calls.push('migrate')
+                saved = stats(before)
+                migrated = true
+            },
+            feedbackSnapshot(npcId, playerId) {
+                assert.deepEqual([npcId, playerId], [npc, player])
+                return {...saved}
+            },
+            notifyChange(target, playerId, previous) {
+                assert.deepEqual([target, playerId, previous], [game.mob, player, stats(before)])
+                calls.push('notify')
+            }
+        }
+        game.globals.restInteractionPromotion = (target, playerId, updated) => {
+            assert.deepEqual([target, playerId, updated], [game.mob, player, stats(after)])
+            calls.push('promote')
+        }
+        game.login()
+        game.request('sync')
+        game.api.reportAction(player, game.mob, 'SPONGE_CLEAN')
+        assert.deepEqual(saved, stats(after))
+        assert.deepEqual(calls, [...(hasState ? [] : ['migrate']), ...Object.keys(reward).map(key => 'rest:' + key),
+            'notify', ...(promotes ? ['promote'] : [])])
+    })
+}
 
 test('redemption debits only spendable points and preserves per-item cooldowns through reload', () => {
     const swift = 'rest:redeem_swift_mood', sponge = 'rest:redeem_wet_sponge'

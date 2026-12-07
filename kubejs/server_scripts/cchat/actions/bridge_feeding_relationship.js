@@ -166,6 +166,7 @@
         notifyChange(npc,player,before)
     }
     function eligible(stats, level) {
+        if (level < 0 || level >= thresholds.length || Math.floor(level) !== level) return false
         return stats.affection >= thresholds[level][0] && stats.trust >= thresholds[level][1]
     }
     function receptive(s) { return s.mood + .3*s.affection + .4*s.trust >= 25 }
