@@ -1,7 +1,7 @@
 ## CChat 关系数值变化反馈
 
 - `cchat/actions/bridge_feeding_relationship.js` 在互动或管理员改级结算后，按账本差值向对应玩家发送 `rest:relation_feedback`。`cchat/wishes/cchat_wish_runtime.js` 复用此反馈发送实际心愿奖励差值。读档同步、气氛自然回归和无变化的回执不触发提示。
-- `client_scripts/cchat_relation_feedback.js` 在右侧显示 NPC 名字和本次有变化的关系图标与带正负号的数值。同一 NPC 450 毫秒内的变化合并，2.6 秒后消失。客户端与服务端脚本可分别重载。
+- `client_scripts/cchat_relation_feedback.js` 在右侧显示 NPC 名字和本次有变化的关系图标。默认显示彩色加减徽标，玩家潜行或在身体触摸界面按住 Shift 时显示带正负号的数值。同一 NPC 450 毫秒内的变化合并，2.6 秒后消失。
 
 ## CChat 气泡数字与外框
 

@@ -200,14 +200,19 @@ test('confirmed relationship events send clamped deltas to the acting player onl
     assert.deepEqual(packets.at(-1).changes, [-8,-5,-40])
 })
 
-test('the side popup shows signed changes, merges close events and clears on logout or expiry', () => {
+test('the side popup switches between direction badges and detailed sneak values', () => {
     let read, draw, logout, now = 0
-    const labels = [], icons = [], colors = []
-    const mc = {player:{}, level:{}, options:{hideGui:false},
+    let sneaking = false, holdingShift = false
+    const labels = [], icons = [], colors = [], fills = []
+    class BodyScreen {}
+    class ResourceLocation { constructor(namespace, path) { this.path = path } }
+    const mc = {player:{isShiftKeyDown:() => sneaking}, level:{}, options:{hideGui:false},
         font:{width:text => text.length*5, plainSubstrByWidth:(text,width) => text.slice(0,width/5)}}
+    const classes = {Minecraft:{getInstance: () => mc}, ResourceLocation,
+        Screen:{hasShiftDown:() => holdingShift}, BodyInteractionScreen:BodyScreen}
     run('client_scripts/cchat_relation_feedback.js', {
-        Java: {loadClass: name => name.endsWith('.Minecraft') ? {getInstance: () => mc}
-            : class { constructor(namespace, path) { this.path = path } }},
+        Java: {loadClass: name => classes[name.split('.').at(-1)]},
+        Platform: {isLoaded: id => id === 'mmdskin'},
         Date: {now: () => now},
         ClientEvents: {paintScreen: callback => { draw = callback }, loggedOut: callback => { logout = callback }},
         NetworkEvents: {dataReceived(channel, callback) {
@@ -218,9 +223,9 @@ test('the side popup shows signed changes, merges close events and clears on log
     const receive = (changes, mood, npc='reimu') => read({data:{getString: () =>
         JSON.stringify({npc,name:npc,changes,mood})}})
     const paint = (screen=null) => {
-        labels.length = icons.length = colors.length = 0
+        labels.length = icons.length = colors.length = fills.length = 0
         draw({screen, width:320, height:200, graphics:{
-            fill() {},
+            fill(x,y,right,bottom,color) { fills.push({w:right-x,h:bottom-y,color:color & 0xffffff}) },
             drawString(font,text,x,y,color) { labels.push(text); colors.push(color & 0xffffff) },
             setColor() {},
             blit(texture) { icons.push(texture.path.split('/').at(-1)) }
@@ -230,11 +235,23 @@ test('the side popup shows signed changes, merges close events and clears on log
     assert.deepEqual(labels, [])
     receive([2,1.5,15],15)
     now = 140
-    paint({bodyInteraction:true})
-    assert.deepEqual(labels, ['reimu','+2','+1.5','+15'])
-    assert.deepEqual(icons, ['affection_4.png','trust_4.png','mood_relaxed.png'])
-    receive([-.5,0,-20],-5)
     paint()
+    assert.deepEqual(labels, ['reimu'])
+    assert.equal(fills.filter(rect => rect.w === 1 && rect.h === 5 && rect.color === 0xa3e3aa).length,3)
+    assert.deepEqual(icons, ['affection_4.png','trust_4.png','mood_relaxed.png'])
+    sneaking = true
+    paint()
+    assert.deepEqual(labels, ['reimu','+2','+1.5','+15'])
+    receive([-.5,0,-20],-5)
+    sneaking = false
+    paint()
+    assert.deepEqual(labels, ['reimu'])
+    assert.equal(fills.filter(rect => rect.w === 5 && rect.h === 1 && rect.color === 0xff9a91).length,1)
+    assert.equal(fills.filter(rect => rect.w === 1 && rect.h === 5 && rect.color === 0xff9a91).length,0)
+    holdingShift = true
+    paint()
+    assert.deepEqual(labels, ['reimu'])
+    paint(new BodyScreen())
     assert.deepEqual(labels, ['reimu','+1.5','+1.5','-5'])
     assert.equal(icons.at(-1),'mood_wary.png')
     assert.equal(colors.at(-1),0xff9a91)
@@ -247,6 +264,7 @@ test('the side popup shows signed changes, merges close events and clears on log
     assert.deepEqual(labels, [])
     receive([0,2,0],0,'sanae')
     now += 150
+    sneaking = true
     paint()
     assert.deepEqual(labels, ['sanae','+2'])
     logout()
