@@ -1,0 +1,149 @@
+{
+  "models": [
+    "博麗霊夢 ver3.00 · 触摸与战损"
+  ],
+  "parts": {
+    "bow": {
+      "material": "でかいリボン|头饰·.*"
+    },
+    "left_sleeve": {
+      "material": "袖２?|左袖·.*"
+    },
+    "right_sleeve": {
+      "material": "右袖(?:·.*)?"
+    },
+    "coat": {
+      "material": "巫女服|外褂·.*"
+    },
+    "left_arm": {
+      "material": "肌",
+      "bone": "左(?:腕.*|ひじ.*|手首.*|親指.*|人指.*|中指.*|薬指.*|小指.*)"
+    },
+    "right_arm": {
+      "material": "肌",
+      "bone": "右(?:腕.*|ひじ.*|手首.*|親指.*|人指.*|中指.*|薬指.*|小指.*)"
+    }
+  },
+  "transitions": [
+    {
+      "id": "rest:reimu_remove_bow",
+      "gesture": "ctrl",
+      "part": "bow",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "threshold": 1.6,
+      "set_morph": {
+        "name": "隐藏·头饰"
+      }
+    },
+    {
+      "id": "rest:reimu_loosen_left_sleeve",
+      "gesture": "alt",
+      "part": "left_sleeve",
+      "input_morph": "衣装·左袖放宽",
+      "threshold": 0.65,
+      "set_morph": {
+        "name": "衣装·左袖放宽"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_left_sleeve",
+      "gesture": "ctrl",
+      "part": "left_sleeve",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 2.0,
+      "requires_morphs": {
+        "衣装·左袖放宽": 1
+      },
+      "set_morph": {
+        "name": "隐藏·左袖"
+      }
+    },
+    {
+      "id": "rest:reimu_loosen_right_sleeve",
+      "gesture": "alt",
+      "part": "right_sleeve",
+      "input_morph": "衣装·右袖放宽",
+      "threshold": 0.65,
+      "set_morph": {
+        "name": "衣装·右袖放宽"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_right_sleeve",
+      "gesture": "ctrl",
+      "part": "right_sleeve",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 2.0,
+      "requires_morphs": {
+        "衣装·右袖放宽": 1
+      },
+      "set_morph": {
+        "name": "隐藏·右袖"
+      }
+    },
+    {
+      "id": "rest:reimu_raise_left_arm",
+      "gesture": "ctrl",
+      "part": "left_arm",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "threshold": 4.5,
+      "hold_pose": {
+        "root": "左腕",
+        "middle": "左ひじ",
+        "tip": "左手首",
+        "ticks": 200
+      }
+    },
+    {
+      "id": "rest:reimu_raise_right_arm",
+      "gesture": "ctrl",
+      "part": "right_arm",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "threshold": 4.5,
+      "hold_pose": {
+        "root": "右腕",
+        "middle": "右ひじ",
+        "tip": "右手首",
+        "ticks": 200
+      }
+    },
+    {
+      "id": "rest:reimu_remove_coat",
+      "gesture": "ctrl",
+      "part": "coat",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "threshold": 2.5,
+      "requires_any_pose": [
+        "rest:reimu_raise_left_arm",
+        "rest:reimu_raise_right_arm"
+      ],
+      "set_morph": {
+        "name": "隐藏·外褂"
+      }
+    }
+  ]
+}
