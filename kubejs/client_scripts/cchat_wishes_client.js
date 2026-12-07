@@ -47,12 +47,13 @@
         return ready
     }
     function local(key, fallback, args) {
+        var values = args ? args.map(function (value) { return String(value) }) : []
         try {
-            if (I18n && I18n.exists(key)) return String(I18n.get(key, args || []))
+            if (I18n && I18n.exists(key)) return String(I18n.get(key, values))
         } catch (ignored) {}
         if (!args) return fallback
         var index = 0
-        return fallback.replace(/%s/g, function () { return String(args[index++]) })
+        return fallback.replace(/%s/g, function () { return values[index++] })
     }
     function t(key, fallback, args) { return local('cchat_wishes.ui.' + key, fallback, args) }
     function wishText(wish, description) {

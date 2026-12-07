@@ -877,6 +877,20 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
                 super(String(values[0]), ...values.slice(1))
             }
         },
+        I18n: (() => {
+            const lang = JSON.parse(read("assets/cchat_wishes/lang/zh_cn.json"))
+            return {
+                exists: key => key.startsWith("cchat_wishes.ui.") && Object.prototype.hasOwnProperty.call(lang, key),
+                get(key, args = []) {
+                    let index = 0
+                    // Emulate Rhino boxing JS numbers to java.lang.Double inside Java Object... varargs.
+                    return lang[key].replace(/%s/g, () => {
+                        const value = args[index++]
+                        return typeof value === "number" && Number.isInteger(value) ? value.toFixed(1) : String(value)
+                    })
+                }
+            }
+        })(),
         ArrayList: class extends Array { add(value) { this.push(value) } }
     }
     const context = vm.createContext({
@@ -930,8 +944,10 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     tick()
     assert.deepEqual(sent, [['cchat:wishes_action', {action: 'sync'}]])
     assert.deepEqual([mc.screen.ui.width, mc.screen.ui.height], [408, 252])
+    assert.ok(all().some(widget => widget.text === '第 1 日 · 今日完成 1/4 · 博丽灵梦'))
     assert.ok(all().some(widget => widget.text === '进度 50%%' && widget.shadow === false && widget.color === 0xff6b4c35))
     assert.ok(all().some(widget => widget.text === '120 / 300 格'))
+    assert.ok(all().some(widget => widget.text === `+${snapshot.active[0].points} 点`))
     assert.ok(all().some(widget => widget.text === '心愿点 30' && widget.shadow === true))
     assert.equal(textures.find(texture => texture.values[0] === '我的心愿').shadow, true)
     assert.equal(textures.find(texture => texture.values[0] === '伙伴心愿').shadow, false)
@@ -957,7 +973,8 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     press('伙伴心愿')
     assert.equal(mc.screen, wishesPage)
     tick()
-    assert.ok(all().some(widget => widget.text?.startsWith('博丽灵梦')))
+    assert.ok(all().some(widget => widget.text === '博丽灵梦 · 4 格'))
+    assert.ok(all().some(widget => widget.text?.includes('好感 +1.25') && widget.text?.includes('+20 点')))
     press('下一位伙伴')
     tick()
     assert.ok(all().some(widget => widget.text?.startsWith('东风谷早苗')))
@@ -973,6 +990,7 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     ['常用兑换', '永久加成', '累计里程碑', '心愿回忆'].map(text => [text, false, 0xffa83228]))
     assert.equal(scroll().children[1].children[0].text, '灵光一闪')
     assert.ok(labels.some(widget => widget.text === '已发现 4 / 8'))
+    assert.ok(labels.some(widget => widget.text === 'Lv.2 / 2'))
     assert.ok(labels.some(widget => widget.text === '（尚有 4 项未发现）'))
     assert.ok(labels.some(widget => widget.text === '轻步生风' && widget.shadow === false && widget.color === 0xff3a1f16))
     assert.ok(labels.some(widget => widget.text === '当前 0%% · 下一级 +3%% · +3%%/级' && widget.color === 0xff6b4c35))
