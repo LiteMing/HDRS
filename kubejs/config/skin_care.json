@@ -1,0 +1,81 @@
+{
+  "muddyGround": ["minecraft:mud","minecraft:farmland","minecraft:muddy_mangrove_roots","minecraft:podzol","minecraft:coarse_dirt"],
+  "bathDepth": 0.75,
+  "bathWarmupSeconds": 3,
+  "bathCleanPerSecond": 0.055,
+  "wipeCleanPerPmxUnit": 0.19,
+  "heatSlots": 16,
+  "heatHoldTicks": 45,
+  "heatFadeTicks": 110,
+  "overlayLimit": 16,
+  "models": {
+    "不思幻式灵梦r18改": {
+      "material": "身体",
+      "regions": {
+        "left": {"center":[1.06,16.17,-0.069],"radii":[1.668,2.007,1.131],"heatRadii":[0.71,0.468,0.617],"mudRate":0.023,"dryRate":0.0008},
+        "right": {"center":[-1.06,16.17,-0.069],"radii":[1.792,2.025,1.125],"heatRadii":[0.71,0.468,0.617],"mudRate":0.023,"dryRate":0.0008},
+        "back": {"center":[0.0,15.225,-0.68],"radii":[2.01,2.349,1.118],"heatRadii":[0.82,0.96,0.32],"mudRate":0.023,"dryRate":0.0008},
+        "waist": {"center":[0.0,12.31,-0.78],"radii":[3.272,2.457,1.137],"heatRadii":[0.91,0.953,0.32],"mudRate":0.028,"dryRate":0.0011},
+        "chest": {"center":[0.0,15.72,0.78],"radii":[2.17,2.75,1.375],"heatRadii":[0.917,0.869,0.63],"mudRate":0.023,"dryRate":0.0008},
+        "abdomen": {"center":[0.0,12.435,0.59],"radii":[3.254,2.704,1.056],"heatRadii":[0.817,0.903,0.32],"mudRate":0.023,"dryRate":0.0008},
+        "leftArm": {"center":[3.949,13.381,-0.195],"radii":[4.294,3.659,1.189],"heatRadii":[0.92,0.906,0.594],"mudRate":0.028,"dryRate":0.0011},
+        "rightArm": {"center":[-3.949,13.381,-0.195],"radii":[4.294,3.659,1.189],"heatRadii":[0.92,0.906,0.594],"mudRate":0.028,"dryRate":0.0011},
+        "leftThigh": {"center":[0.936,8.336,-0.223],"radii":[1.57,4.466,1.471],"heatRadii":[0.524,0.95,0.63],"mudRate":0.042,"dryRate":0.0016},
+        "rightThigh": {"center":[-0.935,8.336,-0.223],"radii":[1.693,4.462,1.476],"heatRadii":[0.524,0.95,0.63],"mudRate":0.042,"dryRate":0.0016},
+        "leftLeg": {"center":[0.985,3.144,0.027],"radii":[0.822,5.304,2.169],"heatRadii":[0.815,0.96,0.63],"mudRate":0.063,"dryRate":0.0025},
+        "rightLeg": {"center":[-0.985,3.143,0.026],"radii":[0.823,5.305,2.15],"heatRadii":[0.814,0.96,0.63],"mudRate":0.063,"dryRate":0.0025}
+      }
+    },
+    "博麗霊夢 ver3.00 · 触摸与战损": {
+      "material": "肌",
+      "regions": {
+        "left": {"center":[1.06,16.17,-0.261],"radii":[1.919,1.765,0.916],"heatRadii":[0.737,0.591,0.63],"mudRate":0.023,"dryRate":0.0008},
+        "right": {"center":[-1.06,16.17,-0.261],"radii":[1.919,1.765,0.916],"heatRadii":[0.737,0.591,0.63],"mudRate":0.023,"dryRate":0.0008},
+        "back": {"center":[0.0,15.3,-0.68],"radii":[1.99,2.12,0.987],"heatRadii":[0.92,0.697,0.32],"mudRate":0.023,"dryRate":0.0008},
+        "waist": {"center":[0.0,12.36,-0.78],"radii":[2.543,2.763,0.986],"heatRadii":[0.92,0.797,0.397],"mudRate":0.028,"dryRate":0.0011},
+        "chest": {"center":[0.0,15.53,0.59],"radii":[1.987,2.506,0.977],"heatRadii":[0.877,0.942,0.447],"mudRate":0.023,"dryRate":0.0008},
+        "abdomen": {"center":[0.0,12.41,0.59],"radii":[2.955,2.497,1.103],"heatRadii":[0.901,0.787,0.324],"mudRate":0.023,"dryRate":0.0008},
+        "leftArm": {"center":[4.393,13.958,-0.223],"radii":[4.56,3.437,1.138],"heatRadii":[0.92,0.796,0.544],"mudRate":0.028,"dryRate":0.0011},
+        "rightArm": {"center":[-4.393,13.958,-0.223],"radii":[4.56,3.437,1.138],"heatRadii":[0.92,0.796,0.544],"mudRate":0.028,"dryRate":0.0011},
+        "leftThigh": {"center":[0.898,8.324,-0.239],"radii":[1.625,4.242,1.605],"heatRadii":[0.42,0.96,0.63],"mudRate":0.042,"dryRate":0.0016},
+        "rightThigh": {"center":[-0.898,8.324,-0.239],"radii":[1.625,4.242,1.605],"heatRadii":[0.42,0.96,0.63],"mudRate":0.042,"dryRate":0.0016},
+        "leftLeg": {"center":[0.989,3.131,0.394],"radii":[0.819,5.39,2.264],"heatRadii":[0.82,0.96,0.63],"mudRate":0.063,"dryRate":0.0025},
+        "rightLeg": {"center":[-0.989,3.131,0.394],"radii":[0.819,5.39,2.264],"heatRadii":[0.82,0.96,0.63],"mudRate":0.063,"dryRate":0.0025}
+      }
+    },
+    "宝改-早苗": {
+      "material": "Body",
+      "regions": {
+        "left": {"center":[1.18,16.58,-0.2],"radii":[1.4,1.3,1.13],"heatRadii":[0.89,0.71,0.71],"mudRate":0.023,"dryRate":0.0008},
+        "right": {"center":[-1.18,16.58,-0.2],"radii":[1.4,1.3,1.13],"heatRadii":[0.89,0.71,0.71],"mudRate":0.023,"dryRate":0.0008},
+        "back": {"center":[0,16.24,-0.62],"radii":[1.8,2.52,1.0],"heatRadii":[0.83,0.75,0.63],"mudRate":0.023,"dryRate":0.0008},
+        "waist": {"center":[0,12.05,-0.56],"radii":[2.77,2.45,1.24],"heatRadii":[0.95,0.85,0.53],"mudRate":0.028,"dryRate":0.0011},
+        "chest": {"center":[0,16.12,0.53],"radii":[1.76,2.6,1.17],"heatRadii":[0.72,0.75,0.66],"mudRate":0.023,"dryRate":0.0008},
+        "abdomen": {"center":[0,12.35,0.86],"radii":[2.43,2.8,1.15],"heatRadii":[0.75,0.72,0.34],"mudRate":0.023,"dryRate":0.0008},
+        "leftArm": {"center":[4.7,14.01,-0.14],"radii":[4.03,4.14,1.3],"heatRadii":[0.83,0.82,0.67],"mudRate":0.028,"dryRate":0.0011},
+        "rightArm": {"center":[-4.7,14.01,-0.14],"radii":[4.03,4.14,1.3],"heatRadii":[0.83,0.82,0.67],"mudRate":0.028,"dryRate":0.0011},
+        "leftThigh": {"center":[1.01,8.91,0.13],"radii":[1.43,4,1.55],"heatRadii":[0.6,0.99,0.64],"mudRate":0.042,"dryRate":0.0016},
+        "rightThigh": {"center":[-1.01,8.91,0.13],"radii":[1.43,4,1.55],"heatRadii":[0.6,0.99,0.64],"mudRate":0.042,"dryRate":0.0016},
+        "leftLeg": {"center":[0.925,4.16,0.0],"radii":[1.04,3.8,1.32],"heatRadii":[0.58,0.92,0.69],"mudRate":0.063,"dryRate":0.0025},
+        "rightLeg": {"center":[-0.925,4.16,0.0],"radii":[1.04,3.8,1.32],"heatRadii":[0.58,0.92,0.69],"mudRate":0.063,"dryRate":0.0025}
+      }
+    },
+    "宝改-幽々子": {
+      "materials": ["肌1", "肌2"],
+      "regions": {
+        "left": {"center":[1.26,18.05,-0.15],"radii":[1.12,1.42,1.14],"heatRadii":[0.75,0.69,0.73],"mudRate":0.023,"dryRate":0.0008,"material":"肌1"},
+        "right": {"center":[-1.26,18.05,-0.15],"radii":[1.12,1.42,1.14],"heatRadii":[0.85,0.68,0.73],"mudRate":0.023,"dryRate":0.0008,"material":"肌1"},
+        "back": {"center":[0,17.74,-0.55],"radii":[1.99,2.57,1.17],"heatRadii":[0.86,0.94,0.37],"mudRate":0.023,"dryRate":0.0008,"material":"肌1"},
+        "waist": {"center":[0,12.51,-0.71],"radii":[2.72,2.65,1.32],"heatRadii":[0.84,0.8,0.56],"mudRate":0.028,"dryRate":0.0011,"material":"肌2"},
+        "chest": {"center":[0,17.36,0.98],"radii":[2.21,2.85,1.34],"heatRadii":[0.8,0.99,0.62],"mudRate":0.023,"dryRate":0.0008,"material":"肌1"},
+        "abdomen": {"center":[0,12.53,0.81],"radii":[2.69,2.62,1.35],"heatRadii":[0.93,0.66,0.35],"mudRate":0.023,"dryRate":0.0008,"material":"肌2"},
+        "leftArm": {"center":[5.3,15.46,-0.22],"radii":[5.15,4.06,1.4],"heatRadii":[0.82,0.74,0.63],"mudRate":0.028,"dryRate":0.0011,"material":"肌1"},
+        "rightArm": {"center":[-5.3,15.46,-0.22],"radii":[5.15,4.06,1.4],"heatRadii":[0.82,0.74,0.63],"mudRate":0.028,"dryRate":0.0011,"material":"肌1"},
+        "leftThigh": {"center":[1.08,9.3,0.04],"radii":[1.38,4.25,1.48],"heatRadii":[0.58,0.77,0.62],"mudRate":0.042,"dryRate":0.0016,"material":"肌2"},
+        "rightThigh": {"center":[-1.08,9.3,0.04],"radii":[1.38,4.25,1.48],"heatRadii":[0.58,0.77,0.62],"mudRate":0.042,"dryRate":0.0016,"material":"肌2"},
+        "leftLeg": {"center":[1.07,3.86,0.34],"radii":[1.13,5.6,2.77],"heatRadii":[0.67,0.79,0.73],"mudRate":0.063,"dryRate":0.0025,"material":"肌2"},
+        "rightLeg": {"center":[-1.07,3.86,0.34],"radii":[1.13,5.6,2.77],"heatRadii":[0.67,0.79,0.73],"mudRate":0.063,"dryRate":0.0025,"material":"肌2"}
+      }
+    }
+  }
+}

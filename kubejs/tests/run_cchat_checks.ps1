@@ -3,7 +3,8 @@
 param(
     [string]$PackRoot = (Join-Path $PSScriptRoot '../..'),
     [string]$ScriptsRoot = '',
-    [string]$LibrariesRoot = ''
+    [string]$LibrariesRoot = '',
+    [switch]$SurfaceCareOnly
 )
 $ErrorActionPreference = 'Stop'
 $PackRoot = (Resolve-Path -LiteralPath $PackRoot).Path
@@ -12,7 +13,19 @@ if ($rhinoJars.Count -ne 1) { throw 'Expected exactly one installed Rhino jar in
 if (!$ScriptsRoot) { $ScriptsRoot = Join-Path $PackRoot 'kubejs' }
 $ScriptsRoot = (Resolve-Path -LiteralPath $ScriptsRoot).Path
 $packLayout = Test-Path -LiteralPath (Join-Path $ScriptsRoot 'server_scripts')
-if ($packLayout) {
+if ($SurfaceCareOnly) {
+    if (!$packLayout) { throw 'Surface care checks require the pack script layout.' }
+    $files = @(foreach ($script in @(
+        'server_scripts/cchat/actions/skin_care.js',
+        'server_scripts/cchat/actions/massage_contact.js',
+        'client_scripts/skin_care.js',
+        'client_scripts/massage_surface.js',
+        'client_scripts/massage_photon.js',
+        'client_scripts/f8_feeding.js'
+    )) {
+        Get-Item -LiteralPath (Join-Path $ScriptsRoot $script)
+    })
+} elseif ($packLayout) {
     $files = @(foreach ($kind in @('server_scripts', 'startup_scripts', 'client_scripts')) {
         Get-ChildItem -LiteralPath (Join-Path $ScriptsRoot $kind) -Recurse -Filter '*.js' |
             Where-Object { $_.Name -match '(?i)creaturechat|reimu|structure_location' }
@@ -36,6 +49,12 @@ $dependencies = foreach ($module in @('com.google.code.gson:gson:', 'org.apache.
 $classpath = (@($rhinoJars[0].FullName) + @($dependencies)) -join [IO.Path]::PathSeparator
 Write-Host ('Engine: ' + $rhinoJars[0].Name)
 Write-Host ('SHA256: ' + (Get-FileHash -LiteralPath $rhinoJars[0].FullName -Algorithm SHA256).Hash)
+if ($SurfaceCareOnly) {
+    & java '-Dfile.encoding=UTF-8' --class-path $classpath `
+        (Join-Path $PSScriptRoot 'rhino/CChatRhinoCheck.java') --compile-only @($files.FullName)
+    if ($LASTEXITCODE -ne 0) { throw "Surface care Rhino compilation failed (exit $LASTEXITCODE)." }
+    return
+}
 $javaArgs = @('-Dfile.encoding=UTF-8', '--class-path', $classpath,
     (Join-Path $PSScriptRoot 'rhino/CChatRhinoCheck.java'),
     (Join-Path $PSScriptRoot 'rhino/reimu_movement.js'), $routine, $adventure) + @($files.FullName)

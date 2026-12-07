@@ -925,7 +925,7 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
         getBlockState: () => ({getFluidState: () => ({isSource: () => false})})
     }
     const position = {below: () => position}
-    const mob = {uuid: npc, type: cfg.entity, level, getId: () => 1,
+    const mob = {uuid: npc, type: 'youkaishomecoming:shrine_maiden', level, getId: () => 1,
         chunkPosition: () => position, blockPosition: () => position, isRemoved: () => false,
         getFluidHeight: () => immersed ? 1 : 0, isPassenger: () => false, getX: () => 0, getZ: () => 0, getY: () => 0,
         getPersistentData: () => ({getString: () => dirtData, putString(key, value) { dirtData = value }})

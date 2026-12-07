@@ -1,0 +1,443 @@
+// requires: itemdrag
+;(function () {
+    var DragClient = Java.loadClass('dev.liteming.itemdrag.client.DragClient')
+    var Minecraft = Java.loadClass('net.minecraft.client.Minecraft')
+    var Body = Java.loadClass('com.shiroha.mmdskin.ui.selector.BodyInteractionScreen')
+    var Morph = Java.loadClass('com.shiroha.mmdskin.api.ModelMorphPreviewApi')
+    var Player = Java.loadClass('net.minecraft.world.entity.player.Player')
+    var Screen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
+    var Bones = Java.loadClass('com.shiroha.mmdskin.api.EntityBoneAttachmentApi')
+    var Models = Java.loadClass('com.shiroha.mmdskin.entity.NearbyMmdEntities')
+    var Catalog = Java.loadClass('com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry')
+    var Vector = Java.loadClass('org.joml.Vector3d')
+    var Stage = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
+    var affect, Vad
+    if (Platform.isLoaded('cchat_voicechat_bridge')) {
+        affect = Java.loadClass('vibe.liteming.voicechat.client.ClientEmotionRuntime')
+        Vad = Java.loadClass('vibe.liteming.voicechat.emotion.VadVector')
+    }
+    var owner = 'rest:feeding', channel = 'rest:feeding_', mc = Minecraft.getInstance()
+    var epoch = '', profiles, massage, containers = [], screen, drag, seatMode = false, nextId = Date.now(), clientTick = 0
+    var mouthGrace = 0, mouthEdge = 1
+    var massageError = false, labelError = false, released = null
+    var peers = Object.create(null), actor, lastHello = -100
+    function read(e) { return JSON.parse(String(e.data.getString('json'))) }
+    function send(data) {
+        if (!mc.player || !epoch) return
+        data.epoch = epoch
+        mc.player.sendData(channel + 'input', {json: JSON.stringify(data)})
+    }
+    function command(phase, extra) {
+        if (!drag) return
+        var m = extra || {}
+        m.phase = phase
+        m.id = drag.id
+        m.slot = drag.slot
+        m.seq = ++drag.seq
+        send(m)
+        return m.seq
+    }
+    function clearFace() {
+        if (actor) Morph.releaseOwned(actor, owner)
+        actor = null
+    }
+    function end(phase) {
+        released = phase === 'release' && drag && massage && global.restMassageSurface ? drag : null
+        if (released) {
+            released.until = clientTick + 24
+            released.released = true
+            released.probe = released.pending = null
+            global.restMassageSurface.release()
+        } else if (global.restMassageSurface) global.restMassageSurface.clear()
+        if (drag) command(phase)
+        drag = null
+        clearFace()
+    }
+    function detach() {
+        end('cancel')
+        seatMode = false
+        screen = null
+    }
+    function clearPeers() {
+        Object.keys(peers).forEach(function (key) { Morph.releaseOwned(peers[key].npc, owner + '/' + key) })
+        peers = Object.create(null)
+    }
+    function pulse(npc, reaction) {
+        if (!affect) return
+        var retreat = reaction === 'withdraw'
+        affect.nudgeLocal(npc.uuid, retreat ? 'embarrassed' : 'shy',
+            retreat ? new Vad(-.12,.42,-.4) : new Vad(.25,.30,-.45),
+            retreat ? .55 : .45, 1.2, retreat ? 'embarrassed_fidget' : reaction === 'hover' ? 'shy_avert_then_peek' : '')
+    }
+    function weight(age, duration) {
+        var first = Math.max(1, duration / 4)
+        return age < first ? .7 - .57 * age / first : .13 + .29 * (1 - Math.cos((age-first)*Math.PI/2))
+    }
+    function surfaceSample(hit, folder) {
+        var world = hit.worldPosition(), pmx = hit.modelPosition(), rest = hit.restPosition()
+        return {target:String(hit.entityId()), model:String(hit.modelId()), folder:folder,
+            material:Number(hit.material()), materialName:String(hit.materialName() || ''),
+            rest:rest ? [rest.x(),rest.y(),rest.z()] : null,
+            pmx:[pmx.x(),pmx.y(),pmx.z()], world:[world.x(),world.y(),world.z()]}
+    }
+    function mouth(npc, folder) {
+        if (!profiles || !npc || (npc instanceof Player && npc !== mc.player)) return null
+        return (folder !== '$self' && profiles[folder]) || (npc === mc.player && profiles.$self)
+    }
+    function holdCore() {
+        return drag.core !== null && clientTick - drag.lastCore <= mouthGrace
+    }
+    function update(npc, folder, local, hit, massageSample, mouthPoint) {
+        if (!drag) return
+        var p = mouth(npc, folder)
+        if (!npc && holdCore()) { command('miss'); return }
+        if (!npc || (npc instanceof Player && npc !== mc.player) || (!drag.sponge && npc.isSleeping())) {
+            if (actor && drag.armed) pulse(actor, 'withdraw')
+            if (drag.target) command('miss')
+            clearFace()
+            drag.target = null
+            drag.core = null
+            drag.armed = false
+            drag.open = 0
+            return
+        }
+        var id = String(npc.uuid), phase = hit ? 'sample' : 'mouth'
+        var sample = hit ? surfaceSample(hit, folder) :
+            {target:id, model:mouthPoint.model, folder:folder}
+        if (mouthPoint) sample.mouthWorld = [mouthPoint.x,mouthPoint.y,mouthPoint.z]
+        if (massageSample) sample.massage = massageSample
+        if (!local || !p) {
+            if (p && id === drag.target && holdCore()) { command(phase, sample); return }
+            clearFace()
+            drag.target = id
+            drag.armed = false
+            drag.core = null
+            drag.open = 0
+            command(phase, sample)
+            return
+        }
+        var lx=local.x(), ly=local.y(), lz=local.z()
+        sample.local = [lx,ly,lz]
+        var dx=(lx-p.x)/p.width, dy=(ly-p.y)/p.height
+        var dz=(lz-p.z)/(p.depth*(lz < p.z ? 2.5 : 1))
+        var d=Math.sqrt(dx*dx+dy*dy+dz*dz)
+        var changed = drag.target !== id
+        if (!changed && d > 1 && d <= mouthEdge && holdCore()) { command(phase, sample); return }
+        if (changed) {
+            clearFace()
+            drag.armed = false
+            drag.open = 0
+            drag.core = null
+        }
+        if (!drag.edible) {
+            if (hit.workEnd() && d < 2.5) {
+                if (actor && actor !== npc) clearFace()
+                actor = npc
+                Morph.setOwned(npc, 'あ', Math.min(.7, (2.5-d)*.48), owner)
+            } else clearFace()
+        } else {
+            if (d <= 1) {
+                if (!holdCore()) drag.core = 0
+                else if (clientTick > drag.lastCore) drag.core++
+                drag.lastCore = clientTick
+                drag.armed = true
+            } else drag.core = null
+            if (d > 1 && d < 2.5 && (2.5-d)*.48 >= .35) {
+                if (++drag.open >= 6) drag.armed = true
+            } else drag.open = 0
+            var retreat = drag.armed && d > 1.4 && (d >= 2.5 || d > drag.distance)
+            if (retreat) { pulse(npc, 'withdraw'); drag.armed = false; drag.open = 0 }
+            else if (d < 2.5 && (changed || drag.distance >= 2.5 || (d <= 1 && drag.distance > 1))) pulse(npc, 'enter')
+            if (d > 1 && d < 2) {
+                drag.peripheral[id] = (drag.peripheral[id] || 0) + 1
+                if (drag.peripheral[id] === 20) pulse(npc, 'hover')
+            }
+            if (d < 2.5) {
+                actor = npc
+                Morph.setOwned(npc, 'あ', d <= 1 ? weight(drag.core, drag.duration)
+                    : Math.min(.7, (2.5-d)*.48), owner)
+            } else clearFace()
+        }
+        drag.target = id
+        drag.distance = d
+        command(phase, sample)
+    }
+    function edible(stack) {
+        return stack && !stack.isEmpty() && stack.isEdible()
+    }
+    function blockSample(hit) {
+        var pos = hit.getBlockPos(), point = hit.getLocation()
+        return {pos:[pos.getX(),pos.getY(),pos.getZ()], world:[point.x(),point.y(),point.z()]}
+    }
+    function hover(hit) {
+        if (!drag.container || drag.filling) return
+        var pos = hit && hit.getBlockPos()
+        var changed = pos ? !pos.equals(drag.blockPos) : !!drag.blockPos
+        if (changed) {
+            DragClient.offerBlockAction(drag.session,null)
+            drag.blockPos = pos
+            drag.offerFloor = drag.seq + 1
+        }
+        if (pos && (changed || clientTick-drag.hoverTick >= 10)) {
+            drag.hoverTick = clientTick
+            command('block_hover',blockSample(hit))
+        }
+    }
+    function guideAlpha(session) {
+        var age = clientTick-session.guideStart
+        return Math.round(255*Math.max(0,Math.min(1,(40-age)/10)))
+    }
+    function setItem(stack) {
+        if (global.restMassageSurface) global.restMassageSurface.clear()
+        drag.item = String(stack.id)
+        drag.sponge = drag.item === 'minecraft:sponge' || drag.item === 'minecraft:wet_sponge'
+        drag.guideStart = clientTick
+        drag.probe = drag.probeTick = null
+        drag.edible = edible(stack)
+        drag.duration = Number(stack.getUseDuration())
+        drag.container = containers.indexOf(String(stack.id)) >= 0
+        DragClient.checkContainerUse(drag.session,drag.container)
+        drag.target = null
+        drag.core = null
+        drag.armed = false
+        drag.open = 0
+        drag.distance = 3
+        drag.peripheral = Object.create(null)
+        drag.pending = drag.blockPos = null
+        drag.pendingSample = false
+        drag.offerFloor = drag.seq + 1
+        drag.filling = false
+    }
+    function contact(event) {
+        var phase = String(event.getAction()), session = Number(event.getSession())
+        if (phase === 'START') {
+            if (!epoch || event.getStack().isEmpty()) return
+            end('cancel')
+            drag = {session:session, id:++nextId, seq:-1, slot:Number(mc.player.inventory.selected),
+                sampled:-1}
+            setItem(event.getStack())
+            command('begin',{count:Number(event.getStack().count)})
+            return
+        }
+        if (!drag || drag.session !== session) return
+        if (phase === 'REPLACED') { setItem(event.getStack()); clearFace(); return }
+        if (phase === 'BLOCK_USE') {
+            drag.filling = true
+            drag.pending = null
+            drag.pendingSample = false
+            drag.useSeq = command('block',blockSample(event.getBlockHit()))
+            return
+        }
+        if (phase === 'RELEASE' || phase === 'CANCEL') {
+            var hit = event.getSurface()
+            if (phase === 'RELEASE' && !drag.filling && hit) {
+                command('surface',surfaceSample(hit, String(Catalog.folderNameForId(String(hit.modelId())))))
+            }
+            end(phase.toLowerCase())
+            return
+        }
+        if (phase === 'TICK' && !drag.filling) {
+            var block = event.getBlockHit()
+            hover(block)
+            drag.pending = event.getSurface()
+            drag.probe = typeof event.getProbe === 'function' ? event.getProbe() : null
+            if (drag.probe) drag.probeTick = Number(event.getTick())
+            drag.sampled = clientTick
+            // The probe is already suppressed by Item Drag when the pickup ray is obstructed.
+            drag.pendingSample = !!drag.pending || !!(drag.edible && drag.probe)
+            if (!drag.pendingSample) {
+                if (block && drag.target) { command('reset'); drag.target = drag.core = null }
+                update(null)
+                if (clientTick % 20 === 0) command('idle')
+            }
+        }
+    }
+    function findActor(id, session) {
+        if (mc.player.uuid.equals(id)) return mc.player
+        var npc = session.entity
+        if (npc && !npc.isRemoved() && npc.uuid.equals(id)) return npc
+        var iter = mc.level.entitiesForRendering().iterator()
+        while (iter.hasNext()) {
+            npc = iter.next()
+            if (npc.uuid.equals(id)) { session.entity = npc; return npc }
+        }
+        return null
+    }
+    // Use a point on the food collider toward the animated mouth center.
+    function probeMouth(probe, bone, profile, model) {
+        var world = probe.position(), center = bone.transformPosition(new Vector(profile.x,profile.y,profile.z))
+        var dx = center.x() - world.x(), dy = center.y() - world.y(), dz = center.z() - world.z()
+        var distance = Math.sqrt(dx*dx+dy*dy+dz*dz), radius = Number(probe.radius())
+        if (!isFinite(distance) || !isFinite(radius) || radius <= 0) return null
+        var fraction = distance > 0 ? Math.min(1,radius/distance) : 0
+        return {model:model,x:world.x()+dx*fraction,y:world.y()+dy*fraction,z:world.z()+dz*fraction}
+    }
+    function applyContact(e) {
+        var session = drag || released
+        if (!session || !e.getStage().equals(Stage.AFTER_ENTITIES)) return
+        var hit = drag && drag.pending, massageSample = null
+        if (massage && !massageError && global.restMassageSurface) {
+            var focus = screen && screen === mc.screen && screen.focusEntityId()
+            var npc = focus && findActor(focus,session)
+            try {
+                massageSample = global.restMassageSurface.frame(e,session,massage,npc,hit,clientTick,guideAlpha(session))
+            } catch (error) {
+                massageError = true
+                console.error('[PMX Massage] render failed: '+error)
+                global.restMassageSurface.clear()
+            }
+        }
+        if (!drag || !drag.pendingSample) return
+        drag.pendingSample = false
+        drag.pending = null
+        if (clientTick-drag.sampled > 1 || mc.screen !== screen) { update(null); return }
+        var focus = hit ? hit.entityId() : screen.focusEntityId()
+        var npc = focus && findActor(focus,drag)
+        if (!npc) { update(null); return }
+        var model = hit ? String(hit.modelId()) : Models.resolveModelName(npc,npc === mc.player)
+        var folder = model && String(Catalog.folderNameForId(model))
+        var profile = model && !drag.sponge && mouth(npc,folder)
+        var bone = profile && Bones.findWorldTransform(npc,model,profile.bone).orElse(null)
+        var mouthPoint = bone && drag.edible && drag.probe && probeMouth(drag.probe,bone,profile,model)
+        var world = mouthPoint ? new Vector(mouthPoint.x,mouthPoint.y,mouthPoint.z) :
+            hit && new Vector(hit.worldPosition().x(),hit.worldPosition().y(),hit.worldPosition().z())
+        if (!hit && !mouthPoint) { update(null); return }
+        var local = bone && world && bone.invert().transformPosition(world)
+        update(npc,folder,local,hit,massageSample,mouthPoint)
+    }
+    function seat(phase,e) {
+        if (!epoch || drag || !screen || screen!==mc.screen || e.getScreen()!==screen
+                || screen.cursorOnly() || !edible(mc.player.mainHandItem)) return false
+        var x=Math.floor(screen.width/2)+16, y=screen.height-42
+        if (phase === 'draw') {
+            e.getGuiGraphics().drawWordWrap(mc.font, Text.of(seatMode?'点击角色':'请坐 / 起身'),x,y+4,64,0xffffff)
+            return false
+        }
+        if (e.getMouseY() >= screen.height-22 && Math.abs(e.getMouseX()-Math.floor(screen.width/2)) < 90) return false
+        if (e.getButton()!==0 || Screen.hasAltDown() || Screen.hasShiftDown() || Screen.hasControlDown()) return false
+        if (e.getMouseX() >= x && e.getMouseX() < x+58 && e.getMouseY() >= y-3 && e.getMouseY() < y+19) {
+            seatMode=!seatMode
+            return true
+        }
+        if (!seatMode) return false
+        seatMode=false
+        var view=screen, stamp=epoch, slot=Number(mc.player.inventory.selected)
+        view.pickSurface('頭',e.getMouseX(),e.getMouseY(),function(hit) {
+            if (hit && view===mc.screen && stamp===epoch)
+                send({phase:'seat',id:++nextId,seq:0,slot:slot,target:String(hit.entity().uuid)})
+        })
+        return true
+    }
+    if (global.restFeedingClient) global.restFeedingClient.clear()
+    var tool = global.restFeedingClient = {
+        press:function(e){return seat('press',e)}, contact:contact,
+        isDragging:function(){return !!drag && mc.screen === screen},
+        guide:function(e) {
+            if (!epoch || !drag || drag.sponge || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
+            var p = mouth(e.getEntity(), String(Catalog.folderNameForId(String(e.getModelId()))))
+            if (p) e.setBoneReceiver(p.bone, p.x, p.y, p.z, 0, 0, -1, p.width * 2.5)
+        },
+        draw:function(e){
+            var session = drag || released
+            if (!labelError && session && massage && session.item === String(massage.ball) && screen === e.getScreen()) {
+                var alpha = guideAlpha(session)
+                try {
+                    var gui = e.getGuiGraphics()
+                    if (alpha && global.restMassageSurface) global.restMassageSurface.draw(gui)
+                    var label = global.restMassageSurface && global.restMassageSurface.label()
+                    var hint = clientTick < session.feedbackUntil ? session.feedback
+                        : label || (drag ? '拖近身体各部位：慢滚按揉 / 轻压敲击' : '')
+                    if (!hint) return seat('draw',e)
+                    gui.drawWordWrap(mc.font,Text.of(hint),12,screen.height-39,screen.width-24,-1)
+                } catch (error) {
+                    labelError = true
+                    console.error('[PMX Massage] label failed: '+error)
+                }
+            }
+            return seat('draw',e)
+        }, world:applyContact,
+        clear:function(){detach(); clearPeers(); epoch=''},
+        failed:false, fail:function(method,error) {
+            if (tool.failed) return
+            tool.failed=true
+            console.error('[F8 Feeding] '+method+' failed: '+error)
+            try { tool.clear() } catch (cleanup) { console.error('[F8 Feeding] cleanup failed: '+cleanup) }
+        }
+    }
+    NetworkEvents.dataReceived(channel+'offer', function (event) {
+        var m=read(event)
+        if (epoch!==m.epoch) { detach(); clearPeers() }
+        containers=m.containers || []
+        massage=m.massageJson ? JSON.parse(m.massageJson) : null
+        profiles=m.profiles
+        mouthGrace=Number(m.mouthGrace) || 0
+        mouthEdge=Number(m.mouthEdge) || 1
+        epoch=m.epoch
+    })
+    NetworkEvents.dataReceived(channel+'close', function (event) {
+        if (read(event).epoch===epoch) { detach(); clearPeers(); epoch='' }
+    })
+    NetworkEvents.dataReceived(channel+'block_offer', function(event) {
+        var m = read(event)
+        if (m.epoch !== epoch || !drag || m.id !== drag.id || m.seq < drag.offerFloor || !drag.blockPos || drag.filling) return
+        drag.offerFloor = m.seq + 1
+        DragClient.offerBlockAction(drag.session, m.available ? drag.blockPos : null)
+    })
+    NetworkEvents.dataReceived(channel+'block_result', function(event) {
+        var m = read(event)
+        if (m.epoch !== epoch || !drag || m.id !== drag.id || m.seq !== drag.useSeq || !drag.filling) return
+        if (!m.item || m.item === 'vanilla') { drag.filling = false; drag.blockPos = null }
+        DragClient.resolveBlockAction(drag.session, m.item)
+    })
+    NetworkEvents.dataReceived(channel+'massage', function(event) {
+        var m=read(event)
+        var session = drag || released
+        if (session && m.epoch===epoch && session.id===m.id && global.restMassageSurface) {
+            session.feedback = m.label+' · '+(m.outcome==='MASSAGE_ROLL' ? '已按揉' : '已敲击')
+            session.feedbackUntil = clientTick + 24
+            if (released) released.until = session.feedbackUntil
+            global.restMassageSurface.pulse(m,clientTick)
+        }
+    })
+    NetworkEvents.dataReceived(channel+'chew', function (event) {
+        var m=read(event)
+        if (m.epoch!==epoch || !mc.level || !mc.player) return
+        if (String(mc.player.uuid)===m.player) {
+            if (drag && drag.id===m.id && m.done) {
+                var session = drag.session
+                if (global.restMassageSurface) global.restMassageSurface.clear()
+                drag = null
+                clearFace()
+                if (!(m.remaining > 0 && DragClient.nextPortion(session, m.remaining))) DragClient.finishSession(session)
+            }
+            return
+        }
+        var npc=mc.level.getEntity(m.entity), key=m.player
+        if (!npc || String(npc.uuid)!==m.target) return
+        if (peers[key] && (peers[key].npc!==npc || m.done)) {
+            Morph.releaseOwned(peers[key].npc,owner+'/'+key)
+            delete peers[key]
+        }
+        if (!m.done) peers[key]={npc:npc,age:m.age,duration:m.duration,tick:clientTick}
+    })
+    ClientEvents.loggedOut(function () { detach(); clearPeers(); epoch=''; lastHello=-100 })
+    ClientEvents.tick(function () {
+        clientTick++
+        if (released && clientTick >= released.until) {
+            released = null
+            if (global.restMassageSurface) global.restMassageSurface.clear()
+        }
+        if (tool.failed || !mc.player) return
+        if (!epoch && clientTick-lastHello>=60) {
+            lastHello=clientTick
+            mc.player.sendData(channel+'hello',{})
+        }
+        var next=epoch && mc.screen instanceof Body ? mc.screen : null
+        if (next!==screen) { detach(); screen=next }
+        Object.keys(peers).forEach(function (key) {
+            var p=peers[key], age=clientTick-p.tick
+            if (age>6 || p.npc.isRemoved()) { Morph.releaseOwned(p.npc,owner+'/'+key); delete peers[key] }
+            else Morph.setOwned(p.npc,'あ',weight(p.age+age,p.duration),owner+'/'+key)
+        })
+    })
+})()

@@ -8,6 +8,14 @@
 - `cchat/actions/bridge_relation_display.js` 注册当前玩家的三枚对话气泡图标和「查看关系」按钮。心形与盾牌各用五档填充，表情随气氛正负切换。贴图在 `assets/rest/textures/gui/relations/`。
 - `cchat/actions/bridge_feeding_relationship.js` 将三项关系数值设为客户端可见。`client_scripts/cchat_relation_details.js` 读取 CChat 按接收玩家投影的快照，显示正式友谊等级及好感、信赖、气氛原值，打开期间随同步刷新。
 
+## 2026-12-07 灵梦、早苗与幽々子全身清洁与按摩
+
+- `config/skin_care.json` 为两份灵梦、早苗和幽々子各设置 12 个脏污区。早苗使用 `Body`，幽々子的上身 `肌1` 和下身 `肌2` 各占 6 区。海绵按命中材质选区，旧存档的分区脏污和纹理种子可随模型切换迁移。
+- 服务端 `cchat/actions/skin_care.js` 支持绑定了已配置模型的非玩家活体，可用模型的 `entities` 字段限制实体类型。出生、接触和每 20 tick 的已加载实体扫描都能发现绑定，只对匹配的实体执行常规积灰、入水清洗和贴花同步。
+- `config/massage_regions.json` 为两份灵梦和幽々子各标定 21 个骨骼局部区域，早苗标定 19 区，`Body` 的足踝和脚尖骨骼均无皮肤顶点权重。幽々子的双腿和双足使用 D 骨，前臂使用有皮肤权重的 `手捩2`。`client_scripts/massage_surface.js` 和 `cchat/actions/massage_contact.js` 都按模型及区域校验材质，沿用朝向、部位标签、慢滚和快敲。
+- `client_scripts/skin_care.js` 先清除旧模型、已洗净的脏污和过期或超量的红晕，再按各脏污区材质和红晕的实际命中材质绘制。12 区全脏时保留 4 个最新红晕，清洁后空出的槽位可供红晕使用。
+- `tests/surface_geometry.py` 读取四份 PMX，验证所有皮肤材质的静止姿态顶点覆盖、骨骼、法线和命中。`tests/surface_care.test.cjs` 验证多实体、跨材质擦拭、存档迁移、16 槽贴花预算和按摩结算。`tests/run_cchat_checks.ps1 -SurfaceCareOnly` 用安装版 Rhino 编译相关脚本。心愿沿用原有 ID 和触发动作。
+
 ## 2026-12-06 逐玩家互动好感
 
 - CChat `8bb74929`、Bridge `3092b3c` / `e462035`、实例玩法脚本 `dc8dbae`。Forge 加载 `creaturechat-forge-1.4.0-dev+25+1.20.1.jar`，SHA-256 为 `9bc23f77ce951102be49018a72c7e1ff18a852ee8cfbee93b5a64b6b01cf0d53`。

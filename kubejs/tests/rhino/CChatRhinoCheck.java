@@ -106,10 +106,13 @@ public class CChatRhinoCheck {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 4) throw new IllegalArgumentException("suite, routine, adventure, scripts...");
+        boolean compileOnly = args.length > 0 && args[0].equals("--compile-only");
+        int firstScript = compileOnly ? 1 : 3;
+        if (args.length <= firstScript)
+            throw new IllegalArgumentException("--compile-only scripts... or suite, routine, adventure, scripts...");
         Context cx = Context.enter();
         int failures = 0;
-        for (int i = 3; i < args.length; i++) {
+        for (int i = firstScript; i < args.length; i++) {
             Path file = Path.of(args[i]);
             try {
                 cx.compileString(Files.readString(file), file.toString(), 1, null);
@@ -118,6 +121,11 @@ public class CChatRhinoCheck {
                 failures++;
                 System.err.println("COMPILE FAIL " + file + ": " + error);
             }
+        }
+        if (compileOnly) {
+            System.out.println("Rhino compile files=" + (args.length - firstScript) + ", failures=" + failures);
+            if (failures != 0) System.exit(1);
+            return;
         }
         Scriptable scope = cx.initStandardObjects();
         cx.addToScope(scope, "Host", new Host(Path.of(args[1]), Path.of(args[2])));

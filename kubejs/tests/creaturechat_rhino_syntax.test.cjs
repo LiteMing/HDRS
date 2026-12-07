@@ -74,7 +74,8 @@ function scriptFiles(dir) {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
         const file = path.join(dir, entry.name);
         if (entry.isDirectory()) return scriptFiles(file);
-        return entry.name.endsWith('.js') && (!isPack || /creaturechat|reimu|structure_location/i.test(entry.name)) ? [file] : [];
+        return entry.name.endsWith('.js') && (!isPack ||
+            /creaturechat|reimu|structure_location|^cchat_wish_(core|runtime)\.js$|^cchat_wishes_(client|keybind)\.js$|^(bridge_feeding_relationship|skin_care|weather_wipe|f8_feeding|massage_(contact|surface|photon))\.js$/i.test(entry.name)) ? [file] : [];
     });
 }
 

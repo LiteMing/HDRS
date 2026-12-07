@@ -1,0 +1,51 @@
+// requires: photon
+;(function () {
+    var Emitter=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter')
+    var Space=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig$Space')
+    var Constant=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.data.number.Constant')
+    var Size=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3')
+    var Color=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Color')
+    var Sphere=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.data.shape.Sphere')
+    var Texture=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial')
+    var Layer=Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting$Layer')
+    var Resource=Java.loadClass('net.minecraft.resources.ResourceLocation')
+    var Vec=Java.loadClass('org.joml.Vector3f')
+    var Tint=Java.loadClass('org.joml.Vector4f')
+    var tint=new Tint(1,1,1,1)
+    var mc=Java.loadClass('net.minecraft.client.Minecraft').getInstance()
+    var texture=new Resource('minecraft:textures/particle/glow.png')
+    global.restMassageMarker=function(effect,point,id,alpha,color) {
+        var pos=new Vec(point.x(),point.y(),point.z())
+        var rgb=Number(color)
+        if (color==null || !isFinite(rgb) || rgb<0 || rgb>0xffffff) rgb=0xa7deee
+        tint.set((rgb>>16&255)/255,(rgb>>8&255)/255,(rgb&255)/255,alpha/255)
+        if (effect) {
+            effect.transform().position(pos)
+            effect.setRGBAColor(tint)
+            return effect
+        }
+        effect=new Emitter()
+        var p=effect.config, shape=new Sphere()
+        shape.setRadius(.002)
+        p.shape.setShape(shape)
+        p.setSimulationSpace(Space.Local)
+        p.setMaxParticles(2)
+        p.setStartLifetime(new Constant(2))
+        p.setStartSpeed(new Constant(0))
+        p.setStartSize(new Size(.045,.045,.045))
+        p.setStartColor(new Color(-1))
+        p.emission.setEmissionRate(new Constant(1))
+        p.physics.setEnable(false)
+        p.material.setMaterial(new Texture(texture))
+        p.material.setDepthTest(true)
+        p.material.setDepthMask(false)
+        p.renderer.setLayer(Layer.Translucent)
+        p.renderer.setBloomEffect(false)
+        p.renderer.getCull().setEnable(false)
+        effect.setRGBAColor(tint)
+        effect.setLevel(mc.level)
+        effect.transform().position(pos)
+        mc.particleEngine.add(effect)
+        return effect
+    }
+})()

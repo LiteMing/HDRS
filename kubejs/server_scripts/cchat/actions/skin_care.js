@@ -1,0 +1,214 @@
+// requires: mmdskin
+;(function () {
+    var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
+    var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
+    var Fluids = Java.loadClass('net.minecraft.tags.FluidTags')
+    var waterType = Java.loadClass('net.minecraftforge.common.ForgeMod').WATER_TYPE.get()
+    var Blocks = Java.loadClass('net.minecraftforge.registries.ForgeRegistries')
+    var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/skin_care.json')))
+    var tracked = Object.create(null), nextScan = 0
+    var nbtKey = 'rest:surface_care'
+
+    function isNpc(npc) {
+        return npc && (typeof Living === 'function' ? npc instanceof Living : typeof npc.getPersistentData === 'function') &&
+            String(npc.type) !== 'minecraft:player'
+    }
+    function register(npc,model) {
+        var id = String(npc.uuid)
+        var entry = tracked[id]
+        if (entry && entry.npc === npc) return entry
+        if (model === undefined) model = currentModel(npc)
+        if (!model) return null
+        entry = {npc:npc, marks:{}, nextMark:0, nextWash:null, lastXZ:null, lastSync:-100}
+        tracked[id] = entry
+        return entry
+    }
+    function loadSkin(entry) {
+        var npc = entry.npc, raw = String(npc.getPersistentData().getString(nbtKey))
+        var saved = null
+        if (raw) {
+            try { saved = JSON.parse(raw) }
+            catch (error) { console.warn('[Skin Care] Invalid dirt record for '+npc.uuid) }
+        }
+        var valid = saved && (saved.version === 1 || saved.version === 2) && modelConfig(saved.model)
+        var seed = valid && saved.seed
+        entry.seed = typeof seed === 'number' && seed % 1 === 0 ? seed : parseInt(String(npc.uuid).slice(0,8),16) % 1024
+        entry.dirt = {}
+        Object.keys(entry.skin.regions).forEach(function (zone) {
+            entry.dirt[zone] = valid && saved.dirt ? Math.max(0,Math.min(1,Number(saved.dirt[zone]) || 0)) : 0
+        })
+    }
+    function save(entry) {
+        entry.npc.getPersistentData().putString(nbtKey, JSON.stringify({
+            version:2, model:entry.model, seed:entry.seed, dirt:entry.dirt
+        }))
+    }
+    function change(entry,zone,delta) {
+        var old = entry.dirt[zone]
+        var next = Math.round(Math.max(0,Math.min(1,old + delta))*10000)/10000
+        entry.dirt[zone] = next
+        return old !== next
+    }
+    function maxDirt(entry) {
+        return Math.max.apply(null, Object.keys(entry.skin.regions).map(function (zone) { return entry.dirt[zone] }))
+    }
+    function modelConfig(model) {
+        return Object.prototype.hasOwnProperty.call(cfg.models,model) ? cfg.models[model] : null
+    }
+    function currentModel(npc) {
+        var binding = Models.getState(npc)
+        var model = binding && String(binding.modelId())
+        var skin = modelConfig(model)
+        return skin && (!skin.entities || skin.entities.indexOf(String(npc.type)) >= 0) ? model : null
+    }
+    function bind(entry,model,now) {
+        if (entry.model === model) return
+        entry.model = model
+        entry.skin = modelConfig(model)
+        entry.nextWash = null
+        entry.lastXZ = null
+        entry.marks = {}
+        entry.pendingSync = true
+        if (entry.skin) {
+            loadSkin(entry)
+            save(entry)
+        } else if (entry.dirt) sync(entry,now)
+    }
+    function sync(entry,now) {
+        var npc = entry.npc
+        Object.keys(entry.marks).forEach(function (slot) {
+            if (entry.marks[slot].start + cfg.heatHoldTicks + cfg.heatFadeTicks <= now) delete entry.marks[slot]
+        })
+        var json = JSON.stringify({target:String(npc.uuid), id:npc.getId(), dimension:String(npc.level.dimension),
+            model:entry.model, seed:entry.seed, dirt:entry.model ? entry.dirt : {}, marks:entry.marks, tick:now})
+        var viewers = npc.level.getChunkSource().chunkMap.getPlayers(npc.chunkPosition(),false)
+        for (var i = 0; i < viewers.size(); i++) viewers.get(i).sendData('rest:surface_care',{json:json})
+        entry.pendingSync = false
+        entry.lastSync = now
+    }
+    function regionAt(rest,materialName,regions,defaultMaterial) {
+        var best = null, least = 1
+        Object.keys(regions).forEach(function (zone) {
+            var region = regions[zone], d = 0
+            if (materialName !== (region.material || defaultMaterial)) return
+            for (var i=0; i<3; i++) d += Math.pow((rest[i]-region.center[i])/region.radii[i],2)
+            if (d <= 1 && (best === null || d < least)) { best = zone; least = d }
+        })
+        return best
+    }
+    function contact(player,npc,drag,m,tick,gesture) {
+        var sponge = drag.sponge
+        if ((!sponge && !gesture) || m.phase !== 'sample') return
+        var prev = drag.path.wipe
+        drag.path.wipe = null
+        var skin = modelConfig(m.model)
+        if (!skin || !isNpc(npc) || typeof m.materialName !== 'string' ||
+                !(skin.materials ? skin.materials.indexOf(m.materialName) >= 0 : m.materialName === skin.material) ||
+                !Array.isArray(m.rest) || m.rest.length !== 3 ||
+                !m.rest.every(function (n) { return typeof n === 'number' && isFinite(n) })) return
+        if (!sponge && (!global.restMassagePermitted || !global.restMassagePermitted(String(player.uuid),String(npc.uuid)))) return
+        if (currentModel(npc) !== m.model) return
+        var entry = register(npc,m.model)
+        bind(entry,m.model,tick)
+        var zone = regionAt(m.rest,m.materialName,skin.regions,skin.material)
+        if (!sponge) {
+            if (drag.item !== 'kubejs:massage_ball' || (gesture.outcome !== 'ITEM_TAP' && gesture.outcome !== 'MASSAGE_ROLL')) return
+            if (Object.prototype.hasOwnProperty.call(skin.regions,gesture.zone) && skin.regions[gesture.zone].heatRadii)
+                zone = gesture.zone
+            if (!zone || !skin.regions[zone].heatRadii) return
+            // Equal lifetimes make the next slot either free or the oldest live mark.
+            var serial = entry.nextMark++
+            entry.marks[serial % cfg.heatSlots] = {serial:serial, zone:zone, center:m.rest.slice(), material:m.materialName,
+                start:tick, amount:gesture.outcome === 'ITEM_TAP' ? .53 : .68}
+            sync(entry,tick)
+            return
+        }
+        if (!zone) return
+        var continuous = prev && prev.model === m.model && prev.target === entry &&
+            prev.zone === zone && prev.material === m.materialName
+        if (continuous && prev.tick === tick) { drag.path.wipe = prev; return }
+        drag.path.wipe = {zone:zone,model:m.model,material:m.materialName,target:entry,tick:tick,point:m.rest.slice()}
+        if (!continuous || tick <= prev.tick || tick-prev.tick > 3) return
+        var step = 0
+        for (var i=0; i<3; i++) step += Math.pow(m.rest[i]-prev.point[i],2)
+        step = Math.sqrt(step)
+        var before = maxDirt(entry)
+        if (step < .015 || step > 1.7 || !change(entry,zone,-step*cfg.wipeCleanPerPmxUnit)) return
+        save(entry)
+        entry.pendingSync = true
+        if (tick-entry.lastSync >= 3) sync(entry,tick)
+        if (global.cchatWishes && before >= .08 && maxDirt(entry) < .08)
+            global.cchatWishes.reportAction(player, npc, 'SPONGE_CLEAN', {zone: zone})
+    }
+    function inBath(npc) {
+        if (Number(npc.getFluidHeight(Fluids.WATER)) >= cfg.bathDepth) return true
+        if (npc.isPassenger()) return false
+        // A floating NPC may bob at the top of a full water block with little measured immersion.
+        var pos = npc.blockPosition(), feet = Number(npc.getY())
+        for (var i=0; i<2; i++,pos=pos.below()) {
+            var block = npc.level.getBlockState(pos), fluid = block.getFluidState()
+            if (!fluid.isSource() || !waterType.equals(fluid.getFluidType())) continue
+            if (!block.getCollisionShape(npc.level,pos).isEmpty()) continue
+            var height = Number(fluid.getHeight(npc.level,pos))
+            if (height >= cfg.bathDepth && feet <= Number(pos.getY())+height+.18) return true
+        }
+        return false
+    }
+    function update(entry,now) {
+        var npc = entry.npc
+        bind(entry,currentModel(npc),now)
+        if (!entry.skin) return false
+        var zones = Object.keys(entry.skin.regions)
+        var immersed = inBath(npc), changed = false, bathCleaned = false
+        if (!immersed) entry.nextWash = null
+        else if (entry.nextWash === null) {
+            entry.nextWash = now+20*cfg.bathWarmupSeconds
+            if (zones.some(function (zone) { return entry.dirt[zone] > 0 }))
+                console.info('[Skin Care] bath entered npc='+npc.uuid+' at='+npc.blockPosition())
+        } else if (now >= entry.nextWash) {
+            entry.nextWash = now+20
+            var before = maxDirt(entry)
+            zones.forEach(function (zone) { if (change(entry,zone,-cfg.bathCleanPerSecond)) changed = true })
+            bathCleaned = before >= .08 && maxDirt(entry) < .08
+            if (changed) console.info('[Skin Care] bath npc='+npc.uuid+' dirt='+JSON.stringify(entry.dirt))
+        }
+        if (now%20 === 0) {
+            var x = Number(npc.getX()), z = Number(npc.getZ()), last = entry.lastXZ
+            var distance = last ? Math.sqrt(Math.pow(x-last[0],2) + Math.pow(z-last[1],2)) : 0
+            entry.lastXZ = [x,z]
+            if (!immersed && distance >= .1 && distance < 16 && npc.onGround()) {
+                var ground = String(Blocks.BLOCKS.getKey(npc.level.getBlockState(npc.getOnPos()).getBlock()))
+                var mud = cfg.muddyGround.indexOf(ground) >= 0
+                zones.forEach(function (zone) {
+                    var region = entry.skin.regions[zone]
+                    var rate = mud ? region.mudRate : region.dryRate
+                    if (typeof rate !== 'number' || !isFinite(rate) || rate < 0) rate = mud ? .023 : .0008
+                    if (change(entry,zone,rate*Math.min(1,distance))) changed = true
+                })
+            }
+        }
+        if (changed) save(entry)
+        if (changed || entry.pendingSync || now-entry.lastSync >= 60) sync(entry,now)
+        if (global.cchatWishes && bathCleaned) global.cchatWishes.reportNpcSelfClean(npc, 'SELF_BATH_CLEAN')
+        return true
+    }
+    global.restSkinCare = {contact:contact}
+    EntityEvents.spawned(function (event) { if (isNpc(event.entity)) register(event.entity) })
+    ServerEvents.tick(function (event) {
+        var now = Number(event.server.tickCount)
+        if (now%5 !== 0) return
+        // A model can be assigned after spawn. Only compatible bindings enter the frequent update loop.
+        if (now >= nextScan) {
+            nextScan = now + 20
+            var entities = event.server.getEntities()
+            for (var i = 0; i < entities.size(); i++) {
+                var npc = entities.get(i)
+                if (isNpc(npc)) register(npc)
+            }
+        }
+        Object.keys(tracked).forEach(function (id) {
+            var entry = tracked[id]
+            if (entry.npc.isRemoved() || !update(entry,now)) delete tracked[id]
+        })
+    })
+})()

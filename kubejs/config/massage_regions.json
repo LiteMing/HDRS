@@ -1,0 +1,107 @@
+{
+  "ball": "kubejs:massage_ball",
+  "models": {
+    "不思幻式灵梦r18改": {
+      "material": "身体",
+      "regions": {
+        "neck": {"label":"后颈","bone":"首","offset":[-0.0,0.654,-0.288],"normal":[-0.0,0.115,-0.993],"radii":[0.542,0.694,0.943],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46},
+        "frontNeck": {"label":"前颈","bone":"首","offset":[-0.0,0.722,0.457],"normal":[-0.0,-0.075,0.997],"radii":[0.692,0.696,0.747],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46},
+        "left": {"label":"左肩","bone":"左肩","offset":[0.887,0.32,0.011],"normal":[0.084,0.996,0.011],"radii":[0.977,1.36,1.296],"color":"0xA7DEEE","requireFacing":false},
+        "right": {"label":"右肩","bone":"右肩","offset":[-0.887,0.32,0.011],"normal":[-0.084,0.996,0.011],"radii":[0.977,1.36,1.296],"color":"0xA7DEEE","requireFacing":false},
+        "back": {"label":"上背","bone":"上半身2","offset":[-0.0,1.982,-1.284],"normal":[-0.0,-0.054,-0.999],"radii":[2.039,2.768,1.646],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05},
+        "lowerBack": {"label":"腰背","bone":"上半身","offset":[0.186,0.806,-0.507],"normal":[-0.249,-0.068,-0.966],"radii":[2.145,1.881,0.765],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05},
+        "chest": {"label":"前胸","bone":"上半身2","offset":[-0.0,1.956,0.466],"normal":[0.0,0.522,0.853],"radii":[2.178,2.365,1.354],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05},
+        "abdomen": {"label":"腹部","bone":"上半身","offset":[-0.0,0.587,1.04],"normal":[-0.0,-0.142,0.99],"radii":[3.23,3.701,1.69],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05},
+        "hips": {"label":"臀部","bone":"下半身","offset":[0.279,-0.684,-1.163],"normal":[-0.535,0.258,-0.805],"radii":[3.828,1.837,1.287],"color":"0xA8E0C8","requireFacing":true,"minFacing":0.05},
+        "leftArm": {"label":"左上臂","bone":"左腕","offset":[1.326,-0.776,0.056],"normal":[0.671,0.705,0.229],"radii":[1.559,2.108,0.832],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38},
+        "leftForearm": {"label":"左前臂","bone":"左ひじ","offset":[1.014,-0.355,0.042],"normal":[0.682,0.73,-0.052],"radii":[1.72,2.856,0.85],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4},
+        "leftHand": {"label":"左手","bone":"左手首","offset":[0.529,-0.276,0.094],"normal":[0.796,0.605,-0.007],"radii":[1.037,1.66,0.792],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46},
+        "leftThigh": {"label":"左大腿","bone":"左足D","offset":[0.524,-2.245,0.296],"normal":[0.964,-0.168,0.207],"radii":[2.464,4.543,2.212],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "leftLeg": {"label":"左小腿","bone":"左ひざD","offset":[0.701,-2.291,-0.159],"normal":[0.891,-0.121,0.437],"radii":[1.597,4.24,1.442],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "leftFoot": {"label":"左足","bone":"左足首D","offset":[0.053,-0.283,1.247],"normal":[0.2,0.918,0.342],"radii":[0.618,0.793,2.391],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.12,"rollTravel":0.52},
+        "rightArm": {"label":"右上臂","bone":"右腕","offset":[-1.326,-0.776,0.056],"normal":[-0.671,0.705,0.229],"radii":[1.559,2.108,0.832],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38},
+        "rightForearm": {"label":"右前臂","bone":"右ひじ","offset":[-1.014,-0.355,0.042],"normal":[-0.682,0.73,-0.052],"radii":[1.72,2.856,0.85],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4},
+        "rightHand": {"label":"右手","bone":"右手首","offset":[-0.529,-0.276,0.094],"normal":[-0.796,0.605,-0.007],"radii":[1.037,1.66,0.792],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46},
+        "rightThigh": {"label":"右大腿","bone":"右足D","offset":[-0.524,-2.245,0.296],"normal":[-0.964,-0.168,0.207],"radii":[2.464,4.543,2.212],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "rightLeg": {"label":"右小腿","bone":"右ひざD","offset":[-0.701,-2.291,-0.159],"normal":[-0.891,-0.121,0.437],"radii":[1.598,4.24,1.442],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "rightFoot": {"label":"右足","bone":"右足首D","offset":[-0.059,-0.285,1.244],"normal":[-0.201,0.919,0.339],"radii":[0.606,0.817,2.475],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.12,"rollTravel":0.52}
+      }
+    },
+    "博麗霊夢 ver3.00 · 触摸与战损": {
+      "material": "肌",
+      "regions": {
+        "neck": {"label":"后颈","bone":"首","offset":[0.0,0.768,-0.491],"normal":[0.0,0.031,-1.0],"radii":[0.711,0.784,0.757],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46},
+        "frontNeck": {"label":"前颈","bone":"首","offset":[0.0,0.971,0.349],"normal":[0.0,-0.091,0.996],"radii":[0.671,0.538,0.799],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46},
+        "left": {"label":"左肩","bone":"左肩","offset":[0.969,0.126,-0.06],"normal":[0.201,0.98,-0.002],"radii":[0.778,0.938,1.454],"color":"0xA7DEEE","requireFacing":false},
+        "right": {"label":"右肩","bone":"右肩","offset":[-0.969,0.126,-0.06],"normal":[-0.201,0.98,-0.002],"radii":[0.778,0.938,1.454],"color":"0xA7DEEE","requireFacing":false},
+        "back": {"label":"上背","bone":"上半身2","offset":[0.0,1.685,-1.294],"normal":[-0.0,-0.109,-0.994],"radii":[1.9,2.205,1.323],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05},
+        "lowerBack": {"label":"腰背","bone":"上半身","offset":[-0.001,0.468,-0.885],"normal":[-0.0,0.083,-0.997],"radii":[2.209,1.545,1.021],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05},
+        "chest": {"label":"前胸","bone":"上半身2","offset":[0.0,1.671,0.549],"normal":[-0.0,0.44,0.898],"radii":[2.015,2.138,1.407],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05},
+        "abdomen": {"label":"腹部","bone":"上半身","offset":[-0.001,0.264,0.719],"normal":[0.0,-0.11,0.994],"radii":[2.823,3.863,1.087],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05},
+        "hips": {"label":"臀部","bone":"下半身","offset":[0.001,-1.029,-1.32],"normal":[-0.0,0.345,-0.939],"radii":[2.443,1.337,1.562],"color":"0xA8E0C8","requireFacing":true,"minFacing":0.05},
+        "leftArm": {"label":"左上臂","bone":"左腕","offset":[0.869,-0.3,-0.064],"normal":[0.612,0.79,-0.024],"radii":[2.013,2.534,0.578],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38},
+        "leftForearm": {"label":"左前臂","bone":"左ひじ","offset":[0.973,-0.282,0.087],"normal":[0.592,0.806,-0.014],"radii":[2.139,2.137,0.539],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4},
+        "leftHand": {"label":"左手","bone":"左手首","offset":[0.72,-0.239,0.182],"normal":[0.505,0.83,0.234],"radii":[1.341,1.254,1.143],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46},
+        "leftThigh": {"label":"左大腿","bone":"左足","offset":[0.803,-1.968,0.027],"normal":[0.979,-0.096,0.178],"radii":[2.902,3.454,2.359],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "leftLeg": {"label":"左小腿","bone":"左ひざ","offset":[0.562,-2.335,-0.557],"normal":[0.955,-0.108,-0.277],"radii":[1.777,4.116,1.644],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "leftFoot": {"label":"左足","bone":"左足首","offset":[-0.009,-0.154,0.87],"normal":[0.122,0.856,0.502],"radii":[0.751,1.144,1.962],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.12,"rollTravel":0.52},
+        "rightArm": {"label":"右上臂","bone":"右腕","offset":[-0.869,-0.3,-0.064],"normal":[-0.612,0.79,-0.024],"radii":[2.013,2.534,0.578],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38},
+        "rightForearm": {"label":"右前臂","bone":"右ひじ","offset":[-0.973,-0.282,0.087],"normal":[-0.592,0.806,-0.014],"radii":[2.139,2.137,0.539],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4},
+        "rightHand": {"label":"右手","bone":"右手首","offset":[-0.72,-0.239,0.182],"normal":[-0.505,0.83,0.234],"radii":[1.341,1.254,1.143],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46},
+        "rightThigh": {"label":"右大腿","bone":"右足","offset":[-0.803,-1.968,0.027],"normal":[-0.979,-0.096,0.178],"radii":[2.902,3.454,2.359],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "rightLeg": {"label":"右小腿","bone":"右ひざ","offset":[-0.562,-2.335,-0.517],"normal":[-0.955,-0.108,-0.277],"radii":[1.777,4.116,1.644],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "rightFoot": {"label":"右足","bone":"右足首","offset":[0.009,-0.154,0.87],"normal":[-0.122,0.856,0.502],"radii":[0.751,1.144,1.962],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.12,"rollTravel":0.52}
+      }
+    },
+    "宝改-早苗": {
+      "material": "Body",
+      "regions": {
+        "neck": {"label":"后颈","bone":"首","offset":[0.0,0.6104,-0.4307],"normal":[0.0,-0.2289,-0.9735],"radii":[0.84,0.93,0.9],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46},
+        "frontNeck": {"label":"前颈","bone":"首","offset":[0.0,0.2476,0.3589],"normal":[-0.0,0.0474,0.9989],"radii":[0.84,0.88,0.79],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46},
+        "left": {"label":"左肩","bone":"左肩","offset":[0.9044,0.4382,-0.0602],"normal":[0.1313,0.9892,-0.0645],"radii":[1.32,1.66,1.11],"color":"0xA7DEEE","requireFacing":false},
+        "right": {"label":"右肩","bone":"右肩","offset":[-0.9044,0.4382,-0.0602],"normal":[-0.1313,0.9892,-0.0645],"radii":[1.32,1.66,1.11],"color":"0xA7DEEE","requireFacing":false},
+        "back": {"label":"上背","bone":"上半身2","offset":[0.0,2.5257,-1.0992],"normal":[0.0,0.644,-0.765],"radii":[1.85,1.83,1.2],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05},
+        "lowerBack": {"label":"腰背","bone":"上半身","offset":[0.0,0.4471,-0.7307],"normal":[0.0,0.1243,-0.9922],"radii":[1.91,1.4,1.1],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05},
+        "chest": {"label":"前胸","bone":"上半身2","offset":[0.0,2.1526,0.459],"normal":[0.0,0.4403,0.8979],"radii":[1.92,1.96,1.32],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05},
+        "abdomen": {"label":"腹部","bone":"上半身","offset":[0.0,0.1654,0.8979],"normal":[0.0,-0.0317,0.9995],"radii":[2.25,2.78,1.82],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05},
+        "hips": {"label":"臀部","bone":"下半身","offset":[0.7259,-1.39,-1.5333],"normal":[0.2398,0.2001,-0.95],"radii":[2.79,2.14,1.76],"color":"0xA8E0C8","requireFacing":true,"minFacing":0.05},
+        "leftArm": {"label":"左上臂","bone":"左腕","offset":[0.9585,-0.2241,-0.0511],"normal":[0.6717,0.7343,-0.0983],"radii":[1.93,2.28,1.06],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38},
+        "leftForearm": {"label":"左前臂","bone":"左ひじ","offset":[0.5646,0.0694,0.0373],"normal":[0.5345,0.845,0.0189],"radii":[1.89,2.02,0.92],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4},
+        "leftHand": {"label":"左手","bone":"左手首","offset":[0.5369,-0.2169,0.0903],"normal":[0.6712,0.7373,0.0772],"radii":[1.48,1.91,0.95],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46},
+        "leftThigh": {"label":"左大腿","bone":"左足","offset":[0.7649,-2.7476,0.3998],"normal":[0.8956,-0.1894,0.4025],"radii":[1.72,4.29,1.9],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "leftLeg": {"label":"左小腿","bone":"左ひざ","offset":[0.6117,-2.1721,-0.1436],"normal":[0.9085,-0.1292,0.3975],"radii":[1.42,3.67,1.45],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "rightArm": {"label":"右上臂","bone":"右腕","offset":[-0.9585,-0.2241,-0.0511],"normal":[-0.6717,0.7343,-0.0983],"radii":[1.93,2.28,1.06],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38},
+        "rightForearm": {"label":"右前臂","bone":"右ひじ","offset":[-0.5646,0.0694,0.0373],"normal":[-0.5345,0.845,0.0189],"radii":[1.89,2.02,0.92],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4},
+        "rightHand": {"label":"右手","bone":"右手首","offset":[-0.5369,-0.2169,0.0903],"normal":[-0.6712,0.7373,0.0772],"radii":[1.48,1.91,0.95],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46},
+        "rightThigh": {"label":"右大腿","bone":"右足","offset":[-0.7649,-2.7476,0.3998],"normal":[-0.8956,-0.1894,0.4025],"radii":[1.72,4.29,1.9],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39},
+        "rightLeg": {"label":"右小腿","bone":"右ひざ","offset":[-0.6117,-2.1721,-0.1436],"normal":[-0.9085,-0.1292,0.3975],"radii":[1.42,3.67,1.45],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39}
+      }
+    },
+    "宝改-幽々子": {
+      "materials": ["肌1", "肌2"],
+      "regions": {
+        "neck": {"label":"后颈","bone":"首","offset":[0.1601,0.7075,-0.3874],"normal":[0.382,0.0508,-0.9227],"radii":[0.75,0.71,0.67],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46,"material":"肌1"},
+        "frontNeck": {"label":"前颈","bone":"首","offset":[0.0,0.7617,0.3874],"normal":[0.0,-0.1748,0.9846],"radii":[0.75,0.77,0.71],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46,"material":"肌1"},
+        "left": {"label":"左肩","bone":"左肩","offset":[0.7066,0.1661,-0.0275],"normal":[0.1451,0.9646,-0.2203],"radii":[1.26,1.52,1.25],"color":"0xA7DEEE","requireFacing":false,"material":"肌1"},
+        "right": {"label":"右肩","bone":"右肩","offset":[-0.7066,0.1661,-0.0275],"normal":[-0.1451,0.9646,-0.2203],"radii":[1.26,1.52,1.25],"color":"0xA7DEEE","requireFacing":false,"material":"肌1"},
+        "back": {"label":"上背","bone":"上半身2","offset":[-0.0,1.7793,-1.1825],"normal":[-0.0,-0.0461,-0.9989],"radii":[1.8,1.84,1.33],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05,"material":"肌1"},
+        "lowerBack": {"label":"腰背","bone":"下半身","offset":[0.0,-0.7184,-1.3099],"normal":[0.0,0.2312,-0.9729],"radii":[1.96,1.39,1.26],"color":"0xF5C47E","requireFacing":true,"minFacing":0.05,"material":"肌2"},
+        "chest": {"label":"前胸","bone":"上半身2","offset":[0.0,2.1108,0.6329],"normal":[0.0,0.5666,0.824],"radii":[2.3,2.12,1.88],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05,"material":"肌1"},
+        "abdomen": {"label":"腹部","bone":"下半身","offset":[0.0,-0.7776,0.8398],"normal":[0.0,-0.1206,0.9927],"radii":[2.57,2.54,1.76],"color":"0xF4B6C5","requireFacing":true,"minFacing":0.05,"material":"肌2"},
+        "hips": {"label":"臀部","bone":"下半身","offset":[0.3697,-1.7417,-1.6389],"normal":[-0.309,-0.0386,-0.9503],"radii":[2.88,1.68,1.66],"color":"0xA8E0C8","requireFacing":true,"minFacing":0.05,"material":"肌2"},
+        "leftArm": {"label":"左上臂","bone":"左腕","offset":[1.226,-0.5122,-0.0615],"normal":[0.7669,0.6396,-0.0525],"radii":[1.4,1.54,1.15],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38,"material":"肌1"},
+        "leftForearm": {"label":"左前臂","bone":"左手捩2","offset":[0.04,0.3834,0.0241],"normal":[0.683,0.7298,-0.0304],"radii":[1.63,1.29,0.94],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4,"material":"肌1"},
+        "leftHand": {"label":"左手","bone":"左手首","offset":[0.4757,0.0075,-0.0392],"normal":[0.5374,0.8408,0.0645],"radii":[1.62,1.82,0.94],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46,"material":"肌1"},
+        "leftThigh": {"label":"左大腿","bone":"左足D","offset":[0.6459,-2.8045,0.7118],"normal":[0.798,-0.1673,0.579],"radii":[1.8,4.42,1.94],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39,"material":"肌2"},
+        "leftLeg": {"label":"左小腿","bone":"左ひざD","offset":[0.5216,-2.4205,0.0809],"normal":[0.684,-0.0949,0.7233],"radii":[1.55,3.71,1.67],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39,"material":"肌2"},
+        "leftFoot": {"label":"左足","bone":"左足首D","offset":[0.0396,-0.4668,1.0888],"normal":[0.4154,0.7035,0.5766],"radii":[0.92,1.35,2.32],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.12,"rollTravel":0.52,"material":"肌2"},
+        "rightArm": {"label":"右上臂","bone":"右腕","offset":[-1.226,-0.5122,-0.0615],"normal":[-0.785,0.6166,-0.0593],"radii":[1.4,1.54,1.15],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.38,"material":"肌1"},
+        "rightForearm": {"label":"右前臂","bone":"右手捩2","offset":[-0.0412,0.3827,0.0241],"normal":[-0.683,0.7297,-0.0305],"radii":[1.63,1.29,0.94],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.4,"material":"肌1"},
+        "rightHand": {"label":"右手","bone":"右手首","offset":[-0.4757,0.0075,-0.0393],"normal":[-0.5374,0.8408,0.0644],"radii":[1.62,1.82,0.94],"color":"0xD6BDF0","requireFacing":true,"minFacing":-0.35,"rollTravel":0.46,"material":"肌1"},
+        "rightThigh": {"label":"右大腿","bone":"右足D","offset":[-0.6459,-2.8045,0.7116],"normal":[-0.798,-0.1673,0.579],"radii":[1.8,4.42,1.94],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39,"material":"肌2"},
+        "rightLeg": {"label":"右小腿","bone":"右ひざD","offset":[-0.5216,-2.4205,0.0808],"normal":[-0.684,-0.0949,0.7233],"radii":[1.55,3.71,1.67],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.39,"material":"肌2"},
+        "rightFoot": {"label":"右足","bone":"右足首D","offset":[-0.0396,-0.4668,1.0887],"normal":[-0.4154,0.7035,0.5766],"radii":[0.92,1.35,2.32],"color":"0xA8E0C8","requireFacing":true,"minFacing":-0.12,"rollTravel":0.52,"material":"肌2"}
+      }
+    }
+  }
+}

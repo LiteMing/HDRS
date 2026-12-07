@@ -40,8 +40,8 @@
       "trigger": "MASSAGE_ROLL",
       "amount": 1,
       "points": 15,
-      "title": "揉肩舒缓",
-      "description": "使用按摩球帮她温和地滚压肩背。",
+      "title": "滚压舒缓",
+      "description": "用按摩球在伙伴酸累的部位轻轻滚压。",
       "category": "bond"
     },
     {
@@ -560,13 +560,13 @@
     },
     {
       "id": "rest:npc_massage_relief",
-      "title": "让肩膀歇一会儿",
+      "title": "让身体歇一会儿",
       "scope": "global",
       "npcFilter": "*",
       "triggerCondition": "AFTER_EFFORT",
       "completeActions": ["MASSAGE_ROLL"],
       "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
-      "perception": "你刚才活动了一阵，肩膀有些发酸，很想有人用按摩球帮忙揉一揉。"
+      "perception": "你刚才活动了一阵，身上有些发酸，很想有人用按摩球帮忙揉一揉。"
     },
     {
       "id": "rest:npc_tidy_appearance",
