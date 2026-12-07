@@ -50,12 +50,12 @@
       },
       "layers": {"shoes":{"hiddenBy":"隐藏·鞋"},"top":{"hiddenBy":"隐藏·外褂"},"skirt":{"hiddenBy":["隐藏·红外裙","隐藏·白内裙"]},"redSkirt":{"hiddenBy":"隐藏·红外裙"},"whiteSkirt":{"hiddenBy":"隐藏·白内裙"},"leftSleeve":{"hiddenBy":"隐藏·左袖"},"rightSleeve":{"hiddenBy":"隐藏·右袖"}},
       "garments": {
-        "coat": {"material":"巫女服","center":[0,13.7,0.2],"radii":[2.65,1.65,2.1],"deposition":"upperFabric","layer":"top"},
-        "leftSleeve": {"material":"袖","center":[3.9,13,0],"radii":[2.1,2.15,1.05],"deposition":"upperFabric","layer":"leftSleeve"},
-        "leftSleeveInset": {"material":"袖２","center":[3.9,13,0],"radii":[2.1,2.15,1.05],"deposition":"upperFabric","layer":"leftSleeve"},
+        "coat": {"material":"外褂","center":[0,13.7,0.2],"radii":[2.65,1.65,2.1],"deposition":"upperFabric","layer":"top"},
+        "leftSleeve": {"material":"左袖","center":[3.9,13,0],"radii":[2.1,2.15,1.05],"deposition":"upperFabric","layer":"leftSleeve"},
+        "leftSleeveInset": {"material":"左袖·内侧","center":[3.9,13,0],"radii":[2.1,2.15,1.05],"deposition":"upperFabric","layer":"leftSleeve"},
         "rightSleeve": {"material":"右袖","center":[-3.9,13,0],"radii":[2.1,2.15,1.05],"deposition":"upperFabric","layer":"rightSleeve"},
-        "whiteHem": {"material":"スカート白","center":[0,4.6,-0.5],"radii":[5.8,1.65,5.1],"deposition":"hem","layer":"whiteSkirt","coveredBy":["redSkirt"]},
-        "redHem": {"material":"スカート紅(ふし幻)","center":[0,5.5,-0.5],"radii":[5.8,1.85,5.25],"deposition":"hem","layer":"redSkirt"},
+        "whiteHem": {"material":"白内裙","center":[0,4.6,-0.5],"radii":[5.8,1.65,5.1],"deposition":"hem","layer":"whiteSkirt","coveredBy":["redSkirt"]},
+        "redHem": {"material":"红外裙","center":[0,5.5,-0.5],"radii":[5.8,1.85,5.25],"deposition":"hem","layer":"redSkirt"},
         "shoes": {"material":"靴","center":[0,0.8,0.6],"radii":[2,1.2,1.7],"deposition":"footwear","layer":"shoes"}
       }
     },

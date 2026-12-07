@@ -283,7 +283,7 @@ test('needle repairs worn parts whose older holes have fallen out of the cutout 
     assert.deepEqual(Array.from(f.state().holes, h => h.part), ['right_sleeve']);
     const a = parts.left_sleeve.fallbackCenter, b = offset(a, [.25, .1, 0]);
     f.begin();
-    for (let i = 0; i < 6; i++) f.sample(f.npc, i % 2 ? b : a, {material: '袖'});
+    for (let i = 0; i < 6; i++) f.sample(f.npc, i % 2 ? b : a, {material: '左袖'});
     assert.equal(f.state().parts.left_sleeve.durability, 80);
     assert.equal(f.changes().at(-1).kind, 'repaired');
     assert.equal(f.facts().at(-1).payload.restoredAll, false);
@@ -387,7 +387,7 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
     const globals = {
         restBattleDamageClient: {getState: () => state, traceBehindCutout(entity, sample) {
             assert.equal(entity, npc);
-            assert.equal(sample.materialName, '袖');
+            assert.equal(sample.materialName, '左袖');
             return {materialIndex: 5, materialName: '肌', rest: opening.center, world: [0,0,.37], pmx: opening.center};
         }},
         restMassageMarker(effect, point, id, alpha, color, throughSurface) {
@@ -459,7 +459,7 @@ test('F8 client sends animated guide samples, tracks bone motion, and clears gui
     draw();
     assert.equal(draws.at(-1), '右袖 · 已脱落');
     tip = null;
-    hit = {entityId: () => npc.uuid, modelId: () => model, material: () => materialNames.indexOf('袖'), materialName: () => '袖',
+    hit = {entityId: () => npc.uuid, modelId: () => model, material: () => materialNames.indexOf('左袖'), materialName: () => '左袖',
         restPosition: () => new Vec(...opening.center), worldPosition: () => new Vec(0,0,.4), modelPosition: () => new Vec(...opening.center)};
     drag('TICK');
     tool.world(render);

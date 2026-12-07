@@ -666,38 +666,70 @@
     })
 
     ServerEvents.commandRegistry(function (event) {
-        var C = event.commands
+        var C = event.commands, Entity = event.arguments.ENTITY
         var Word = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType')
         var Amount = Java.loadClass('com.mojang.brigadier.arguments.DoubleArgumentType')
         var Component = Java.loadClass('net.minecraft.network.chat.Component')
-        function execute(ctx, action) {
-            var source = ctx.source, npc = source.getEntity()
-            if (npc instanceof Living && !boundModel(npc)) {
-                var nearby = npc.level.getEntitiesOfClass(Living, npc.getBoundingBox().inflate(8))
-                var closest = null, least = Infinity
-                for (var i = 0; i < nearby.size(); i++) {
-                    var other = nearby.get(i), d = entityDistanceSq(npc, other)
-                    if (d < least && boundModel(other)) { closest = other; least = d }
-                }
-                npc = closest
+        var range = 12, partIds = []
+        Object.keys(cfg.models).forEach(function (name) {
+            Object.keys(cfg.models[name].parts).forEach(function (id) {
+                if (partIds.indexOf(id) < 0) partIds.push(id)
+            })
+        })
+        function isOtherNpc(entity, executor) {
+            return entity instanceof Living && !(entity instanceof Player) && !entity.isRemoved() &&
+                String(entity.uuid) !== String(executor.uuid)
+        }
+        function defaultTarget(executor) {
+            if (!(executor instanceof Living)) return null
+            var aimed = executor.rayTrace(range, false).entity
+            if (isOtherNpc(aimed, executor) && entityDistanceSq(executor, aimed) <= range * range && boundModel(aimed)) {
+                return aimed
             }
-            var result = action(npc)
-            if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标或部位')); return 0 }
-            var summary = Object.keys(result.parts).map(function (id) {
-                var part = result.parts[id]
-                return id + '=' + Math.round(part.durability) + '/' + part.maxDurability + (part.hidden ? ' 隐藏' : '')
-            }).join('，')
-            source.sendSuccess(function () {
-                return Component.literal(result.model + ' · 战损 ' + result.stage + ' · 破洞 ' + result.holes.length + ' · ' + summary)
-            }, false)
-            return 1
+            var nearby = executor.level.getEntitiesWithin(executor.getBoundingBox().inflate(range))
+            var closest = null, least = Infinity
+            for (var i = 0; i < nearby.size(); i++) {
+                var other = nearby.get(i)
+                if (!isOtherNpc(other, executor)) continue
+                var d = entityDistanceSq(executor, other)
+                if (d <= range * range && d < least && boundModel(other)) { closest = other; least = d }
+            }
+            return closest || executor
+        }
+        function run(action, explicitTarget) {
+            return function (ctx) {
+                var source = ctx.source
+                var npc = explicitTarget ? Entity.getResult(ctx, 'target') : defaultTarget(source.getEntity())
+                var result = action(npc, ctx)
+                if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标或部位')); return 0 }
+                var summary = Object.keys(result.parts).map(function (id) {
+                    var part = result.parts[id]
+                    return id + '=' + Math.round(part.durability) + '/' + part.maxDurability + (part.hidden ? ' 隐藏' : '')
+                }).join('，')
+                var name = String(npc.getDisplayName().getString())
+                source.sendSuccess(Component.literal('[' + name + '] ' + result.model + ' · 战损 ' + result.stage +
+                    ' · 破洞 ' + result.holes.length + ' · ' + summary), false)
+                return 1
+            }
+        }
+        function targetArgument() { return C.argument('target', Entity.create(event)) }
+        function hit(explicitTarget) {
+            return C.literal('hit').then(C.argument('part', Word.word()).suggests(function (ctx, builder) {
+                var prefix = String(builder.getRemainingLowerCase())
+                partIds.forEach(function (id) { if (id.indexOf(prefix) === 0) builder.suggest(id) })
+                return builder.buildFuture()
+            }).then(C.argument('amount', Amount.doubleArg(0.01)).executes(run(function (npc, ctx) {
+                return global.restBattleDamage.applyDamage(npc, {part: String(Word.getString(ctx, 'part')),
+                    damage: Number(Amount.getDouble(ctx, 'amount'))})
+            }, explicitTarget))))
         }
         event.register(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
-            .then(C.literal('status').executes(function (ctx) { return execute(ctx, getState) }))
-            .then(C.literal('hit').then(C.argument('part', Word.word()).then(C.argument('amount', Amount.doubleArg(0.01))
-                .executes(function (ctx) { return execute(ctx, function (npc) {
-                    return global.restBattleDamage.applyDamage(npc, {part: String(Word.getString(ctx, 'part')), damage: Number(Amount.getDouble(ctx, 'amount'))})
-                }) }))))
-            .then(C.literal('repair').executes(function (ctx) { return execute(ctx, repairAll) })))
+            .then(C.literal('status').executes(run(getState)).then(targetArgument().executes(run(getState, true))))
+            .then(hit(false))
+            .then(C.literal('repair').executes(run(repairAll)).then(targetArgument().executes(run(repairAll, true))))
+            .then(C.literal('target').then(targetArgument()
+                .then(C.literal('status').executes(run(getState, true)))
+                .then(hit(true))
+                .then(C.literal('repair').executes(run(repairAll, true))))))
     })
 })()

@@ -19,15 +19,19 @@ const cloneEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$Clone';
 const renderEvent = 'net.minecraftforge.client.event.RenderLevelStageEvent';
 
 test('real PMX matches all clothing, indices, geometry, bone names and morph calibration', () => {
-    const expectedCounts = {coat: 8, scarf: 5, obi: 9, left_sleeve: 18, right_sleeve: 20,
-        red_skirt: 9, white_skirt: 10, bow: 6, drawers: 1, sarashi: 1};
+    const expectedMaterials = {coat: ['外褂'], scarf: ['领巾'], obi: ['腰带'],
+        left_sleeve: ['左袖', '左袖·内侧'], right_sleeve: ['右袖', '右袖·内侧'],
+        red_skirt: ['红外裙'], white_skirt: ['白内裙', '白内裙·腰紐'], bow: ['头饰'],
+        drawers: ['ドロワーズ'], sarashi: ['その他']};
     for (const data of Object.values(config.models)) {
         const pmx = readPmx(path.join(root, data.pmx));
         const names = new Set(), bones = new Set(pmx.bones.map(b => b.name));
+        assert.equal(data.materialNames.length, 41);
         assert.deepEqual(data.materialNames, pmx.materials.map(m => m.name));
         assert.deepEqual(data.restBounds, measure(pmx, data.materialNames).restBounds);
+        assert.deepEqual(Object.keys(data.parts).sort(), Object.keys(expectedMaterials).sort());
         for (const [id, part] of Object.entries(data.parts)) {
-            assert.equal(part.materials.length, expectedCounts[id], id);
+            assert.deepEqual(part.materials, expectedMaterials[id], id);
             for (const name of part.materials) {
                 assert.ok(name !== '肌' && !data.skinMaterials.includes(name) && !names.has(name), name);
                 names.add(name);
@@ -42,7 +46,7 @@ test('real PMX matches all clothing, indices, geometry, bone names and morph cal
             if (part.hideMorph) assert.equal(pmx.morphs.filter(name => name === part.hideMorph).length, 1, id);
             if (part.penetrateTo) assert.ok(data.parts[part.penetrateTo]);
         }
-        assert.equal(names.size, 87);
+        assert.equal(names.size, 13);
         for (const name of [...data.damageStageMorphs, ...data.skinMaterials]) {
             assert.ok(pmx.morphs.includes(name) || pmx.materials.some(material => material.name === name), name);
         }
@@ -51,6 +55,11 @@ test('real PMX matches all clothing, indices, geometry, bone names and morph cal
 });
 
 function vector(x, y, z) { return {x: () => x, y: () => y, z: () => z}; }
+class Component {
+    constructor(text) { this.text = text; }
+    static literal(text) { return new Component(text); }
+    getString() { return this.text; }
+}
 const list = array => ({size: () => array.length, get: i => array[i]});
 const nbtPacket = data => ({data: {getString: () => JSON.stringify(data)}});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -105,10 +114,17 @@ class Living {
     }
     getId() { return this.id; }
     getUUID() { return this.uuid; }
+    getDisplayName() { return Component.literal(this.name || this.uuid); }
     getX() { return this.x; }
     getY() { return 64; }
     getZ() { return this.z; }
     getBbHeight() { return 1.8; }
+    getBoundingBox() { return {inflate: radius => ({x: this.x, z: this.z, radius})}; }
+    rayTrace(range, fluids) {
+        assert.equal(range, 12);
+        assert.equal(fluids, false);
+        return {entity: this.aimed || null};
+    }
     getMaxHealth() { return 20; }
     getSoundSource() { return 'players'; }
     getPersistentData() { return this.data; }
@@ -133,6 +149,7 @@ function setup(configOverride = config) {
     const mobs = [];
     const server = {tickCount: 0, getEntities: () => list(mobs)};
     const level = {dimension: 'overworld', server, isClientSide: () => false, getEntity: id => mobs.find(m => m.id === id && !m.removed),
+        getEntitiesWithin: ({x, z, radius}) => list(mobs.filter(e => Math.abs(e.x - x) <= radius && Math.abs(e.z - z) <= radius)),
         playSound: (...args) => sounds.push(args), sendParticles: (...args) => particles.push(args)};
     const npc = new Living(level, 1, model, 0, 0);
     const far = new Player(level, 2, null, 2, 0);
@@ -151,7 +168,7 @@ function setup(configOverride = config) {
         UUID: {randomUUID: () => 'token-' + ++serial},
         StringArgumentType: {word: () => 'word', getString: (ctx, name) => ctx.args[name]},
         DoubleArgumentType: {doubleArg: min => min, getDouble: (ctx, name) => ctx.args[name]},
-        Component: {literal: String},
+        Component,
         ModelStateApi: {getState: e => e.model ? {modelId: () => e.model} : null},
         ServerModelRegistry: {modelName: id => mobs.find(e => e.uuid === id)?.selected || ''},
         BodyMorphTransitionApi: {
@@ -248,7 +265,7 @@ test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest an
     assert.equal(probe.ray[2], 1.1);
     assert.ok(Math.abs(probe.ray[5] + 1.1) < 1e-10);
     const rest = [0.19, 14.8, 1.1];
-    f.rayHits.push({material: '巫女服', rest});
+    f.rayHits.push({material: '外褂', rest});
     f.deliver(); f.render(false);
     assert.equal(f.rayCalls.length, 0);
     f.render();
@@ -338,7 +355,7 @@ test('retries ray past a strong cutout core to hit the underlying clothing', () 
     f.api.applyDamage(f.npc, {part: 'coat', damage: 7, rest});
     f.deliver();
     f.hurt({damage: 7});
-    f.rayHits.push({material: '巫女服', rest}, {material: 'その他', rest: [0, 14.9, .88]});
+    f.rayHits.push({material: '外褂', rest}, {material: 'その他', rest: [0, 14.9, .88]});
     f.deliver(); f.render();
     assert.equal(f.rayCalls.length, 2);
     const hit = f.clientOutbound.pop();
@@ -354,10 +371,10 @@ test('needle picking only traces behind an applied cutout and can return exposed
     f.api.applyDamage(f.npc, {part: 'coat', damage: 6, rest});
     f.deliver();
     const client = f.c.global.restBattleDamageClient;
-    const eye = vector(0, 65.2, 1), sample = {target: f.npc.uuid, model, rest, world: [0, 65.2, .2], materialName: '巫女服'};
+    const eye = vector(0, 65.2, 1), sample = {target: f.npc.uuid, model, rest, world: [0, 65.2, .2], materialName: '外褂'};
     assert.equal(client.traceBehindCutout(f.npc, {...sample, rest: [2, 14.9, 1.08]}, eye), null);
     assert.equal(f.rayCalls.length, 0);
-    f.rayHits.push({material: '巫女服', rest}, {material: '肌', rest: skin, pmx});
+    f.rayHits.push({material: '外褂', rest}, {material: '肌', rest: skin, pmx});
     const behind = client.traceBehindCutout(f.npc, sample, eye);
     assert.equal(f.rayCalls.length, 2);
     assert.ok(f.rayCalls[0].ray[2] < sample.world[2]);
@@ -510,29 +527,121 @@ test('tracking sends a next-tick snapshot and retries every 60 ticks', () => {
     assert.equal(f.near.outbox.at(-1).channel, channels('sync'));
 });
 
-test('admin status, hit and repair use the command source and level 2 permission', () => {
-    const f = setup(), messages = [];
+function admin(f, executor) {
+    const messages = [], failures = [], entityType = Symbol('ENTITY');
     class Node {
-        constructor(name) { this.name = name; this.children = {}; }
+        constructor(name, type) { this.name = name; this.type = type; this.children = {}; }
         then(node) { this.children[node.name] = node; return this; }
         requires(fn) { this.allowed = fn; return this; }
         executes(fn) { this.run = fn; return this; }
+        suggests(fn) { this.suggest = fn; return this; }
     }
-    const node = name => new Node(name);
     let command;
-    f.s.handlers.commands({commands: {literal: node, argument: node}, register: root => { command = root; }});
+    const event = {
+        commands: {literal: name => new Node(name), argument: (name, type) => new Node(name, type)},
+        arguments: {ENTITY: {
+            create(ctx) { assert.equal(ctx, event); return entityType; },
+            getResult(ctx, name) { assert.equal(name, 'target'); return ctx.args[name]; }
+        }},
+        register: root => { command = root; }
+    };
+    f.s.handlers.commands(event);
     assert.equal(command.name, 'battle_damage');
-    const source = {getEntity: () => f.npc, hasPermission: required => required === 2,
-        sendSuccess: message => messages.push(message()), sendFailure: message => messages.push(message)};
-    const ctx = {source, args: {part: 'left_sleeve', amount: 4}};
+    const source = {
+        getEntity: () => executor, hasPermission: required => required === 2,
+        sendSuccess(message, broadcast) {
+            assert.ok(message instanceof Component, 'sendSuccess must receive a Component directly');
+            assert.equal(broadcast, false);
+            messages.push(message.getString());
+        },
+        sendFailure(message) {
+            assert.ok(message instanceof Component);
+            failures.push(message.getString());
+        }
+    };
+    const run = (route, args) => route.split(' ').reduce((node, segment) => node.children[segment], command).run({source, args});
+    return {command, entityType, source, messages, failures, run};
+}
+
+test('default status, hit and repair return direct components and prefer a nearby bound NPC over a bound player', () => {
+    const f = setup(), {command, source, messages, failures, run} = admin(f, f.near);
+    f.npc.name = '博丽灵梦';
+    f.near.selected = model; // Binding through F8.
+    f.far.selected = model;
+    f.far.x = 1.2;
+    f.mobs.push(new Living(f.level, 4, null, 1, 0), new Living(f.level, 5, model, 4, 0));
     assert.equal(command.allowed(source), true);
-    assert.equal(command.allowed({hasPermission: () => false}), false);
-    assert.equal(command.children.status.run(ctx), 1);
-    assert.equal(command.children.hit.children.part.children.amount.run(ctx), 1);
+    assert.equal(command.allowed({hasPermission: required => required <= 1}), false);
+    assert.equal(run('status'), 1);
+    assert.equal(run('hit part amount', {part: 'left_sleeve', amount: 4}), 1);
     assert.equal(f.state().holes.length, 1);
-    assert.equal(command.children.repair.run(ctx), 1);
+    assert.equal(f.state(f.near).holes.length, 0);
+    assert.equal(run('repair'), 1);
     assert.equal(f.state().holes.length, 0);
-    assert.equal(messages.length, 3);
+    assert.deepEqual(messages.map(message => message.split(' · 破洞 ')[0]), Array(3).fill('[博丽灵梦] ' + model + ' · 战损 0'));
+    assert.match(messages[1], /破洞 1/);
+    assert.match(messages[2], /破洞 0/);
+    assert.equal(run('hit part amount', {part: 'invalid', amount: 4}), 0);
+    assert.deepEqual(failures, ['没有可操作的战损目标或部位']);
+});
+
+test('default target prefers an aimed NPC within 12 blocks, then the nearest eligible NPC, then self', () => {
+    const f = setup(), {messages, run} = admin(f, f.near);
+    f.near.selected = model;
+    const aimed = new Living(f.level, 4, model, 13, 0);
+    f.mobs.push(aimed, new Living(f.level, 5, model, 10, 10));
+    f.near.aimed = aimed;
+    assert.equal(run('status'), 1);
+    assert.ok(messages.at(-1).startsWith('[npc-4]'));
+    aimed.x = 13.1;
+    assert.equal(run('status'), 1);
+    assert.ok(messages.at(-1).startsWith('[npc-1]'));
+    f.npc.removed = true;
+    assert.equal(run('status'), 1);
+    assert.ok(messages.at(-1).startsWith('[npc-3]'));
+});
+
+test('native ENTITY branches apply status, hit and repair only to the resolved target', () => {
+    const f = setup(), {command, entityType, messages, failures, run} = admin(f, f.near);
+    const target = new Living(f.level, 4, model, 26, 0);
+    f.mobs.push(target);
+    f.near.selected = model;
+    for (const name of ['target', 'status', 'repair']) assert.equal(command.children[name].children.target.type, entityType);
+    const args = {target, part: 'coat', amount: 4};
+    for (const route of ['status target', 'target target status', 'target target hit part amount']) {
+        assert.equal(run(route, args), 1);
+        assert.ok(messages.at(-1).startsWith('[npc-4]'));
+    }
+    assert.equal(f.state(target).holes.length, 1);
+    assert.equal(f.state().holes.length, 0);
+    assert.equal(f.state(f.near).holes.length, 0);
+    assert.equal(run('target target repair', args), 1);
+    assert.equal(f.state(target).holes.length, 0);
+    assert.equal(run('target target hit part amount', args), 1);
+    assert.equal(run('repair target', args), 1);
+    assert.equal(f.state(target).holes.length, 0);
+    assert.ok(messages.slice(-3).every(message => message.startsWith('[npc-4]')));
+    assert.equal(run('status target', {target: f.near}), 1);
+    assert.ok(messages.at(-1).startsWith('[npc-3]'));
+    assert.equal(run('status target', {target: f.far}), 0);
+    assert.equal(run('status target', {target: {}}), 0);
+    assert.equal(failures.length, 2);
+});
+
+test('default and explicit hit suggest every legal part ID and filter by the typed prefix', () => {
+    const {command} = admin(setup(), null);
+    const expected = ['coat', 'left_sleeve', 'right_sleeve', 'red_skirt', 'white_skirt', 'obi', 'scarf', 'bow', 'drawers', 'sarashi'].sort();
+    for (const hit of [command.children.hit, command.children.target.children.target.children.hit]) {
+        function suggest(prefix) {
+            const values = [], future = {};
+            const builder = {getRemainingLowerCase: () => prefix, suggest: value => values.push(value), buildFuture: () => future};
+            assert.equal(hit.children.part.suggest({}, builder), future);
+            return values.sort();
+        }
+        assert.deepEqual(suggest(''), expected);
+        assert.deepEqual(suggest('sa'), ['sarashi']);
+        assert.deepEqual(suggest('tail'), []);
+    }
 });
 
 test('a rejected server morph write leaves durable state and effects untouched', () => {

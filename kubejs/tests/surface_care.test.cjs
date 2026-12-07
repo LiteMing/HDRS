@@ -145,6 +145,24 @@ test('mud favors outer material and only exposes a region after its covering mor
     assert.equal(dirt.leftArm,.00032)
 })
 
+test('Reimu sponge routes all seven updated PMX garment materials to their own dirt zones', () => {
+    const garments = {coat: '外褂', leftSleeve: '左袖', leftSleeveInset: '左袖·内侧',
+        rightSleeve: '右袖', whiteHem: '白内裙', redHem: '红外裙', shoes: '靴'}
+    const f = skinServer()
+    const entity = f.addEntity({type: 'youkaishomecoming:shrine_maiden', model: alternate,
+        record: {version: 2, model: alternate, seed: 22,
+            dirt: Object.fromEntries(dirtZones(alternate).map(zone => [zone, .3]))}})
+    f.tick(5)
+    const dirt = {...entity.data().dirt}
+    for (const [zone, material] of Object.entries(garments)) {
+        const drag = {sponge: true, path: {}}
+        entity.contact(drag, 6, alternate, zone, 0, undefined, material)
+        entity.contact(drag, 7, alternate, zone, .2, undefined, material)
+        dirt[zone] = .262
+        assert.deepEqual(entity.data().dirt, dirt)
+    }
+})
+
 test('sponge samples only wipe the current model, material and zone; a bath washes every zone', () => {
     let dirt = Object.fromEntries(dirtZones(original).map(zone => [zone, .3]))
     const f = skinServer({version: 2, model: original, seed: 22, dirt})
