@@ -6,6 +6,7 @@
     var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
     var Mob = Java.loadClass('net.minecraft.world.entity.Mob')
     var Body = Java.loadClass('com.shiroha.mmdskin.api.BodyInteractionApi')
+    var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
     var Movement = Java.loadClass('com.shiroha.mmdskin.entity.BodyContactMovement')
     var Studio = Java.loadClass('com.owlmaddie.studio.CreatureChatStudioService')
     var Attention = Java.loadClass('com.owlmaddie.goals.AttentiveTalkGoal')
@@ -18,11 +19,21 @@
     var reactions = ['dismiss','ignore','disgust']
     var requestFallbackChance = [.25,.5,.75,1]
     var uuidPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+    var optionalModels = JsonIO.read('kubejs/config/body_contact_optional_models.json') || {}
     var live = true
     function now() { return Number(Utils.server.tickCount) }
     function packet(player, data) { player.sendData(channel, {json:JSON.stringify(data)}) }
     function actor(player, id) {
         return uuidPattern.test(id) ? player.level.getEntity(UUID.fromString(id)) : null
+    }
+    function modelAllowed(playerId, npc) {
+        if (!(npc instanceof Living)) return false
+        var binding = Models.getState(npc)
+        if (!binding) return true
+        var model = String(binding.modelId())
+        if (!Object.prototype.hasOwnProperty.call(optionalModels, model)) return true
+        var allowed = optionalModels[model]
+        return Array.isArray(allowed) && allowed.indexOf(String(playerId)) >= 0
     }
     function governed(npc) {
         return npc instanceof Mob && Studio.isPersonaEnabled(String(npc.uuid)) && !!String(Studio.resolveActivePersona(String(npc.uuid)))
@@ -55,7 +66,8 @@
     }
     function current(s, entry) {
         return live && sessions[s.playerId] === s && s.entries[entry.id] === entry
-            && actor(s.player, entry.id) === entry.npc && Body.canReach(s.player, entry.npc)
+            && actor(s.player, entry.id) === entry.npc && modelAllowed(s.playerId, entry.npc)
+            && Body.canReach(s.player, entry.npc)
     }
     function reply(s, entry, status, feedback, reaction) {
         if (status !== 'pending' && status !== 'allowed') releaseGoal(entry,status)
@@ -247,7 +259,7 @@
         var npc = actor(s.player,id)
         var entry = s.entries[id] || {id:id,npc:npc,status:'new',revision:0,busy:false,goal:null,attempt:null}
         s.entries[id] = entry
-        if (!(npc instanceof Living) || npc !== entry.npc || !Body.canReach(s.player,npc)) {
+        if (!modelAllowed(s.playerId,npc) || npc !== entry.npc || !Body.canReach(s.player,npc)) {
             delete s.entries[id]
             reply(s,entry,'expired')
             return
@@ -288,6 +300,8 @@
     function startSession(p, id, screen, source) {
         var key = String(p.uuid), s = sessions[key]
         if (!uuidPattern.test(screen) || !uuidPattern.test(id)) return
+        var npc = actor(p,id)
+        if (npc instanceof Living && !modelAllowed(key,npc)) return
         if (s && s.screen === screen) return
         if (s) drop(s,'new_session')
         s = sessions[key] = {player:p, playerId:key, screen:screen, focus:id, last:now(),
@@ -309,6 +323,7 @@
                 return
             }
             if (op === 'target' && uuidPattern.test(id) && id !== s.focus) {
+                if (!modelAllowed(key,actor(p,id))) return
                 var previous = s.entries[s.focus]
                 if (!previous || ['allowed','unasked','free','beaten','tools'].indexOf(previous.status) < 0) return
                 clearVisit(s,previous)
@@ -451,8 +466,8 @@
         if (s && id !== s.focus) return false
         var entry = s && s.entries[id]
         if (!entry) {
-            var p = Utils.server.playerList.getPlayer(playerId), npc = p && actor(p,id)
-            return !!npc && !governed(npc)
+            var p = Utils.server.getPlayerList().getPlayer(playerId), npc = p && actor(p,id)
+            return modelAllowed(key,npc) && !governed(npc)
         }
         if (!current(s,entry)) return false
         if (isBeaten(entry.npc)) { admitBeaten(s,entry); return true }
@@ -771,12 +786,14 @@
     Body.register(owner,contact)
     var panel = CreatureChatEvents.registerCustomInteraction(owner,'身体接触',function (raw) {
         var request = JSON.parse(String(raw))
-        var p = Utils.server.playerList.getPlayer(UUID.fromString(request.playerId))
+        var p = Utils.server.getPlayerList().getPlayer(UUID.fromString(request.playerId))
         if (p) startSession(p,String(request.npcId),String(request.input),'panel')
         return ''
     },function (raw) {
-        var id = JSON.parse(String(raw)).npcId
-        return String(Studio.isPersonaEnabled(id) && !!String(Studio.resolveActivePersona(id)))
+        var state = JSON.parse(String(raw)), id = String(state.npcId), playerId = String(state.playerId)
+        var p = uuidPattern.test(playerId) && Utils.server.getPlayerList().getPlayer(UUID.fromString(playerId))
+        return String(!!p && modelAllowed(playerId,actor(p,id))
+            && Studio.isPersonaEnabled(id) && !!String(Studio.resolveActivePersona(id)))
     })
     if (!panel.isSuccess()) throw Error(String(panel.getMessage()))
     ServerEvents.tick(function () {

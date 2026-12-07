@@ -59,6 +59,7 @@
 
 ## F8 身体接触的面板入口
 
+- `kubejs/config/body_contact_optional_models.json` 按模型目录名限制可选 PMX 的身体互动。`server_scripts/f8_dialogue_focus.js` 使用同一份玩家 UUID 名单过滤 CreatureChat 按钮、开屏、换目标和服务端接触许可。灵梦 A/B 的资源安装与绑定见 [ReSt 灵梦 A / B](../reimu-optional-model.md)。
 - 玩家隐形期间，`cchat/dialogue/cchat_pmx_touch_urge.js` 把当前手势的触觉来源记为匿名，`f8_dialogue_focus.js` 释放朝向该玩家的注视。显形时仍在持续接触并被角色看见，才生成新的认人事实。
 - PMX 触觉观察给 CHAT 提供自然部位、动作幅度、次数和松手状态。同一触摸者在 200 tick 记忆窗内对同一可辨部位连续使用同一手势时按起点计数，包括相邻发束和同侧衣袖；睡眠和来源只在实时触觉摘要说明一次，附近有可辨玩家时保留“没看清是哪位玩家”。原始坐标与权重仅在开启脚本的 traceSettlement 后进入调试日志。
 - `startup_scripts/body_contact_opening.js` 在 Forge 打开 F8 前检查当前目标的准入回执。
