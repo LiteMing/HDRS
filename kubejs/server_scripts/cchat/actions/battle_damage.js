@@ -53,7 +53,10 @@
     function boundModel(npc) {
         var binding = Models.getState(npc)
         var model = binding && String(binding.modelId())
-        if (!model && npc instanceof Player) model = String(PlayerModels.modelName(npc.getUUID()) || '')
+        if (!model && npc instanceof Player) {
+            var playerUuid = npc.uuid || (typeof npc.getUuid === 'function' ? npc.getUuid() : null)
+            model = playerUuid ? String(PlayerModels.modelName(playerUuid) || '') : ''
+        }
         return own(cfg.models, model) ? model : null
     }
     function styleFor(style) {
