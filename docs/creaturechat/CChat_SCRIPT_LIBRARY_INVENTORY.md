@@ -1578,3 +1578,11 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - `roles/reimu/cchat_reimu_daily_contract.js` 统一检查神社归属与驻社模式。`cchat_reimu_engine.js` 和 `cchat_reimu_control.js` 在调度和 Director 准入时检查，解绑后正在执行的神社日常进入原有取消与清理流程。
 - `cchat_reimu_daily_engine.js` 对打扫、就寝和手动触发执行同一检查。`cchat_reimu_feed_engine.js` 对自动用餐、低灵力觅食、自炊及被动灵力消耗执行检查。未绑定时面板显示原因，仍可主动右键投喂。
 - 回归用例见 `kubejs/tests/reimu_shrine_routine.test.cjs`。
+
+## 2026-12-07 动态衣物战损（阶段 2）
+
+- `cchat/actions/battle_damage.js` 使用 Forge 的 `LivingDamageEvent` 结算实际伤害。`battle_damage_events.js` 转发伤害和实体追踪事件，最近的追踪客户端在 `AFTER_ENTITIES` 回报 PMX 射线命中。6 tick 未收到有效回报时按命中高度、朝向和分段衣料边界结算。玩家 F8 选模与 NPC 绑定均可进入系统。
+- `kubejs/config/battle_damage.json` 标定灵梦 ver3.00 的 10 组衣料，含 87 个材质、8 个隐藏形态键和 3 个互斥战损档位。破洞上限为 20。`kubejs/client_scripts/battle_damage.js` 同步衣料遮罩，并在切换模型或修复时清理遮罩。
+- 实体 NBT `rest:battle_damage`（v1）保存各模型的耐久、破洞与战损拥有的形态键。服务端 `global.restBattleDamage` 提供 `getState(entity)`、`findHoles(entity, rest, radius, part?)`、`applyDamage(entity, {part, damage, style?, rest?})`、`mendHole(entity, holeId, amount)`、`mendPart(entity, part, amount)`、`repairAll(entity)`。`mendHole` 的 `amount` 是破洞强度，`mendPart` 的 `amount` 是耐久点。首次恢复隐藏衣物会留下大破洞。客户端 `global.restBattleDamageClient.getState(entity)` 返回上次同步的快照。
+- 重启客户端与服务端后可用权限等级 2 的 `/battle_damage status`、`/battle_damage hit <part> <amount>`、`/battle_damage repair`。命令优先使用绑定模型的执行实体，否则查找执行实体 8 格内的最近目标。可使用 `/execute as <实体> run battle_damage status` 指定目标。
+- 阶段 2 校验入口为 `kubejs/tests/run_cchat_checks.ps1 -BattleDamageOnly`，覆盖真实 PMX、ES5、安装版 Rhino 和客户端／服务端行为模拟。

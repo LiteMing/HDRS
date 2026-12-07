@@ -1,0 +1,672 @@
+// requires: mmdskin
+;(function () {
+    var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
+    // MmdSkin 0.9.5 also uses this registry for players selected through F8.
+    var PlayerModels = Java.loadClass('com.shiroha.mmdskin.player.sync.ServerModelRegistry')
+    var Morphs = Java.loadClass('com.shiroha.mmdskin.api.BodyMorphTransitionApi')
+    var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
+    var Player = Java.loadClass('net.minecraft.server.level.ServerPlayer')
+    var Projectile = Java.loadClass('net.minecraft.world.entity.projectile.Projectile')
+    var Arrow = Java.loadClass('net.minecraft.world.entity.projectile.AbstractArrow')
+    var DamageTags = Java.loadClass('net.minecraft.tags.DamageTypeTags')
+    var Sounds = Java.loadClass('net.minecraft.sounds.SoundEvents')
+    var Particles = Java.loadClass('net.minecraft.core.particles.ParticleTypes')
+    var HashMap = Java.loadClass('java.util.HashMap')
+    var Float = Java.loadClass('java.lang.Float')
+    var UUID = Java.loadClass('java.util.UUID')
+    var Compound = Java.loadClass('net.minecraft.nbt.CompoundTag')
+    var ListTag = Java.loadClass('net.minecraft.nbt.ListTag')
+    var DoubleTag = Java.loadClass('net.minecraft.nbt.DoubleTag')
+    var StringTag = Java.loadClass('net.minecraft.nbt.StringTag')
+    var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
+    var channel = 'rest:battle_damage_', nbtKey = 'rest:battle_damage'
+    var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
+    var maxHoles = Math.floor(Math.max(1, Math.min(24, cfg.maxHoles)))
+    var occupied = 0, pendingByTarget = Object.create(null)
+
+    function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)) }
+    function finite(v) { return typeof v === 'number' && isFinite(v) }
+    function point(v) { return Array.isArray(v) && v.length === 3 && v.every(finite) }
+    function vec(v) { return [Number(v.x()), Number(v.y()), Number(v.z())] }
+    function distance2(a, b) { return Math.pow(a[0]-b[0], 2) + Math.pow(a[1]-b[1], 2) + Math.pow(a[2]-b[2], 2) }
+    function lerp(a, b, t) { return a.map(function (v, i) { return v + (b[i] - v) * t }) }
+    function dimension(entity) { return String(entity.level.dimension) }
+    function tick(entity) { return Number(entity.level.server.tickCount) }
+    function send(player, type, value) { player.sendData(channel + type, {json: JSON.stringify(value)}) }
+
+    // Only the configured material allowlist may be passed to SurfaceCutoutApi.
+    Object.keys(cfg.models).forEach(function (name) {
+        var model = cfg.models[name], materialPart = Object.create(null)
+        model.materialPart = materialPart
+        Object.keys(model.parts).forEach(function (id) {
+            var part = model.parts[id]
+            part.materials.forEach(function (material) {
+                if (material === '肌' || (model.skinMaterials || []).indexOf(material) >= 0 || materialPart[material])
+                    throw new Error('[battle_damage] Unsafe or duplicate clothing material ' + name + '/' + material)
+                materialPart[material] = id
+            })
+        })
+    })
+
+    function boundModel(npc) {
+        var binding = Models.getState(npc)
+        var model = binding && String(binding.modelId())
+        if (!model && npc instanceof Player) model = String(PlayerModels.modelName(npc.getUUID()) || '')
+        return own(cfg.models, model) ? model : null
+    }
+    function styleFor(style) {
+        var value = own(cfg.styles, style)
+        return (typeof value === 'string' ? own(cfg.styles, value) : value) || cfg.styles.projectile
+    }
+    function fresh(model) {
+        var state = {version: 1, model: model, parts: {}, stage: 0, holes: [], nextId: 1}
+        Object.keys(cfg.models[model].parts).forEach(function (id) {
+            state.parts[id] = {durability: cfg.models[model].parts[id].maxDurability, hiddenByDamage: false}
+        })
+        return state
+    }
+    function readPoint(tag, name) {
+        var list = tag.getList(name, 6)
+        return list.size() === 3 ? [Number(list.getDouble(0)), Number(list.getDouble(1)), Number(list.getDouble(2))] : null
+    }
+    function putPoint(tag, name, values) {
+        var list = new ListTag()
+        values.forEach(function (value) { list.add(DoubleTag.valueOf(value)) })
+        tag.put(name, list)
+    }
+    function calculateStage(model, state) {
+        var loss = 0, count = 0, stage = 0
+        Object.keys(model.parts).forEach(function (id) {
+            var part = model.parts[id]
+            if (part.layer === 'outer' && part.stageWeight !== 0) {
+                var weight = part.stageWeight || 1
+                loss += weight * (1 - state.parts[id].durability / part.maxDurability)
+                count += weight
+            }
+        })
+        model.damageStageThresholds.forEach(function (threshold, i) { if (count && loss / count >= threshold) stage = i + 1 })
+        return stage
+    }
+    function load(npc, name) {
+        var state = fresh(name), model = cfg.models[name]
+        var root = npc.getPersistentData().getCompound(nbtKey)
+        var tag = String(root.getString('model')) === name ? root : root.getCompound('archive').getCompound(name)
+        if (tag.getInt('version') !== 1 || String(tag.getString('model')) !== name) return state
+        var savedParts = tag.getCompound('parts'), used = Object.create(null)
+        state.nextId = Math.max(1, Number(tag.getInt('nextId')))
+        Object.keys(model.parts).forEach(function (id) {
+            if (!savedParts.contains(id, 10)) return
+            var saved = savedParts.getCompound(id), part = model.parts[id], row = state.parts[id]
+            var d = Number(saved.getDouble('durability'))
+            if (finite(d)) row.durability = clamp(d, 0, part.maxDurability)
+            row.hiddenByDamage = !!part.hideMorph && row.durability === 0 && saved.getBoolean('hiddenByDamage')
+            var center = readPoint(saved, 'breakCenter')
+            if (point(center)) row.breakCenter = inside(center, part.restBounds, 0)
+        })
+        var holes = tag.getList('holes', 10)
+        for (var i = 0; i < holes.size() && state.holes.length < maxHoles; i++) {
+            var hole = holes.getCompound(i), partId = String(hole.getString('part')), part = own(model.parts, partId)
+            var id = String(hole.getString('id')), c = readPoint(hole, 'center'), r = readPoint(hole, 'radii')
+            var strength = Number(hole.getDouble('strength'))
+            if (!part || state.parts[partId].hiddenByDamage || !/^h[1-9][0-9]{0,9}$/.test(id) || used[id] ||
+                !point(c) || !point(r) || !r.every(function (n) { return n > 0 && n <= 6 }) || !(strength > 0 && strength <= 1)) continue
+            used[id] = true
+            state.nextId = Math.max(state.nextId, Number(id.slice(1)) + 1)
+            state.holes.push({id: id, part: partId, materials: part.materials, center: inside(c, part.restBounds, 0), radii: r,
+                strength: strength, jagged: clamp(Number(hole.getDouble('jagged')) || 0, 0, 1),
+                edgeWidth: clamp(Number(hole.getDouble('edgeWidth')) || 0, 0, 0.5), edgeRgb: Number(hole.getInt('edgeRgb')) & 0xffffff,
+                seed: Number(hole.getInt('seed')), wear: clamp(Number(hole.getDouble('wear')) || 0, 0, part.maxDurability)})
+        }
+        state.stage = calculateStage(model, state)
+        return state
+    }
+    function save(entry) {
+        var data = entry.npc.getPersistentData(), old = data.getCompound(nbtKey), state = entry.state
+        var tag = new Compound(), parts = new Compound(), holes = new ListTag(), owned = new ListTag()
+        tag.putInt('version', 1)
+        tag.putString('model', state.model)
+        tag.putInt('stage', state.stage)
+        tag.putInt('nextId', state.nextId)
+        Object.keys(state.parts).forEach(function (id) {
+            var row = state.parts[id], part = new Compound()
+            part.putDouble('durability', row.durability)
+            part.putBoolean('hiddenByDamage', row.hiddenByDamage)
+            if (row.breakCenter) putPoint(part, 'breakCenter', row.breakCenter)
+            parts.put(id, part)
+        })
+        state.holes.forEach(function (hole) {
+            var row = new Compound(), materials = new ListTag()
+            row.putString('id', hole.id)
+            row.putString('part', hole.part)
+            hole.materials.forEach(function (name) { materials.add(StringTag.valueOf(name)) })
+            row.put('materials', materials)
+            putPoint(row, 'center', hole.center)
+            putPoint(row, 'radii', hole.radii)
+            ;['strength', 'jagged', 'edgeWidth', 'wear'].forEach(function (key) { row.putDouble(key, hole[key]) })
+            row.putInt('edgeRgb', hole.edgeRgb)
+            row.putInt('seed', hole.seed)
+            holes.add(row)
+        })
+        ownedMorphs(entry, state).forEach(function (name) { owned.add(StringTag.valueOf(name)) })
+        tag.put('parts', parts)
+        tag.put('holes', holes)
+        tag.put('ownedMorphs', owned)
+        var archive = old.getCompound('archive').copy(), previous = String(old.getString('model'))
+        if (previous !== state.model && own(cfg.models, previous)) {
+            var record = old.copy()
+            record.remove('archive')
+            archive.put(previous, record)
+        }
+        archive.remove(state.model)
+        if (!archive.isEmpty()) tag.put('archive', archive)
+        data.put(nbtKey, tag)
+    }
+
+    function ownedMorphs(entry, state) {
+        var result = []
+        Object.keys(state.parts).forEach(function (id) {
+            if (state.parts[id].hiddenByDamage) result.push(entry.config.parts[id].hideMorph)
+        })
+        if (state.stage) result.push(entry.config.damageStageMorphs[state.stage - 1])
+        return result
+    }
+    function weight(weights, name) { return name ? Number(weights.get(name)) || 0 : 0 }
+    function hidden(entry, state, id, weights) {
+        return state.parts[id].hiddenByDamage || weight(weights, entry.config.parts[id].hideMorph) >= 0.999
+    }
+    function viewers(npc) { return global.restBattleDamageViewers ? global.restBattleDamageViewers(npc) : [] }
+    function snapshot(entry) {
+        if (!entry.state) return null
+        var state = entry.state, model = entry.config, parts = {}, hiddenParts = []
+        var weights = Morphs.getMorphWeights(entry.npc, entry.model)
+        Object.keys(model.parts).forEach(function (id) {
+            var part = model.parts[id], row = state.parts[id], isHidden = hidden(entry, state, id, weights)
+            parts[id] = {label: part.label, layer: part.layer, durability: row.durability, maxDurability: part.maxDurability,
+                hiddenByDamage: row.hiddenByDamage, hidden: isHidden, fallbackCenter: part.fallbackCenter}
+            if (isHidden) hiddenParts.push(id)
+        })
+        return {version: 1, model: entry.model, parts: parts, stage: state.stage, hiddenParts: hiddenParts,
+            holes: state.holes.filter(function (hole) { return !parts[hole.part].hidden }), ownedMorphs: ownedMorphs(entry, state)}
+    }
+    function immutable(value) {
+        if (value && typeof value === 'object') { Object.keys(value).forEach(function (key) { immutable(value[key]) }); Object.freeze(value) }
+        return value
+    }
+    function readOnly(value) { return immutable(JSON.parse(JSON.stringify(value))) }
+    function sync(entry, recipients) {
+        var target = entry.npc, now = tick(target)
+        if (!recipients) { recipients = viewers(target); entry.lastSync = now }
+        if (!recipients.length) return
+        var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
+            model: entry.model, tick: now, state: snapshot(entry)}
+        recipients.forEach(function (player) { send(player, 'sync', packet) })
+    }
+    function refresh(npc) {
+        if (!(npc instanceof Living) || npc.isRemoved() || npc.level.isClientSide()) return null
+        var id = String(npc.uuid), name = boundModel(npc), entry = entries[id], dim = dimension(npc)
+        if (!entry || entry.npc !== npc) {
+            if (!name) return null
+            entry = {npc: npc, model: null, generation: 0, lastSync: -Infinity}
+            entries[id] = entry
+        }
+        if (entry.model !== name || entry.dimension !== dim) {
+            entry.generation++
+            entry.dimension = dim
+            entry.model = name
+            entry.config = name ? cfg.models[name] : null
+            entry.state = name ? load(npc, name) : null
+            if (entry.state) restoreMorphs(entry)
+            sync(entry)
+        }
+        return entry
+    }
+    function active(npc) {
+        var entry = refresh(npc)
+        return entry && entry.state ? entry : null
+    }
+
+    function restoreMorphs(entry) {
+        var state = entry.state, model = entry.config, updates = new HashMap()
+        var weights = Morphs.getMorphWeights(entry.npc, entry.model)
+        Object.keys(model.parts).forEach(function (id) {
+            var morph = model.parts[id].hideMorph
+            if (state.parts[id].hiddenByDamage && !weights.containsKey(morph)) updates.put(morph, Float.valueOf('1'))
+        })
+        if (state.stage) model.damageStageMorphs.forEach(function (name, i) {
+            var expected = state.stage === i + 1 ? 1 : 0
+            if (weight(weights, name) !== expected) updates.put(name, Float.valueOf(String(expected)))
+        })
+        if (!updates.isEmpty()) Morphs.setMorphWeights(entry.npc, entry.model, updates)
+    }
+
+    function inside(p, bounds, margin) {
+        return p.map(function (v, i) { return clamp(v, bounds.min[i] - margin, bounds.max[i] + margin) })
+    }
+    function partSections(part) {
+        return part.fallbackSections || [part.restBounds.min.concat(part.restBounds.max)]
+    }
+    function nearestSurface(part, rest, side) {
+        var best = null
+        partSections(part).forEach(function (b) {
+            var p = rest.map(function (v, i) { return clamp(v, b[i], b[i + 3]) })
+            // Inside a slab, choose a horizontal exterior face. Slab seams aren't cloth edges.
+            if (distance2(p, rest) === 0 || side) {
+                var axis = side ? (Math.abs(side[0]) > Math.abs(side[2]) ? 0 : 2) : 0
+                if (!side && Math.min(p[2] - b[2], b[5] - p[2]) < Math.min(p[0] - b[0], b[3] - p[0])) axis = 2
+                p[axis] = (side ? side[axis] < 0 : p[axis] - b[axis] < b[axis + 3] - p[axis]) ? b[axis] : b[axis + 3]
+            }
+            var d = distance2(rest, p)
+            if (!best || d < best.distance2) best = {rest: p, distance2: d}
+        })
+        return best
+    }
+    function programmaticCenter(part) {
+        return nearestSurface(part, part.fallbackCenter, [0, 0, 1]).rest
+    }
+    function addHole(state, part, id, rest, style, severity, wear, large) {
+        var scale = large ? 2.4 : 0.7 + 1.65 * severity
+        var radii = style.radii.map(function (r) { return r * scale })
+        var strength = large ? 0.88 : 0.28 + 0.64 * severity
+        var nearest = null, least = Infinity
+        state.holes.forEach(function (hole) {
+            if (hole.part !== id) return
+            var d = distance2(hole.center, rest)
+            var reach = Math.min(1.1, 0.2 + 0.6 * Math.max.apply(null, hole.radii.concat(radii)))
+            if (d <= reach * reach && d < least) { nearest = hole; least = d }
+        })
+        if (nearest) {
+            nearest.radii = nearest.radii.map(function (r, i) { return Math.min(3.2, Math.max(r, radii[i]) + 0.18 * radii[i]) })
+            nearest.center = lerp(nearest.center, rest, 0.25)
+            nearest.strength = Math.min(0.92, Math.max(nearest.strength, strength) + strength * 0.17)
+            nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
+            return
+        }
+        if (state.holes.length >= maxHoles) state.holes.shift()
+        var serial = state.nextId++
+        state.holes.push({id: 'h' + serial, part: id, materials: part.materials, center: rest.slice(), radii: radii,
+            strength: strength, jagged: style.jagged, edgeWidth: style.edgeWidth, edgeRgb: style.edgeRgb,
+            seed: (serial * 2654435761) | 0, wear: wear})
+    }
+    function damagePart(entry, state, id, rest, amount, ratio, style, weights, through) {
+        var part = entry.config.parts[id], row = state.parts[id]
+        if (hidden(entry, state, id, weights) || (!through && !part.hideMorph && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
+        var previous = row.durability
+        row.durability = Math.max(0, previous - amount)
+        if (row.durability === 0 && part.hideMorph && weight(weights, part.hideMorph) === 0) {
+            row.hiddenByDamage = true
+            row.breakCenter = rest.slice()
+            state.holes = state.holes.filter(function (hole) { return hole.part !== id })
+        } else {
+            var severity = clamp(0.62 * ratio + 0.38 * (1 - row.durability / part.maxDurability), 0, 1)
+            addHole(state, part, id, rest, style, severity, previous - row.durability, false)
+        }
+        return true
+    }
+    function tear(npc, world) {
+        var p = world || [Number(npc.getX()), Number(npc.getY()) + Number(npc.getBbHeight()) * 0.65, Number(npc.getZ())]
+        npc.level.playSound(null, p[0], p[1], p[2], Sounds.WOOL_BREAK, npc.getSoundSource(), 0.8, 0.75)
+        npc.level.sendParticles(Particles.CLOUD, p[0], p[1], p[2], 8, 0.16, 0.13, 0.16, 0.035)
+    }
+    function commit(entry, state, weights, world) {
+        var previous = entry.state, model = entry.config, changes = new HashMap(), released = [], torn = []
+        state.stage = calculateStage(model, state)
+        Object.keys(model.parts).forEach(function (id) {
+            var morph = model.parts[id].hideMorph
+            if (!morph || previous.parts[id].hiddenByDamage === state.parts[id].hiddenByDamage) return
+            if (state.parts[id].hiddenByDamage) { changes.put(morph, Float.valueOf('1')); torn.push(id) }
+            else if (weight(weights, morph) === 1) released.push(morph)
+        })
+        if (state.stage !== previous.stage) {
+            model.damageStageMorphs.forEach(function (name, i) { changes.put(name, Float.valueOf(state.stage === i + 1 ? '1' : '0')) })
+        }
+        if (!changes.isEmpty() && !Morphs.setMorphWeights(entry.npc, entry.model, changes)) return null
+        // Removing the server override allows any F8-local choice for the same key to show through.
+        for (var i = 0; i < released.length; i++) if (!Morphs.clearMorphWeight(entry.npc, entry.model, released[i])) return null
+        entry.state = state
+        save(entry)
+        sync(entry)
+        if (torn.length) tear(entry.npc, world)
+        return readOnly(snapshot(entry))
+    }
+    function apply(entry, options) {
+        var id = options.part, part = own(entry.config.parts, id)
+        if (!part || !finite(options.damage) || options.damage <= 0 || (options.rest !== undefined && !point(options.rest))) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), weights = Morphs.getMorphWeights(entry.npc, entry.model)
+        var rest = options.rest ? inside(options.rest, part.restBounds, 0) : programmaticCenter(part)
+        var ratio = options.damage / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
+        var amount = ratio * cfg.durabilityPerReference, style = styleFor(options.style)
+        if (!damagePart(entry, state, id, rest, amount, ratio, style, weights, false)) return null
+        if (part.penetrateTo && ratio >= cfg.penetrationThreshold) {
+            var inner = own(entry.config.parts, part.penetrateTo), factor = cfg.penetrationDamageFactor
+            if (inner) damagePart(entry, state, part.penetrateTo, nearestSurface(inner, rest, options.side).rest,
+                amount * factor, ratio * factor, style, weights, true)
+        }
+        return commit(entry, state, weights, options.world)
+    }
+    function getState(npc) {
+        var entry = active(npc)
+        return entry ? readOnly(snapshot(entry)) : null
+    }
+    function findHoles(npc, rest, radius, part) {
+        var state = getState(npc)
+        if (!state || !point(rest) || !finite(radius) || radius < 0) return Object.freeze([])
+        var matches = []
+        state.holes.forEach(function (hole) {
+            if (part && part !== hole.part) return
+            var d = distance2(hole.center, rest)
+            if (d <= radius * radius) matches.push({hole: hole, distance: Math.sqrt(d)})
+        })
+        matches.sort(function (a, b) { return a.distance - b.distance })
+        return immutable(matches)
+    }
+    function shrink(hole, fraction) {
+        hole.strength *= fraction
+        hole.wear *= fraction
+        hole.radii = hole.radii.map(function (r) { return r * Math.pow(fraction, 0.25) })
+    }
+    function mendHole(npc, holeId, amount) {
+        var entry = active(npc)
+        if (!entry || !finite(amount) || amount <= 0) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), weights = Morphs.getMorphWeights(npc, entry.model)
+        for (var i = 0; i < state.holes.length; i++) {
+            var hole = state.holes[i]
+            if (hole.id !== holeId || hidden(entry, state, hole.part, weights)) continue
+            var remaining = Math.max(0, hole.strength - amount), row = state.parts[hole.part]
+            var fraction = remaining < 0.0001 ? 0 : remaining / hole.strength
+            row.durability = Math.min(entry.config.parts[hole.part].maxDurability, row.durability + hole.wear * (1 - fraction))
+            if (fraction) shrink(hole, fraction)
+            else state.holes.splice(i, 1)
+            return commit(entry, state, weights)
+        }
+        return null
+    }
+    function mendPart(npc, id, amount) {
+        var entry = active(npc), part = entry && own(entry.config.parts, id)
+        if (!part || !finite(amount) || amount <= 0) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), row = state.parts[id], weights = Morphs.getMorphWeights(npc, entry.model)
+        var loss = part.maxDurability - row.durability
+        if (row.hiddenByDamage) {
+            row.hiddenByDamage = false
+            row.durability = Math.min(amount, part.maxDurability * 0.25)
+            addHole(state, part, id, row.breakCenter || programmaticCenter(part), styleFor('slash'), 1, part.maxDurability - row.durability, true)
+            delete row.breakCenter
+        } else {
+            if (loss <= 0 && !state.holes.some(function (h) { return h.part === id })) return null
+            var fraction = loss > 0 ? Math.max(0, 1 - amount / loss) : 0
+            row.durability = Math.min(part.maxDurability, row.durability + amount)
+            state.holes = state.holes.filter(function (hole) {
+                if (hole.part !== id) return true
+                if (fraction * hole.strength < 0.0001) return false
+                shrink(hole, fraction)
+                return true
+            })
+        }
+        return commit(entry, state, weights)
+    }
+    function repairAll(npc) {
+        var entry = active(npc)
+        if (!entry) return null
+        var state = fresh(entry.model)
+        state.nextId = entry.state.nextId
+        var result = commit(entry, state, Morphs.getMorphWeights(npc, entry.model))
+        if (result) entry.generation++
+        return result
+    }
+
+    function damageStyle(source, direct, type) {
+        if (cfg.ignoredDamageTypes.indexOf(type) >= 0) return null
+        var style = own(cfg.damageTypes, type)
+        if (style) return style
+        if (source.is(DamageTags.IS_EXPLOSION)) return 'explosion'
+        if (source.is(DamageTags.IS_FIRE)) return 'fire'
+        if (source.is(DamageTags.IS_PROJECTILE) || direct instanceof Projectile) return direct instanceof Arrow ? 'arrow' : 'projectile'
+        return source.getEntity() ? 'melee' : null
+    }
+    function impact(npc, direct, style, source) {
+        var x = Number(npc.getX()), y = Number(npc.getY()), z = Number(npc.getZ()), h = Number(npc.getBbHeight())
+        var center = [x, y + h * 0.62, z], incoming = source.getSourcePosition()
+        var origin = incoming ? vec(incoming) : null, contact = center
+        if (direct && direct !== npc) {
+            var p = vec(direct.position()), v = vec(direct.getDeltaMovement())
+            var speed2 = distance2(v, [0, 0, 0])
+            if ((direct instanceof Projectile || style === 'projectile' || style === 'arrow' || style === 'danmaku') && speed2 > 0.000001) {
+                var speed = Math.sqrt(speed2)
+                // Fast projectiles can report damage before advancing their position to the collision.
+                var ahead = ((x - p[0]) * v[0] + (y + h * 0.5 - p[1]) * v[1] + (z - p[2]) * v[2]) / speed
+                if (ahead > 1 || ahead < -0.65) p = p.map(function (n, i) { return n + ahead * v[i] / speed })
+                return {from: p.map(function (n, i) { return n - 0.8 * v[i] / speed }),
+                    to: p.map(function (n, i) { return n + 1.4 * v[i] / speed }), contact: p}
+            }
+            if (direct instanceof Living) {
+                origin = vec(direct.getEyePosition())
+                var heightDelta = (Number(direct.getY()) - y) * 0.35
+                contact = [x, clamp(y + h * 0.66 + heightDelta, y + h * 0.23, y + h * 0.86), z]
+            } else {
+                origin = p
+                contact = [x, clamp(p[1], y + h * 0.1, y + h), z]
+            }
+        }
+        if (!origin || distance2(origin, contact) < 0.00001) {
+            var yaw = Number(npc.yBodyRot) * Math.PI / 180
+            var height = style === 'fire' ? 0.34 : style === 'explosion' ? 0.47 : 0.64
+            contact = [x, y + h * height, z]
+            origin = [x - Math.sin(yaw), contact[1], z + Math.cos(yaw)]
+        }
+        var length = Math.sqrt(distance2(origin, contact))
+        return {from: lerp(contact, origin, Math.min(1 + 0.6 / length, 2.4 / length)),
+            to: lerp(contact, origin, -0.85 / length), contact: contact}
+    }
+    function localPoint(entry, p) {
+        var npc = entry.npc, angle = Number(npc.yBodyRot) * Math.PI / 180
+        var dx = p[0] - Number(npc.getX()), dz = p[2] - Number(npc.getZ())
+        var scale = entry.config.fallbackHeight / Math.max(0.1, Number(npc.getBbHeight()))
+        return [(dx * Math.cos(angle) + dz * Math.sin(angle)) * scale, (p[1] - Number(npc.getY())) * scale,
+            (-dx * Math.sin(angle) + dz * Math.cos(angle)) * scale]
+    }
+    function entryFraction(a, b, box) {
+        var lo = 0, hi = 1
+        for (var i = 0; i < 3; i++) {
+            var delta = b[i] - a[i]
+            if (Math.abs(delta) < 0.000001) {
+                if (a[i] < box[i] || a[i] > box[i + 3]) return null
+            } else {
+                var t0 = (box[i] - a[i]) / delta, t1 = (box[i + 3] - a[i]) / delta
+                lo = Math.max(lo, Math.min(t0, t1))
+                hi = Math.min(hi, Math.max(t0, t1))
+                if (lo > hi) return null
+            }
+        }
+        return lo
+    }
+    function fallback(entry, geometry, weights) {
+        var a = geometry.from, b = geometry.to, p = geometry.contact
+        var side = a.map(function (v, i) { return v - b[i] }), best = null, near = null
+        Object.keys(entry.config.parts).forEach(function (id) {
+            if (hidden(entry, entry.state, id, weights)) return
+            var part = entry.config.parts[id], scale = part.fallbackScale || [1, 1, 1], offset = part.fallbackOffset || [0, 0, 0]
+            var start = a.map(function (v, i) { return (v - offset[i]) / scale[i] })
+            var end = b.map(function (v, i) { return (v - offset[i]) / scale[i] })
+            partSections(part).forEach(function (box) {
+                var t = entryFraction(start, end, box)
+                if (t !== null && (!best || t < best.t)) best = {part: id, rest: lerp(start, end, t), t: t, side: side}
+            })
+            var fallbackPoint = p.map(function (v, i) { return (v - offset[i]) / scale[i] })
+            var hit = nearestSurface(part, fallbackPoint)
+            if (hit.distance2 <= cfg.fallbackReach * cfg.fallbackReach && (!near || hit.distance2 < near.distance2))
+                near = {part: id, rest: hit.rest, distance2: hit.distance2, side: side}
+        })
+        return best || near
+    }
+    function fromSurface(entry, report, weights) {
+        var id = entry.config.materialPart[report.materialName]
+        if (id && !hidden(entry, entry.state, id, weights)) return {part: id, rest: report.rest}
+        var best = null
+        Object.keys(entry.config.parts).forEach(function (partId) {
+            if (hidden(entry, entry.state, partId, weights)) return
+            var edge = nearestSurface(entry.config.parts[partId], report.rest)
+            if (edge.distance2 <= cfg.edgeReach * cfg.edgeReach && (!best || edge.distance2 < best.distance2))
+                best = {part: partId, rest: edge.rest, distance2: edge.distance2, edge: true}
+        })
+        return best
+    }
+    function forget(probe) {
+        delete pending[probe.token]
+        occupied--
+        if (--pendingByTarget[probe.targetUuid] === 0) delete pendingByTarget[probe.targetUuid]
+    }
+    function settle(probe, report) {
+        var entry = active(probe.entry.npc)
+        if (entry !== probe.entry || entry.generation !== probe.generation || probe.event.isCanceled()) return
+        var damage = Number(probe.event.getAmount())
+        if (!(damage > 0)) return
+        var weights = Morphs.getMorphWeights(entry.npc, entry.model)
+        var target = report && !report.miss ? fromSurface(entry, report, weights) : null
+        if (!report || report.miss) {
+            target = probe.fallbackPart && !hidden(entry, entry.state, probe.fallbackPart, weights) ?
+                {part: probe.fallbackPart, rest: probe.fallbackRest, side: probe.fallbackSide} :
+                fallback(entry, probe.geometry, weights)
+        }
+        if (target) apply(entry, {part: target.part, rest: target.rest, damage: damage * (target.edge ? 0.45 : 1),
+            style: probe.style, world: report && !report.miss ? report.world : probe.contact, side: target.side || probe.fallbackSide})
+    }
+    function damage(event) {
+        if (!(Number(event.getAmount()) > 0)) return
+        var npc = event.getEntity(), entry = active(npc)
+        if (!entry) return
+        var source = event.getSource(), direct = source.getDirectEntity()
+        var damageKey = source.typeHolder().unwrapKey().orElse(null)
+        var type = damageKey ? String(damageKey.location().getPath()) : String(source.getMsgId())
+        var style = damageStyle(source, direct, type)
+        if (!style) return
+        var ray = impact(npc, direct, style, source)
+        var geometry = {from: localPoint(entry, ray.from), to: localPoint(entry, ray.to), contact: localPoint(entry, ray.contact)}
+        var hint = fallback(entry, geometry, Morphs.getMorphWeights(npc, entry.model))
+        var observer = null, least = Infinity
+        viewers(npc).forEach(function (player) {
+            var d = Number(player.distanceToSqr(npc))
+            if (d < least) { observer = player; least = d }
+        })
+        var probe = {token: String(UUID.randomUUID()), entityId: Number(npc.getId()), targetUuid: String(npc.uuid),
+            model: entry.model, dimension: entry.dimension, ray: ray.from.concat(ray.to), damage: Number(event.getAmount()),
+            style: style, fallbackPart: hint && hint.part, fallbackRest: hint && hint.rest, tick: tick(npc)}
+        var full = occupied >= 256 || (pendingByTarget[probe.targetUuid] || 0) >= 8
+        if (observer && !full) send(observer, 'probe', probe)
+        probe.entry = entry; probe.generation = entry.generation; probe.event = event; probe.contact = ray.contact
+        probe.geometry = geometry
+        probe.fallbackSide = hint && hint.side
+        if (full) { settle(probe, null); return }
+        probe.observer = observer
+        probe.deadline = probe.tick + (observer ? cfg.probeTimeoutTicks : 0)
+        pending[probe.token] = probe
+        occupied++
+        pendingByTarget[probe.targetUuid] = (pendingByTarget[probe.targetUuid] || 0) + 1
+    }
+    function receive(event) {
+        var raw = String(event.data.getString('json')), message
+        if (!raw || raw.length > 1200) return
+        try { message = JSON.parse(raw) } catch (invalid) { return }
+        if (!message || typeof message.token !== 'string') return
+        var probe = pending[message.token], player = event.player
+        if (!probe || !player || probe.observer !== player || probe.targetUuid !== message.targetUuid ||
+            probe.entityId !== message.entityId || probe.model !== message.model || probe.dimension !== message.dimension ||
+            probe.tick !== message.tick || probe.dimension !== dimension(player) || tick(player) >= probe.deadline ||
+            viewers(probe.entry.npc).indexOf(player) < 0 || Number(probe.entry.npc.getId()) !== probe.entityId) return
+        if (message.miss !== true) {
+            var model = probe.entry.config
+            if (!model || !point(message.rest) || !point(message.world) || !finite(message.fraction) ||
+                message.fraction < 0 || message.fraction > 1 || typeof message.materialName !== 'string' ||
+                message.materialName.length > 128 || typeof message.boneName !== 'string' || message.boneName.length > 128 ||
+                !finite(message.materialIndex) || message.materialIndex % 1 !== 0 || message.materialIndex < 0 ||
+                (model.materialNames && model.materialNames[message.materialIndex] !== message.materialName)) return
+            var partId = model.materialPart[message.materialName]
+            var bounds = partId ? model.parts[partId].restBounds : model.restBounds
+            if (bounds && distance2(inside(message.rest, bounds, 0.08), message.rest) > 0.000001) return
+            var along = lerp(probe.ray.slice(0, 3), probe.ray.slice(3), message.fraction)
+            if (distance2(along, message.world) > 0.05 * 0.05) return
+        }
+        forget(probe)
+        settle(probe, message)
+    }
+
+    global.restBattleDamage = {
+        getState: getState, findHoles: findHoles,
+        applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
+        mendHole: mendHole, mendPart: mendPart, repairAll: repairAll
+    }
+    function arrival(npc) {
+        if (npc instanceof Living) arrivals[String(npc.uuid)] = npc
+    }
+    global.restBattleDamageEvents = {damage: damage, startTracking: function (npc) {
+        // StartTracking may precede the vanilla spawn packet. The server tick sends the snapshot.
+        var entry = entries[String(npc.uuid)]
+        if (entry && entry.npc === npc) entry.lastSync = -Infinity
+        arrival(npc)
+    }}
+    NetworkEvents.dataReceived(channel + 'hit', receive)
+    EntityEvents.spawned(function (event) { arrival(event.entity) })
+    PlayerEvents.respawned(function (event) { arrival(event.player) })
+    ServerEvents.tick(function (event) {
+        var now = Number(event.server.tickCount)
+        Object.keys(pending).forEach(function (token) {
+            var probe = pending[token]
+            if (now >= probe.deadline) { forget(probe); settle(probe, null) }
+        })
+        Object.keys(arrivals).forEach(function (id) { refresh(arrivals[id]); delete arrivals[id] })
+        if (now >= nextScan) {
+            nextScan = now + 20
+            var entities = event.server.getEntities()
+            for (var i = 0; i < entities.size(); i++) {
+                var npc = entities.get(i)
+                if (npc instanceof Living) refresh(npc)
+            }
+        }
+        Object.keys(entries).forEach(function (id) {
+            var npc = entries[id].npc
+            if (npc.isRemoved()) { delete entries[id]; return }
+            var entry = refresh(npc)
+            if (!entry.model) { delete entries[id]; return }
+            if (now - entry.lastSync >= cfg.syncIntervalTicks) sync(entry)
+        })
+    })
+    ServerEvents.unloaded(function () {
+        entries = Object.create(null); pending = Object.create(null); pendingByTarget = Object.create(null); arrivals = Object.create(null)
+        occupied = 0; nextScan = 0
+    })
+
+    ServerEvents.commandRegistry(function (event) {
+        var C = event.commands
+        var Word = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType')
+        var Amount = Java.loadClass('com.mojang.brigadier.arguments.DoubleArgumentType')
+        var Component = Java.loadClass('net.minecraft.network.chat.Component')
+        function execute(ctx, action) {
+            var source = ctx.source, npc = source.getEntity()
+            if (npc instanceof Living && !boundModel(npc)) {
+                var nearby = npc.level.getEntitiesOfClass(Living, npc.getBoundingBox().inflate(8))
+                var closest = null, least = Infinity
+                for (var i = 0; i < nearby.size(); i++) {
+                    var other = nearby.get(i), d = Number(npc.distanceToSqr(other))
+                    if (d < least && boundModel(other)) { closest = other; least = d }
+                }
+                npc = closest
+            }
+            var result = action(npc)
+            if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标或部位')); return 0 }
+            var summary = Object.keys(result.parts).map(function (id) {
+                var part = result.parts[id]
+                return id + '=' + Math.round(part.durability) + '/' + part.maxDurability + (part.hidden ? ' 隐藏' : '')
+            }).join('，')
+            source.sendSuccess(function () {
+                return Component.literal(result.model + ' · 战损 ' + result.stage + ' · 破洞 ' + result.holes.length + ' · ' + summary)
+            }, false)
+            return 1
+        }
+        event.register(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
+            .then(C.literal('status').executes(function (ctx) { return execute(ctx, getState) }))
+            .then(C.literal('hit').then(C.argument('part', Word.word()).then(C.argument('amount', Amount.doubleArg(0.01))
+                .executes(function (ctx) { return execute(ctx, function (npc) {
+                    return global.restBattleDamage.applyDamage(npc, {part: String(Word.getString(ctx, 'part')), damage: Number(Amount.getDouble(ctx, 'amount'))})
+                }) }))))
+            .then(C.literal('repair').executes(function (ctx) { return execute(ctx, repairAll) })))
+    })
+})()

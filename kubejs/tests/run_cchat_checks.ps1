@@ -4,7 +4,8 @@ param(
     [string]$PackRoot = (Join-Path $PSScriptRoot '../..'),
     [string]$ScriptsRoot = '',
     [string]$LibrariesRoot = '',
-    [switch]$SurfaceCareOnly
+    [switch]$SurfaceCareOnly,
+    [switch]$BattleDamageOnly
 )
 $ErrorActionPreference = 'Stop'
 $PackRoot = (Resolve-Path -LiteralPath $PackRoot).Path
@@ -13,7 +14,14 @@ if ($rhinoJars.Count -ne 1) { throw 'Expected exactly one installed Rhino jar in
 if (!$ScriptsRoot) { $ScriptsRoot = Join-Path $PackRoot 'kubejs' }
 $ScriptsRoot = (Resolve-Path -LiteralPath $ScriptsRoot).Path
 $packLayout = Test-Path -LiteralPath (Join-Path $ScriptsRoot 'server_scripts')
-if ($SurfaceCareOnly) {
+if ($BattleDamageOnly) {
+    if (!$packLayout) { throw 'Battle damage checks require the pack script layout.' }
+    $files = @(foreach ($script in @(
+        'server_scripts/cchat/actions/battle_damage.js',
+        'client_scripts/battle_damage.js',
+        'startup_scripts/battle_damage_events.js'
+    )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })
+} elseif ($SurfaceCareOnly) {
     if (!$packLayout) { throw 'Surface care checks require the pack script layout.' }
     $files = @(foreach ($script in @(
         'server_scripts/cchat/actions/skin_care.js',
@@ -28,7 +36,7 @@ if ($SurfaceCareOnly) {
 } elseif ($packLayout) {
     $files = @(foreach ($kind in @('server_scripts', 'startup_scripts', 'client_scripts')) {
         Get-ChildItem -LiteralPath (Join-Path $ScriptsRoot $kind) -Recurse -Filter '*.js' |
-            Where-Object { $_.Name -match '(?i)creaturechat|reimu|structure_location' }
+            Where-Object { $_.Name -match '(?i)creaturechat|reimu|structure_location|^battle_damage(_events)?\.js$' }
     })
     $routine = Join-Path $ScriptsRoot 'server_scripts/creaturechat_reimu_daily_routine.js'
     $adventure = Join-Path $ScriptsRoot 'server_scripts/creaturechat_reimu_adventure_mode.js'
@@ -49,10 +57,19 @@ $dependencies = foreach ($module in @('com.google.code.gson:gson:', 'org.apache.
 $classpath = (@($rhinoJars[0].FullName) + @($dependencies)) -join [IO.Path]::PathSeparator
 Write-Host ('Engine: ' + $rhinoJars[0].Name)
 Write-Host ('SHA256: ' + (Get-FileHash -LiteralPath $rhinoJars[0].FullName -Algorithm SHA256).Hash)
-if ($SurfaceCareOnly) {
+if ($SurfaceCareOnly -or $BattleDamageOnly) {
     & java '-Dfile.encoding=UTF-8' --class-path $classpath `
         (Join-Path $PSScriptRoot 'rhino/CChatRhinoCheck.java') --compile-only @($files.FullName)
-    if ($LASTEXITCODE -ne 0) { throw "Surface care Rhino compilation failed (exit $LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) { throw "Installed Rhino compilation failed (exit $LASTEXITCODE)." }
+    if ($BattleDamageOnly) {
+        & java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'rhino/BattleDamageRhinoCheck.java')
+        if ($LASTEXITCODE -ne 0) { throw "Battle damage Rhino Java interop failed (exit $LASTEXITCODE)." }
+        & node --test '--test-name-pattern=^Node syntax .*battle_damage' `
+            (Join-Path $PSScriptRoot 'creaturechat_rhino_syntax.test.cjs')
+        if ($LASTEXITCODE -ne 0) { throw "Battle damage ES5 parsing failed (exit $LASTEXITCODE)." }
+        & node --test (Join-Path $PSScriptRoot 'battle_damage.test.cjs')
+        if ($LASTEXITCODE -ne 0) { throw "Battle damage behavior check failed (exit $LASTEXITCODE)." }
+    }
     return
 }
 $javaArgs = @('-Dfile.encoding=UTF-8', '--class-path', $classpath,

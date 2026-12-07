@@ -3,7 +3,7 @@
   "modpack": "归家之梦ReSt",
   "minecraft_version": "1.20.1",
   "loader": "forge",
-  "updated_at": "2026-12-07T10:27:24+08:00",
+  "updated_at": "2026-12-07T10:35:00+08:00",
   "mods": {
     "creaturechat": {
       "jar": "creaturechat-forge-1.4.0-dev+27+1.20.1.jar",
@@ -17,19 +17,20 @@
       ]
     },
     "mmdskin": {
-      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.4-windows-x64.jar",
-      "version": "1.0.5-1.20.1-HCDRS_0.9.4",
-      "bytes": 5520114,
-      "sha256": "6dafb9d83e7c013446eeee4b34431d8a5ffaacecfa17800221d49aa4e8559d90",
+      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.5-windows-x64.jar",
+      "version": "1.0.5-1.20.1-HCDRS_0.9.5",
+      "bytes": 5550195,
+      "sha256": "1b49b5dd020aa1f4bb60e5b2fc9f889020a5cfa986f88db13e026574cd5487ce",
       "source_repo": "D:/IdeaProjects/MC模组/MC-MMD-rust",
-      "source_commit": "36b72634",
+      "source_commit": "d213a9e",
       "owned_scripts": [
         "kubejs/server_scripts/body_contact_*.js",
         "kubejs/server_scripts/f8_*.js",
         "kubejs/server_scripts/cchat/actions/f8_feeding*.js",
         "kubejs/server_scripts/cchat/actions/massage_contact.js",
         "kubejs/server_scripts/cchat/actions/skin_care.js",
-        "kubejs/server_scripts/cchat/actions/weather_wipe.js"
+        "kubejs/server_scripts/cchat/actions/weather_wipe.js",
+        "kubejs/server_scripts/cchat/actions/battle_damage.js"
       ]
     },
     "itemdrag": {

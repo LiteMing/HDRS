@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { spawnSync } = require('node:child_process');
 
 function stripCommentsAndStrings(line) {
     let clean = line.replace(/\/\/.*$/, '');
@@ -75,7 +76,7 @@ function scriptFiles(dir) {
         const file = path.join(dir, entry.name);
         if (entry.isDirectory()) return scriptFiles(file);
         return entry.name.endsWith('.js') && (!isPack ||
-            /creaturechat|reimu|structure_location|^cchat_wish_(core|runtime)\.js$|^cchat_wishes_(client|keybind)\.js$|^(bridge_feeding_relationship|skin_care|weather_wipe|f8_feeding|massage_(contact|surface|photon))\.js$/i.test(entry.name)) ? [file] : [];
+            /creaturechat|reimu|structure_location|^cchat_wish_(core|runtime)\.js$|^cchat_wishes_(client|keybind)\.js$|^(battle_damage(_events)?|bridge_feeding_relationship|skin_care|weather_wipe|f8_feeding|massage_(contact|surface|photon))\.js$/i.test(entry.name)) ? [file] : [];
     });
 }
 
@@ -90,6 +91,13 @@ for (const dir of targetDirs) {
 
             const quirks = checkRhinoQuirks(fp, code);
             assert.equal(quirks.length, 0, `Suspicious script patterns found in ${file}:\n${quirks.join('\n')}`);
+
+            if (/^battle_damage(_events)?\.js$/.test(path.basename(fp))) {
+                const es5 = spawnSync(process.execPath, ['--expose-internals', '-e',
+                    'require("internal/deps/acorn/acorn/dist/acorn").parse(require("node:fs").readFileSync(process.argv[1], "utf8"), {ecmaVersion: 5})', fp],
+                    { encoding: 'utf8' });
+                assert.equal(es5.status, 0, es5.stderr || es5.error);
+            }
         });
     }
 }

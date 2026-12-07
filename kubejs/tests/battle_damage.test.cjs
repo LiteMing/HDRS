@@ -1,0 +1,524 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {test} = require('node:test');
+const {readPmx, measure} = require('./battle_damage_pmx.cjs');
+
+const root = path.resolve(__dirname, '../..');
+const script = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
+const config = JSON.parse(script('config/battle_damage.json'));
+const [model] = Object.keys(config.models);
+const {parts, damageStageMorphs, materialNames} = config.models[model];
+const channels = type => 'rest:battle_damage_' + type;
+const key = 'rest:battle_damage';
+const damageEvent = 'net.minecraftforge.event.entity.living.LivingDamageEvent';
+const startEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$StartTracking';
+const stopEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$StopTracking';
+const cloneEvent = 'net.minecraftforge.event.entity.player.PlayerEvent$Clone';
+const renderEvent = 'net.minecraftforge.client.event.RenderLevelStageEvent';
+
+test('real PMX matches all clothing, indices, geometry, bone names and morph calibration', () => {
+    const expectedCounts = {coat: 8, scarf: 5, obi: 9, left_sleeve: 18, right_sleeve: 20,
+        red_skirt: 9, white_skirt: 10, bow: 6, drawers: 1, sarashi: 1};
+    for (const data of Object.values(config.models)) {
+        const pmx = readPmx(path.join(root, data.pmx));
+        const names = new Set(), bones = new Set(pmx.bones.map(b => b.name));
+        assert.deepEqual(data.materialNames, pmx.materials.map(m => m.name));
+        assert.deepEqual(data.restBounds, measure(pmx, data.materialNames).restBounds);
+        for (const [id, part] of Object.entries(data.parts)) {
+            assert.equal(part.materials.length, expectedCounts[id], id);
+            for (const name of part.materials) {
+                assert.ok(name !== '肌' && !data.skinMaterials.includes(name) && !names.has(name), name);
+                names.add(name);
+            }
+            const measured = measure(pmx, part.materials);
+            assert.ok(measured.vertexCount > 0);
+            assert.deepEqual(part.restBounds, measured.restBounds, id);
+            assert.deepEqual(part.fallbackCenter, measured.fallbackCenter, id);
+            assert.deepEqual(part.fallbackSections, measured.fallbackSections, id);
+            assert.deepEqual(part.weightedBones, measured.weightedBones.slice(0, 4), id);
+            for (const name of part.bone) assert.ok(bones.has(name), name);
+            if (part.hideMorph) assert.equal(pmx.morphs.filter(name => name === part.hideMorph).length, 1, id);
+            if (part.penetrateTo) assert.ok(data.parts[part.penetrateTo]);
+        }
+        assert.equal(names.size, 87);
+        for (const name of [...data.damageStageMorphs, ...data.skinMaterials]) {
+            assert.ok(pmx.morphs.includes(name) || pmx.materials.some(material => material.name === name), name);
+        }
+    }
+    assert.ok(config.maxHoles <= 24);
+});
+
+function vector(x, y, z) { return {x: () => x, y: () => y, z: () => z}; }
+const list = array => ({size: () => array.length, get: i => array[i]});
+const nbtPacket = data => ({data: {getString: () => JSON.stringify(data)}});
+const plain = value => JSON.parse(JSON.stringify(value));
+
+class Compound {
+    constructor() { this.values = new Map(); }
+    contains(name, type) { return type === 10 ? this.values.get(name) instanceof Compound : this.values.has(name); }
+    copy() {
+        const copy = new Compound();
+        for (const [key, val] of this.values) copy.put(key, val && val.copy ? val.copy() : val);
+        return copy;
+    }
+    put(k, v) { this.values.set(k, v); }
+    putInt(k, v) { this.put(k, v); }
+    putDouble(k, v) { this.put(k, v); }
+    putString(k, v) { this.put(k, v); }
+    putBoolean(k, v) { this.put(k, v); }
+    getInt(k) { return this.values.get(k) || 0; }
+    getDouble(k) { return this.getInt(k); }
+    getString(k) { return this.values.get(k) || ''; }
+    getBoolean(k) { return this.values.get(k) || false; }
+    getCompound(k) { return this.values.get(k) || new Compound(); }
+    getList(k) { return this.values.get(k) || new ListTag(); }
+    remove(k) { this.values.delete(k); }
+    isEmpty() { return this.values.size === 0; }
+}
+class ListTag extends Array {
+    size() { return this.length; }
+    add(v) { this.push(v); }
+    getDouble(i) { return this[i]; }
+    getCompound(i) { return this[i]; }
+    copy() { return this.map(v => v && v.copy ? v.copy() : v); }
+}
+class HashMap extends Map {
+    put(k, v) { this.set(k, v); }
+    containsKey(k) { return this.has(k); }
+    isEmpty() { return this.size === 0; }
+}
+class HashSet extends Set {
+    remove(v) { this.delete(v); }
+    isEmpty() { return this.size === 0; }
+    iterator() {
+        const it = this.values();
+        let next = it.next();
+        return {hasNext: () => !next.done, next: () => { const val = next.value; next = it.next(); return val; }};
+    }
+}
+class WeakMapJava extends WeakMap { put(k, v) { this.set(k, v); } remove(k) { this.delete(k); } }
+class Living {
+    constructor(level, id, model, x, z) {
+        Object.assign(this, {id, level, model, x, z, yBodyRot: 0, uuid: 'npc-' + id, weights: new Map(), data: new Compound(), outbox: []});
+    }
+    getId() { return this.id; }
+    getUUID() { return this.uuid; }
+    getX() { return this.x; }
+    getY() { return 64; }
+    getZ() { return this.z; }
+    getBbHeight() { return 1.8; }
+    getMaxHealth() { return 20; }
+    getSoundSource() { return 'players'; }
+    getPersistentData() { return this.data; }
+    isRemoved() { return !!this.removed; }
+    distanceToSqr(e) { return (this.x - e.x) ** 2 + (this.z - e.z) ** 2; }
+    position() { return vector(this.x, this.getY(), this.z); }
+    getEyePosition() { return vector(this.x, this.getY() + 1.62, this.z); }
+    getDeltaMovement() { return vector(0, 0, 0); }
+    sendData(channel, {json}) { this.outbox.push({channel, value: JSON.parse(json)}); }
+}
+class Player extends Living {}
+class Projectile {
+    constructor(location, velocity) { this.location = location; this.velocity = velocity; }
+    position() { return vector(...this.location); }
+    getDeltaMovement() { return vector(...this.velocity); }
+}
+class Arrow extends Projectile {}
+
+function setup(configOverride = config) {
+    let serial = 0;
+    const morphWrites = [], cutouts = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
+    const mobs = [];
+    const server = {tickCount: 0, getEntities: () => list(mobs)};
+    const level = {dimension: 'overworld', server, isClientSide: () => false, getEntity: id => mobs.find(m => m.id === id && !m.removed),
+        playSound: (...args) => sounds.push(args), sendParticles: (...args) => particles.push(args)};
+    const npc = new Living(level, 1, model, 0, 0);
+    const far = new Player(level, 2, null, 2, 0);
+    const near = new Player(level, 3, null, 1, 0);
+    mobs.push(npc, far, near);
+    const clientOutbound = [];
+    const clientPlayer = {sendData: (channel, {json}) => clientOutbound.push({channel, value: JSON.parse(json)})};
+    function weights(entity, selected) {
+        if (!entity.weights.has(selected)) entity.weights.set(selected, new HashMap());
+        return entity.weights.get(selected);
+    }
+    const classes = new Map(Object.entries({
+        KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
+        Projectile, AbstractArrow: Arrow, HashMap, HashSet, WeakHashMap: WeakMapJava, Float: {valueOf: Number},
+        CompoundTag: Compound, ListTag, DoubleTag: {valueOf: Number}, StringTag: {valueOf: String},
+        UUID: {randomUUID: () => 'token-' + ++serial},
+        StringArgumentType: {word: () => 'word', getString: (ctx, name) => ctx.args[name]},
+        DoubleArgumentType: {doubleArg: min => min, getDouble: (ctx, name) => ctx.args[name]},
+        Component: {literal: String},
+        ModelStateApi: {getState: e => e.model ? {modelId: () => e.model} : null},
+        ServerModelRegistry: {modelName: id => mobs.find(e => e.uuid === id)?.selected || ''},
+        BodyMorphTransitionApi: {
+            getMorphWeights: weights,
+            setMorphWeights(e, selected, changes) {
+                if (e.rejectMorphs) return false;
+                morphWrites.push(['set', selected, Object.fromEntries(changes)]);
+                for (const [k, v] of changes) weights(e, selected).set(k, v);
+                return true;
+            },
+            clearMorphWeight(e, selected, name) {
+                morphWrites.push(['clear', selected, name]);
+                weights(e, selected).delete(name);
+                return true;
+            }
+        },
+        DamageTypeTags: {IS_PROJECTILE: 'projectile', IS_FIRE: 'fire', IS_EXPLOSION: 'explosion'},
+        SoundEvents: {WOOL_BREAK: 'wool'}, ParticleTypes: {CLOUD: 'cloud'},
+        Minecraft: {getInstance: () => ({level, player: clientPlayer})}, Stage: {AFTER_ENTITIES: 'after'},
+        SurfaceCutoutApi: {
+            clearModel: (e, selected) => cutouts.push(['clearModel', e.id, selected]),
+            clear: (e, selected, id) => cutouts.push(['clear', e.id, selected, id]),
+            putMaterials(e, selected, id, materials, ...args) {
+                cutouts.push(['put', e.id, selected, id, Array.from(materials), ...args]);
+                return true;
+            }
+        },
+        ModelRaycastApi: {raycastModel(e, selected, ...ray) {
+            rayCalls.push({entity: e, model: selected, ray});
+            const hit = rayHits.shift();
+            if (!hit) return {orElse: () => null};
+            const t = hit.fraction ?? .3;
+            return {orElse: () => ({modelId: () => selected, materialName: () => hit.material,
+                materialIndex: () => materialNames.indexOf(hit.material), boneName: () => hit.bone || '上半身2',
+                restPosition: () => vector(...hit.rest), worldPosition: () => vector(...ray.slice(0, 3).map((v, i) => v + t * (ray[i + 3] - v))),
+                fraction: () => t})};
+        }}
+    }));
+    function context(client) {
+        const handlers = {}, global = {};
+        const on = (name, fn) => { handlers[name] = fn; };
+        const ctx = vm.createContext({global, console,
+            Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
+            JsonIO: {readString: () => JSON.stringify(configOverride)},
+            Platform: {isClientEnvironment: () => client},
+            ForgeEvents: {onEvent: on}, NetworkEvents: {dataReceived: on},
+            EntityEvents: {spawned: fn => on('spawned', fn)}, PlayerEvents: {respawned: fn => on('respawned', fn)},
+            ClientEvents: {tick: fn => on('clientTick', fn)},
+            ServerEvents: {tick: fn => on('serverTick', fn), unloaded: fn => on('unloaded', fn), commandRegistry: fn => on('commands', fn)}
+        });
+        vm.runInContext(script('startup_scripts/battle_damage_events.js'), ctx);
+        function reload() {
+            vm.runInContext(script(client ? 'client_scripts/battle_damage.js' : 'server_scripts/cchat/actions/battle_damage.js'), ctx);
+        }
+        reload();
+        return {handlers, global, reload};
+    }
+    const s = context(false), c = context(true);
+    function hurt({entity = npc, damage = 1, type = 'arrow', direct = new Arrow([0, 65.39, .3], [0, 0, -1]),
+                   source = null, tags = [], canceled = false} = {}) {
+        const event = {getAmount: () => event.amount, amount: damage, canceled, isCanceled: () => event.canceled, getEntity: () => entity,
+            getSource: () => ({getDirectEntity: () => direct, getEntity: () => direct, is: tag => tags.includes(tag),
+                getSourcePosition: () => source && vector(...source), getMsgId: () => 'different_display_name',
+                typeHolder: () => ({unwrapKey: () => ({orElse: () => ({location: () => ({getPath: () => type})})})})})};
+        s.handlers[damageEvent](event);
+        return event;
+    }
+    function advance(ticks) {
+        for (let i = 0; i < ticks; i++) { server.tickCount++; s.handlers.serverTick({server}); c.handlers.clientTick(); }
+    }
+    function watch(player, entity = npc) { s.handlers[startEvent]({getTarget: () => entity, getEntity: () => player}); }
+    function unwatch(player, entity = npc) { s.handlers[stopEvent]({getTarget: () => entity, getEntity: () => player}); }
+    function render(after = true) { c.handlers[renderEvent]({getStage: () => ({equals: stage => after && stage === 'after'})}); }
+    function deliver(player = near) {
+        for (const packet of player.outbox.splice(0)) {
+            if (c.handlers[packet.channel]) c.handlers[packet.channel](nbtPacket(packet.value));
+        }
+    }
+    function report(packet, player = near) { s.handlers[channels('hit')]({...nbtPacket(packet.value), player}); }
+    return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
+        morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles,
+        api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
+}
+
+test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest anchor and grouped material array', () => {
+    const f = setup();
+    f.watch(f.far);
+    f.watch(f.near);
+    f.advance(1);
+    f.hurt();
+    assert.equal(f.far.outbox.filter(p => p.channel === channels('probe')).length, 0);
+    const probe = f.near.outbox.find(p => p.channel === channels('probe')).value;
+    assert.equal(probe.ray[2], 1.1);
+    assert.ok(Math.abs(probe.ray[5] + 1.1) < 1e-10);
+    const rest = [0.19, 14.8, 1.1];
+    f.rayHits.push({material: '巫女服', rest});
+    f.deliver(); f.render(false);
+    assert.equal(f.rayCalls.length, 0);
+    f.render();
+    const hit = f.clientOutbound.pop();
+    assert.equal(hit.value.token, probe.token);
+    f.report(hit, f.far);
+    assert.equal(f.state().holes.length, 0);
+    f.report({...hit, value: {...hit.value, materialIndex: 5}});
+    f.report({...hit, value: {...hit.value, rest: [40, 40, 40]}});
+    f.report({...hit, value: {...hit.value, world: [20, 10, 4]}});
+    assert.equal(f.state().holes.length, 0);
+    f.report(hit); f.report(hit);
+    assert.equal(f.state().parts.coat.durability, 95);
+    assert.deepEqual(plain(f.state().holes[0].center), rest);
+    f.deliver();
+    assert.deepEqual(f.cutouts.at(-1).slice(3, 5), ['rest:battle_damage/h1', parts.coat.materials]);
+    assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc).holes[0].center), rest);
+});
+
+test('probe timeout and no observer use captured directional and height fallback', () => {
+    const f = setup();
+    f.watch(f.near);
+    f.hurt({direct: new Arrow([0, 64.68, .3], [0, 0, -1])});
+    const probe = f.near.outbox.find(p => p.channel === channels('probe')).value;
+    assert.equal(probe.fallbackPart, 'red_skirt');
+    f.advance(5);
+    assert.equal(f.state().holes.length, 0);
+    f.advance(1);
+    assert.deepEqual(plain(f.state().holes[0].center), probe.fallbackRest);
+    f.deliver(); f.render(); f.report(f.clientOutbound.pop());
+    assert.equal(f.state().parts.red_skirt.durability, 115);
+    f.unwatch(f.near);
+    f.npc.yBodyRot = 90;
+    f.hurt({direct: new Arrow([-0.3, 65.49, 0], [1, 0, 0])});
+    f.advance(1);
+    assert.ok(f.state().holes.some(h => h.part === 'coat' && h.center[2] > 0));
+});
+
+test('a fast arrow probe crosses the target even when damage fires before its position advances', () => {
+    const f = setup();
+    f.watch(f.near);
+    f.hurt({direct: new Arrow([0, 65.49, 3.6], [0, 0, -4])});
+    const probe = f.near.outbox.find(packet => packet.channel === channels('probe')).value;
+    assert.deepEqual(probe.ray, [0, 65.49, 0.8, 0, 65.49, -1.4]);
+    assert.equal(probe.fallbackPart, 'coat');
+});
+
+test('selected player binds through the F8 registry, gets self snapshots, and retains NBT across clone', () => {
+    const f = setup();
+    f.near.selected = model;
+    f.advance(1);
+    assert.ok(f.near.outbox.some(packet => packet.channel === channels('sync') && packet.value.targetUuid === f.near.uuid));
+    f.api.applyDamage(f.near, {part: 'left_sleeve', damage: 30});
+    const next = new Player(f.level, f.near.id, null, f.near.x, f.near.z);
+    next.selected = model;
+    f.s.handlers[cloneEvent]({getOriginal: () => f.near, getEntity: () => next});
+    f.near.removed = true;
+    f.mobs.push(next);
+    f.s.handlers.respawned({player: next});
+    f.advance(1);
+    assert.ok(f.state(next).parts.left_sleeve.hiddenByDamage);
+    assert.equal(f.weights(next, model).get(parts.left_sleeve.hideMorph), 1);
+});
+
+test('skin cannot be cut, uncovered face is ignored, and near-cloth skin grazes a clothing edge', () => {
+    const f = setup();
+    f.watch(f.near);
+    function skin(rest) {
+        f.hurt(); f.rayHits.push({material: '肌', rest}); f.deliver(); f.render(); f.report(f.clientOutbound.pop());
+    }
+    skin([0, 17.8, 1.2]);
+    assert.equal(f.state().holes.length, 0);
+    skin([1.0, 15.55, 1.35]);
+    assert.equal(f.state().holes.length, 1);
+    assert.equal(f.state().holes[0].part, 'coat');
+    assert.ok(f.state().holes.every(h => !h.materials.includes('肌')));
+    assert.equal(f.api.applyDamage(f.npc, {part: '肌', damage: 99}), null);
+    f.deliver();
+    assert.ok(f.cutouts.filter(op => op[0] === 'put').every(op => !op[4].includes('肌')));
+});
+
+test('retries ray past a strong cutout core to hit the underlying clothing', () => {
+    const f = setup();
+    f.watch(f.near);
+    const rest = [0, 14.9, 1.08];
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 7, rest});
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 7, rest});
+    f.deliver();
+    f.hurt({damage: 7});
+    f.rayHits.push({material: '巫女服', rest}, {material: 'その他', rest: [0, 14.9, .88]});
+    f.deliver(); f.render();
+    assert.equal(f.rayCalls.length, 2);
+    const hit = f.clientOutbound.pop();
+    assert.ok(hit.value.fraction > 0.3);
+    f.report(hit);
+    assert.ok(f.state().holes.some(h => h.part === 'sarashi'));
+});
+
+test('actual damage classification ignores non-combat and canceled hits', () => {
+    const f = setup();
+    f.hurt({type: 'in_wall', damage: 18});
+    f.hurt({type: 'fall', damage: 18});
+    f.hurt({damage: 0});
+    const canceled = f.hurt(); canceled.canceled = true;
+    const absorbed = f.hurt(); absorbed.amount = 0;
+    f.advance(1);
+    assert.equal(f.state().holes.length, 0);
+    f.hurt({type: 'in_fire', direct: null, tags: ['fire']});
+    f.advance(1);
+    assert.equal(f.state().holes[0].edgeRgb, config.styles.fire.edgeRgb);
+    f.hurt({type: 'abyssal_danmaku', direct: null, source: [0, 65.15, 2]});
+    f.advance(1);
+    assert.ok(f.state().holes.length >= 2);
+});
+
+test('nearby rips merge, heavy hits penetrate, destroyed cloth hides and releases slots', () => {
+    const f = setup(), rest = [0, 8, 3.4];
+    const hit = (damage, point = rest) => f.api.applyDamage(f.npc, {part: 'red_skirt', damage, rest: point, style: 'arrow'});
+    const first = hit(2).holes[0];
+    const second = hit(3, [.03, 8, 3.38]).holes[0];
+    assert.equal(f.state().holes.length, 1);
+    assert.equal(first.id, second.id);
+    assert.ok(second.radii[0] > first.radii[0] && second.strength > first.strength);
+    const third = hit(10);
+    assert.deepEqual(plain(third.holes.map(h => h.part)), ['red_skirt', 'white_skirt']);
+    assert.ok(third.holes[1].strength < third.holes[0].strength);
+    const torn = hit(10);
+    assert.ok(torn.parts.red_skirt.hiddenByDamage);
+    assert.ok(torn.holes.every(h => h.part !== 'red_skirt'));
+    assert.equal(f.weights(f.npc, model).get(parts.red_skirt.hideMorph), 1);
+    assert.equal(f.sounds.length, 1); assert.equal(f.particles.length, 1);
+    assert.ok(f.npc.data.getCompound(key).getList('ownedMorphs').includes(parts.red_skirt.hideMorph));
+});
+
+test('three mutually exclusive stages advance and reverse with durability repair and preserved manual hides', () => {
+    const f = setup();
+    const manual = parts.bow.hideMorph;
+    f.weights(f.npc, model).set(manual, 1);
+    f.weights(f.npc, model).set('unrelated', .5);
+    const outer = ['coat', 'scarf', 'obi', 'left_sleeve', 'right_sleeve', 'red_skirt'];
+    function stage(expected) {
+        assert.equal(f.state().stage, expected);
+        assert.deepEqual(damageStageMorphs.map(name => f.weights(f.npc, model).get(name) || 0),
+            damageStageMorphs.map((_, i) => +(i + 1 === expected)));
+    }
+    outer.forEach((part, i) => {
+        f.api.applyDamage(f.npc, {part, damage: 35});
+        stage(i < 1 ? 0 : i < 3 ? 1 : i < 5 ? 2 : 3);
+    });
+    assert.equal(f.api.mendPart(f.npc, 'bow', 99), null);
+    const mended = f.api.mendPart(f.npc, 'left_sleeve', 200);
+    assert.equal(mended.parts.left_sleeve.hidden, false);
+    assert.ok(mended.holes.some(h => h.part === 'left_sleeve' && h.strength >= .8));
+    stage(3);
+    f.api.mendPart(f.npc, 'left_sleeve', 200);
+    stage(2);
+    assert.equal(f.state().parts.left_sleeve.durability, parts.left_sleeve.maxDurability);
+    for (const part of ['coat', 'scarf', 'obi', 'right_sleeve', 'red_skirt']) {
+        f.api.mendPart(f.npc, part, 200); f.api.mendPart(f.npc, part, 200);
+        if (part === 'scarf') stage(1);
+    }
+    stage(0);
+    f.api.repairAll(f.npc);
+    assert.equal(f.weights(f.npc, model).get(manual), 1);
+    assert.equal(f.weights(f.npc, model).get('unrelated'), .5);
+    assert.ok(!f.morphWrites.some(op => op[0] === 'clear' && op[2] === manual));
+    assert.equal(f.state().holes.length, 0);
+});
+
+test('3D hole query and incremental mend close holes, restore wear, and isolate snapshots', () => {
+    const f = setup();
+    const before = f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 4, rest: [3, 12, 0]});
+    const hole = before.holes[0];
+    assert.ok(Object.isFrozen(before.holes[0].center));
+    assert.equal(f.api.findHoles(f.npc, [3, 12, .3], .2).length, 0);
+    const closest = f.api.findHoles(f.npc, [3, 12, .3], .4, 'left_sleeve')[0];
+    assert.equal(closest.hole.id, hole.id); assert.equal(closest.distance, .3);
+    const half = f.api.mendHole(f.npc, hole.id, hole.strength / 2);
+    assert.equal(half.parts.left_sleeve.durability, 70);
+    assert.equal(half.holes[0].strength, hole.strength / 2);
+    assert.ok(half.holes[0].radii[0] < hole.radii[0]);
+    const done = f.api.mendHole(f.npc, hole.id, 1);
+    assert.equal(done.holes.length, 0);
+    assert.equal(done.parts.left_sleeve.durability, 80);
+    assert.equal(f.api.mendHole(f.npc, hole.id, 1), null);
+});
+
+test('full hole budget evicts oldest key before writing a replacement and model switch clears and reloads state', () => {
+    const alternate = 'test second model';
+    const f = setup({...config, maxHoles: 2, models: {...config.models, [alternate]: config.models[model]}});
+    f.watch(f.near);
+    const hit = (part, damage = 1) => f.api.applyDamage(f.npc, {part, damage});
+    hit('coat'); hit('left_sleeve'); f.deliver();
+    f.cutouts.length = 0;
+    hit('right_sleeve'); f.deliver();
+    assert.deepEqual(f.cutouts.map(op => op[0]), ['clear', 'put']);
+    assert.equal(f.cutouts[0][3], 'rest:battle_damage/h1');
+    f.npc.model = alternate; f.advance(1); f.deliver();
+    assert.ok(f.cutouts.some(op => op[0] === 'clearModel' && op[2] === model));
+    hit('scarf'); f.deliver();
+    f.npc.model = model; f.advance(1); f.deliver();
+    assert.deepEqual(plain(f.state().holes.map(h => h.id)), ['h2', 'h3']);
+    f.s.reload(); f.advance(1); f.deliver();
+    assert.deepEqual(plain(f.state().holes.map(h => h.id)), ['h2', 'h3']);
+    assert.equal(f.c.global.restBattleDamageClient.getState(f.npc).holes.length, 2);
+    f.s.global.restBattleDamage.repairAll(f.npc); f.deliver();
+    assert.equal(f.cutouts.at(-1)[0], 'clearModel');
+});
+
+test('leaving tracking or switching binding invalidates replies, and repair clears pending damage', () => {
+    const f = setup();
+    f.watch(f.near); f.hurt(); f.deliver(); f.render();
+    f.unwatch(f.near);
+    f.report(f.clientOutbound.pop());
+    assert.equal(f.state().holes.length, 0);
+    f.advance(6);
+    assert.equal(f.state().holes.length, 1);
+    f.watch(f.near); f.hurt(); f.deliver(); f.render();
+    f.api.repairAll(f.npc);
+    f.report(f.clientOutbound.pop()); f.advance(6);
+    assert.equal(f.state().holes.length, 0);
+    f.hurt(); f.deliver(); f.render();
+    f.npc.model = 'unsupported'; f.advance(1); f.deliver();
+    f.report(f.clientOutbound.pop()); f.advance(6);
+    assert.equal(f.state(), null);
+    assert.equal(f.c.global.restBattleDamageClient.getState(f.npc), null);
+});
+
+test('tracking sends a next-tick snapshot and retries every 60 ticks', () => {
+    const f = setup();
+    f.watch(f.near);
+    assert.equal(f.near.outbox.length, 0);
+    f.advance(1);
+    assert.equal(f.near.outbox.at(-1).channel, channels('sync'));
+    f.near.outbox.length = 0;
+    f.advance(59);
+    assert.equal(f.near.outbox.length, 0);
+    f.advance(1);
+    assert.equal(f.near.outbox.at(-1).channel, channels('sync'));
+});
+
+test('admin status, hit and repair use the command source and level 2 permission', () => {
+    const f = setup(), messages = [];
+    class Node {
+        constructor(name) { this.name = name; this.children = {}; }
+        then(node) { this.children[node.name] = node; return this; }
+        requires(fn) { this.allowed = fn; return this; }
+        executes(fn) { this.run = fn; return this; }
+    }
+    const node = name => new Node(name);
+    let command;
+    f.s.handlers.commands({commands: {literal: node, argument: node}, register: root => { command = root; }});
+    assert.equal(command.name, 'battle_damage');
+    const source = {getEntity: () => f.npc, hasPermission: required => required === 2,
+        sendSuccess: message => messages.push(message()), sendFailure: message => messages.push(message)};
+    const ctx = {source, args: {part: 'left_sleeve', amount: 4}};
+    assert.equal(command.allowed(source), true);
+    assert.equal(command.allowed({hasPermission: () => false}), false);
+    assert.equal(command.children.status.run(ctx), 1);
+    assert.equal(command.children.hit.children.part.children.amount.run(ctx), 1);
+    assert.equal(f.state().holes.length, 1);
+    assert.equal(command.children.repair.run(ctx), 1);
+    assert.equal(f.state().holes.length, 0);
+    assert.equal(messages.length, 3);
+});
+
+test('a rejected server morph write leaves durable state and effects untouched', () => {
+    const f = setup();
+    f.npc.rejectMorphs = true;
+    assert.equal(f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 40}), null);
+    assert.equal(f.state().parts.left_sleeve.durability, parts.left_sleeve.maxDurability);
+    assert.ok(!f.npc.data.contains(key));
+    assert.equal(f.sounds.length, 0);
+});
