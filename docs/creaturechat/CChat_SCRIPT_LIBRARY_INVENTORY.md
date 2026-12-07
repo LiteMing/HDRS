@@ -18,6 +18,10 @@
 - `cchat/actions/bridge_relation_display.js` 注册当前玩家的三枚对话气泡图标和「查看关系」按钮。心形与盾牌各用五档填充，表情随气氛正负切换。贴图在 `assets/rest/textures/gui/relations/`。
 - `cchat/actions/bridge_feeding_relationship.js` 将三项关系数值设为客户端可见。`client_scripts/cchat_relation_details.js` 读取 CChat 按接收玩家投影的快照，显示正式友谊等级及好感、信赖、气氛原值，打开期间随同步刷新。
 
+## 灵梦左袖互动权限
+
+- `server_scripts/body_contact_sleeve_permissions.js` 接入 MmdSkin 的 `BodyManipulationApi`。管理员可用 `/reimu_left_sleeve <目标UUID> <alt|pull|remove> <allow|deny>` 调整当前命令执行玩家与目标之间的左袖权限。三个选项分别控制放宽袖子的形态键、布料拉动和拆卸规则。该脚本加载时无需预设限制。
+
 ## 2026-12-07 灵梦、早苗与幽々子全身清洁与按摩
 
 - `config/skin_care.json` 为两份灵梦、早苗和幽々子设置皮肤区及外衣、裙摆和鞋等独立材质区。`deposition` 定义各类表面的干地速率、泥地增量、贴花范围和不透明度。`coveredBy` 阻止衣物下的皮肤积污，`layers.hiddenBy` 读取服务端已提交的衣物形态键。海绵按命中材质选区，旧存档的分区脏污和种子继续使用。
