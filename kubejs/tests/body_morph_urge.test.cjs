@@ -578,7 +578,10 @@ test('/cchat_script clothes_restore resets manual removals/loosenings but skips 
     const ctx = {
         getSource: () => ({
             getEntity: () => h.player,
-            sendSuccess: (supplier) => msgs.push(typeof supplier === 'function' ? supplier() : supplier),
+            sendSuccess: (component) => {
+                assert.notEqual(typeof component, 'function', 'KubeJS 1.20.1 sendSuccess requires direct Component, not Supplier')
+                msgs.push(String(component))
+            },
             sendFailure: (m) => msgs.push('FAIL:' + m)
         })
     }

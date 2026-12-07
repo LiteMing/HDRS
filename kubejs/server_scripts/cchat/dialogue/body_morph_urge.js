@@ -551,7 +551,8 @@
             if (result.skippedBattleDamage.length) {
                 msg += '（另有 ' + result.skippedBattleDamage.length + ' 项属于战损破损，未覆盖）'
             }
-            source.sendSuccess(function () { return Component.literal(msg) }, false)
+            // Installed KubeJS exposes sendSuccess(Component, boolean), not Supplier<Component>.
+            source.sendSuccess(Component.literal(msg), false)
             return 1
         }
         rootNode.then(
