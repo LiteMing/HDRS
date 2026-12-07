@@ -8,7 +8,7 @@
     var generic = /^(?:|body|skin|cloth|clothes|material|身体|身體|肌|皮肤|皮膚|体|衣服|上半身|下半身)$/;
     var englishPart = /^(?:face|cheek|eyes?|eyelashes|eyelash|eyebrow|brow|lips?|mouth|nose|hair|bangs|ponytail|twintail|ahoge|ears?|neck|nape|chest|breast|bust|waist|hips?|pelvis|tail|wings?)$/;
     var accessory = /^(?:ribbon|band|clip|pin|ring|cuff|lace|tie|collar|belt|bow|acc(?:essory)?|飾り?|饰|夹|夾|留め|リボン|髪布|发带|髮帶|耳环|耳環|腰带|腰帶|腰キャンセル)$/;
-    var localPart = /^(?:左|右|両|前|後|后|横|侧|側|上|下|内|外|中|小|大|猫|狐|兔|兔子|うさ|ウサ|獣|兽|細い|アホ|あほ)*(?:顔|顏|脸|臉|頬|颊|颊部|頰|目|眼|眼睛|瞳|白目|眉|まつげ|鼻|口|口内|唇|舌|歯|髪|髮|头发|頭髮|发|髪の毛|毛先|毛|耳|耳朵|首|颈|頸|脖子|うなじ|胸|胸部|腰|胯|骨盤|骨盆|尾巴|尻尾|しっぽ|シッポ|尾|翼|翅膀|羽根|羽)(?:部|根|先|元|端|毛先|中|上|下|前|後|后|左|右|戻|補助|辅助|輔助|骨)*$/;
+    var localPart = /^(?:左|右|両|前|後|后|横|侧|側|上|下|内|外|中|小|大|猫|狐|兔|兔子|うさ|ウサ|獣|兽|細い|アホ|あほ)*(?:顔|顏|脸|臉|頬|颊|脸颊|颊部|頰|臉頰|目|眼|眼睛|瞳|白目|眉|まつげ|鼻|口|口内|口角|嘴|嘴巴|嘴唇|唇|舌|歯|髪|髮|头发|頭髮|发|髪の毛|毛先|毛|耳|耳朵|首|颈|頸|脖子|うなじ|胸|胸口|胸部|腰|胯|骨盤|骨盆|尾巴|尻尾|しっぽ|シッポ|尾|翼|翅膀|羽根|羽)(?:部|根|先|元|端|毛先|中|上|下|前|後|后|左|右|戻|補助|辅助|輔助|骨)*$/;
 
     function label(value) {
         return String(value || '').normalize('NFKC')
@@ -17,6 +17,7 @@
     }
 
     function keyPart(name) {
+        if (matchingPart(name, clothingNames)) return false;
         var tokens = name.split(' ');
         var found = false;
         for (var i = 0; i < tokens.length; ++i) {
@@ -61,45 +62,63 @@
     // Match model labels locally. Only the anatomical/clothing description leaves the script.
     var hairAccessory = /髪飾|髮飾|发饰|髪布|发夹|发带|髮帶|hair (?:ribbon|clip|pin|band|tie|bow|ornament|accessory)/;
     var hair = /髪|髮|もみあげ|鬓|鬢|马尾|馬尾|ポニテ|sidelock|sideburn|头发|发束|前发|后发|刘海|瀏海|あほ毛|アホ毛|\bhair\b|bangs|ponytail|twintail|ahoge/;
-    var underwear = /下着|内衣|內衣|shitagi|underwear/, sleeve = /袖|sode|sleeve/, skirt = /スカート|裙|skirt/;
-    var partNames = [
+    var clothingNames = [
         [hairAccessory, '发饰'], [/リボン|ribbon/, '缎带'],
+        [/头饰|頭飾|\bhead (?:ornament|accessory)\b/, '头饰'],
+        [/领巾|領巾|围巾|圍巾|ネクタイ|マフラー|\b(?:scarves|scarfs?|neckties?|neckwear|ties?)\b/, '领巾'],
+        [/领口|領口|衣领|衣領|襟|衿|\bcollars?\b/, '衣领'],
+        [/下着|内衣|內衣|衬裤|襯褲|shitagi|underwear/, '内衣'],
+        [/袖|sode|sleeve/, '衣袖'], [/スカート|裙|skirt/, '裙摆'],
+        [/袜|襪|靴下|\b(?:socks?|stockings?|tights?)\b/, '袜子'],
+        [/靴|鞋|\b(?:shoes?|boots?|heels?)\b/, '鞋子'],
+        [/裤|褲|ドロワーズ|\b(?:pants|shorts|trousers)\b/, '裤子'],
+        [/袋口|口袋|\bpockets?\b/, '口袋'], [/帽|\bhat\b/, '帽子']
+    ];
+    var partNames = clothingNames.concat([
         [hair, '头发'],
         [/小指|小拇指|pinky|pinkie|little finger/, '小指'], [/親指|拇指|thumb/, '拇指'],
         [/人指|人差|食指|index/, '食指'], [/中指|middle finger/, '中指'], [/薬指|无名指|ring finger/, '无名指'],
         [/手首|手腕|wrist/, '手腕'], [/足首|脚踝|ankle/, '脚踝'], [/指|finger/, '手指'],
-        [underwear, '内衣'], [sleeve, '衣袖'],
-        [skirt, '裙摆'], [/帽|\bhat\b/, '帽子'],
         [/睫|まつげ|eyelash/, '睫毛'], [/眉|brow/, '眉毛'], [/眼|目|eye/, '眼睛'],
-        [/頬|颊|頰|cheek/, '脸颊'], [/口|唇|mouth|lip/, '嘴'], [/顔|顏|脸|臉|face/, '脸'],
-        [/足|脚|foot|feet/, '脚'], [/腕|臂|\barm\b/, '手臂'], [/手|hand/, '手'],
-        [/肩|shoulder/, '肩膀'], [/胸|breast|bust|chest/, '胸部'], [/腰|waist/, '腰部'],
+        [/頬|颊|頰|cheek/, '脸颊'], [/(?:^| )口(?: |$)|口内|口角|嘴|唇|\b(?:mouth|lips?)\b/, '嘴'], [/顔|顏|脸|臉|face/, '脸'],
+        // MMD's sided 足 bones are thighs. Keep this match separate from foot and toe labels.
+        [/(?:^| )[左右]足(?: ?d)?(?: |$)|大腿|腿根|太もも|\b(?:thigh|upper ?leg|up ?leg)\b/, '大腿'],
+        [/ひざ|膝|\bknee\b/, '膝盖'], [/小腿|\b(?:shin|calf|lower ?leg|(?:left|right) leg)\b/, '小腿'],
+        [/つま先|足先|足尖|脚|\b(?:foot|feet|toes?)\b/, '脚'],
+        [/肩|\b(?:clavicle|shoulder)\b/, '肩膀'], [/ひじ|肘|\belbow\b/, '手肘'],
+        [/小臂|前臂|\b(?:fore ?arm|lower ?arm)\b/, '小臂'], [/腕|臂|\b(?:upper ?arm|arm)\b/, '手臂'],
+        [/手|hand/, '手'], [/胸|breast|bust|chest/, '胸部'], [/腰|waist/, '腰部'],
         [/耳|\bear\b/, '耳朵'], [/首|颈|頸|neck|nape|うなじ/, '颈部'],
-        [/尾|しっぽ|tail/, '尾巴'], [/翼|羽|wing/, '翅膀'], [/膝|knee/, '膝盖'],
-        [/頭|头|head/, '头部'], [/上半身|upper body|torso/, '上半身'], [/下半身|lower body|pelvis/, '下半身']
-    ];
+        [/尾|しっぽ|tail/, '尾巴'], [/翼|羽|wing/, '翅膀'],
+        [/頭|头|head/, '头部'], [/上半身|upper body|torso/, '上半身'], [/下半身|lower body|pelvis|\bhips?\b/, '下半身']
+    ]);
+
+    function matchingPart(name, rules) {
+        for (var i = 0; i < rules.length; i++) {
+            if (rules[i][0].test(name)) return rules[i][1];
+        }
+        return '';
+    }
 
     function bodyPart(material, bone, morph) {
         var surface = label(material), joint = label(bone), shape = label(morph);
         var labels = [joint, surface, shape];
         // Hair accessories and garments may be weighted to a hair or torso bone.
-        if (hairAccessory.test(surface) || underwear.test(surface) || sleeve.test(surface) || skirt.test(surface)
+        if (matchingPart(surface, clothingNames)
                 || (hair.test(surface) && !hairAccessory.test(joint)))
             labels = [surface, joint, shape];
         var detail = labels.join(' ');
         var side = /左|\b(?:l|left)\b/.test(detail) ? '左' : /右|\b(?:r|right)\b/.test(detail) ? '右' : '';
         for (var i = 0; i < labels.length; i++) {
-            for (var j = 0; j < partNames.length; j++) {
-                if (!partNames[j][0].test(labels[i])) continue;
-                var part = partNames[j][1];
-                if (part === '头发') {
-                    if (/ポニテ|ponytail|twintail|马尾|馬尾/.test(detail)) return side + '马尾';
-                    if (/もみあげ|鬓|鬢|sidelock|sideburn/.test(detail)) return side + '鬓发';
-                    if (/前|front|bangs|刘海|瀏海/.test(detail)) return side + '刘海';
-                    if (/後|后|back|rear/.test(detail)) return side + '后侧头发';
-                }
-                return side + part;
+            var part = matchingPart(labels[i], partNames);
+            if (!part) continue;
+            if (part === '头发') {
+                if (/ポニテ|ponytail|twintail|马尾|馬尾/.test(detail)) return side + '马尾';
+                if (/もみあげ|鬓|鬢|sidelock|sideburn/.test(detail)) return side + '鬓发';
+                if (/前|front|bangs|刘海|瀏海/.test(detail)) return side + '刘海';
+                if (/後|后|back|rear/.test(detail)) return side + '后侧头发';
             }
+            return side + part;
         }
         return /布|服|衣|cloth|fabric/.test(surface) ? '衣物' : '身体';
     }
@@ -219,7 +238,7 @@
             var dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
             magnitude = Math.sqrt(dx * dx + dy * dy + dz * dz);
             if (gesture === 'pull') tidy = dy < -0.15 &&
-                /^[左右]?(?:后侧头发|头发|马尾|鬓发|刘海|发饰|缎带|衣袖|裙摆|衣物|帽子|翅膀|尾巴)$/.test(part);
+                /^[左右]?(?:后侧头发|头发|马尾|鬓发|刘海|发饰|头饰|缎带|衣袖|衣领|领巾|裙摆|衣物|帽子|翅膀|尾巴)$/.test(part);
             if (gesture === 'stroke') magnitude /= Math.max(1, time - (last.time == null ? time : last.time));
         }
         if (!isFinite(magnitude) || (last.time != null && time < last.time)) return last;

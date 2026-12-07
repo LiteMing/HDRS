@@ -129,6 +129,7 @@
                 facts.receptive = book.receptive(stats)
                 if (kind === 'tool_request' || kind === 'clothing_removal') {
                     facts.affection = Math.round(stats.affection*100)/100
+                    facts.trust = Math.round(stats.trust*100)/100
                     facts.mood = Math.round(stats.mood*100)/100
                 }
             }
@@ -165,7 +166,7 @@
         if (facts.kind === 'continuation' && facts.clothingRemoval)
             prompt += '\nThe player is attempting to remove the NPC’s ' + facts.clothingRemoval + '. Choose CONTINUE only if the spoken line clearly permits or playfully allows removing it; questioning, hesitation, protest, or refusal means EXIT or EXIT_COOLDOWN.'
         if (facts.availableActions && facts.availableActions.indexOf('EXIT_FIGHT') >= 0)
-            prompt += '\nEXIT_FIGHT means the speaker is attacking the identified toucher now (e.g. 吃我一记御币！). A threat about next time is not a present attack.'
+            prompt += '\nEXIT_FIGHT means the speaker is attacking the identified toucher now (e.g. 别想跑，接招吧！). A threat about next time is not a present attack.'
         if (facts.motion) prompt += '\nFor this observed motion, also return "careOutcome": "CARE", "HELPFUL_BUT_ROUGH", "NEUTRAL", "ROUGH" or "PLAYFUL". Judge from the actual part, direction, distance or weight change, elapsedTicks (20 per second, null means unknown), intensity tier and character. A large or quick restoration can help, feel ordinary, or be uncomfortable. CARE means welcome helpful care (APPROPRIATE), HELPFUL_BUT_ROUGH means the NPC appreciates the help but dislikes the handling (APPROPRIATE), NEUTRAL has no relationship effect, ROUGH means uncomfortable handling, PLAYFUL means tolerated mild boundary testing (INAPPROPRIATE). Report allow and stop independently; refusal takes precedence. Do not invent intent, speed, or spoken dialogue.'
         messages.add(message('system', prompt))
         messages.add(message('user', JSON.stringify(facts)))
