@@ -212,6 +212,9 @@
         0
       ],
       "threshold": 4.5,
+      "requires_morphs": {
+        "隐藏·领巾": 1
+      },
       "hold_pose": {
         "root": "左腕",
         "middle": "左ひじ",
@@ -230,6 +233,9 @@
         0
       ],
       "threshold": 4.5,
+      "requires_morphs": {
+        "隐藏·领巾": 1
+      },
       "hold_pose": {
         "root": "右腕",
         "middle": "右ひじ",
@@ -248,7 +254,10 @@
         0
       ],
       "threshold": 2.5,
-      "requires_any_pose": [
+      "requires_morphs": {
+        "隐藏·领巾": 1
+      },
+      "requires_all_poses": [
         "rest:reimu_raise_left_arm",
         "rest:reimu_raise_right_arm"
       ],
