@@ -917,6 +917,13 @@
         var extra = newWishText(rolled)
         return extra ? '已领取 ' + event.points + ' 点心愿点 · ' + extra : '已领取 ' + event.points + ' 点心愿点。'
     }
+    function cancel(player, id, now) {
+        var playerId = idOf(player), removed = engine.cancelPlayerWish(playerId, id, now)
+        if (!removed) return '这项心愿暂时无法取消。'
+        if (removed.id === 'rest:wish_tease_withdraw') withdrawals[playerId] = 0
+        save()
+        return '已取消心愿：' + removed.title
+    }
     function redeem(player, id, now) {
         var playerId = idOf(player), npc = engine.redemptionNeedsNpc(id) ? localNpcs(player)[0] : null
         var result = engine.redeem(playerId, id, now, idOf(npc)), event = result.event
@@ -997,15 +1004,16 @@
     }
     NetworkEvents.dataReceived('cchat:wishes_action', function (event) {
         var player = member(event, 'player'), data = call(event, 'getData'), action = identifier(call(data, 'getString', ['action']))
-        if (!isPlayer(player) || ['sync', 'draw', 'redeem', 'claim'].indexOf(action) < 0 || !load(serverHost())) return
+        if (!isPlayer(player) || ['sync', 'draw', 'redeem', 'claim', 'cancel'].indexOf(action) < 0 || !load(serverHost())) return
         var now = tick()
         settleExistingMilestones(player, now)
-        if (daily) updateDaily(player, now, action !== 'claim', false)
+        if (daily) updateDaily(player, now, action !== 'claim' && action !== 'cancel', false)
         if (action === 'sync') refreshNearby(player, now)
         var id = identifier(call(data, 'getString', ['id'])), toast
         if (action === 'draw') toast = draw(player, now)
         if (action === 'redeem') toast = redeem(player, id, now)
         if (action === 'claim') toast = claim(player, id, now)
+        if (action === 'cancel') toast = cancel(player, id, now)
         if (toast) actionbar(player, toast)
         save()
         sync(player, now, true, toast)

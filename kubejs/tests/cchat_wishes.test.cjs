@@ -810,6 +810,11 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     assert.equal(sent.length, 1)
     tick()
     assert.deepEqual(sent[1], ['cchat:wishes_action', {action: 'claim', id: tease}])
+    press('取消')
+    tick()
+    assert.equal(sent[2][0], 'cchat:wishes_action')
+    assert.equal(sent[2][1].action, 'cancel')
+    assert.ok(sent[2][1].id && sent[2][1].id !== tease)
     push({...snapshot, toast: '已领取 15 点心愿点。'})
     tick()
     assert.ok(all().some(widget => widget.text === '已领取 15 点心愿点。' && widget.x >= 44))
@@ -828,9 +833,9 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     const shop = mc.screen
     scroll().offset = 42
     press('兑换')
-    assert.equal(sent.length, 2)
+    assert.equal(sent.length, 3)
     tick()
-    assert.deepEqual(sent[2], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
+    assert.deepEqual(sent[3], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
     push({...snapshot, points: 5})
     assert.equal(mc.screen, shop)
     tick()
@@ -1558,4 +1563,38 @@ test('three individual feeding withdrawals complete wish_tease_withdraw with liv
     game.api.reportAction(game.players[0], game.mob, 'FEED_WITHDRAWAL')
     assert.equal(game.api.getPlayerSnapshot(player).active[0].completed, true)
     assert.match(game.bars.at(-1).text, /心愿达成：欲擒故纵/)
+})
+
+test('players can cancel unfinished personal wishes without auto-refilling today, while completed wishes stay protected', () => {
+    const game = runtime({cfg: config()})
+    game.update({now: 24000, dirt: 0, sky: false})
+    game.login()
+    const initial = game.api.getPlayerSnapshot(player).active
+    assert.equal(initial.length, 4)
+
+    // Complete one wish first; canceling a completed wish must be rejected.
+    const toComplete = initial.find(wish => wish.id === 'rest:food_baked_potato')
+    const toCancel = initial.filter(wish => wish.id !== toComplete?.id)
+    if (toComplete) {
+        game.itemEvents.foodEaten({entity: game.players[0], item: {id: 'minecraft:baked_potato'}})
+        game.request('cancel', toComplete.id)
+        assert.match(game.packets.at(-1).state.toast, /无法取消/)
+        assert.ok(game.api.getPlayerSnapshot(player).active.some(wish => wish.id === toComplete.id))
+    }
+
+    // Cancel all unfinished wishes; same-day ticks must NOT auto-refill them.
+    for (const wish of toCancel) {
+        game.request('cancel', wish.id)
+        assert.match(game.packets.at(-1).state.toast, /已取消心愿：/)
+    }
+    const afterCancel = game.api.getPlayerSnapshot(player).active
+    assert.equal(afterCancel.length, toComplete ? 1 : 0)
+    game.update({now: 24020, counter: 20})
+    game.step()
+    assert.equal(game.api.getPlayerSnapshot(player).active.length, toComplete ? 1 : 0)
+
+    // Next day rolls a fresh 4-wish board cleanly.
+    game.update({now: 48000, counter: 40})
+    game.step()
+    assert.equal(game.api.getPlayerSnapshot(player).active.length, 4)
 })

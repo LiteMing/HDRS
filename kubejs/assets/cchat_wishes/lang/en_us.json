@@ -114,6 +114,8 @@
   "cchat_wishes.ui.npc_empty": "No companion wishes nearby",
   "cchat_wishes.ui.npc_next": "Next companion",
   "cchat_wishes.ui.claim": "Claim",
+  "cchat_wishes.ui.cancel": "Cancel",
+  "cchat_wishes.ui.cancel_hint": "Abandon this wish",
   "cchat_wishes.ui.completed": "Complete",
   "cchat_wishes.ui.progress": "In progress",
   "cchat_wishes.ui.redeem": "Redeem",

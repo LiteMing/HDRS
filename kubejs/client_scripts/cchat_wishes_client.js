@@ -179,7 +179,11 @@
             if (wish.claimed) plate(row, 292, 16, 62, 20, t('completed', '已达成'), 'btn_muted', null, null, jade)
             else if (wish.completed) plate(row, 292, 16, 62, 20, t('claim', '领取奖励'), 'btn_gold', 'btn_gold_hover',
                 function () { queue('claim', wish.id) })
-            else status(row, t('progress', '进行中'), sepia)
+            else {
+                var cancelBtn = plate(row, 302, 14, 52, 18, t('cancel', '取消'), 'btn_muted', 'tab_idle',
+                    function () { queue('cancel', wish.id) }, ink)
+                tooltip(cancelBtn, t('cancel_hint', '放弃这项心愿'))
+            }
         })
     }
     function renderNpcWishes(parent, entries) {
@@ -287,7 +291,8 @@
                 })
             })
             var wait = snapshot && tab === 0 ? timeLeft(snapshot.nextDrawTick) : 0
-            var disabled = tab === 0 && (!snapshot || snapshot.refreshed || wait || !active.some(function (wish) { return !wish.completed }))
+            var disabled = tab === 0 && (!snapshot || snapshot.refreshed || wait ||
+                (!active.some(function (wish) { return !wish.completed }) && active.length >= snapshot.maxActive))
             var refresh = plate(main, 312, 47, 76, 20, tab === 0 ? t('refresh', '刷新心愿') : t('sync', '同步'),
                 disabled ? 'btn_muted' : 'btn_primary', 'btn_primary_hover', disabled ? null : function () {
                     queue(tab === 0 ? 'draw' : 'sync')

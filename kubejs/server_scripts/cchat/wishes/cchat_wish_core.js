@@ -418,7 +418,7 @@
             clearExpiredPlayerWishes(player, nowTick)
             if (player.day === day) {
                 if (!refresh) {
-                    if (player.active.length < countBeforePruning || !player.active.length)
+                    if (player.active.length < countBeforePruning || (!player.active.length && !player.canceledToday))
                         return fillDaily(playerId, player, nowTick, rng, npcPresent, false)
                     return drawn
                 }
@@ -443,6 +443,7 @@
             }
             player.day = day
             player.refreshed = false
+            player.canceledToday = false
             player.dayStartCompletedCount = player.completedCount
             player.nextDrawTick = nowTick + settings.drawCooldownTicks
             revision++
@@ -508,6 +509,20 @@
             var player = ledger(playerId, nowTick)
             var active = player.active.filter(function (wish) { return wish.id === id && wish.completed && !wish.claimed })[0]
             return active ? payPlayerWish(playerId, active, nowTick) : null
+        }
+        function cancelPlayerWish(playerId, id, nowTick) {
+            var player = ledger(playerId, nowTick), removed = null
+            player.active = player.active.filter(function (wish) {
+                if (removed || wish.id !== id || wish.completed || wish.claimed) return true
+                removed = wish
+                return false
+            })
+            if (!removed) return null
+            var definition = definitions[removed.id]
+            player.cooldowns[removed.id] = nowTick + Math.max(1, settings.wishCooldownTicks)
+            player.canceledToday = true
+            revision++
+            return {id: removed.id, title: definition ? definition.title : removed.id}
         }
         function reportPlayerAction(playerId, actionKind, amount, nowTick, meta) {
             if (actions.indexOf(actionKind) < 0 || !integer(amount, 1)) return []
@@ -947,7 +962,8 @@
             revision++
         }
         return {drawPlayerWish: drawPlayerWish, reportPlayerAction: reportPlayerAction, evaluateNpcState: evaluateNpcState,
-            rollDaily: rollDaily, claimPlayerWish: claimPlayerWish, observePlayer: observePlayer, samplePlayer: samplePlayer,
+            rollDaily: rollDaily, claimPlayerWish: claimPlayerWish, cancelPlayerWish: cancelPlayerWish,
+            observePlayer: observePlayer, samplePlayer: samplePlayer,
             reportLifeAction: reportLifeAction, forgetSample: function (id) { delete samples[id] },
             handleNpcAction: handleNpcAction, handleNpcSelfComplete: handleNpcSelfComplete, spendPoints: spendPoints,
             registerNpcWish: registerNpcWish, redeem: redeem, rewardMetrics: rewardMetrics, needsNpc: needsNpc,

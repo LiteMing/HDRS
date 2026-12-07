@@ -114,6 +114,8 @@
   "cchat_wishes.ui.npc_empty": "附近暂时没有伙伴心愿",
   "cchat_wishes.ui.npc_next": "下一位伙伴",
   "cchat_wishes.ui.claim": "领取奖励",
+  "cchat_wishes.ui.cancel": "取消",
+  "cchat_wishes.ui.cancel_hint": "放弃这项心愿",
   "cchat_wishes.ui.completed": "已达成",
   "cchat_wishes.ui.progress": "进行中",
   "cchat_wishes.ui.redeem": "兑换",
