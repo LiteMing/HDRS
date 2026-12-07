@@ -1,3 +1,8 @@
+## CChat 关系数值变化反馈
+
+- `cchat/actions/bridge_feeding_relationship.js` 在互动或管理员改级结算后，按账本差值向对应玩家发送 `rest:relation_feedback`。`cchat/wishes/cchat_wish_runtime.js` 复用此反馈发送实际心愿奖励差值。读档同步、气氛自然回归和无变化的回执不触发提示。
+- `client_scripts/cchat_relation_feedback.js` 在右侧显示 NPC 名字和本次有变化的关系图标与带正负号的数值。同一 NPC 450 毫秒内的变化合并，2.6 秒后消失。客户端与服务端脚本可分别重载。
+
 ## CChat 气泡数字与外框
 
 - CChat `5b98657d` / Forge `1.4.0-dev+27+1.20.1`。气泡标题栏内绘制关系图标及其对应数值，发言冲动有有效进度时沿气泡外沿显示。紧凑卡片保留图标。

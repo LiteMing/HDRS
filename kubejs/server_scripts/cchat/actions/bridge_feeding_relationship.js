@@ -58,6 +58,27 @@
         s.mood = metric(npcId,player,'mood')
         return s
     }
+    function feedbackSnapshot(npcId, player) {
+        try { return readMetrics(npcId,player,{}) }
+        catch (error) { return null }
+    }
+    function notifyChange(npc, player, before, after) {
+        if (!npc || !before) return
+        try {
+            var server = Utils.server
+            if (!server || !server.playerList) return
+            if (!after) after = feedbackSnapshot(String(npc.uuid),player)
+            if (!after) return
+            var changes = [after.affection-before.affection, after.trust-before.trust, after.mood-before.mood]
+            if (!changes.some(function (delta) { return delta !== 0 })) return
+            var recipient = server.playerList.getPlayer(UUID.fromString(player))
+            if (!recipient) return
+            recipient.sendData('rest:relation_feedback',{json:JSON.stringify({
+                npc:String(npc.uuid), name:String(npc.getDisplayName().getString()).replace(/§./g,'').slice(0,64),
+                changes:changes, mood:after.mood
+            })})
+        } catch (error) { console.warn('[ReSt Relations] Could not send change feedback: '+error) }
+    }
     function projectLegacyMood(old, tick) {
         var anchor = old.tick == null ? tick : Math.min(tick,Number(old.tick))
         var steps = Math.floor((tick - anchor) / 400)
@@ -114,6 +135,7 @@
         var hasState = CreatureChatEvents.hasPlayerExtension(npcId,player,stateKey)
         var tick = npc ? Number(npc.level.getTime()) : null
         if (npc && !hasState) read(npc,player,tick,true)
+        var before = npc ? feedbackSnapshot(npcId,player) : null
 
         var target = Math.floor(clamp(level,0,3))
         var baseline = thresholds[target]
@@ -133,6 +155,7 @@
         if (npc) npc.persistentData.remove(key(player))
         var deferred = Utils.server.persistentData
         if (deferred) deferred.remove(adminKey(npcId,player))
+        notifyChange(npc,player,before)
     }
     function eligible(stats, level) {
         return stats.affection >= thresholds[level][0] && stats.trust >= thresholds[level][1]
@@ -185,15 +208,16 @@
             else { a = -3; m = -25 }
             note = attitude(allowed)
         } else return ''
-        var affection = s.affection, trust = s.trust
+        var before = {affection:s.affection,trust:s.trust,mood:s.mood}
         gain(s,'affection',a,15)
         gain(s,'trust',t,10)
-        if (s.affection !== affection) s.affection = addMetric(e.npc,e.player,'affection',s.affection-affection)
-        if (s.trust !== trust) s.trust = addMetric(e.npc,e.player,'trust',s.trust-trust)
+        if (s.affection !== before.affection) s.affection = addMetric(e.npc,e.player,'affection',s.affection-before.affection)
+        if (s.trust !== before.trust) s.trust = addMetric(e.npc,e.player,'trust',s.trust-before.trust)
         s.mood = addMetric(e.npc,e.player,'mood',m)
         s.recentReceipts.push(e.receipt)
         s.recentReceipts = s.recentReceipts.slice(-16)
         saveState(e.npc,e.player,s)
+        notifyChange(npc,e.player,before,s)
         if (kind === 'BOUNDARY_VIOLATION')
             CreatureChatEvents.recordFriendshipDecreaseSignal(e.npc,e.player,'boundary_violation')
         if ((a > 0 || t > 0) && global.restInteractionPromotion) global.restInteractionPromotion(npc,e.player,s)
@@ -202,5 +226,6 @@
         return note
     }
     global.restRelationship = {findNpc:findNpc, read:read, eligible:eligible, receptive:receptive,
-        attitude:attitude, settle:settle, administrative:administrative}
+        attitude:attitude, settle:settle, administrative:administrative,
+        feedbackSnapshot:feedbackSnapshot, notifyChange:notifyChange}
 })()

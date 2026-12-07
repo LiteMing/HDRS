@@ -151,3 +151,105 @@ test('details are read-only, refresh with the current projection and return to t
     assert.equal(mc.screen, parent)
     tick()
 })
+
+test('confirmed relationship events send clamped deltas to the acting player only', () => {
+    const packets = [], ledger = new Map(), receipts = new Map(), player = 'player'
+    const mob = {uuid: 'reimu', level: {getTime: () => 200}, persistentData: {getString: () => ''},
+        getDisplayName: () => ({getString: () => '博丽灵梦 §7巫女'})}
+    const server = {getAllLevels: () => [{getEntity: () => mob}], persistentData: {getString: () => ''},
+        playerList: {getPlayer: id => ({sendData: (channel, data) => {
+            packets.push({id, channel, ...JSON.parse(data.json)})
+        }})}}
+    const global = {}
+    run(actions + 'bridge_feeding_relationship.js', {
+        global, Utils: {server}, Java: {loadClass: () => ({fromString: id => id})},
+        CreatureChatEvents: {
+            registerRelationMetric: () => ok,
+            getRelationMetric: (npc, id, key) => ledger.get(key) || 0,
+            addRelationMetric(npc, id, key, change) {
+                const value = Math.min(100, Math.max(key === 'rest:mood' ? -50 : 0, (ledger.get(key) || 0) + change))
+                ledger.set(key, value)
+                return value
+            },
+            hasPlayerExtension: (npc, id) => receipts.has(id),
+            getPlayerExtensionJson: (npc, id) => receipts.get(id),
+            setPlayerExtensionJson(npc, id, key, value) { receipts.set(id, value); return true },
+            recordFriendshipDecreaseSignal() {}
+        }
+    })
+    const book = global.restRelationship
+    const meal = {npc: mob.uuid, player, receipt: 'apple/1', recognizedName: 'Player',
+        outcome: 'FEED_COMPLETED', item: 'minecraft:apple', consumed: true}
+    book.read(mob, player, 100, false)
+    book.settle({...meal, recognizedName:''})
+    book.settle({...meal, consumed:false})
+    assert.equal(packets.length, 0)
+    book.settle(meal)
+    book.settle(meal)
+    assert.deepEqual(packets, [{id: player, channel:'rest:relation_feedback', npc:mob.uuid,
+        name:'博丽灵梦 巫女', changes:[2,1.5,15], mood:15}])
+
+    ledger.set('rest:affection', 100)
+    ledger.set('rest:trust', 100)
+    ledger.set('rest:mood', 96)
+    book.settle({...meal, receipt:'apple/2'})
+    assert.deepEqual(packets.at(-1).changes, [0,0,4])
+    book.settle({...meal, receipt:'apple/3'})
+    assert.equal(packets.length, 2)
+    book.settle({...meal, receipt:'boundary', outcome:'BOUNDARY_VIOLATION'})
+    assert.deepEqual(packets.at(-1).changes, [-8,-5,-40])
+})
+
+test('the side popup shows signed changes, merges close events and clears on logout or expiry', () => {
+    let read, draw, logout, now = 0
+    const labels = [], icons = [], colors = []
+    const mc = {player:{}, level:{}, options:{hideGui:false},
+        font:{width:text => text.length*5, plainSubstrByWidth:(text,width) => text.slice(0,width/5)}}
+    run('client_scripts/cchat_relation_feedback.js', {
+        Java: {loadClass: name => name.endsWith('.Minecraft') ? {getInstance: () => mc}
+            : class { constructor(namespace, path) { this.path = path } }},
+        Date: {now: () => now},
+        ClientEvents: {paintScreen: callback => { draw = callback }, loggedOut: callback => { logout = callback }},
+        NetworkEvents: {dataReceived(channel, callback) {
+            assert.equal(channel, 'rest:relation_feedback')
+            read = callback
+        }}
+    })
+    const receive = (changes, mood, npc='reimu') => read({data:{getString: () =>
+        JSON.stringify({npc,name:npc,changes,mood})}})
+    const paint = (screen=null) => {
+        labels.length = icons.length = colors.length = 0
+        draw({screen, width:320, height:200, graphics:{
+            fill() {},
+            drawString(font,text,x,y,color) { labels.push(text); colors.push(color & 0xffffff) },
+            setColor() {},
+            blit(texture) { icons.push(texture.path.split('/').at(-1)) }
+        }})
+    }
+    paint()
+    assert.deepEqual(labels, [])
+    receive([2,1.5,15],15)
+    now = 140
+    paint({bodyInteraction:true})
+    assert.deepEqual(labels, ['reimu','+2','+1.5','+15'])
+    assert.deepEqual(icons, ['affection_4.png','trust_4.png','mood_relaxed.png'])
+    receive([-.5,0,-20],-5)
+    paint()
+    assert.deepEqual(labels, ['reimu','+1.5','+1.5','-5'])
+    assert.equal(icons.at(-1),'mood_wary.png')
+    assert.equal(colors.at(-1),0xff9a91)
+    mc.options.hideGui = true
+    paint()
+    assert.deepEqual(labels, [])
+    mc.options.hideGui = false
+    now += 2600
+    paint()
+    assert.deepEqual(labels, [])
+    receive([0,2,0],0,'sanae')
+    now += 150
+    paint()
+    assert.deepEqual(labels, ['sanae','+2'])
+    logout()
+    paint()
+    assert.deepEqual(icons, [])
+})

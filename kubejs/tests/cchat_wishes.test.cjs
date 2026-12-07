@@ -574,6 +574,19 @@ test('all wish reward sources settle ledger points and deliver contextual reward
     cfg.milestones[0].reward = {points: 70, effects: [{...speed, target: 'player'}]}
     cfg.milestones[1].reward = {relationTags: ['rest:milestone_friend']}
     const game = runtime({cfg})
+    const feedback = []
+    game.globals.restRelationship = {
+        feedbackSnapshot(npcId, playerId) {
+            assert.equal(npcId, npc)
+            assert.equal(playerId, player)
+            return {offset:game.metrics.length}
+        },
+        notifyChange(target, playerId, before) {
+            assert.equal(target, game.mob)
+            assert.equal(playerId, player)
+            feedback.push(game.metrics.slice(before.offset))
+        }
+    }
     game.login()
     game.request('sync')
     const card = game.packets.at(-1).state.nearbyNpcWishes[0].globalWish
@@ -581,6 +594,7 @@ test('all wish reward sources settle ledger points and deliver contextual reward
     assert.equal(card.reward.storyTrigger, true)
     game.api.reportAction(player, game.mob, 'SPONGE_CLEAN')
     assert.deepEqual(game.metrics, [[npc, player, 'rest:affection', 5], [npc, player, 'rest:mood', -2.5], [npc, player, 'rest:trust', 4]])
+    assert.deepEqual(feedback, [game.metrics])
     assert.deepEqual(game.tags, [[npc, player, 'rest:was_helpful'], [npc, player, 'rest:milestone_friend']])
     assert.deepEqual(game.items, [[player, {id: 'minecraft:apple', count: 2}], [player, {id: 'minecraft:bread', count: 1}]])
     assert.deepEqual(game.effects, [[npc, 'minecraft:speed', 40, 0], [player, 'minecraft:speed', 40, 0]])

@@ -369,12 +369,20 @@
         if (!reward) return
         var metrics = engine.rewardMetrics(reward)
         if (npcId) {
-            Object.keys(metrics).forEach(function (metric) {
+            var keys = Object.keys(metrics), book = global.restRelationship
+            var hasRelationReward = keys.some(function (key) {
+                return key === 'rest:affection' || key === 'rest:trust' || key === 'rest:mood'
+            })
+            var feedbackNpc = hasRelationReward && book && typeof book.feedbackSnapshot === 'function'
+                ? (npc || book.findNpc(npcId)) : null
+            var before = feedbackNpc && book.feedbackSnapshot(npcId,playerId)
+            keys.forEach(function (metric) {
                 try {
                     if (CreatureChatEvents.addRelationMetric(npcId, playerId, metric, metrics[metric]) == null)
                         warnOnce('reward ' + metric, 'metric unavailable')
                 } catch (error) { warnOnce('reward ' + metric, error) }
             })
+            if (before) book.notifyChange(feedbackNpc,playerId,before)
             ;(reward.relationTags || []).forEach(function (tag) {
                 try { CreatureChatEvents.addRelationTag(npcId, playerId, tag) }
                 catch (error) { warnOnce('reward relation tag ' + tag, error) }
