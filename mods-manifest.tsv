@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 200 个文件 / 794.7 MiB
+# 共 202 个文件 / 800.0 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -109,6 +109,7 @@ a49ffb8fcf337c12f84a7cd49d8bce6d3663a0f9e2dc6328a2a5ea1a32b2d622	5879342	mods/ba
 8228e77cce6ce860fe3ba13d08f6fa4b453239ccc689d5743ace4489e1977a48	53116	mods/backup/item-drag-interaction-0.3.1.jar
 cb8bc88b58d53017dc31ccf443e0a9f9d137af655175d4fcf33316d8316c25d0	58594	mods/backup/item-drag-interaction-0.4.0.jar
 6c1ce7895aafa4babfbec1d88629176854116283aabf7c8df521c0391aee34f9	60037	mods/backup/item-drag-interaction-0.5.0.jar
+40238c5efd5f6634c643a1df44fe24ba22fd0cd0853b5657bb967a15a8f378df	60169	mods/backup/item-drag-interaction-0.5.1.jar
 fbe3644b45629866d9df0ee036a14ed155d9816919bf0daef974e797c40678be	5384068	mods/backup/itemdrag-20261205-113420/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.3-windows-x64.jar
 3875a9495fc1a9d11c6dd19b409cd8b62fbb7f6ae23afd208b2dc4e5d483f4a8	14013	mods/backup/itemdrag-resource-20261205114208/item-drag-interaction-0.1.0.jar
 659b3e915a32c1630a656eb7ec333f3dd626adb91425a227a5d829a1d003a8f3	5119191	mods/backup/mmdskin-before-QOL-20261203.jar
@@ -126,6 +127,7 @@ b575f8b6f7f3df582fff15177434e7c2d0091a428560fb31aa1a34354aae1d09	5425026	mods/ba
 b91eec480a2b3c194be20bcd5db088826c47e4348222aed3bceb52e628950fb3	5448492	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.8.0-windows-x64.jar
 3c74b4a84b613d2a83877416804ad216cce67ad2af5dc71b166209d8cd37a455	5472186	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.0-windows-x64.jar
 60f71ae6f63f477e33b089270d67eb24d281d8de1322d16c5022714878eeb5b3	5485212	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.1-windows-x64-735a49d.jar
+53e499dd7275a2ac356f11dff7ab985d4c24200ea3de612ebc7f6aebc0351da9	5497514	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.1-windows-x64.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092826/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092904/mods/in-use-mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
 8397e8789b6360e9dbfb13f85c545757bb7b2f3fb61848388d673129e72ea91f	6929053	mods/backup/mmdskin-vmd-4b31619-20261130-092904/mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.5.2.jar
@@ -176,14 +178,14 @@ ecf1d7d5946c648ad1d6d1c612f4b00eb1eaa817bf2a6286497bf0aee4014b25	41328	mods/ftb-
 d39cd5d6b23b86468937e306776dc70faba900072c7e359ce9348d8a3c26982e	2374667	mods/fzzy_config-0.7.6+1.20.1+forge.jar
 c04abba4fd354dd8c0e8a732f1f05f4dca893d2e1d962b2ab128bbd411478747	1038209	mods/geckolib-forge-1.20.1-4.8.4.jar
 044788259c0a7985749719e3c955052ffb35083e5c23900dae561e4b97d1f21c	1069985	mods/immersive_furniture-forge-0.5.0+1.20.1.jar
-40238c5efd5f6634c643a1df44fe24ba22fd0cd0853b5657bb967a15a8f378df	60169	mods/item-drag-interaction-0.5.1.jar
+9da906d3758c62549ada008342326a0748708012d7262d8af6cecffe14c2be64	61329	mods/item-drag-interaction-0.5.2.jar
 8460ceeb01c08a5d62d7a5c7d6b9c76e99af11f08c9674916eb8a932d34f19da	213157	mods/keymap-0.9.0-beta.1+1.20.1-forge.jar
 6a66c6a68ec09f8717cdbf06883394f0ee24d7cd826b7134a0f81839e8e720ae	7442998	mods/kotlinforforge-4.12.0-all.jar
 1769312192fbf9d72f45054ba61130523bfb471b5f480a4bff8c210ec09400bb	1658792	mods/kubejs-forge-2001.6.5-build.26.jar
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 436bbd58bec3225940a15ca662ea83d56f00e0e24c27f07632887af04d84c174	692591	mods/llmcore-1.7.2.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-53e499dd7275a2ac356f11dff7ab985d4c24200ea3de612ebc7f6aebc0351da9	5497514	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.1-windows-x64.jar
+969d00a30190e11a6c835adb0b894399df460111ffeccd94d4e8085f303f2d7b	5499823	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.2-windows-x64.jar
 9d205a6139f5a2d60a6a08942e7ac62b0a57d60095d3e3dc4f3a03c187a912eb	4884268	mods/mobbattlemusic-HCDRS_0.5.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
