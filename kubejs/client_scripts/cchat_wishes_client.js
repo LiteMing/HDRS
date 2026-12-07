@@ -5,12 +5,13 @@
     var jade = 0xFF2F6B48, ivory = 0xFFFFF6E0, footerInk = 0xFF7A5B42
     var textureRoot = 'cchat_wishes:textures/gui/'
     var log = typeof console !== 'undefined' ? console : {warn: function () {}, error: function () {}}
-    var Minecraft, GLFW, I18n, ResourceLocation, ModularUI, ModularUIGuiContainer, IUIHolder, WidgetGroup, ScrollGroup
+    var Minecraft, GLFW, I18n, ResourceLocation, KeyPrompt, ModularUI, ModularUIGuiContainer, IUIHolder, WidgetGroup, ScrollGroup
     var LabelWidget, ButtonWidget, ColorRectTexture, TextTexture, ResourceTexture, ResourceBorderTexture, ImageWidget, GuiTextureGroup
     var ready = false, loadFailed = false, screen = null, scroll = null
     var renderedTab = 0, tab = 0, offsets = [0, 0, 0], selectedNpc = ''
     var snapshot = null, snapshotAge = 0, rebuildAt = Infinity, toast = '', toastTicks = 0
     var pendingAction = null, pendingRebuild = false, pendingClose = false, pendingOpen = false, wasDown = false
+    var initialSynced = false, promptCacheKey = '', promptCache = null, promptGroup = 'cchat_wishes'
     var categories = {food: '食味', travel: '漫游', home: '居家', craft: '手作', leisure: '闲趣', social: '邻里', bond: '羁绊'}
 
     function optionalClass(name) {
@@ -36,6 +37,7 @@
             ImageWidget = optionalClass('com.lowdragmc.lowdraglib.gui.widget.ImageWidget')
             GuiTextureGroup = optionalClass('com.lowdragmc.lowdraglib.gui.texture.GuiTextureGroup')
             ResourceLocation = optionalClass('net.minecraft.resources.ResourceLocation')
+            KeyPrompt = optionalClass('com.mafuyu404.smartkeyprompts.init.KeyPrompt')
             I18n = optionalClass('net.minecraft.client.resources.language.I18n')
             ready = true
         } catch (error) {
@@ -314,6 +316,51 @@
             log.error('[CChat Wishes] 打开心愿手账失败：' + error)
         }
     }
+    function wishPromptCounts() {
+        var unfinished = 0, claimable = 0, npcPending = 0
+        if (!snapshot) return {unfinished: 0, claimable: 0, npcPending: 0}
+        var currentTick = (snapshot.serverTick || 0) + snapshotAge
+        ;(snapshot.active || []).forEach(function (wish) {
+            if (!wish) return
+            if (wish.completed) {
+                if (!wish.claimed) claimable++
+            } else if (wish.expiresAt == null || wish.expiresAt > currentTick) {
+                unfinished++
+            }
+        })
+        ;(snapshot.nearbyNpcWishes || []).forEach(function (entry) {
+            if (!entry) return
+            if (entry.globalWish && !entry.globalWish.completed) npcPending++
+            if (entry.targetedWish && !entry.targetedWish.completed) npcPending++
+        })
+        return {unfinished: unfinished, claimable: claimable, npcPending: npcPending}
+    }
+    function pushSmartKeyPrompt(mc, key) {
+        if (!KeyPrompt || !snapshot || !key || !mc.player || !mc.isWindowActive()) return
+        if (mc.screen) return
+        if (mc.level === null) return
+        if (mc.mouseHandler && typeof mc.mouseHandler.isMouseGrabbed === 'function' && !mc.mouseHandler.isMouseGrabbed()) return
+        try {
+            if (typeof key.isUnbound === 'function' && key.isUnbound()) return
+            var counts = wishPromptCounts()
+            if (counts.unfinished === 0 && counts.claimable === 0 && counts.npcPending === 0) return
+            var parts = []
+            if (counts.unfinished > 0) parts.push(t('skp_unfinished', '未完成 %s', [counts.unfinished]))
+            if (counts.claimable > 0) parts.push(t('skp_claimable', '可领 %s', [counts.claimable]))
+            if (counts.npcPending > 0) parts.push(t('skp_npc', '伙伴 %s', [counts.npcPending]))
+            var desc = t('skp_journal', '心愿手账（%s）', [parts.join(' · ')])
+            var binding = typeof key.getKey === 'function' ? key.getKey() : key.key
+            var keyName = binding && typeof binding.getName === 'function' ? String(binding.getName()) : 'key.keyboard.left.bracket'
+            var keyLabel = typeof key.getTranslatedKeyMessage === 'function'
+                ? String(key.getTranslatedKeyMessage().getString()) : '['
+            var cacheKey = keyName + '|' + keyLabel + '|' + desc
+            if (cacheKey !== promptCacheKey || !promptCache) {
+                promptCacheKey = cacheKey
+                promptCache = new KeyPrompt(promptGroup, keyName, desc, true, keyLabel)
+            }
+            promptCache.toGroup(promptGroup)
+        } catch (ignored) {}
+    }
     function bindingDown(mc, key) {
         if (!key || !mc.isWindowActive()) return false
         try {
@@ -341,9 +388,10 @@
             screen = scroll = snapshot = null
             snapshotAge = tab = toastTicks = 0
             offsets = [0, 0, 0]
-            selectedNpc = toast = ''
+            selectedNpc = toast = promptCacheKey = ''
+            promptCache = null
             pendingAction = null
-            pendingRebuild = pendingClose = pendingOpen = wasDown = false
+            pendingRebuild = pendingClose = pendingOpen = wasDown = initialSynced = false
             return
         }
         if (!global.cchatWishesKey || !initLDLib()) return
@@ -366,12 +414,17 @@
             pendingRebuild = pendingClose = false
         } else if (pendingOpen || ((clicked || boundPress) && !mc.screen)) {
             if (!pendingOpen) queue('sync')
+            initialSynced = true
             pendingOpen = pendingRebuild = false
             buildScreen(mc)
         } else if (open && pendingRebuild) {
             pendingRebuild = false
             buildScreen(mc)
+        } else if (!snapshot && !initialSynced && !pendingAction && !open) {
+            initialSynced = true
+            queue('sync')
         }
+        pushSmartKeyPrompt(mc, key)
         if (pendingAction) {
             var action = pendingAction
             pendingAction = null

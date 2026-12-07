@@ -693,16 +693,26 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     class Key {
         constructor(...args) { this.args = args }
         consumeClick() { const result = clicked; clicked = false; return result }
-        getKey() { return {getValue: () => 91, getType: () => ({name: () => 'KEYSYM'})} }
+        getKey() { return {getValue: () => 91, getType: () => ({name: () => 'KEYSYM'}), getName: () => 'key.keyboard.left.bracket'} }
+        getTranslatedKeyMessage() { return {getString: () => '['} }
+        isUnbound() { return false }
         isConflictContextAndModifierActive() { return true }
     }
+    const skpPrompts = []
     const client = {player: {sendData: (channel, data) => sent.push([channel, plain(data)])}}
-    const mc = {player: {}, screen: null, isWindowActive: () => true, setScreen(screen) { this.screen = screen },
+    const mc = {player: {}, level: {}, screen: null, isWindowActive: () => true,
+        mouseHandler: {isMouseGrabbed: () => true}, setScreen(screen) { this.screen = screen },
         font: {width: textWidth, plainSubstrByWidth: (text, width) => text.slice(0, Math.floor(width / 7))},
         getWindow: () => ({getWindow: () => 1})}
     const classes = {
         Minecraft: {getInstance: () => mc}, GLFW: {GLFW_KEY_LEFT_BRACKET: 91, GLFW_PRESS: 1, glfwGetKey: () => Number(held)},
         KeyMapping: Key, KeyMappingRegistry: {register: key => registrations.push(key)},
+        KeyPrompt: class {
+            constructor(group, key, desc, custom, alias) {
+                Object.assign(this, {group, key, desc, custom, alias})
+            }
+            toGroup(group) { skpPrompts.push({group, key: this.key, desc: this.desc, custom: this.custom, alias: this.alias}) }
+        },
         IUIHolder: {EMPTY: {}},
         ModularUI: class {
             constructor(width, height) { Object.assign(this, {width, height, mainGroup: new Widget()}) }
@@ -731,7 +741,7 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
         global: scope, Client: client, console: {warn: error => errors.push(error), error: error => errors.push(error)},
         Java: {loadClass(qualified) {
             const name = qualified.split('.').at(-1)
-            if (omitOptional && ['ResourceTexture', 'ResourceBorderTexture', 'GuiTextureGroup', 'ImageWidget'].includes(name))
+            if (omitOptional && ['ResourceTexture', 'ResourceBorderTexture', 'GuiTextureGroup', 'ImageWidget', 'KeyPrompt'].includes(name))
                 throw Error('unavailable in this mock')
             return classes[name] || (qualified.includes('.gui.texture.') ? Texture : Widget)
         }},
@@ -826,6 +836,20 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     held = true
     tick()
     assert.equal(mc.screen, null)
+    if (!omitOptional) {
+        assert.deepEqual(skpPrompts.at(-1), {
+            group: 'cchat_wishes',
+            key: 'key.keyboard.left.bracket',
+            desc: '心愿手账（未完成 3 · 可领 1 · 伙伴 2）',
+            custom: true,
+            alias: '['
+        })
+        const beforeClear = skpPrompts.length
+        push({...snapshot, active: snapshot.active.map(wish => ({...wish, completed: true, claimed: true})), nearbyNpcWishes: []})
+        held = false
+        tick()
+        assert.equal(skpPrompts.length, beforeClear)
+    }
     const person = client.player
     client.player = null
     tick()
