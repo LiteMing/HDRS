@@ -18,7 +18,7 @@
         var update
         try { update = JSON.parse(String(event.data.getString('json'))) }
         catch (badPacket) { return }
-        if (!update || typeof update.npc !== 'string' || typeof update.name !== 'string'
+        if (!update || typeof update.npc !== 'string'
                 || !Array.isArray(update.changes) || update.changes.length !== 3
                 || !update.changes.every(function (value) { return typeof value === 'number' && isFinite(value) })
                 || typeof update.mood !== 'number' || !isFinite(update.mood)) return
@@ -36,23 +36,19 @@
             if (!current.changes.some(function (value) { return value !== 0 })) cards.splice(i,1)
             return
         }
-        cards.unshift({npc:update.npc,name:update.name.slice(0,64),changes:update.changes,
+        cards.unshift({npc:update.npc,changes:update.changes,
             mood:update.mood,opened:now,updated:now})
         if (cards.length > 3) cards.length = 3
     })
     ClientEvents.loggedOut(function () { cards = [] })
 
     function withAlpha(rgb, alpha) { return Math.round(alpha*255) << 24 | rgb }
-    function drawSign(gui, x, y, positive, color, alpha) {
-        var badge = withAlpha(positive ? 0x28503C : 0x62383A, alpha)
-        var mark = withAlpha(color, alpha)
-        gui.fill(x,y+1,x+9,y+8,badge)
-        gui.fill(x+1,y,x+8,y+9,badge)
-        gui.fill(x+2,y+4,x+7,y+5,mark)
-        if (positive) gui.fill(x+4,y+2,x+5,y+7,mark)
+    function drawSign(gui, x, y, positive, color) {
+        gui.fill(x,y+2,x+5,y+3,color)
+        if (positive) gui.fill(x+2,y,x+3,y+5,color)
     }
-    function drawCard(gui, card, width, y, now, showValues) {
-        var font = mc.font
+    function drawIcons(event, card, width, y, now, showValues) {
+        var gui = event.graphics
         var appear = Math.min(1,(now-card.opened)/140)
         var alpha = Math.min(appear,(card.updated+lifetimeMs-now)/fadeMs)
         if (alpha < .08) return
@@ -62,33 +58,28 @@
             if (delta === 0) return
             var positive = delta > 0
             var text = showValues ? String(positive ? '+'+delta : delta) : ''
-            var size = 13+(showValues ? Number(font.width(text)) : 9)
+            var size = 14+(showValues ? Number(mc.font.width(text)) : 5)
             changes.push({text:text,width:size,texture:textures[index === 2 ? mood : index],
                 positive:positive,color:positive ? 0xA3E3AA : 0xFF9A91})
             contentWidth += size+6
         })
         contentWidth -= 6
-        var cardWidth = Math.min(width-16,Math.max(92,contentWidth+16))
-        if (cardWidth < contentWidth+16) return
-        var x = width-cardWidth-8+Math.floor((1-appear)*12)
-        var name = String(font.plainSubstrByWidth(card.name,cardWidth-16)).trim()
-        gui.fill(x,y,x+cardWidth,y+31,withAlpha(0x141E25,alpha*.93))
-        gui.fill(x,y,x+cardWidth,y+1,withAlpha(0x718995,alpha*.75))
-        if (name) gui.drawString(font,name,x+8,y+5,withAlpha(0xEEF4F6,alpha),false)
-
-        var cursor = x+8
+        if (contentWidth > width-16) return
+        var x = width-contentWidth-8+Math.floor((1-appear)*6)
+        var cursor = x
         // GuiGraphics tint applies to blits only. Restore it for subsequent HUD layers.
         gui.setColor(1,1,1,alpha)
         try {
             changes.forEach(function (change) {
-                gui.blit(change.texture,cursor,y+16,10,10,0,0,8,8,8,8)
+                gui.blit(change.texture,cursor,y,12,12,0,0,8,8,8,8)
                 cursor += change.width+6
             })
         } finally { gui.setColor(1,1,1,1) }
-        cursor = x+8
+        cursor = x
         changes.forEach(function (change) {
-            if (showValues) gui.drawString(font,change.text,cursor+13,y+17,withAlpha(change.color,alpha),false)
-            else drawSign(gui,cursor+13,y+16,change.positive,change.color,alpha)
+            var color = withAlpha(change.color,alpha)
+            if (showValues) event.text(Text.of(change.text),cursor+14,y+2,color,true)
+            else drawSign(gui,cursor+14,y+3,change.positive,color)
             cursor += change.width+6
         })
     }
@@ -101,7 +92,7 @@
         var y = Math.max(36,Math.floor(height*.17))
         var showValues = mc.player.isShiftKeyDown()
             || (BodyScreen && event.screen instanceof BodyScreen && Screen.hasShiftDown())
-        for (var i = 0; i < cards.length && y+31 < height-18; i++, y += 35)
-            drawCard(event.graphics,cards[i],width,y,now,showValues)
+        for (var i = 0; i < cards.length && y+12 < height-18; i++, y += 17)
+            drawIcons(event,cards[i],width,y,now,showValues)
     })
 })()

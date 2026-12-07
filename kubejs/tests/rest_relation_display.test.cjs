@@ -200,19 +200,20 @@ test('confirmed relationship events send clamped deltas to the acting player onl
     assert.deepEqual(packets.at(-1).changes, [-8,-5,-40])
 })
 
-test('the side popup switches between direction badges and detailed sneak values', () => {
+test('floating relation icons draw only signs or sneak values', () => {
     let read, draw, logout, now = 0
     let sneaking = false, holdingShift = false
     const labels = [], icons = [], colors = [], fills = []
     class BodyScreen {}
     class ResourceLocation { constructor(namespace, path) { this.path = path } }
     const mc = {player:{isShiftKeyDown:() => sneaking}, level:{}, options:{hideGui:false},
-        font:{width:text => text.length*5, plainSubstrByWidth:(text,width) => text.slice(0,width/5)}}
+        font:{width:text => text.length*5}}
     const classes = {Minecraft:{getInstance: () => mc}, ResourceLocation,
         Screen:{hasShiftDown:() => holdingShift}, BodyInteractionScreen:BodyScreen}
     run('client_scripts/cchat_relation_feedback.js', {
         Java: {loadClass: name => classes[name.split('.').at(-1)]},
         Platform: {isLoaded: id => id === 'mmdskin'},
+        Text: {of: text => ({text})},
         Date: {now: () => now},
         ClientEvents: {paintScreen: callback => { draw = callback }, loggedOut: callback => { logout = callback }},
         NetworkEvents: {dataReceived(channel, callback) {
@@ -224,35 +225,42 @@ test('the side popup switches between direction badges and detailed sneak values
         JSON.stringify({npc,name:npc,changes,mood})}})
     const paint = (screen=null) => {
         labels.length = icons.length = colors.length = fills.length = 0
-        draw({screen, width:320, height:200, graphics:{
-            fill(x,y,right,bottom,color) { fills.push({w:right-x,h:bottom-y,color:color & 0xffffff}) },
-            drawString(font,text,x,y,color) { labels.push(text); colors.push(color & 0xffffff) },
-            setColor() {},
-            blit(texture) { icons.push(texture.path.split('/').at(-1)) }
-        }})
+        draw({screen, width:320, height:200,
+            text(component,x,y,color) { labels.push(component.text); colors.push(color & 0xffffff) },
+            graphics:{
+                fill(x,y,right,bottom,color) {
+                    const w = right-x, h = bottom-y
+                    assert.ok((w === 5 && h === 1) || (w === 1 && h === 5), 'Only sign strokes may use fill')
+                    fills.push({w,h,color:color & 0xffffff})
+                },
+                setColor() {},
+                blit(texture) { icons.push(texture.path.split('/').at(-1)) }
+            }
+        })
     }
     paint()
     assert.deepEqual(labels, [])
     receive([2,1.5,15],15)
     now = 140
     paint()
-    assert.deepEqual(labels, ['reimu'])
+    assert.deepEqual(labels, [])
     assert.equal(fills.filter(rect => rect.w === 1 && rect.h === 5 && rect.color === 0xa3e3aa).length,3)
     assert.deepEqual(icons, ['affection_4.png','trust_4.png','mood_relaxed.png'])
     sneaking = true
     paint()
-    assert.deepEqual(labels, ['reimu','+2','+1.5','+15'])
+    assert.deepEqual(labels, ['+2','+1.5','+15'])
+    assert.deepEqual(fills, [])
     receive([-.5,0,-20],-5)
     sneaking = false
     paint()
-    assert.deepEqual(labels, ['reimu'])
+    assert.deepEqual(labels, [])
     assert.equal(fills.filter(rect => rect.w === 5 && rect.h === 1 && rect.color === 0xff9a91).length,1)
     assert.equal(fills.filter(rect => rect.w === 1 && rect.h === 5 && rect.color === 0xff9a91).length,0)
     holdingShift = true
     paint()
-    assert.deepEqual(labels, ['reimu'])
+    assert.deepEqual(labels, [])
     paint(new BodyScreen())
-    assert.deepEqual(labels, ['reimu','+1.5','+1.5','-5'])
+    assert.deepEqual(labels, ['+1.5','+1.5','-5'])
     assert.equal(icons.at(-1),'mood_wary.png')
     assert.equal(colors.at(-1),0xff9a91)
     mc.options.hideGui = true
@@ -266,7 +274,7 @@ test('the side popup switches between direction badges and detailed sneak values
     now += 150
     sneaking = true
     paint()
-    assert.deepEqual(labels, ['sanae','+2'])
+    assert.deepEqual(labels, ['+2'])
     logout()
     paint()
     assert.deepEqual(icons, [])
