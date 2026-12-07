@@ -78,6 +78,20 @@ test('projects each recipient’s metrics into five fills and three expressions'
     }
     projectWith('1.4.0-dev+26+1.20.1')
     assert.equal(JSON.parse(project('reimu', 'alice')).slotMetrics, undefined)
+    projectWith('1.4.0-dev+28+1.20.1')
+    for (const [player, expected, moodColor, face] of [
+        ['alice', [1, .73, .15], 0xF7D582, 'relaxed'],
+        ['bob', [.51, .01, .24], 0xF68F70, 'wary'],
+        ['newcomer', [0, 0, 0], 0xF7D582, 'neutral']
+    ]) {
+        const view = JSON.parse(project('reimu', player))
+        assert.deepEqual(view.slotRings.map(ring => ring.progress), expected)
+        assert.deepEqual(view.slotRings.map(ring => ring.rgb), [0xF58D9E, 0x7DCAFC, moodColor])
+        assert.deepEqual(view.slots.map(texture => texture.split('/').at(-1)),
+            ['affection_4.png', 'trust_4.png', 'mood_' + face + '.png'])
+        assert.equal(view.slotMetrics, undefined)
+        assert.equal(view.gauge, undefined)
+    }
     const textures = fs.readdirSync(path.join(root, 'assets/rest/textures/gui/relations'))
     assert.equal(textures.length, 13)
     for (const texture of textures) {

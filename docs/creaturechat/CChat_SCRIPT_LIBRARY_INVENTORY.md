@@ -1,3 +1,8 @@
+## CChat 对话关系圆环
+
+- CChat `96235e44` / Forge `1.4.0-dev+28+1.20.1`。`cchat/actions/bridge_relation_display.js` 为心形、盾牌、表情各提供一个圆环。好感和信赖按 0 至 100 填充，气氛按照正值 0 至 100、负值 0 至 −50 各自映射。精确数值可在「查看关系」读取。
+- 同一排布局用于头顶气泡、底部对话栏和侧边对话卡片。Forge 47.4.16 隔离存档用 ReSt 脚本和贴图实测短句、长句、全零和底部对话栏。1936 项 Java 测试及 43 项脚本测试通过，新 JAR 已放入 ReSt。
+
 ## CChat 关系数值变化反馈
 
 - `cchat/actions/bridge_feeding_relationship.js` 在互动或管理员改级结算后，按账本差值向对应玩家发送 `rest:relation_feedback`。`cchat/wishes/cchat_wish_runtime.js` 复用此反馈发送实际心愿奖励差值。读档同步、气氛自然回归和无变化的回执不触发提示。

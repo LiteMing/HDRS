@@ -5,6 +5,7 @@
     var version = String(Platform.getInfo('creaturechat').getVersion())
     var developmentBuild = /^1\.4\.0-dev\+(\d+)(?:\+|$)/.exec(version)
     var numericSlots = !developmentBuild || Number(developmentBuild[1]) >= 27
+    var ringSlots = !developmentBuild || Number(developmentBuild[1]) >= 28
 
     function fill(value) {
         if (value <= 0) return 0
@@ -21,13 +22,19 @@
         var projection = {
             mode: 'CUSTOM_SLOTS',
             slots: [
-                textureRoot + 'affection_' + fill(affection) + '.png',
-                textureRoot + 'trust_' + fill(trust) + '.png',
+                textureRoot + 'affection_' + (ringSlots ? 4 : fill(affection)) + '.png',
+                textureRoot + 'trust_' + (ringSlots ? 4 : fill(trust)) + '.png',
                 textureRoot + 'mood_' + face + '.png'
             ],
             tags: ['rest:friendship/' + CreatureChatEvents.getFriendshipLevel(npc, player)]
         }
-        if (numericSlots) projection.slotMetrics = ['rest:affection', 'rest:trust', 'rest:mood']
+        if (ringSlots) {
+            projection.slotRings = [
+                {progress:affection / 100, rgb:0xF58D9E},
+                {progress:trust / 100, rgb:0x7DCAFC},
+                {progress:mood < 0 ? -mood / 50 : mood / 100, rgb:mood < 0 ? 0xF68F70 : 0xF7D582}
+            ]
+        } else if (numericSlots) projection.slotMetrics = ['rest:affection', 'rest:trust', 'rest:mood']
         return JSON.stringify(projection)
     })
     if (!display.isSuccess()) throw Error(String(display.getMessage()))
