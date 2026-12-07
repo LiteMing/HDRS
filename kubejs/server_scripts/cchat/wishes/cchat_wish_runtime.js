@@ -8,11 +8,22 @@
     var ResourceLocation = safely(function () { return Java.loadClass('net.minecraft.resources.ResourceLocation') })
     var Stats = safely(function () { return Java.loadClass('net.minecraft.stats.Stats') })
     var BuiltInRegistries = safely(function () { return Java.loadClass('net.minecraft.core.registries.BuiltInRegistries') })
+    var ForgeRegistries = safely(function () { return Java.loadClass('net.minecraftforge.registries.ForgeRegistries') })
+    var JavaString = safely(function () { return Java.loadClass('java.lang.String') })
+    var AttributeModifier = safely(function () { return Java.loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier') })
+    var AttributeOperation = safely(function () { return Java.loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation') })
+    var ServerPlayer = safely(function () { return Java.loadClass('net.minecraft.server.level.ServerPlayer') })
+    var ISpellItem = safely(function () { return Java.loadClass('dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem') })
+    var YHStg = safely(function () { return Java.loadClass('dev.xkmc.youkaishomecoming.compat.stg.YHStg') })
+    var YHEffects = safely(function () { return Java.loadClass('dev.xkmc.youkaishomecoming.init.registrate.YHEffects') })
     var Animal = safely(function () { return Java.loadClass('net.minecraft.world.entity.animal.Animal') })
     var Villager = safely(function () { return Java.loadClass('net.minecraft.world.entity.npc.AbstractVillager') })
     var producer = 'cchat:wishes', authority = 'P1_LOCAL_ENHANCED', ttl = 600000
     var storageKey = 'cchat_wishes_v1', radiusSquared = 24 * 24
     var daily = !!config.settings.dailySlotCount, smallFlowerTag = 'minecraft:small_flowers'
+    var upgrades = config.permanent_upgrades || [], unlockPools = config.unlock_pools || {}
+    var modifierIds = Object.create(null)
+    var attributeUpgrades = upgrades.filter(function (entry) { return !!entry.effect.attribute })
     var smallFlowers = [], observedAnimals = Object.create(null)
     config.player_wishes.forEach(function (wish) {
         if (wish.blockTag === smallFlowerTag) smallFlowers = wish.fallbackBlocks || []
@@ -25,6 +36,7 @@
     var npcs = Object.create(null), sentSnapshots = Object.create(null), warned = Object.create(null)
     var stateProviders = Object.create(null), registeredWishes = []
     var sampled = Object.create(null), pots = Object.create(null), withdrawals = Object.create(null), nextSample = 0
+    var inDanmakuSession = Object.create(null), walking = Object.create(null)
 
     function safely(read, fallback) {
         try {
@@ -100,6 +112,8 @@
         sampled = Object.create(null)
         pots = Object.create(null)
         withdrawals = Object.create(null)
+        inDanmakuSession = Object.create(null)
+        walking = Object.create(null)
         sentSnapshots = Object.create(null)
         warned = Object.create(null)
     }
@@ -180,6 +194,52 @@
         if (!ResourceLocation) return value
         var split = value.split(':')
         return safely(function () { return new ResourceLocation(split[0], split[1]) }, value)
+    }
+    function hasFloatingEffect(player) {
+        var effect = call(member(YHEffects, 'FLOATING'), 'get')
+        return (effect && call(player, 'hasEffect', [effect]) === true) ||
+            call(member(player, 'potionEffects'), 'isActive', ['youkaishomecoming:floating']) === true
+    }
+    function isPlayerFlying(player) {
+        return hasFloatingEffect(player) || member(call(player, 'getAbilities'), 'flying') === true
+    }
+    function canPlayerFly(player) {
+        return isPlayerFlying(player) || member(call(player, 'getAbilities'), 'mayfly') === true
+    }
+    function isSpellCardStack(stack) {
+        if (!stack || call(stack, 'isEmpty') === true) return false
+        return safely(function () { return ISpellItem && stack.getItem() instanceof ISpellItem }) ||
+            /^youkaishomecoming:.*spell/.test(stackId(stack))
+    }
+    function modifierId(id) {
+        if (!modifierIds[id]) {
+            var name = 'cchat_wishes:' + id
+            var uuid = safely(function () { return UUID.nameUUIDFromBytes(JavaString.valueOf(name).getBytes()) })
+            if (!uuid) uuid = safely(function () { return UUID.nameUUIDFromBytes(new JavaString(name).getBytes()) })
+            if (uuid) modifierIds[id] = uuid
+        }
+        return modifierIds[id]
+    }
+    function syncPlayerAttributes(player) {
+        if (!attributeUpgrades.length || !AttributeModifier || !AttributeOperation) return
+        var levels = engine.getPlayerUpgrades(idOf(player), tick()).upgrades, flying = isPlayerFlying(player)
+        attributeUpgrades.forEach(function (entry) {
+            var effect = entry.effect, key = resource(effect.attribute), uuid = modifierId(entry.id)
+            var attr = call(member(BuiltInRegistries, 'ATTRIBUTE'), 'get', [key]) ||
+                call(member(ForgeRegistries, 'ATTRIBUTES'), 'getValue', [key])
+            var instance = attr && uuid ? call(player, 'getAttribute', [attr]) : null
+            if (!instance) return
+            var conditional = effect.conditional === 'flying', level = levels[entry.id] || 0
+            var amount = level * effect.perLevel, operation = member(AttributeOperation, effect.operation.toUpperCase())
+            var active = level > 0 && (!conditional || flying), current = call(instance, 'getModifier', [uuid])
+            safely(function () {
+                if (current) instance.removeModifier(uuid)
+                if (!active || !operation) return
+                var modifier = new AttributeModifier(uuid, 'cchat_wishes:' + entry.id, amount, operation)
+                if (conditional) instance.addTransientModifier(modifier)
+                else instance.addPermanentModifier(modifier)
+            })
+        })
     }
     function hasTag(entry, tag) {
         var found = call(entry, 'hasTag', [resource(tag)])
@@ -443,6 +503,43 @@
         })
     }
     function tell(player, text) { call(player, 'tell', [text]) }
+    function attemptUnlock(player, poolId, chance, cooldownTicks, now) {
+        var before = engine.getRevision()
+        var unlocked = engine.tryUnlockUpgradePool(idOf(player), poolId, chance, cooldownTicks, now)
+        if (engine.getRevision() !== before) save()
+        if (unlocked) {
+            actionbar(player, '灵光乍现：心愿兑换已解锁「' + unlocked.title + '」')
+            tell(player, '心愿兑换已解锁永久加成：「' + unlocked.title + '」，打开手账即可查看。')
+            sync(player, now, true)
+        }
+        return unlocked
+    }
+    function discoverUpgrade(player, poolId, now, battle) {
+        var pool = member(unlockPools, poolId), rule = battle ? member(pool, 'battle', pool) : pool
+        return rule ? attemptUnlock(player, poolId, rule.chance, rule.cooldownTicks, now) : null
+    }
+    function discoveredByExploring(completed) {
+        return completed.indexOf('travel') >= 0 || completed.indexOf('leisure') >= 0
+    }
+    function scanUpgradeDiscovery(player, now, walkDistance, explored) {
+        if (!upgrades.length) return
+        syncPlayerAttributes(player)
+        var id = idOf(player)
+        var session = Boolean(call(YHStg, 'isInDanmakuSession', [player]))
+        if (inDanmakuSession[id] && !session) discoverUpgrade(player, 'danmaku', now, true)
+        inDanmakuSession[id] = session
+        if (canPlayerFly(player)) discoverUpgrade(player, 'mobility_flight', now)
+        var walk = walking[id]
+        if (isFinite(walkDistance)) {
+            if (!walk || walkDistance < walk.previous) walk = walking[id] = {previous: walkDistance, distance: 0}
+            walk.distance += walkDistance - walk.previous
+            walk.previous = walkDistance
+        }
+        if (explored || (walk && walk.distance > 15000)) {
+            if (walk) walk.distance = 0
+            discoverUpgrade(player, 'mobility_walk', now)
+        }
+    }
     function applyMilestones(milestones, player, npc, npcId, playerId) {
         ;(milestones || []).forEach(function (milestone) {
             applyReward(milestone.reward, player, npc, npcId, playerId)
@@ -703,7 +800,7 @@
         var continuous = previous && previous.dimension === dimension && now - previous.tick >= 20 && now - previous.tick <= 40
         var sample = playerObservation(player, advance && continuous ? 1 : 0, inspect)
         sample.resetDuration = advance && !continuous
-        engine.samplePlayer(id, sample, now)
+        var completed = engine.samplePlayer(id, sample, now)
         var nearbyIds = Object.keys(npcs)
         var npcPresent = inspect ? localNpcs(player).length > 0 : nearbyIds.some(function (npcId) {
             return nearby(player, npcs[npcId].entity)
@@ -713,7 +810,8 @@
         if (advance) {
             var close = tickCompanions(player, now, continuous ? previous : null, position, dimension)
             sampled[id] = {tick: now, position: position, dimension: dimension, close: close}
-        }
+            scanUpgradeDiscovery(player, now, sample.stats.walk_distance, discoveredByExploring(completed))
+        } else if (discoveredByExploring(completed)) discoverUpgrade(player, 'mobility_walk', now)
     }
     function lifeAction(player, kind, details) {
         if (!isPlayer(player) || !details.id || !load(serverHost())) return
@@ -724,7 +822,8 @@
         if (kind === 'feed_animal') engine.observePlayer(id, {
             seenItems: [details.item], seenCreatures: [details.id]
         }, now)
-        engine.reportLifeAction(id, kind, details, now)
+        var completed = engine.reportLifeAction(id, kind, details, now)
+        if (discoveredByExploring(completed)) discoverUpgrade(player, 'mobility_walk', now)
         save()
         sync(player, now, false)
     }
@@ -792,12 +891,6 @@
                 }
             }
         })
-        bind(PlayerEvents, 'inventoryChanged', function (event) {
-            var player = member(event, 'entity'), sample = {seenItems: [], itemTags: Object.create(null)}
-            if (!isPlayer(player) || !load(serverHost())) return
-            observeStack(sample, member(event, 'item'))
-            if (sample.seenItems.length) engine.observePlayer(idOf(player), sample, tick())
-        })
         bind(CreatureChatEvents, 'onPlayerSendMessage', function (event) {
             if (call(event, 'isAutoGenerated') === true || call(event, 'isCancelled') === true) return
             var player = call(event, 'getPlayer'), target = call(event, 'getEntity')
@@ -812,6 +905,30 @@
         })
     }
 
+    if (daily || upgrades.length) bind(PlayerEvents, 'inventoryChanged', function (event) {
+        var player = member(event, 'entity'), stack = member(event, 'item')
+        if (!isPlayer(player) || !load(serverHost())) return
+        var now = tick()
+        if (daily) {
+            var sample = {seenItems: [], itemTags: Object.create(null)}
+            observeStack(sample, stack)
+            if (sample.seenItems.length) engine.observePlayer(idOf(player), sample, now)
+        }
+        if (isSpellCardStack(stack)) discoverUpgrade(player, 'danmaku', now)
+    })
+    var wishEvents = {
+        onSpellCard: function (event) {
+            var outcome = call(event, 'getOutcome')
+            var result = identifier(call(outcome, 'name', [], outcome))
+            if ((result !== 'BROKEN' && result !== 'TIMEOUT') || !ServerPlayer || !load(serverHost())) return
+            var caster = call(event, 'getCaster'), opponent = call(event, 'getOpponent'), now = tick()
+            if (safely(function () { return caster instanceof ServerPlayer }) && isPlayer(caster))
+                discoverUpgrade(caster, 'danmaku', now, true)
+            if (safely(function () { return opponent instanceof ServerPlayer }) && isPlayer(opponent) && idOf(opponent) !== idOf(caster))
+                discoverUpgrade(opponent, 'danmaku', now, true)
+        }
+    }
+    global.cchatWishesEvents = wishEvents
     function playerSnapshot(player) {
         if (!load(serverHost())) return null
         var id = idOf(player)
@@ -822,6 +939,16 @@
         registerNpcWish: registerNpcWish,
         onRelationshipSettled: function (npc, event, stats, delta) {
             if (!event) return []
+            if (stats && upgrades.length && load(serverHost())) {
+                var player = online(idOf(event.player)), now = tick()
+                if (isPlayer(player)) {
+                    if (stats.affection >= 40 || (stats.affection <= 5 && delta && delta.a < 0))
+                        discoverUpgrade(player, 'bond_affection', now)
+                    if (stats.trust >= 30 || (stats.trust <= 5 && delta && delta.t < 0))
+                        discoverUpgrade(player, 'bond_trust', now)
+                    if (stats.mood >= 45 || stats.mood <= -25) discoverUpgrade(player, 'bond_mood', now)
+                }
+            }
             var kind = event.outcome
             // Mending reports the milestone directly, including its part and overall damage state.
             if (kind === 'CLOTHES_MENDED' || kind === 'SEWING_PRICK') return []
@@ -871,6 +998,15 @@
         },
         getPoints: function (player) { var state = playerSnapshot(player); return state ? state.points : 0 },
         getTotalPoints: function (player) { var state = playerSnapshot(player); return state ? state.totalPointsEarned : 0 },
+        getRelationMultipliers: function (player) {
+            return load(serverHost()) ? engine.getRelationMultipliers(idOf(player), tick()) :
+                {'rest:affection': 1, 'rest:trust': 1, 'rest:mood': 1}
+        },
+        attemptUnlockPool: function (player, poolId, chance) {
+            if (!load(serverHost())) return null
+            var current = online(idOf(player)), pool = member(unlockPools, poolId)
+            return isPlayer(current) ? attemptUnlock(current, poolId, chance, member(pool, 'cooldownTicks', 0), tick()) : null
+        },
         spendPoints: function (player, amount, reason) {
             if (!load(serverHost())) return false
             var id = idOf(player), now = tick()
@@ -1002,18 +1138,31 @@
             }
         })
     }
+    function upgrade(player, id, now) {
+        var result = engine.purchaseUpgrade(idOf(player), id, now), event = result.event
+        if (event) {
+            syncPlayerAttributes(player)
+            return '永久加成已升级：' + event.title + ' Lv.' + event.level + ' / ' + event.maxLevel
+        }
+        var messages = {unknown: '这项永久加成已下架。', locked: '尚未发现这项永久加成。',
+            maxed: '这项永久加成已达到上限。', points: '可用心愿积分不足。'}
+        return messages[result.reason]
+    }
     NetworkEvents.dataReceived('cchat:wishes_action', function (event) {
         var player = member(event, 'player'), data = call(event, 'getData'), action = identifier(call(data, 'getString', ['action']))
-        if (!isPlayer(player) || ['sync', 'draw', 'redeem', 'claim', 'cancel'].indexOf(action) < 0 || !load(serverHost())) return
+        if (!isPlayer(player) || ['sync', 'draw', 'redeem', 'claim', 'cancel', 'upgrade'].indexOf(action) < 0 || !load(serverHost())) return
         var now = tick()
-        settleExistingMilestones(player, now)
-        if (daily) updateDaily(player, now, action !== 'claim' && action !== 'cancel', false)
+        if (action !== 'upgrade') {
+            settleExistingMilestones(player, now)
+            if (daily) updateDaily(player, now, action !== 'claim' && action !== 'cancel', false)
+        }
         if (action === 'sync') refreshNearby(player, now)
         var id = identifier(call(data, 'getString', ['id'])), toast
         if (action === 'draw') toast = draw(player, now)
         if (action === 'redeem') toast = redeem(player, id, now)
         if (action === 'claim') toast = claim(player, id, now)
         if (action === 'cancel') toast = cancel(player, id, now)
+        if (action === 'upgrade') toast = upgrade(player, id, now)
         if (toast) actionbar(player, toast)
         save()
         sync(player, now, true, toast)
@@ -1025,35 +1174,43 @@
         settleExistingMilestones(player, now)
         if (daily) updateDaily(player, now, true, true)
         else {
+            if (upgrades.length) scanUpgradeDiscovery(player, now, playerStats(player).walk_distance, false)
             var drawn = engine.drawPlayerWish(idOf(player), now)
             if (drawn) notifyNewWishes(player, [drawn])
         }
         save()
         sync(player, now, true)
     })
+    bind(PlayerEvents, 'respawned', function (event) {
+        var player = member(event, 'player')
+        if (isPlayer(player) && load(serverHost())) syncPlayerAttributes(player)
+    })
     PlayerEvents.loggedOut(function (event) {
         var id = idOf(member(event, 'player'))
         delete sentSnapshots[id]
         delete sampled[id]
         delete withdrawals[id]
+        delete walking[id]
+        delete inDanmakuSession[id]
         if (engine) engine.forgetSample(id)
     })
     ServerEvents.loaded(function (event) { load(member(event, 'server')) })
     ServerEvents.tick(function (event) {
         var server = member(event, 'server'), counter = numeric(member(server, 'tickCount'), 0)
-        if (retired || (counter < nextScan && (!daily || (counter < nextSample && !Object.keys(pots).length))) ||
+        if (retired || (counter < nextScan && (!(daily || upgrades.length) ||
+                (counter < nextSample && !Object.keys(pots).length))) ||
                 !load(server)) return
-        if (daily) {
-            settlePots()
-            if (counter >= nextSample) {
-                var now = tick(), inspect = counter >= nextScan
-                nextSample = counter + 20
-                eachList(call(world, 'getPlayers'), function (player) {
-                    if (!isPlayer(player)) return
+        if (daily) settlePots()
+        if ((daily || upgrades.length) && counter >= nextSample) {
+            var now = tick(), inspect = counter >= nextScan
+            nextSample = counter + 20
+            eachList(call(world, 'getPlayers'), function (player) {
+                if (!isPlayer(player)) return
+                if (daily) {
                     updateDaily(player, now, inspect, true)
                     sync(player, now, false)
-                })
-            }
+                } else scanUpgradeDiscovery(player, now, playerStats(player).walk_distance, false)
+            })
         }
         if (counter >= nextScan) {
             nextScan = counter + config.settings.npcScanIntervalTicks
@@ -1065,6 +1222,7 @@
         clearWorld()
         retired = true
         if (global.cchatWishes === api) delete global.cchatWishes
+        if (global.cchatWishesEvents === wishEvents) delete global.cchatWishesEvents
         if (global.cchatScriptSubcommandBuilders) {
             global.cchatScriptSubcommandBuilders = global.cchatScriptSubcommandBuilders.filter(function (entry) {
                 return entry.builder !== buildCommand

@@ -214,6 +214,14 @@
             else { a = -3; m = -25 }
             note = attitude(allowed)
         } else return ''
+        if (global.cchatWishes && typeof global.cchatWishes.getRelationMultipliers === 'function') {
+            var mult = global.cchatWishes.getRelationMultipliers(e.player)
+            if (mult) {
+                if (a > 0 && mult['rest:affection'] > 1) a = Math.round(a * mult['rest:affection'] * 100) / 100
+                if (t > 0 && mult['rest:trust'] > 1) t = Math.round(t * mult['rest:trust'] * 100) / 100
+                if (m > 0 && mult['rest:mood'] > 1) m = Math.round(m * mult['rest:mood'] * 100) / 100
+            }
+        }
         var before = {affection:s.affection,trust:s.trust,mood:s.mood}
         gain(s,'affection',a,15)
         gain(s,'trust',t,10)

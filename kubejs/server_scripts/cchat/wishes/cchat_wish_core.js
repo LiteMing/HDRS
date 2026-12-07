@@ -16,6 +16,7 @@
     var observationLimits = {seenItems: 256, seenCreatures: 64, visitedBiomes: 64}
     var dayTicks = 24000
     var legacyMetrics = ['affection', 'trust', 'mood']
+    var upgradeMetrics = ['rest:affection', 'rest:trust', 'rest:mood']
     var filterKeys = ['entityTypes', 'modelIds', 'personaIds', 'tags']
     var latecomerTicks = 6000
     var emoji = /[\u231a-\u231b\u23e9-\u23fa\u25aa-\u25ab\u25b6\u25c0\u25fb-\u25fe\u2600-\u27bf\u2934-\u2935\u2b05-\u2b07\u2b1b-\u2b1c\u2b50\u2b55\u3030\u303d\u3297\u3299\ufe0f\u20e3]|\ud83c[\udd00-\udfff]|\ud83d[\udc00-\udfff]|\ud83e[\udc00-\udfff]/
@@ -174,8 +175,38 @@
         if (has(wish, 'reward')) checkReward(wish.reward, id + '.reward')
         checkText(wish.perception, id + '.perception')
     }
+    function checkUnlockRule(rule, path, optional) {
+        fields(rule, ['chance', 'cooldownTicks'], optional, path)
+        requireValue(typeof rule.chance === 'number' && rule.chance >= 0 && rule.chance <= 1, path + '.chance')
+        requireValue(integer(rule.cooldownTicks, 0), path + '.cooldownTicks')
+    }
+    function checkUpgrade(entry, id) {
+        fields(entry, ['id', 'title', 'description', 'group', 'unlockPool', 'maxLevel', 'costs', 'effect'], ['unit'], id)
+        checkText(entry.title, id + '.title')
+        checkText(entry.description, id + '.description')
+        requireValue(['danmaku', 'bond', 'mobility'].indexOf(entry.group) >= 0, id + '.group')
+        requireValue(actorId(entry.unlockPool), id + '.unlockPool')
+        requireValue(integer(entry.maxLevel, 1) && Array.isArray(entry.costs) && entry.costs.length === entry.maxLevel &&
+            entry.costs.every(function (cost) { return integer(cost, 1) }), id + '.costs or maxLevel')
+        if (has(entry, 'unit')) requireValue(['%', 'flat'].indexOf(entry.unit) >= 0, id + '.unit')
+        var effect = entry.effect, path = id + '.effect'
+        requireValue(record(effect), path)
+        if (has(effect, 'attribute')) {
+            fields(effect, ['attribute', 'operation', 'perLevel'], ['conditional'], path)
+            requireValue(resourceId(effect.attribute), path + '.attribute')
+            requireValue(['addition', 'multiply_base', 'multiply_total'].indexOf(effect.operation) >= 0, path + '.operation')
+            if (has(effect, 'conditional')) requireValue(effect.conditional === 'flying', path + '.conditional')
+        } else {
+            fields(effect, ['relationMetric', 'perLevel'], [], path)
+            requireValue(upgradeMetrics.indexOf(effect.relationMetric) >= 0, path + '.relationMetric')
+            requireValue(effect.perLevel > 0, path + '.perLevel')
+        }
+        requireValue(typeof effect.perLevel === 'number' && isFinite(effect.perLevel * entry.maxLevel) &&
+            effect.perLevel !== 0, path + '.perLevel')
+    }
     function indexConfig(config) {
-        fields(config, ['settings', 'player_wishes', 'npc_wishes', 'milestones'], ['redemptions', 'stateProviders'], 'catalog')
+        fields(config, ['settings', 'player_wishes', 'npc_wishes', 'milestones'],
+            ['redemptions', 'stateProviders', 'permanent_upgrades', 'unlock_pools'], 'catalog')
         if (has(config, 'stateProviders')) requireValue(Array.isArray(config.stateProviders) && config.stateProviders.every(actorId), 'stateProviders')
         fields(config.settings, settingsKeys, ['dailySlotCount'], 'settings')
         if (has(config.settings, 'dailySlotCount'))
@@ -245,12 +276,25 @@
             requireValue(integer(redemption.cost, 1) && integer(redemption.cooldownTicks, 0), id + '.cost or cooldownTicks')
             checkReward(redemption.reward, id + '.reward')
         }, true)
+        if (has(config, 'unlock_pools')) {
+            requireValue(record(config.unlock_pools), 'unlock_pools')
+            Object.keys(config.unlock_pools).forEach(function (poolId) {
+                var pool = config.unlock_pools[poolId], path = 'unlock_pools.' + poolId
+                requireValue(actorId(poolId), path)
+                checkUnlockRule(pool, path, ['battle'])
+                if (has(pool, 'battle')) checkUnlockRule(pool.battle, path + '.battle', [])
+            })
+        }
+        if (has(config, 'permanent_upgrades')) validateList('permanent_upgrades', function (entry, id) {
+            checkUpgrade(entry, id)
+            if (config.unlock_pools) requireValue(has(config.unlock_pools, entry.unlockPool), id + '.unlockPool')
+        }, true)
         return ids
     }
 
     function createCchatWishEngine(source) {
         var config = copy(source), definitions = indexConfig(config), settings = config.settings
-        var redemptions = config.redemptions || [], customNpcWishes = []
+        var redemptions = config.redemptions || [], permanentUpgrades = config.permanent_upgrades || [], customNpcWishes = []
         var players = Object.create(null), npcs = Object.create(null), helpedCounts = Object.create(null)
         var samples = Object.create(null), dailySlots = settings.dailySlotCount
         var maxActive = dailySlots || settings.maxActivePlayerWishes
@@ -266,6 +310,7 @@
         function newLedger(nowTick) {
             return {points: 0, totalPointsEarned: 0, completedCount: 0, nextDrawTick: nowTick + settings.initialDrawDelayTicks,
                 active: [], cooldowns: Object.create(null), redemptionCooldowns: Object.create(null),
+                upgrades: Object.create(null), unlockedUpgrades: Object.create(null), unlockPoolCooldowns: Object.create(null),
                 telemetry: Object.create(null), memories: [], unlockedMilestones: [], observations: newObservations()}
         }
         function ledger(playerId, nowTick) {
@@ -548,7 +593,7 @@
             return events
         }
         function reportLifeAction(playerId, kind, details, nowTick) {
-            var player = ledger(playerId, nowTick)
+            var player = ledger(playerId, nowTick), completed = []
             clearExpiredPlayerWishes(player, nowTick)
             player.active.forEach(function (active) {
                 var wish = definitions[active.id]
@@ -559,13 +604,17 @@
                 if (kind === 'feed_animal') matches = details.id === wish.entity && wish.feedItems.indexOf(details.item) >= 0
                 if (!matches) return
                 active.progress += integer(details.amount, 1) ? details.amount : 1
-                if (active.progress >= wish.target) completePlayerWish(playerId, player, active, nowTick, kind)
+                if (active.progress >= wish.target) {
+                    completePlayerWish(playerId, player, active, nowTick, kind)
+                    completed.push(wish.category)
+                }
                 revision++
             })
+            return completed
         }
         function samplePlayer(playerId, sample, nowTick) {
             observePlayer(playerId, sample, nowTick)
-            var player = players[playerId]
+            var player = players[playerId], completed = []
             player.active.forEach(function (active) {
                 if (active.completed || active.expiresAt <= nowTick) return
                 var wish = definitions[active.id], kind = wish.kind, progress = active.progress
@@ -584,9 +633,13 @@
                 }
                 if (progress === active.progress) return
                 active.progress = progress
-                if (progress >= wish.target) completePlayerWish(playerId, player, active, nowTick, kind)
+                if (progress >= wish.target) {
+                    completePlayerWish(playerId, player, active, nowTick, kind)
+                    completed.push(wish.category)
+                }
                 revision++
             })
+            return completed
         }
         function spendPoints(playerId, amount, reason, nowTick) {
             if (!actorId(playerId) || !integer(amount, 1) || !integer(nowTick, 0)) return false
@@ -626,6 +679,50 @@
             revision++
             return {event: {type: 'redeemed', id: id, title: entry.title, npcId: npcId, reward: rewardFor(entry),
                 newMilestones: copy(settleMilestones(playerId, nowTick))}}
+        }
+        function tryUnlockUpgradePool(playerId, poolId, chance, cooldownTicks, nowTick, rng) {
+            var player = ledger(playerId, nowTick)
+            if (nowTick < (player.unlockPoolCooldowns[poolId] || 0)) return null
+            var locked = permanentUpgrades.filter(function (entry) {
+                return entry.unlockPool === poolId && player.unlockedUpgrades[entry.id] !== true
+            })
+            if (!locked.length) return null
+            player.unlockPoolCooldowns[poolId] = nowTick + Math.max(0, cooldownTicks || 0)
+            revision++
+            var random = rng || Math.random
+            if (!(random() < chance)) return null
+            var chosen = locked.length === 1 ? locked[0] : locked[Math.floor(random() * locked.length)]
+            player.unlockedUpgrades[chosen.id] = true
+            return {id: chosen.id, title: chosen.title, group: chosen.group}
+        }
+        function purchaseUpgrade(playerId, id, nowTick) {
+            var entry = definitions[id]
+            if (!entry || permanentUpgrades.indexOf(entry) < 0) return {reason: 'unknown'}
+            var player = ledger(playerId, nowTick)
+            if (player.unlockedUpgrades[id] !== true) return {reason: 'locked'}
+            var level = player.upgrades[id] || 0
+            if (level >= entry.maxLevel) return {reason: 'maxed'}
+            var cost = entry.costs[level]
+            if (player.points < cost) return {reason: 'points'}
+            player.points -= cost
+            player.upgrades[id] = ++level
+            remember(player, {type: 'upgraded', id: id, title: entry.title, level: level, points: -cost, tick: nowTick})
+            revision++
+            return {event: {type: 'upgraded', id: id, title: entry.title, level: level, maxLevel: entry.maxLevel,
+                cost: cost, newMilestones: []}}
+        }
+        function getPlayerUpgrades(playerId, nowTick) {
+            var player = players[playerId] || newLedger(nowTick)
+            return copy({upgrades: player.upgrades, unlockedUpgrades: player.unlockedUpgrades})
+        }
+        function getRelationMultipliers(playerId, nowTick) {
+            var player = players[playerId] || newLedger(nowTick)
+            var multipliers = {'rest:affection': 1, 'rest:trust': 1, 'rest:mood': 1}
+            permanentUpgrades.forEach(function (entry) {
+                var metric = entry.effect.relationMetric
+                if (metric) multipliers[metric] += (player.upgrades[entry.id] || 0) * entry.effect.perLevel
+            })
+            return multipliers
         }
 
         function filterMatches(filter, state) {
@@ -835,10 +932,12 @@
         }
         function memoryView(event) {
             var wish = event.wish || {}, definition = definitions[wish.id]
-            return {type: event.type, id: event.id || wish.id, title: event.title ||
+            var view = {type: event.type, id: event.id || wish.id, title: event.title ||
                 (definition && definition.title) || (event.type === 'npc_completed' ? '角色心愿' : '心愿积分支出'),
                 tick: event.tick, points: event.type === 'spent' ? -event.points :
                     (event.points || (event.reward && event.reward.points) || 0)}
+            if (event.type === 'upgraded') view.level = event.level
+            return view
         }
         function buildClientSnapshot(playerId, nearbyNpcs, nowTick) {
             var player = players[playerId] || newLedger(nowTick)
@@ -873,6 +972,15 @@
                 return wish.expiresAt > nowTick || (dailySlots && wish.completed &&
                     (!wish.claimed || Math.floor(wish.completedAt / dayTicks) === day))
             }).map(playerWishView)
+            var unlockedUpgrades = permanentUpgrades.filter(function (entry) {
+                return player.unlockedUpgrades[entry.id] === true
+            }).map(function (entry) {
+                var level = player.upgrades[entry.id] || 0, maxed = level >= entry.maxLevel
+                var nextCost = maxed ? null : entry.costs[level]
+                return {id: entry.id, title: entry.title, description: entry.description, group: entry.group,
+                    level: level, maxLevel: entry.maxLevel, nextCost: nextCost, affordable: !maxed && player.points >= nextCost,
+                    maxed: maxed, perLevel: entry.effect.perLevel, unit: entry.unit || '%'}
+            })
             return {points: player.points, totalPointsEarned: player.totalPointsEarned, completedCount: player.completedCount,
                 maxActive: maxActive, nextDrawTick: player.nextDrawTick, active: active, day: day + 1, refreshed: player.refreshed === true,
                 dailyCompleted: player.day === day ? player.completedCount - (player.dayStartCompletedCount || 0) : 0,
@@ -886,7 +994,8 @@
                     return {id: entry.id, title: entry.title, description: entry.description, cost: entry.cost,
                         affordable: player.points >= entry.cost, requiresWishSlot: entry.reward.refreshPlayerWishes === true,
                         cooldownRemainingSeconds: Math.max(0, Math.ceil(((player.redemptionCooldowns[entry.id] || 0) - nowTick) / 20))}
-                }), nearbyNpcWishes: nearby}
+                }), nearbyNpcWishes: nearby, permanentUpgrades: unlockedUpgrades,
+                lockedUpgradeCount: permanentUpgrades.length - unlockedUpgrades.length}
         }
 
         function readMap(value, path, checkKey, checkValue) {
@@ -922,6 +1031,17 @@
                 player.cooldowns = readMap(player.cooldowns, 'saved player cooldowns', anyKey, tickValue)
                 player.redemptionCooldowns = readMap(has(player, 'redemptionCooldowns') ? player.redemptionCooldowns : {},
                     'saved redemption cooldowns', resourceId, tickValue)
+                player.upgrades = readMap(has(player, 'upgrades') ? player.upgrades : {}, 'saved upgrades', resourceId, tickValue)
+                player.unlockedUpgrades = readMap(has(player, 'unlockedUpgrades') ? player.unlockedUpgrades : {},
+                    'saved unlocked upgrades', resourceId, function (value) { return value === true })
+                player.unlockPoolCooldowns = readMap(has(player, 'unlockPoolCooldowns') ? player.unlockPoolCooldowns : {},
+                    'saved unlock pool cooldowns', actorId, tickValue)
+                permanentUpgrades.forEach(function (entry) {
+                    if (player.upgrades[entry.id] > 0) {
+                        player.upgrades[entry.id] = Math.min(player.upgrades[entry.id], entry.maxLevel)
+                        player.unlockedUpgrades[entry.id] = true
+                    }
+                })
                 player.telemetry = readMap(player.telemetry, 'saved telemetry', anyKey, tickValue)
                 var observations = player.observations || newObservations()
                 Object.keys(observationLimits).forEach(function (key) {
@@ -967,6 +1087,8 @@
             reportLifeAction: reportLifeAction, forgetSample: function (id) { delete samples[id] },
             handleNpcAction: handleNpcAction, handleNpcSelfComplete: handleNpcSelfComplete, spendPoints: spendPoints,
             registerNpcWish: registerNpcWish, redeem: redeem, rewardMetrics: rewardMetrics, needsNpc: needsNpc,
+            tryUnlockUpgradePool: tryUnlockUpgradePool, purchaseUpgrade: purchaseUpgrade,
+            getPlayerUpgrades: getPlayerUpgrades, getRelationMultipliers: getRelationMultipliers,
             settleMilestones: function (playerId, nowTick) { return copy(settleMilestones(playerId, nowTick)) },
             redemptionNeedsNpc: function (id) {
                 var entry = definitions[id]

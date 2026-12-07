@@ -216,8 +216,14 @@
             y += CARD_H + 6
         })
     }
+    function upgradeBonus(entry, level) {
+        var amount = entry.perLevel * level
+        if (entry.unit === '%') return (amount > 0 ? '+' : '') + Math.round(amount * 10000) / 100 + '%'
+        return (amount > 0 ? '+' : '') + amount.toFixed(1)
+    }
     function renderShop(parent, active) {
-        var y = 0
+        label(parent, 10, 3, t('section_common', '常用兑换'), vermilion)
+        var y = 17
         ;(snapshot.redemptions || []).forEach(function (entry) {
             var row = card(parent, y, false)
             label(row, 10, 7, fit(wishText(entry, false), 270), ink)
@@ -233,6 +239,35 @@
                 function () { queue('redeem', entry.id) })
             y += CARD_H + 6
         })
+        var unlocked = snapshot.permanentUpgrades || [], locked = snapshot.lockedUpgradeCount || 0
+        if (unlocked.length + locked > 0) {
+            label(parent, 10, y + 3, t('section_upgrades', '永久加成'), vermilion)
+            rightLabel(parent, 356, y + 3, t('discovered', '已发现 %s / %s', [unlocked.length, unlocked.length + locked]), sepia)
+            y += 17
+        }
+        unlocked.forEach(function (entry) {
+            var row = card(parent, y, entry.maxed, 62)
+            label(row, 10, 7, fit(wishText(entry, false), 256), ink)
+            rightLabel(row, 354, 7, t('upgrade_level', 'Lv.%s / %s', [entry.level, entry.maxLevel]), ink)
+            detail(row, 10, 19, wishText(entry, true), 344)
+            var bonus = t('upgrade_current', '当前 %s', [upgradeBonus(entry, entry.level)])
+            if (!entry.maxed) bonus += ' · ' + t('upgrade_next', '下一级 %s', [upgradeBonus(entry, entry.level + 1)])
+            bonus += ' · ' + t('upgrade_per_level', '%s/级', [upgradeBonus(entry, 1)])
+            detail(row, 10, 31, bonus, 344)
+            label(row, 10, 47, entry.maxed ? t('upgrade_limit', '已达上限') : t('cost', '%s 心愿点', [entry.nextCost]),
+                entry.maxed ? jade : bronze)
+            if (entry.maxed) plate(row, 244, 41, 110, 17, t('maxed', '已满级'), 'btn_muted', null, null, jade)
+            else if (!entry.affordable) plate(row, 244, 41, 110, 17, t('insufficient', '点数不足'), 'btn_muted')
+            else plate(row, 244, 41, 110, 17, t('upgrade', '升级'), 'btn_gold', 'btn_gold_hover',
+                function () { queue('upgrade', entry.id) })
+            y += 68
+        })
+        if (locked > 0) {
+            var hint = card(parent, y, false, 32)
+            detail(hint, 10, 6, t('discovery_hint', '继续体验弹幕对战、飞行与伙伴相处，可随机解锁更多永久加成'), 344)
+            detail(hint, 10, 18, t('undiscovered', '（尚有 %s 项未发现）', [locked]), 344)
+            y += 38
+        }
         if ((snapshot.milestones || []).length) {
             label(parent, 10, y + 3, t('milestones', '累计里程碑'), vermilion)
             y += 17

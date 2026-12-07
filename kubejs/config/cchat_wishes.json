@@ -666,6 +666,104 @@
     {"id": "rest:milestone_deep_companionship", "requiredTotalPoints": 120, "label": "日常默契羁绊"},
     {"id": "rest:milestone_exclusive_date", "requiredTotalPoints": 250, "label": "专属约会邀约"}
   ],
+  "permanent_upgrades": [
+    {
+      "id": "rest:upgrade_graze_efficiency",
+      "title": "擦弹领悟",
+      "description": "提高擦弹收益。",
+      "group": "danmaku",
+      "unlockPool": "danmaku",
+      "maxLevel": 5,
+      "costs": [80, 120, 170, 230, 300],
+      "unit": "%",
+      "effect": {"attribute": "youkaishomecoming:graze_effectiveness", "operation": "addition", "perLevel": 0.08}
+    },
+    {
+      "id": "rest:upgrade_danmaku_hitbox",
+      "title": "缩点见微",
+      "description": "缩小弹幕受击判定。",
+      "group": "danmaku",
+      "unlockPool": "danmaku",
+      "maxLevel": 5,
+      "costs": [100, 150, 210, 280, 360],
+      "unit": "%",
+      "effect": {"attribute": "youkaishomecoming:hit_box", "operation": "addition", "perLevel": -0.04}
+    },
+    {
+      "id": "rest:upgrade_initial_power",
+      "title": "弹幕初火",
+      "description": "提高弹幕对战的初始火力。",
+      "group": "danmaku",
+      "unlockPool": "danmaku",
+      "maxLevel": 2,
+      "costs": [180, 300],
+      "unit": "flat",
+      "effect": {"attribute": "youkaishomecoming:initial_power", "operation": "addition", "perLevel": 0.5}
+    },
+    {
+      "id": "rest:upgrade_affection_rate",
+      "title": "心意相通",
+      "description": "增加互动获得的好感。",
+      "group": "bond",
+      "unlockPool": "bond_affection",
+      "maxLevel": 5,
+      "costs": [50, 75, 105, 140, 180],
+      "unit": "%",
+      "effect": {"relationMetric": "rest:affection", "perLevel": 0.10}
+    },
+    {
+      "id": "rest:upgrade_trust_rate",
+      "title": "言出必行",
+      "description": "增加互动获得的信任。",
+      "group": "bond",
+      "unlockPool": "bond_trust",
+      "maxLevel": 5,
+      "costs": [50, 75, 105, 140, 180],
+      "unit": "%",
+      "effect": {"relationMetric": "rest:trust", "perLevel": 0.10}
+    },
+    {
+      "id": "rest:upgrade_mood_rate",
+      "title": "和风拂面",
+      "description": "增加互动带来的心情提升。",
+      "group": "bond",
+      "unlockPool": "bond_mood",
+      "maxLevel": 5,
+      "costs": [40, 60, 85, 115, 150],
+      "unit": "%",
+      "effect": {"relationMetric": "rest:mood", "perLevel": 0.15}
+    },
+    {
+      "id": "rest:upgrade_move_speed",
+      "title": "轻步生风",
+      "description": "提高基础移动速度。",
+      "group": "mobility",
+      "unlockPool": "mobility_walk",
+      "maxLevel": 5,
+      "costs": [25, 40, 60, 85, 115],
+      "unit": "%",
+      "effect": {"attribute": "minecraft:generic.movement_speed", "operation": "multiply_base", "perLevel": 0.03}
+    },
+    {
+      "id": "rest:upgrade_flight_speed",
+      "title": "御风浮行",
+      "description": "浮空或主动飞行时提高移动速度。",
+      "group": "mobility",
+      "unlockPool": "mobility_flight",
+      "maxLevel": 5,
+      "costs": [30, 45, 65, 90, 120],
+      "unit": "%",
+      "effect": {"attribute": "minecraft:generic.movement_speed", "operation": "multiply_base", "perLevel": 0.06, "conditional": "flying"}
+    }
+  ],
+  "unlock_pools": {
+    "danmaku": {"chance": 0.45, "cooldownTicks": 600, "battle": {"chance": 0.65, "cooldownTicks": 200}},
+    "bond_affection": {"chance": 0.55, "cooldownTicks": 600},
+    "bond_trust": {"chance": 0.55, "cooldownTicks": 600},
+    "bond_mood": {"chance": 0.55, "cooldownTicks": 600},
+    "mobility_walk": {"chance": 0.5, "cooldownTicks": 1200},
+    "mobility_flight": {"chance": 0.35, "cooldownTicks": 1200}
+  },
   "redemptions": [
     {
       "id": "rest:redeem_fresh_wish",

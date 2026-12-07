@@ -13,6 +13,7 @@ const corePath = base + 'wishes/cchat_wish_core.js'
 const runtimePath = base + 'wishes/cchat_wish_runtime.js'
 const clientPath = 'client_scripts/cchat_wishes_client.js'
 const keyPath = 'startup_scripts/cchat_wishes_keybind.js'
+const spellCardEvent = 'dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent'
 const read = file => fs.readFileSync(path.join(kubejs, file), 'utf8')
 const createEngine = require(path.join(kubejs, corePath))
 const config = () => JSON.parse(read(configPath))
@@ -26,10 +27,20 @@ const companion = 'rest:npc_companion_time'
 const milestone = 'rest:milestone_story_investigation'
 const tease = 'rest:wish_tease_withdraw'
 const help = 'rest:wish_help_npc'
+const graze = 'rest:upgrade_graze_efficiency'
+const hitbox = 'rest:upgrade_danmaku_hitbox'
+const power = 'rest:upgrade_initial_power'
+const move = 'rest:upgrade_move_speed'
+const flight = 'rest:upgrade_flight_speed'
+const affection = 'rest:upgrade_affection_rate'
+const trust = 'rest:upgrade_trust_rate'
+const mood = 'rest:upgrade_mood_rate'
 const emoji = /\p{Extended_Pictographic}|\p{Emoji_Presentation}|\uFE0F|\u20E3/u
 const legacyConfig = () => {
     const cfg = config()
     delete cfg.settings.dailySlotCount
+    delete cfg.permanent_upgrades
+    delete cfg.unlock_pools
     cfg.settings.maxActivePlayerWishes = 3
     cfg.player_wishes = cfg.player_wishes.filter(wish => wish.trigger)
     cfg.player_wishes.forEach(wish => { delete wish.category })
@@ -40,6 +51,12 @@ const startImmediately = () => {
     const cfg = legacyConfig()
     cfg.settings.initialDrawDelayTicks = 0
     return cfg
+}
+function fundUpgradeState(engine, points, now = 100) {
+    engine.observePlayer(player, {}, now)
+    const saved = engine.exportState()
+    saved.players[player].points = saved.players[player].totalPointsEarned = points
+    return saved
 }
 
 test('anti-routine drawing favors untried styles, caps active wishes, and respects deadlines', () => {
@@ -188,9 +205,10 @@ test('engine state round-trips and validates the catalog and persisted version',
     assert.throws(() => createEngine(cfg), /title/)
 })
 
-function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
+function runtime({seed = .99, stored = '', cfg = legacyConfig(), yh = false} = {}) {
     const fixtures = [], packets = [], metrics = [], bonds = [], bars = [], tells = [], warnings = []
     const tags = [], items = [], effects = [], stories = [], extraMobs = []
+    const uuidRequests = [], floatingEffect = {}, forgeListeners = new Map()
     const serverEvents = {}, playerEvents = {}, networkEvents = {}, itemEvents = {}, blockEvents = {}, relationships = new Map()
     const list = values => ({size: () => values.length, get: index => values[index]})
     let now = 20000, scans = 0, writes = 0, fixtureTime = 0
@@ -223,9 +241,29 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
             getInt(key) { assert.equal(key, 'cchat_reimu_spirit'); return spirit }
         }
     }
-    const players = [player, other].map(uuid => ({
+    class ServerPlayer {}
+    class SpellItem {}
+    class AttributeModifier {
+        constructor(id, name, amount, operation) { Object.assign(this, {id, name, amount, operation}) }
+    }
+    function addModifier(modifiers, modifier, permanent) {
+        assert.ok(!modifiers.has(modifier.id), 'duplicate attribute UUID')
+        modifiers.set(modifier.id, {...modifier, permanent})
+    }
+    const attributes = new Set((cfg.permanent_upgrades || []).map(wish => wish.effect.attribute).filter(Boolean))
+    const players = [player, other].map(uuid => Object.assign(new ServerPlayer(), {
         uuid, level, type: 'minecraft:player', isLiving: () => true,
         x: 0, y: 64, z: 0, blockPosition: () => 'player-position',
+        abilities: {mayfly: false, flying: false}, modifiers: new Map(),
+        getAbilities() { return this.abilities },
+        hasEffect(effect) { return effect === floatingEffect && this.floating === true },
+        getAttribute(attribute) {
+            assert.ok(attributes.has(attribute))
+            const modifiers = this.modifiers
+            return {getModifier: id => modifiers.get(id), removeModifier: id => modifiers.delete(id),
+                addPermanentModifier: modifier => addModifier(modifiers, modifier, true),
+                addTransientModifier: modifier => addModifier(modifiers, modifier, false)}
+        },
         getBoundingBox: () => ({inflate: () => ({})}),
         give: stack => items.push([uuid, stack]),
         potionEffects: {add: (...args) => effects.push([uuid, ...args])},
@@ -264,7 +302,23 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
         }},
         Math: Object.assign(Object.create(Math), {random: () => seed}),
         Date: {now: () => fixtureTime},
+        Platform: {isLoaded: name => yh && name === 'youkaishomecoming', isClientEnvironment: () => false},
+        ForgeEvents: {onEvent(name, listener) {
+            assert.ok(!forgeListeners.has(name))
+            forgeListeners.set(name, listener)
+        }},
         Java: {loadClass(name) {
+            if (name === 'dev.latvian.mods.kubejs.KubeJS') return {getStartupScriptManager: () => ({firstLoad: true})}
+            if (yh) {
+                if (name.endsWith('.ServerPlayer')) return ServerPlayer
+                if (name.endsWith('.ISpellItem')) return SpellItem
+                if (name.endsWith('.YHStg')) return {isInDanmakuSession: person => person.inDanmaku === true}
+                if (name.endsWith('.YHEffects')) return {FLOATING: {get: () => floatingEffect}}
+                if (name.endsWith('.AttributeModifier')) return AttributeModifier
+                if (name.endsWith('.AttributeModifier$Operation')) return {ADDITION: 'addition', MULTIPLY_BASE: 'multiply_base'}
+                if (name.endsWith('.ForgeRegistries')) return {ATTRIBUTES: {getValue: key => String(key) === 'youkaishomecoming:hit_box' ? String(key) : null}}
+                if (name === 'java.lang.String') return {valueOf: name => ({getBytes: () => Buffer.from(name)})}
+            }
             if (name.endsWith('.ResourceLocation')) return class {
                 constructor(namespace, path) { this.id = namespace + ':' + path }
                 toString() { return this.id }
@@ -279,6 +333,10 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
                 }}
             }
             if (name.endsWith('.BuiltInRegistries')) return {
+                ATTRIBUTE: {get(key) {
+                    const id = String(key)
+                    return attributes.has(id) && id !== 'youkaishomecoming:hit_box' ? id : null
+                }},
                 CUSTOM_STAT: {get(rl) {
                     return String(rl) === 'minecraft:boat_one_cm' ? canonicalBoat :
                         String(rl) === 'minecraft:traded_with_villager' ? canonicalTrade : null
@@ -293,12 +351,16 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
                 }}
             })}
             assert.equal(name, 'java.util.UUID')
-            return {fromString: uuid => uuid}
+            return {fromString: uuid => uuid, nameUUIDFromBytes(bytes) {
+                const id = String(bytes)
+                uuidRequests.push(id)
+                return id
+            }}
         }},
         Text: {of: text => text}, Item: {of: (id, count) => ({id, count})}, console: {warn: text => warnings.push(text)},
         NetworkEvents: {dataReceived: (channel, fn) => { networkEvents[channel] = fn }},
         ServerEvents: Object.fromEntries(['tick', 'loaded', 'unloaded'].map(name => [name, fn => { serverEvents[name] = fn }])),
-        PlayerEvents: Object.fromEntries(['loggedIn', 'loggedOut', 'inventoryChanged'].map(name => [name, fn => { playerEvents[name] = fn }])),
+        PlayerEvents: Object.fromEntries(['loggedIn', 'loggedOut', 'respawned', 'inventoryChanged'].map(name => [name, fn => { playerEvents[name] = fn }])),
         ItemEvents: Object.fromEntries(['foodEaten', 'crafted', 'entityInteracted'].map(name => [name, fn => { itemEvents[name] = fn }])),
         BlockEvents: Object.fromEntries(['placed', 'rightClicked'].map(name => [name, fn => { blockEvents[name] = fn }])),
         CreatureChatEvents: {
@@ -338,6 +400,7 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
     })
     vm.runInContext(read(corePath), context, {filename: corePath})
     vm.runInContext(read(runtimePath), context, {filename: runtimePath})
+    vm.runInContext(read(keyPath), context, {filename: keyPath})
     const api = globals.cchatWishes
     const node = name => ({
         name, children: [], then(child) { this.children.push(child); return this },
@@ -351,7 +414,11 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
     assert.deepEqual(commands.map(command => command.name), ['status', 'draw', 'npc_check', 'list'])
     return {
         api, globals, mob, extraMobs, players, fixtures, packets, metrics, bonds, bars, tells, warnings, relationships,
-        tags, items, effects, stories, level, server, itemEvents, blockEvents, playerEvents,
+        tags, items, effects, stories, level, server, itemEvents, blockEvents, playerEvents, uuidRequests, SpellItem,
+        spellCard(outcome, caster, opponent) {
+            forgeListeners.get(spellCardEvent)({getOutcome: () => ({name: () => outcome}),
+                getCaster: () => caster, getOpponent: () => opponent})
+        },
         chat(options = {}) {
             chat({getPlayer: () => players[0], getEntity: () => mob, ...options})
         },
@@ -361,6 +428,7 @@ function runtime({seed = .99, stored = '', cfg = legacyConfig()} = {}) {
         login: (person = players[0]) => playerEvents.loggedIn({player: person}),
         update(values) {
             if ('now' in values) now = values.now
+            if ('seed' in values) seed = values.seed
             if ('counter' in values) server.tickCount = values.counter
             if ('fixtureTime' in values) fixtureTime = values.fixtureTime
             if ('dirt' in values) dirt = values.dirt
@@ -723,6 +791,7 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
         font: {width: textWidth, plainSubstrByWidth: (text, width) => text.slice(0, Math.floor(width / 7))},
         getWindow: () => ({getWindow: () => 1})}
     const classes = {
+        KubeJS: {getStartupScriptManager: () => ({firstLoad: false})},
         Minecraft: {getInstance: () => mc}, GLFW: {GLFW_KEY_LEFT_BRACKET: 91, GLFW_PRESS: 1, glfwGetKey: () => Number(held)},
         KeyMapping: Key, KeyMappingRegistry: {register: key => registrations.push(key)},
         KeyPrompt: class {
@@ -757,6 +826,7 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     }
     const context = vm.createContext({
         global: scope, Client: client, console: {warn: error => errors.push(error), error: error => errors.push(error)},
+        Platform: {isClientEnvironment: () => true},
         Java: {loadClass(qualified) {
             const name = qualified.split('.').at(-1)
             if (omitOptional && ['ResourceTexture', 'ResourceBorderTexture', 'GuiTextureGroup', 'ImageWidget', 'KeyPrompt'].includes(name))
@@ -777,6 +847,14 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     engine.reportPlayerAction(player, 'REPEATED_WITHDRAWAL', 1, 100)
     engine.evaluateNpcState(npc, {dirtMax: .5}, 100)
     engine.evaluateNpcState('sanae', {raining: true}, 100)
+    engine.importState(fundUpgradeState(engine, 2000))
+    engine.tryUnlockUpgradePool(player, 'mobility_walk', 1, 0, 100, () => 0)
+    engine.tryUnlockUpgradePool(player, 'danmaku', 1, 0, 100, () => .8)
+    engine.tryUnlockUpgradePool(player, 'mobility_flight', 1, 0, 100, () => 0)
+    engine.tryUnlockUpgradePool(player, 'bond_mood', 1, 0, 100, () => 0)
+    engine.purchaseUpgrade(player, power, 100)
+    engine.purchaseUpgrade(player, power, 100)
+    engine.spendPoints(player, 1490, 'shop fixture', 100)
     const snapshot = {...engine.buildClientSnapshot(player, [
         {npcId: npc, npcName: '博丽灵梦', distance: 4}, {npcId: 'sanae', npcName: '东风谷早苗', distance: 8}
     ], 100), serverTick: 100}
@@ -834,10 +912,31 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     tick()
     const shop = mc.screen
     scroll().offset = 42
+    const labels = all().filter(widget => widget.text)
+    assert.deepEqual(labels.filter(widget => ['常用兑换', '永久加成', '累计里程碑', '心愿回忆'].includes(widget.text))
+        .map(widget => [widget.text, widget.shadow, widget.color]),
+    ['常用兑换', '永久加成', '累计里程碑', '心愿回忆'].map(text => [text, false, 0xffa83228]))
+    assert.equal(scroll().children[1].children[0].text, '灵光一闪')
+    assert.ok(labels.some(widget => widget.text === '已发现 4 / 8'))
+    assert.ok(labels.some(widget => widget.text === '（尚有 4 项未发现）'))
+    assert.ok(labels.some(widget => widget.text === '轻步生风' && widget.shadow === false && widget.color === 0xff3a1f16))
+    assert.ok(labels.some(widget => widget.text === '当前 0%% · 下一级 +3%% · +3%%/级' && widget.color === 0xff6b4c35))
+    assert.ok(labels.some(widget => widget.text === '当前 +1.0 · +0.5/级'))
+    assert.ok(labels.some(widget => widget.text === '已满级' && widget.color === 0xff2f6b48 && !widget.callback))
+    assert.ok(labels.some(widget => widget.text === '已达上限' && widget.color === 0xff2f6b48))
+    assert.ok(labels.some(widget => widget.text === '点数不足'))
+    assert.ok(!labels.some(widget => ['擦弹领悟', '缩点见微', '心意相通', '言出必行'].includes(widget.text)))
+    const upgradeCard = title => scroll().children.find(row => row.children.some(widget => widget.text === title))
+    assert.match(upgradeCard('弹幕初火').background.values[0], /card_done\.png$/)
+    assert.match(upgradeCard('轻步生风').background.values[0], /card_panel\.png$/)
     press('兑换')
     assert.equal(sent.length, 3)
     tick()
     assert.deepEqual(sent[3], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
+    press('升级')
+    assert.equal(sent.length, 4)
+    tick()
+    assert.deepEqual(sent[4], ['cchat:wishes_action', {action: 'upgrade', id: move}])
     push({...snapshot, points: 5})
     assert.equal(mc.screen, shop)
     tick()
@@ -893,7 +992,7 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     assert.deepEqual(errors, [])
 })
 
-test('relationship bridge emits one post-settlement signal with the grooming deltas', () => {
+test('relationship bridge multiplies positive gains before daily caps and preserves negative deltas and receipt deduplication', () => {
     const scripts = {}, saved = new Map(), values = new Map(), signals = []
     const mob = {uuid: npc, level: {getTime: () => 200}, persistentData: {getString: () => ''}}
     const event = {npc, player, recognizedName: 'Player', outcome: 'TOUCH_GROOMING'}
@@ -907,6 +1006,7 @@ test('relationship bridge emits one post-settlement signal with the grooming del
             getPlayerExtensionJson: (npcId, id) => saved.get(id),
             setPlayerExtensionJson(npcId, id, key, json) { saved.set(id, json); return true },
             getRelationMetric: (npcId, id, key) => values.get(key) || 0,
+            recordFriendshipDecreaseSignal() {},
             addRelationMetric(npcId, id, key, delta) {
                 const next = (values.get(key) || 0) + delta
                 values.set(key, next)
@@ -931,6 +1031,25 @@ test('relationship bridge emits one post-settlement signal with the grooming del
         {a: 1.5, t: 1.5, m: 10, allowed: false}, {a: 0, t: 0, m: -5, allowed: false},
         {a: 0, t: 0, m: 4, allowed: false}, {a: 1.5, t: 0, m: -5, allowed: false}
     ])
+    const cfg = config(), engine = createEngine(cfg)
+    const game = runtime({cfg, seed: 0, stored: JSON.stringify(fundUpgradeState(engine, 500))})
+    for (const [pool, id, level] of [['bond_affection', affection, 2], ['bond_trust', trust, 1], ['bond_mood', mood, 3]]) {
+        assert.equal(game.api.attemptUnlockPool(player, pool, 1).id, id)
+        for (let i = 0; i < level; i++) game.request('upgrade', id)
+    }
+    scripts.cchatWishes.getRelationMultipliers = game.api.getRelationMultipliers
+    assert.deepEqual(plain(game.api.getRelationMultipliers(player)),
+        {'rest:affection': 1.2, 'rest:trust': 1.1, 'rest:mood': 1.45})
+    scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'upgraded'})
+    assert.deepEqual(signals.at(-1), {a: 1.8, t: 1.65, m: 14.5, allowed: false})
+    assert.deepEqual(['affection', 'trust', 'mood'].map(metric => values.get('rest:' + metric)), [4.8, 3.15, 22.5])
+    for (let i = 0; i < 10; i++) scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'cap-' + i})
+    assert.equal(values.get('rest:affection'), 15)
+    assert.equal(values.get('rest:trust'), 10)
+    const savedMood = values.get('rest:mood')
+    scripts.restRelationship.settle({...event, outcome: 'BOUNDARY_VIOLATION', receipt: 'boundary'})
+    assert.deepEqual(signals.at(-1), {a: -8, t: -5, m: -40, allowed: false})
+    assert.deepEqual(['affection', 'trust', 'mood'].map(metric => values.get('rest:' + metric)), [7, 5, savedMood - 40])
 })
 
 test('surface hooks report the final dirt zone crossing and autonomous bath cleaning', () => {
@@ -1032,7 +1151,7 @@ test('wish scripts use ES5 and wish display and language sources are emoji-free'
         assert.doesNotMatch(uncommented, /\?\.|\?\?|\bvar\s*[[{]|\bfunction\s*(?:\w+)?\s*\([^)]*=/, file)
         assert.doesNotMatch(code, /cn\.eugene\.dailywishes/, file)
     }
-    for (const file of [configPath, corePath, runtimePath, clientPath, keyPath,
+    for (const file of [configPath, corePath, runtimePath, clientPath, keyPath, base + 'actions/bridge_feeding_relationship.js',
         'assets/cchat_wishes/lang/zh_cn.json', 'assets/cchat_wishes/lang/en_us.json']) {
         assert.doesNotMatch(read(file), emoji, file)
     }
@@ -1599,4 +1718,297 @@ test('players can cancel unfinished personal wishes without auto-refilling today
     game.update({now: 48000, counter: 40})
     game.step()
     assert.equal(game.api.getPlayerSnapshot(player).active.length, 4)
+})
+
+test('permanent upgrade costs, effects, pool rules and translations validate, with eight upgrades initially hidden', () => {
+    const cfg = config(), engine = createEngine(cfg)
+    assert.deepEqual(cfg.permanent_upgrades.map(entry => [entry.id, entry.group, entry.unlockPool,
+        entry.costs, entry.effect.perLevel]), [
+        [graze, 'danmaku', 'danmaku', [80, 120, 170, 230, 300], .08],
+        [hitbox, 'danmaku', 'danmaku', [100, 150, 210, 280, 360], -.04],
+        [power, 'danmaku', 'danmaku', [180, 300], .5],
+        [affection, 'bond', 'bond_affection', [50, 75, 105, 140, 180], .10],
+        [trust, 'bond', 'bond_trust', [50, 75, 105, 140, 180], .10],
+        [mood, 'bond', 'bond_mood', [40, 60, 85, 115, 150], .15],
+        [move, 'mobility', 'mobility_walk', [25, 40, 60, 85, 115], .03],
+        [flight, 'mobility', 'mobility_flight', [30, 45, 65, 90, 120], .06]
+    ])
+    assert.equal(cfg.redemptions[0].id, 'rest:redeem_fresh_wish')
+    const snapshot = engine.buildClientSnapshot(player, [], 0)
+    assert.deepEqual(snapshot.permanentUpgrades, [])
+    assert.equal(snapshot.lockedUpgradeCount, 8)
+    assert.deepEqual(engine.getPlayerUpgrades(player, 0), {upgrades: {}, unlockedUpgrades: {}})
+    for (const locale of ['zh_cn', 'en_us']) {
+        const messages = JSON.parse(read('assets/cchat_wishes/lang/' + locale + '.json'))
+        for (const entry of cfg.permanent_upgrades) {
+            const key = entry.id.replace('rest:', 'cchat_wishes.')
+            assert.ok(messages[key] && messages[key + '.description'], entry.id + ' ' + locale)
+            assert.doesNotMatch(messages[key] + messages[key + '.description'], emoji)
+        }
+        for (const label of ['section_common', 'section_upgrades', 'upgrade', 'maxed', 'undiscovered']) {
+            assert.ok(messages['cchat_wishes.ui.' + label], locale + ' ' + label)
+        }
+    }
+    cfg.permanent_upgrades[0].costs.pop()
+    assert.throws(() => createEngine(cfg), /upgrade_graze_efficiency.costs/)
+    cfg.permanent_upgrades[0].costs.push(300)
+    cfg.permanent_upgrades[0].effect.operation = 'invalid'
+    assert.throws(() => createEngine(cfg), /effect.operation/)
+    const invalidPool = config()
+    invalidPool.unlock_pools.danmaku.battle.chance = 2
+    assert.throws(() => createEngine(invalidPool), /danmaku.battle.chance/)
+    assert.equal(createEngine(legacyConfig()).buildClientSnapshot(player, [], 0).lockedUpgradeCount, 0)
+})
+
+test('pool misses persist cooldowns, successes draw only from locked entries, and purchases round-trip without raising lifetime points', () => {
+    const cfg = config(), engine = createEngine(cfg)
+    const olderSave = fundUpgradeState(engine, 535)
+    for (const key of ['upgrades', 'unlockedUpgrades', 'unlockPoolCooldowns']) delete olderSave.players[player][key]
+    engine.importState(olderSave)
+    assert.equal(engine.purchaseUpgrade(player, graze, 100).reason, 'locked')
+    assert.equal(engine.purchaseUpgrade(player, tease, 100).reason, 'unknown')
+    assert.equal(engine.tryUnlockUpgradePool(player, 'danmaku', .5, 200, 100, () => .5), null)
+    assert.equal(engine.exportState().players[player].unlockPoolCooldowns.danmaku, 300)
+    const restored = createEngine(cfg)
+    restored.importState(engine.exportState())
+    const noRoll = () => { assert.fail('the pool should skip its roll') }
+    assert.equal(restored.tryUnlockUpgradePool(player, 'danmaku', 1, 200, 299, noRoll), null)
+    const rolls = [.49, .99]
+    assert.deepEqual(restored.tryUnlockUpgradePool(player, 'danmaku', .5, 200, 300, () => rolls.shift()),
+        {id: power, title: '弹幕初火', group: 'danmaku'})
+    assert.equal(restored.tryUnlockUpgradePool(player, 'danmaku', 1, 200, 500, () => 0).id, graze)
+    assert.equal(restored.tryUnlockUpgradePool(player, 'danmaku', 1, 200, 700, () => 0).id, hitbox)
+    assert.equal(restored.tryUnlockUpgradePool(player, 'danmaku', 1, 200, 900, noRoll), null)
+    assert.equal(restored.exportState().players[player].unlockPoolCooldowns.danmaku, 900)
+    assert.equal(restored.buildClientSnapshot(other, [], 900).lockedUpgradeCount, 8)
+    assert.deepEqual(restored.purchaseUpgrade(player, power, 901).event,
+        {type: 'upgraded', id: power, title: '弹幕初火', level: 1, maxLevel: 2, cost: 180, newMilestones: []})
+    assert.equal(restored.purchaseUpgrade(player, power, 902).event.level, 2)
+    assert.equal(restored.purchaseUpgrade(player, power, 903).reason, 'maxed')
+    assert.equal(restored.purchaseUpgrade(player, graze, 903).reason, 'points')
+    const saved = restored.exportState()
+    assert.deepEqual(saved.players[player].memories.at(-1),
+        {type: 'upgraded', id: power, title: '弹幕初火', level: 2, points: -300, tick: 902})
+    const reloaded = createEngine(cfg)
+    reloaded.importState(saved)
+    assert.deepEqual(reloaded.exportState(), saved)
+    const playerUpgrades = reloaded.getPlayerUpgrades(player, 904)
+    playerUpgrades.upgrades[power] = 0
+    delete playerUpgrades.unlockedUpgrades[hitbox]
+    const snapshot = reloaded.buildClientSnapshot(player, [], 904)
+    assert.deepEqual([snapshot.points, snapshot.totalPointsEarned, snapshot.lockedUpgradeCount], [55, 535, 5])
+    assert.deepEqual(snapshot.permanentUpgrades.find(entry => entry.id === power), {
+        id: power, title: '弹幕初火', description: '提高弹幕对战的初始火力。', group: 'danmaku',
+        level: 2, maxLevel: 2, nextCost: null, affordable: false, maxed: true, perLevel: .5, unit: 'flat'
+    })
+    assert.equal(snapshot.permanentUpgrades.find(entry => entry.id === graze).nextCost, 80)
+    assert.equal(snapshot.permanentUpgrades.find(entry => entry.id === graze).affordable, false)
+})
+
+function assertDiscoveries(game, person, ids) {
+    const snapshot = game.api.getPlayerSnapshot(person)
+    assert.deepEqual(Array.from(snapshot.permanentUpgrades, entry => entry.id).sort(), [...ids].sort())
+    assert.equal(snapshot.lockedUpgradeCount, 8 - ids.length)
+    for (const entry of snapshot.permanentUpgrades) {
+        assert.equal(game.bars.filter(bar => bar.uuid === person.uuid && bar.actionbar &&
+            bar.text === '灵光乍现：心愿兑换已解锁「' + entry.title + '」').length, 1)
+        assert.ok(game.tells.includes('心愿兑换已解锁永久加成：「' + entry.title + '」，打开手账即可查看。'))
+        assert.ok(game.packets.some(packet => packet.uuid === person.uuid &&
+            packet.state.permanentUpgrades.some(upgrade => upgrade.id === entry.id)))
+    }
+}
+
+test('spell pickup and both Forge battle outcomes discover danmaku upgrades with a shared cooldown', () => {
+    const cfg = config(), game = runtime({cfg, seed: .45, yh: true})
+    const [first, second] = game.players
+    const inventory = item => game.playerEvents.inventoryChanged({entity: first, item})
+    inventory({id: 'minecraft:stick'})
+    inventory({id: 'youkaishomecoming:spell_card', isEmpty: () => true})
+    assertDiscoveries(game, first, [])
+    const card = {id: 'youkaishomecoming:custom_card', getItem: () => new game.SpellItem()}
+    inventory(card)
+    assert.equal(JSON.parse(game.stored).players[player].unlockPoolCooldowns.danmaku, 20600)
+    game.update({now: 20599, seed: 0})
+    inventory(card)
+    game.spellCard('BROKEN', first, game.mob)
+    assertDiscoveries(game, first, [])
+    game.update({now: 20600})
+    inventory(card)
+    inventory({id: 'youkaishomecoming:spell_card'})
+    assertDiscoveries(game, first, [graze])
+    game.update({now: 21200})
+    inventory({id: 'youkaishomecoming:spell_card'})
+    assertDiscoveries(game, first, [graze, hitbox])
+    game.update({now: 21800})
+    game.spellCard('OTHER', first, second)
+    assertDiscoveries(game, first, [graze, hitbox])
+    assertDiscoveries(game, second, [])
+    game.spellCard('BROKEN', first, second)
+    assertDiscoveries(game, first, [graze, hitbox, power])
+    assertDiscoveries(game, second, [graze])
+    game.update({now: 22000})
+    game.spellCard('TIMEOUT', game.mob, second)
+    assertDiscoveries(game, second, [graze, hitbox])
+    game.update({now: 22200})
+    game.spellCard('TIMEOUT', second, second)
+    assertDiscoveries(game, second, [graze, hitbox, power])
+    game.update({now: 22400})
+    inventory(card)
+    assertDiscoveries(game, first, [graze, hitbox, power])
+})
+
+test('the periodic scan discovers danmaku upgrades on session exit and shares Forge battle cooldowns', () => {
+    const game = runtime({cfg: config(), seed: 0, yh: true}), person = game.players[0]
+    const step = (counter, inDanmaku) => {
+        person.inDanmaku = inDanmaku
+        game.update({counter, now: 20000 + counter})
+        game.step()
+    }
+    step(20, true)
+    assertDiscoveries(game, person, [])
+    step(40, false)
+    assertDiscoveries(game, person, [graze])
+    step(240, false)
+    assertDiscoveries(game, person, [graze])
+    step(260, true)
+    game.spellCard('TIMEOUT', game.mob, person)
+    step(280, false)
+    assertDiscoveries(game, person, [graze, hitbox])
+    step(460, true)
+    step(480, false)
+    assertDiscoveries(game, person, [graze, hitbox, power])
+})
+
+test('floating and mayfly discover flight upgrades after a failed roll and its cooldown', () => {
+    const game = runtime({cfg: config(), seed: .35, yh: true}), [first, second] = game.players
+    first.floating = true
+    second.abilities.mayfly = true
+    game.step()
+    for (const person of [first, second]) {
+        assertDiscoveries(game, person, [])
+        assert.equal(JSON.parse(game.stored).players[person.uuid].unlockPoolCooldowns.mobility_flight, 21200)
+    }
+    game.update({now: 21199, counter: 1180, seed: 0})
+    game.step()
+    assertDiscoveries(game, first, [])
+    assertDiscoveries(game, second, [])
+    game.update({now: 21200, counter: 1200})
+    game.step()
+    assertDiscoveries(game, first, [flight])
+    assertDiscoveries(game, second, [flight])
+    game.update({now: 22400, counter: 2400})
+    game.step()
+    assertDiscoveries(game, first, [flight])
+    assertDiscoveries(game, second, [flight])
+})
+
+test('travel and leisure wish completion, and more than 150 meters of observed walking, can discover a mobility upgrade', () => {
+    for (const wish of ['travel_plains', 'leisure_swim']) {
+        const game = runtime({cfg: focusedConfig([wish]), seed: 0}), person = game.players[0]
+        let swimming = 0
+        person.block = {getBiomeId: () => 'minecraft:plains'}
+        person.getStats = () => ({getSwimDistance: () => swimming})
+        game.login()
+        assertDiscoveries(game, person, [])
+        for (let seconds = 1; seconds <= 30; seconds++) {
+            swimming = seconds === 30 ? 10000 : 0
+            game.update({now: 20000 + seconds * 20, counter: seconds * 20})
+            game.step()
+        }
+        assert.equal(game.api.getPlayerSnapshot(person).active[0].completed, true)
+        assertDiscoveries(game, person, [move])
+    }
+    const game = runtime({cfg: focusedConfig(['travel_plains']), seed: 0})
+    const person = game.players[0]
+    let walking = 93000
+    person.getStats = () => ({getWalkDistance: () => walking})
+    game.login()
+    walking += 15000
+    game.update({counter: 20, now: 20020})
+    game.step()
+    assertDiscoveries(game, person, [])
+    walking++
+    game.update({counter: 40, now: 20040})
+    game.step()
+    assertDiscoveries(game, person, [move])
+})
+
+test('bond discovery handles high affinity, low stats with negative deltas, mood extremes and offline players', () => {
+    const game = runtime({cfg: config(), seed: 0}), [first, second] = game.players
+    const settle = (person, stats, delta) => game.api.onRelationshipSettled(game.mob,
+        {player: person, outcome: 'CLOTHES_MENDED'}, stats, delta)
+    settle('20000000-0000-4000-8000-000000000003', {affection: 40, trust: 30, mood: 45})
+    assert.deepEqual(game.tells, [])
+    settle(first, {affection: 39, trust: 29, mood: 44}, {a: -1, t: -1})
+    settle(second, {affection: 5, trust: 5, mood: -24}, {a: 1, t: 1})
+    settle(second, {affection: 5, trust: 5, mood: -24})
+    assertDiscoveries(game, first, [])
+    assertDiscoveries(game, second, [])
+    settle(first, {affection: 40, trust: 30, mood: 45})
+    settle(second, {affection: 5, trust: 5, mood: -25}, {a: -1, t: -1})
+    settle(first, {affection: 50, trust: 50, mood: 50})
+    for (const person of [first, second]) assertDiscoveries(game, person, [affection, trust, mood])
+})
+
+test('purchases apply permanent attributes, restore them at login and respawn, and only apply the flight modifier while flying', () => {
+    const cfg = config(), engine = createEngine(cfg)
+    const game = runtime({cfg, stored: JSON.stringify(fundUpgradeState(engine, 750)), seed: 0, yh: true})
+    const person = game.players[0]
+    const modifier = (target, id) => target.modifiers.get('cchat_wishes:' + id)
+    const check = (target, id, amount, operation, permanent) => {
+        const entry = modifier(target, id)
+        assert.ok(entry, id)
+        assert.deepEqual([entry.amount, entry.operation, entry.permanent], [amount, operation, permanent])
+    }
+    game.login()
+    game.request('upgrade', move)
+    assert.match(game.packets.at(-1).state.toast, /尚未发现/)
+    for (const [index, id] of [graze, hitbox, power].entries()) {
+        game.update({now: 20000 + index * 600})
+        assert.equal(game.api.attemptUnlockPool(person, 'danmaku', 1).id, id)
+        game.request('upgrade', id)
+    }
+    assert.equal(game.api.attemptUnlockPool(person, 'mobility_walk', 1).id, move)
+    assert.equal(game.api.attemptUnlockPool(person, 'mobility_flight', 1).id, flight)
+    game.request('upgrade', move)
+    game.request('upgrade', move)
+    game.request('upgrade', flight)
+    assert.match(game.bars.at(-1).text, /永久加成已升级：御风浮行 Lv.1/)
+    assert.equal(game.api.getPoints(person), 295)
+    assert.equal(game.api.getTotalPoints(person), 750)
+    check(person, graze, .08, 'addition', true)
+    check(person, hitbox, -.04, 'addition', true)
+    check(person, power, .5, 'addition', true)
+    check(person, move, .06, 'multiply_base', true)
+    assert.equal(person.modifiers.size, 4)
+    assert.equal(new Set(game.uuidRequests).size, game.uuidRequests.length)
+    person.abilities.mayfly = true
+    game.step()
+    assert.equal(modifier(person, flight), undefined)
+    person.abilities.flying = true
+    game.update({counter: 20, now: 21220})
+    game.step()
+    check(person, flight, .06, 'multiply_base', false)
+    person.abilities.flying = false
+    game.update({counter: 40, now: 21240})
+    game.step()
+    assert.equal(modifier(person, flight), undefined)
+    person.floating = true
+    game.update({counter: 60, now: 21260})
+    game.step()
+    check(person, flight, .06, 'multiply_base', false)
+    const respawned = Object.assign(Object.create(Object.getPrototypeOf(person)), person,
+        {modifiers: new Map(), floating: false})
+    game.players[0] = respawned
+    game.playerEvents.respawned({player: respawned})
+    assert.equal(respawned.modifiers.size, 4)
+    check(respawned, move, .06, 'multiply_base', true)
+    const restored = runtime({cfg, stored: game.stored, yh: true})
+    restored.login()
+    assert.equal(restored.players[0].modifiers.size, 4)
+    check(restored.players[0], hitbox, -.04, 'addition', true)
+    assert.equal(restored.api.getPoints(player), 295)
+    assert.equal(restored.api.getTotalPoints(player), 750)
+    assert.deepEqual(game.warnings, [])
+    assert.deepEqual(restored.warnings, [])
 })
