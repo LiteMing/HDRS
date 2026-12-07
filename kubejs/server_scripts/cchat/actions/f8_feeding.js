@@ -202,6 +202,7 @@
         drag.bite = held.isEdible() ? {samples:0,collider:0,max:0,last:'no_contact'} : null
         drag.traces = Object.create(null)
         drag.target = null
+        drag.careRecognized = drag.careNotice = null
     }
     function command(event) {
         if (retired) return
@@ -317,20 +318,22 @@
             return
         }
         if (!mouthOnly) {
-            if (drag.sponge && npc !== player && (!global.restSpongeContact || !global.restSpongeContact(key,m.target,drag.id))) {
+            var massage = global.restMassage
+            var ball = massage && drag.item === String(massage.ball)
+            var care = global.restCareTools
+            if ((drag.sponge || ball) && ((ball && !m.massage) || !care || !care.contact(player,npc,drag,now))) {
                 endPath(player, drag)
                 return
             }
-            var massage = global.restMassage
-            if (massage && drag.item === String(massage.ball)
-                    && (!global.restMassagePermitted || !global.restMassagePermitted(key,m.target))) {
-                drag.path = null
+            if (drag.sponge && npc !== player && (!global.restSpongeContact || !global.restSpongeContact(key,m.target,drag.id))) {
+                endPath(player, drag)
                 return
             }
             observe(player, npc, drag, m, now)
             if (drag.sponge && global.restWeatherSponge) global.restWeatherSponge(player,npc,drag,m,now)
             if (m.phase === 'sample') {
-                var gesture = massage && massage.contact(player,npc,drag,m,now)
+                var tapPermitted = m.massage && (ball || (global.restItemTapPermitted && global.restItemTapPermitted(key,m.target)))
+                var gesture = massage && tapPermitted && massage.contact(player,npc,drag,m,now)
                 if (gesture && !gesture.continuation) {
                     console.info('[PMX Massage] settled npc='+m.target+' zone='+gesture.zone+' action='+gesture.outcome)
                     drag.path.region = gesture.label

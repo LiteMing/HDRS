@@ -17,6 +17,7 @@
         ITEM_CONTACT: '用{food}碰到了你',
         ITEM_TAP: '用{food}快速敲了一下你的{region}',
         MASSAGE_ROLL: '用{food}在你的{region}缓缓滚压了一遍',
+        SPONGE_CLEAN: '用{food}擦净了你身上的脏污',
         CLOTHES_MENDED: '用裁缝针线帮你缝补好了{region}',
         SEWING_PRICK: '在缝补{region}时不小心用针尖碰了一下你的皮肤',
         APPROACHED: '把{food}移到了你脸旁',

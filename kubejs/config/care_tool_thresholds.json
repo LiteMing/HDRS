@@ -1,0 +1,14 @@
+{
+  "sponge": {
+    "refuseBelow": {"affection": 0, "mood": -18},
+    "allowAt": {"affection": 0, "mood": 0}
+  },
+  "massage": {
+    "refuseBelow": {"affection": 4, "mood": -8},
+    "allowAt": {"affection": 12, "mood": 18}
+  },
+  "mending": {
+    "refuseBelow": {"affection": 8, "mood": -5},
+    "allowAt": {"affection": 20, "mood": 22}
+  }
+}

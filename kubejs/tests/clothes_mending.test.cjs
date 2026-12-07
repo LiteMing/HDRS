@@ -109,12 +109,12 @@ function game(damageConfig = config) {
     const callbacks = {}, receives = {}, metrics = new Map(), extensions = new Map();
     let serial = 0, dragId = 0, seq, epoch, permit = true, hypnotized = false, blocked = false;
     const handlers = (...names) => Object.fromEntries(names.map(name => [name, fn => (callbacks[name] ||= []).push(fn)]));
-    const globals = {restMassagePermitted: () => permit, registerCchatScriptSubcommand() {}, restBattleDamageViewers: () => [player],
-        bodyContactState: (entity, actor) => {
-            assert.equal(entity, npc);
-            assert.equal(actor, player);
-            return {sleeping: entity.isSleeping(), hypnotized};
-        }};
+    const globals = {restCareTools: {contact(person, target, drag) {
+        assert.equal(person, player);
+        assert.equal(target, npc);
+        assert.equal(drag.item, needle);
+        return permit || target.isSleeping() || hypnotized;
+    }}, registerCchatScriptSubcommand() {}, restBattleDamageViewers: () => [player]};
     const server = {tickCount: 0, get players() { return [player]; }, persistentData: new Compound(),
         overworld: () => level, getAllLevels: () => [level],
         getPlayerList: () => ({getPlayer: id => id === player.uuid ? player : null}),
@@ -235,9 +235,7 @@ test('F8 stitches a 3D hole through skin, enforces permission and model identity
     f.sample(f.npc, b);
     assert.equal(f.state().holes[0].strength, hole.strength);
     f.sample(f.npc, a, {dt: 19});
-    assert.deepEqual(f.changes().map(({kind, label, part}) => ({kind, label, part})), Array(2).fill({
-        kind: 'denied', label: '对方清醒着，请先获得触摸许可再缝补', part: null
-    }));
+    assert.deepEqual(f.changes(), []);
     assert.equal(f.state().holes[0].strength, hole.strength);
     f.permit(true);
     f.sample(f.npc, a);
@@ -269,7 +267,7 @@ test('F8 stitches a 3D hole through skin, enforces permission and model identity
 for (const condition of ['sleeping', 'hypnotized']) {
     test(`F8 stitches a ${condition} NPC without a touch permission provider`, () => {
         const f = game(), [hole] = f.hit('left_sleeve', 4).holes;
-        delete f.globals.restMassagePermitted;
+        f.permit(false);
         if (condition === 'sleeping') f.npc.isSleeping = () => true;
         else f.hypnotize();
         f.begin();
@@ -360,8 +358,8 @@ test('guide samples restore missing clothing after sustained work, then mend the
     assert.equal(f.facts().filter(row => row.payload.milestone === 'restored').length, 3);
     assert.equal(f.facts().at(-1).payload.restoredAll, true);
     assert.equal(f.changes().at(-1).label, '衣物已全部修好');
-    assert.equal(f.metrics.get('rest:affection'), 12);
-    assert.equal(f.metrics.get('rest:trust'), 10);
+    assert.ok(Math.abs(f.metrics.get('rest:affection') - 3.045) < 1e-9);
+    assert.ok(Math.abs(f.metrics.get('rest:trust') - 1.8) < 1e-9);
 });
 
 test('CChat dynamically offers a mending wish, pays the right NPC relationship and pays the wish once across reload', () => {
@@ -381,7 +379,9 @@ test('CChat dynamically offers a mending wish, pays the right NPC relationship a
     for (let i = 0; i < 14; i++) f.sample(f.npc, i % 2 ? offset(center, [.24, .12, 0]) : center);
     assert.equal(active(), null);
     assert.equal(api.getPoints(f.player), 22);
-    assert.deepEqual(Object.fromEntries(f.metrics), {'rest:affection': 7, 'rest:trust': 7.5, 'rest:mood': 38});
+    assert.equal(f.metrics.get('rest:affection'), 1.75);
+    assert.ok(Math.abs(f.metrics.get('rest:trust') - .9) < 1e-9);
+    assert.equal(f.metrics.get('rest:mood'), 38);
     assert.match(f.facts().at(-1).summary, /裁缝用裁缝针线帮你缝补好了左袖/);
     const [completed] = f.fixtures.filter(row => row.payload.event === 'npc_completed');
     assert.equal(completed.payload.part, 'left_sleeve');

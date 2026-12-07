@@ -64,8 +64,7 @@
             var skin=Object.prototype.hasOwnProperty.call(config.models,m.model) && config.models[m.model]
             if (!skin || typeof m.materialName!=='string' ||
                     !(skin.materials ? skin.materials.indexOf(m.materialName)>=0 : m.materialName===skin.material) ||
-                    !m.massage || !global.restMassagePermitted
-                    || !global.restMassagePermitted(String(player.uuid),String(npc.uuid))) { drag.path.motion=null; return null }
+                    !m.massage) { drag.path.motion=null; return null }
             var binding=Models.getState(npc)
             if (!binding || String(binding.modelId())!==m.model) { drag.path.motion=null; return null }
             return classify(drag,m,now,skin.regions)

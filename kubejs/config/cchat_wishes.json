@@ -531,7 +531,7 @@
       "triggerCondition": "DIRT_HIGH",
       "completeActions": ["SPONGE_CLEAN"],
       "selfCompleteAction": "SELF_BATH_CLEAN",
-      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
+      "reward": {"metrics": {"rest:affection": 1.25, "rest:trust": 0.48, "rest:mood": 25}, "points": 20},
       "perception": "你身上沾了泥渍，很想找水池泡一泡，或者有信任的人拿湿海绵帮忙擦干净。",
       "selfCompletePerception": "你自己在水池里把身上的泥渍洗干净了，舒坦了许多。"
     },
@@ -542,7 +542,7 @@
       "npcFilter": "*",
       "triggerCondition": "RAIN_EXPOSED",
       "completeActions": ["WEATHER_WIPE"],
-      "reward": {"metrics": {"rest:affection": 4, "rest:trust": 3, "rest:mood": 20}, "points": 15},
+      "reward": {"metrics": {"rest:affection": 1, "rest:trust": 0.36, "rest:mood": 20}, "points": 15},
       "perception": "你刚才淋了雨，发梢和衣摆有点潮湿，希望有人能帮忙擦干。"
     },
     {
@@ -553,7 +553,7 @@
       "triggerCondition": "HUNGRY_OR_SEASONAL",
       "completeActions": ["FEED_COMPLETED"],
       "contrastAction": "REPEATED_WITHDRAWAL",
-      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
+      "reward": {"metrics": {"rest:affection": 1.25, "rest:trust": 0.48, "rest:mood": 25}, "points": 20},
       "contrastBonusPoints": 10,
       "contrastPerception": "对方几次把食物递到你嘴边又收回，你仍然想吃点东西。",
       "perception": "你现在有点嘴馋，很想吃一份合胃口的食物或热茶点。"
@@ -565,7 +565,7 @@
       "npcFilter": "*",
       "triggerCondition": "AFTER_EFFORT",
       "completeActions": ["MASSAGE_ROLL"],
-      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 20},
+      "reward": {"metrics": {"rest:affection": 1.25, "rest:trust": 0.48, "rest:mood": 25}, "points": 20},
       "perception": "你刚才活动了一阵，身上有些发酸，很想有人用按摩球帮忙揉一揉。"
     },
     {
@@ -575,7 +575,7 @@
       "npcFilter": "*",
       "triggerCondition": "RUMPLED_AFTER_REST",
       "completeActions": ["TOUCH_GROOMING_CARE"],
-      "reward": {"metrics": {"rest:affection": 4, "rest:trust": 3, "rest:mood": 18}, "points": 15},
+      "reward": {"metrics": {"rest:affection": 1, "rest:trust": 0.36, "rest:mood": 18}, "points": 15},
       "perception": "你的头发和衣摆有点凌乱，希望关系不错的人顺手帮忙理顺一下。"
     },
     {
@@ -584,7 +584,7 @@
       "scope": "targeted",
       "npcFilter": "*",
       "completeActions": ["chat", "TOUCH_APPROPRIATE", "TOUCH_GROOMING_CARE", "FEED_COMPLETED"],
-      "reward": {"metrics": {"rest:affection": 5, "rest:trust": 4, "rest:mood": 25}, "points": 25},
+      "reward": {"metrics": {"rest:affection": 1.25, "rest:trust": 0.48, "rest:mood": 25}, "points": 25},
       "perception": "你有一阵子没和这位亲近的伙伴好好相处了，想让他陪在身边说说话或轻柔互动一会儿。"
     },
     {
@@ -600,7 +600,7 @@
       "target": 1,
       "reward": {
         "metrics": {
-          "rest:affection": 3
+          "rest:affection": 0.75
         },
         "points": 16
       },
@@ -618,7 +618,7 @@
       "target": 1,
       "reward": {
         "metrics": {
-          "rest:affection": 3
+          "rest:affection": 0.75
         },
         "points": 14
       },
@@ -636,7 +636,7 @@
       "target": 1,
       "reward": {
         "metrics": {
-          "rest:affection": 3
+          "rest:affection": 0.75
         },
         "points": 12
       },
@@ -654,7 +654,7 @@
       "target": 20,
       "reward": {
         "metrics": {
-          "rest:affection": 4
+          "rest:affection": 1
         },
         "points": 18
       },

@@ -104,21 +104,14 @@
             drag.path = null
             return
         }
-        var bodyState = actor !== target && global.bodyContactState ? global.bodyContactState(npc, player) : null
-        var unaware = !!bodyState && (bodyState.sleeping === true || bodyState.hypnotized === true)
-        var permitted = actor === target || unaware || (!!global.restMassagePermitted && global.restMassagePermitted(actor, target))
-        if (!permitted) {
-            drag.path = null
-            if (drag.mendDenyTick == null || now - drag.mendDenyTick >= 20) {
-                drag.mendDenyTick = now
-                feedback(player, drag, m, 'denied', '对方清醒着，请先获得触摸许可再缝补', null)
-            }
-            return
-        }
         var battle = global.restBattleDamage, state = battle && battle.getState(npc)
         var model = state && state.model === m.model && config.models[state.model]
         var selected = model && pick(state, model, m)
         if (!selected) { drag.path = null; return }
+        if (actor !== target && (!global.restCareTools || !global.restCareTools.contact(player,npc,drag,now))) {
+            drag.path = null
+            return
+        }
         var hole = selected.hole, part = selected.part, row = state.parts[part], region = row.label
         var kind = hole ? 'hole' : 'part', id = hole ? hole.id : part
         var path = drag.path
@@ -191,7 +184,7 @@
         })
         wishes.registerNpcWish({id: 'rest:npc_mend_clothes', title: '缝补破损的衣裳', scope: 'global', npcFilter: '*',
             triggerCondition: 'CLOTHES_DAMAGED', completeActions: ['CLOTHES_MENDED'],
-            reward: {metrics: {'rest:affection': 5, 'rest:trust': 5, 'rest:mood': 24}, points: 22},
+            reward: {metrics: {'rest:affection': 1.25, 'rest:trust': 0.6, 'rest:mood': 24}, points: 22},
             perception: '刚才战斗把衣服弄破了，有点不自在，真希望能有信任的人拿裁缝针线帮忙缝补一下。'})
         wishes.clothesMendingRegistered = true
     }

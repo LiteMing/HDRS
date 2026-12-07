@@ -2,6 +2,7 @@
 ;(function () {
     var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
     var Morphs = Java.loadClass('com.shiroha.mmdskin.api.BodyMorphTransitionApi')
+    var UUID = Java.loadClass('java.util.UUID')
     var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
     var Fluids = Java.loadClass('net.minecraft.tags.FluidTags')
     var waterType = Java.loadClass('net.minecraftforge.common.ForgeMod').WATER_TYPE.get()
@@ -108,7 +109,6 @@
                 (!sponge && !(skin.materials ? skin.materials.indexOf(m.materialName) >= 0 : m.materialName === skin.material)) ||
                 !Array.isArray(m.rest) || m.rest.length !== 3 ||
                 !m.rest.every(function (n) { return typeof n === 'number' && isFinite(n) })) return
-        if (!sponge && (!global.restMassagePermitted || !global.restMassagePermitted(String(player.uuid),String(npc.uuid)))) return
         if (currentModel(npc) !== m.model) return
         var entry = register(npc,m.model)
         bind(entry,m.model,tick)
@@ -139,8 +139,11 @@
         save(entry)
         entry.pendingSync = true
         if (tick-entry.lastSync >= 3) sync(entry,tick)
-        if (global.cchatWishes && before >= .08 && maxDirt(entry) < .08)
-            global.cchatWishes.reportAction(player, npc, 'SPONGE_CLEAN', {zone: zone})
+        if (before >= .08 && maxDirt(entry) < .08 && global.bridgeFeedingFact) {
+            global.bridgeFeedingFact({npc:String(npc.uuid),player:String(player.uuid),dimension:String(npc.level.dimension),
+                gameTick:Number(npc.level.getTime()),item:drag.item,itemName:drag.name,count:0,drag:drag.id,
+                receipt:String(UUID.randomUUID()),outcome:'SPONGE_CLEAN',region:zone})
+        }
     }
     function inBath(npc) {
         if (Number(npc.getFluidHeight(Fluids.WATER)) >= cfg.bathDepth) return true

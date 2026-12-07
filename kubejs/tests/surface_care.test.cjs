@@ -30,7 +30,7 @@ function run(file, classes, extra) {
 
 function skinServer(saved, cfg = config) {
     let update, spawn
-    const global = {restMassagePermitted: () => true}, snapshots = [], entities = []
+    const global = {}, snapshots = [], entities = []
     const viewer = {sendData(channel, {json}) {
         assert.equal(channel, 'rest:surface_care')
         snapshots.push(JSON.parse(json))
@@ -438,13 +438,13 @@ test('new models wash, receive material-specific massage patches and clear old p
 })
 
 function massageServer(model, cfg = massage) {
-    const global = {restMassagePermitted: () => true}
+    const global = {}
     run('server_scripts/cchat/actions/massage_contact.js', {ModelStateApi: {getState: () => ({modelId: () => model})}},
         {global, JsonIO: {readString: () => JSON.stringify(cfg)}})
     return global
 }
 
-test('server classifies taps on all configured bones and rejects invalid geometry, materials, bindings and permission', () => {
+test('server classifies taps on all configured bones and rejects invalid geometry, materials and bindings', () => {
     for (const model of Object.keys(config.models)) {
         const global = massageServer(model), skin = massage.models[model]
         for (const [zone, region] of Object.entries(skin.regions)) {
@@ -469,9 +469,6 @@ test('server classifies taps on all configured bones and rejects invalid geometr
                 assert.equal(global.restMassage.contact(player, {uuid}, drag, bad, 3), null)
                 assert.equal(drag.path.motion, null)
             }
-            global.restMassagePermitted = () => false
-            assert.equal(global.restMassage.contact(player, {uuid}, drag, m, 4), null)
-            global.restMassagePermitted = () => true
         }
     }
 })

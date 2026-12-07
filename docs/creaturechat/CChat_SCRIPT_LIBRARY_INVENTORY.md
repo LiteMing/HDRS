@@ -1,3 +1,12 @@
+## 照料工具门槛与关系数值速度
+
+- `cchat/actions/bridge_feeding_relationship.js` 对互动好感采用 `0.25 + 0.005 × 信赖` 的正向倍率和 `0.25` 的负向倍率。信赖的正负倍率分别为 `0.12` 和 `0.20`。气氛按原事件值、部位递减和每 400 刻回归规则计算。食物、部位、日额度与回执在逐玩家账本结算。
+- `config/care_tool_thresholds.json` 以（好感，气氛）配置拒绝下限与直接同意线。干湿海绵分别是（0，−18）和（0，0），按摩球是（4，−8）和（12，18），裁缝针是（8，−5）和（20，22）。任一项低于下限即拒绝，两项都达到同意线即通过。
+- CChat Web Studio 的「数值管理」使用此配置文件。公共门槛适用所有有 CChat 角色的 NPC。可选的 `npcs` 按角色实体 UUID 保存各工具的独立门槛，缺省工具继承公共门槛。保存后执行 `/reload` 更新实机判定。
+- `cchat/actions/bridge_care_tools.js` 和 `server_scripts/body_contact_decision.js` 对中间区间发起一次 `tool_request`，按玩家、NPC 和工具缓存结论 200 刻。服务失败时按两条线的中点判定。持工具按中键打开工具互动，`f8_dialogue_focus.js` 客户端和服务端仍按普通流程处理手指触摸申请。
+- `cchat/actions/f8_feeding.js` 在服务端采样时授权海绵与按摩球，`clothes_mending.js` 在实际破口命中后授权走针。`skin_care.js` 在全身脏污低于清洁线时经 `bridge_feeding_fact.js` 提交一次具名海绵清洁结算。`config/cchat_wishes.json` 和裁缝心愿定义调低一次性好感、信赖奖励。
+- `kubejs/tests/care_tool_admission.test.cjs` 覆盖三个工具的直接通过、拒绝、边界缓存、异常降级和叫停。关系数值、擦洗与缝补的结算由 `rest_relation_display.test.cjs`、`surface_care.test.cjs` 和 `clothes_mending.test.cjs` 验证。
+
 ## 按摩与触摸的同部位奖励递减
 
 - `cchat/actions/bridge_feeding_fact.js` 传入按摩区域，实例 `server_scripts/f8_dialogue_focus.js` 在手势完成时传入 PMX 识别的部位。`cchat/actions/bridge_feeding_relationship.js` 在 `rest:feeding_state` 按 NPC、玩家和部位保存最近结算，左右肩分别计数。
@@ -1612,7 +1621,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 ## 2026-12-07 F8 裁缝针线（阶段 3）
 
 - `kubejs/startup_scripts/sewing_kit.js` 注册单件物品 `kubejs:sewing_needle`。铁粒、线和任意羊毛无序合成，Item Drag 从物品资源读取针尖和基点。首次注册需要重启客户端与服务端。
-- 服务端 `cchat/actions/f8_feeding.js` 校验拖动会话、手持物品、目标和可达性。`cchat/actions/clothes_mending.js` 允许直接修补自己、睡眠中或被催眠的 NPC。清醒的 NPC 需要触摸许可，拒绝时 F8 显示「对方清醒着，请先获得触摸许可再缝补」，同次拖动的提示间隔至少 20 tick。命中洞下皮肤或内衬时按 PMX 静止坐标搜索活跃破口。脱落部件累计走针距离后复原，并留下新的大破口。扎针速度阈值为每 tick 1.15 PMX 单位，单步位移上限为 1.85 PMX 单位。扎针提醒间隔为每玩家 16 tick。
+- 服务端 `cchat/actions/f8_feeding.js` 校验拖动会话、手持物品、目标和可达性。`cchat/actions/clothes_mending.js` 允许直接修补自己、睡眠中或被催眠的 NPC。清醒的 NPC 按裁缝针的好感和气氛门槛判定。处于中间区间时交给 JEV。命中洞下皮肤或内衬时按 PMX 静止坐标搜索活跃破口。脱落部件累计走针距离后复原，并留下新的大破口。扎针速度阈值为每 tick 1.15 PMX 单位，单步位移上限为 1.85 PMX 单位。扎针提醒间隔为每玩家 16 tick。
 - `kubejs/client_scripts/clothes_mending.js` 读取战损快照，经 MmdSkin 0.9.10 的 `SurfaceCutoutGuideApi` 为破口、脱落衣料和无破口的受损衣料绘制蓝色描边与淡色半透明填充，当前目标高亮。蓝色浮动标签随骨骼移动。拾取命中已裁切的衣料时，战损客户端会补做一次穿洞取样以识别下方皮肤或内衬。缺失网格可用骨骼锚点引导走针，服务端校验位置、范围与对应战损。F8 底部通过 `rest:feeding_mend` 显示修补进度和回执。
 - `bridge_feeding_fact.js`、`bridge_feeding_relationship.js` 处理 `CLOTHES_MENDED` 和 `SEWING_PRICK`。缝合破口、接回脱落部件和补满耐久分别记一次里程碑，关系增益沿用好感与信赖每日上限。扎针只减 4 气氛。心愿运行时以 `battle_damage` 状态提供者动态登记 `rest:npc_mend_clothes`，激活期间第一次缝补里程碑结算 22 积分和对应角色的关系奖励。
 - `kubejs/tests/clothes_mending.test.cjs` 覆盖物品资源、实际 PMX 骨骼、F8 请求、睡眠与催眠通行、清醒拒绝回执、战损恢复、CChat 感知与心愿，以及客户端描边和高亮清理。`run_cchat_checks.ps1 -BattleDamageOnly` 用安装版 Rhino 实测 0.9.10 的 `setGuide` 原生数组转 `String[]`。`-SurfaceCareOnly` 也编译缝补脚本。

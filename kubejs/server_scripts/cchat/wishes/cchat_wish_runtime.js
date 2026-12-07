@@ -957,7 +957,8 @@
                 kind = 'TOUCH_GROOMING_CARE'
             }
             if (kind === 'TOUCH_APPROPRIATE' && (event.stop || event.tier >= 3)) return []
-            return recordAction(event.player, npc, kind, delta && delta.allowed === true)
+            return recordAction(event.player, npc, kind, delta && delta.allowed === true,
+                kind === 'SPONGE_CLEAN' ? {zone:event.region} : null)
         },
         reportAction: function (player, npc, kind, meta) {
             var details = {}

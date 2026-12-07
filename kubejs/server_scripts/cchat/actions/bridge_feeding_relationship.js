@@ -194,7 +194,7 @@
         if (!e.recognizedName || !e.receipt || e.npc === e.player) return ''
         var kind = e.outcome
         if (kind === 'FEED_COMPLETED' && !e.consumed) return ''
-        if (['FEED_COMPLETED','MASSAGE_ROLL','TOUCH_APPROPRIATE','TOUCH_GROOMING','BOUNDARY_VIOLATION',
+        if (['FEED_COMPLETED','MASSAGE_ROLL','SPONGE_CLEAN','TOUCH_APPROPRIATE','TOUCH_GROOMING','BOUNDARY_VIOLATION',
                 'CLOTHES_MENDED','SEWING_PRICK'].indexOf(kind) < 0
                 && playful.indexOf(kind) < 0) return ''
         var npc = findNpc(e.npc)
@@ -211,6 +211,8 @@
             note = e.withdrew ? '你先前落了空，现在终于吃到了' : '这次顺利的投喂让你感到放松'
         } else if (kind === 'MASSAGE_ROLL') {
             a = 1.5; t = 2; m = 12
+        } else if (kind === 'SPONGE_CLEAN') {
+            a = 1; t = 1.5
         } else if (kind === 'CLOTHES_MENDED') {
             a = 2; t = 2.5; m = 14
         } else if (kind === 'SEWING_PRICK') {
@@ -233,12 +235,14 @@
             note = attitude(allowed)
         } else return ''
         if (!e.stop && (a > 0 || t > 0 || m > 0) &&
-                (kind === 'MASSAGE_ROLL' || kind === 'TOUCH_APPROPRIATE' || kind === 'TOUCH_GROOMING')) {
+                (kind === 'MASSAGE_ROLL' || kind === 'SPONGE_CLEAN' || kind === 'TOUCH_APPROPRIATE' || kind === 'TOUCH_GROOMING')) {
             var careScale = careFactor(s,e.region,tick)
             if (a > 0) a *= careScale
             if (t > 0) t *= careScale
             if (m > 0) m *= careScale
         }
+        a *= a > 0 ? .25 + .005 * s.trust : .25
+        t *= t > 0 ? .12 : .2
         if (global.cchatWishes && typeof global.cchatWishes.getRelationMultipliers === 'function') {
             var mult = global.cchatWishes.getRelationMultipliers(e.player)
             if (mult) {

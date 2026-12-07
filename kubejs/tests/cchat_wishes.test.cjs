@@ -125,7 +125,7 @@ test('first global wish helper gets points, exploration credit and every third B
         const active = engine.evaluateNpcState(npc, {dirtMax: .25}, now)
         assert.equal(active[0].wish.id, mud)
         const { events } = engine.handleNpcAction(npc, player, 'SPONGE_CLEAN', now + 1)
-        assert.deepEqual(events[0].reward, {metrics: {'rest:affection': 5, 'rest:trust': 4, 'rest:mood': 25}, points: 20})
+        assert.deepEqual(events[0].reward, {metrics: {'rest:affection': 1.25, 'rest:trust': 0.48, 'rest:mood': 25}, points: 20})
         assert.equal(events[0].helpedCount, i + 1)
         assert.equal(events[0].bondSourceKey, (i + 1) % 3 ? null : 'rest:wish_care_' + (i + 1) / 3)
         assert.equal(events[1]?.id, i === 0 ? help : undefined)
@@ -501,7 +501,7 @@ test('runtime pays full rewards and a third-help Bond, publishes latecomer and s
         assert.equal(game.fixtures.at(-1).playerId, other)
     }
     assert.deepEqual(game.metrics, Array.from({length: 3}, () => [
-        [npc, player, 'rest:affection', 5], [npc, player, 'rest:trust', 4], [npc, player, 'rest:mood', 25]
+        [npc, player, 'rest:affection', 1.25], [npc, player, 'rest:trust', 0.48], [npc, player, 'rest:mood', 25]
     ]).flat())
     assert.deepEqual(game.bonds[0].slice(0, 4), [npc, player, 'rest:wish_care_1', 'CARE'])
     assert.equal(game.bonds.length, 1)
@@ -1028,8 +1028,8 @@ test('relationship bridge multiplies positive gains before daily caps and preser
         scripts.restRelationship.settle(signal)
     }
     assert.deepEqual(signals, [
-        {a: 1.5, t: 1.5, m: 10, allowed: false}, {a: 0, t: 0, m: -5, allowed: false},
-        {a: 0, t: 0, m: 4, allowed: false}, {a: 1.5, t: 0, m: -5, allowed: false}
+        {a: .375, t: .18, m: 10, allowed: false}, {a: 0, t: 0, m: -5, allowed: false},
+        {a: 0, t: 0, m: 4, allowed: false}, {a: .37635, t: 0, m: -5, allowed: false}
     ])
     const cfg = config(), engine = createEngine(cfg)
     const game = runtime({cfg, seed: 0, stored: JSON.stringify(fundUpgradeState(engine, 500))})
@@ -1041,17 +1041,18 @@ test('relationship bridge multiplies positive gains before daily caps and preser
     assert.deepEqual(plain(game.api.getRelationMultipliers(player)),
         {'rest:affection': 1.2, 'rest:trust': 1.1, 'rest:mood': 1.45})
     scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'upgraded', region: '上背'})
-    assert.deepEqual(signals.at(-1), {a: 1.8, t: 1.65, m: 14.5, allowed: false})
-    assert.deepEqual(['affection', 'trust', 'mood'].map(metric => values.get('rest:' + metric)), [4.8, 3.15, 22.5])
-    for (let i = 0; i < 10; i++) {
+    assert.deepEqual(signals.at(-1), {a: .45, t: .2, m: 14.5, allowed: false})
+    const stats = () => ['affection', 'trust', 'mood'].map(metric => Math.round(values.get('rest:' + metric)*1e5)/1e5)
+    assert.deepEqual(stats(), [1.20135, .38, 22.5])
+    for (let i = 0; i < 60; i++) {
         scripts.restRelationship.settle({...event, careOutcome: 'CARE', receipt: 'cap-' + i, region: 'region-' + i})
     }
     assert.equal(values.get('rest:affection'), 15)
     assert.equal(values.get('rest:trust'), 10)
     const savedMood = values.get('rest:mood')
     scripts.restRelationship.settle({...event, outcome: 'BOUNDARY_VIOLATION', receipt: 'boundary'})
-    assert.deepEqual(signals.at(-1), {a: -8, t: -5, m: -40, allowed: false})
-    assert.deepEqual(['affection', 'trust', 'mood'].map(metric => values.get('rest:' + metric)), [7, 5, savedMood - 40])
+    assert.deepEqual(signals.at(-1), {a: -2, t: -1, m: -40, allowed: false})
+    assert.deepEqual(stats(), [13, 9, savedMood - 40])
 })
 
 test('surface hooks report the final dirt zone crossing and autonomous bath cleaning', () => {
@@ -1062,7 +1063,7 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
     let update, immersed = false
     let dirtData = JSON.stringify({version: 1, model, seed: 1, dirt: {left: .11, right: .11}})
     const empty = {size: () => 0}
-    const level = {dimension: 'minecraft:overworld',
+    const level = {dimension: 'minecraft:overworld', getTime: () => 1200,
         getChunkSource: () => ({chunkMap: {getPlayers: () => empty}}),
         getBlockState: () => ({getFluidState: () => ({isSource: () => false})})
     }
@@ -1076,16 +1077,15 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
         global, JsonIO: {readString: () => JSON.stringify(cfg)}, EntityEvents: {spawned() {}},
         ServerEvents: {tick: fn => { update = fn }}, console: {info() {}, warn() {}},
         Java: {loadClass(name) {
+            if (name.endsWith('UUID')) return {randomUUID: () => 'clean-1'}
             if (name.endsWith('ModelStateApi')) return {getState: () => ({modelId: () => model})}
             if (name.endsWith('ForgeMod')) return {WATER_TYPE: {get: () => ({})}}
             return {}
         }}
     })
-    global.cchatWishes = {
-        reportAction(person, target, type, details) { actions.push([person.uuid, target.uuid, type, details.zone]) },
-        reportNpcSelfClean(target, type) { self.push([target.uuid, type]) }
-    }
-    const drag = {sponge: true, path: {}}
+    global.bridgeFeedingFact = event => actions.push([event.player, event.npc, event.outcome, event.region, event.item])
+    global.cchatWishes = {reportNpcSelfClean(target, type) { self.push([target.uuid, type]) }}
+    const drag = {sponge: true, item: 'minecraft:sponge', path: {}}
     const wipe = (zone, amount, tick) => {
         const rest = skin.regions[zone].center.slice()
         rest[0] += amount
@@ -1098,7 +1098,7 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
     wipe('right', 0, 3)
     wipe('right', .2, 4)
     wipe('right', .3, 5)
-    assert.deepEqual(actions, [[player, npc, 'SPONGE_CLEAN', 'right']])
+    assert.deepEqual(actions, [[player, npc, 'SPONGE_CLEAN', 'right', 'minecraft:sponge']])
     assert.deepEqual(self, [])
 
     const bathMob = {...mob}
@@ -1555,7 +1555,7 @@ test('rainy chat confirms rain at the time of a real conversation and small flow
     assert.equal(rain.api.getPoints(player), 0)
     rain.chat()
     assert.equal(rain.api.getPoints(player), 14)
-    assert.ok(rain.metrics.some(entry => entry[2] === 'rest:affection' && entry[3] === 3))
+    assert.ok(rain.metrics.some(entry => entry[2] === 'rest:affection' && entry[3] === 0.75))
 
     const changing = runtime({cfg: config()})
     changing.update({dirt: 0, sky: false, raining: true})
