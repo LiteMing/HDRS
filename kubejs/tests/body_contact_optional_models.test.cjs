@@ -35,6 +35,7 @@ function setup() {
         ModelStateApi: {getState: npc => ({modelId: () => npc.model})},
         BodyContactMovement: {activelyWalking: () => false},
         BodyInteractionApi: {registerServerContactGuard(owner, fn) { contactAllowed = fn },
+            registerServerHeldPoseGuard() {}, unregisterServerHeldPoseGuard() {},
             canReach: () => true, register() {}}
     }
     let contactAllowed, buttonAction, buttonAvailable, receive

@@ -527,6 +527,18 @@
             recognizeContact(s,entry,global.bodyContactState(entry.npc,s.player))
         return entry.status === 'allowed' || entry.status === 'free'
     }
+    function heldPosePermitted(playerId, npcId) {
+        var key = String(playerId), id = String(npcId), s = sessions[key]
+        if (!s) return permitted(playerId,npcId)
+        var entry = s && s.entries[id]
+        if (!entry || id !== s.focus || !current(s,entry) || refused[key+'/'+id] > now()) return false
+        if (entry.status === 'beaten') return isBeaten(entry.npc)
+        if (entry.status === 'allowed' || entry.status === 'free') return true
+        if (entry.status !== 'unasked') return false
+        var state = global.bodyContactState(entry.npc,s.player)
+        return state.sleeping || state.hypnotized || (s.stealth && state.visibility === 'unseen'
+            && !Movement.activelyWalking(entry.npc))
+    }
     function withClothingWearPermission(playerId, npcId, fn) {
         var prev = wearBypass
         wearBypass = {player:String(playerId), npc:String(npcId)}
@@ -838,6 +850,7 @@
         },!candidate.name,{toucher:candidate.name,canFight:candidate.canFight})
     }
     Body.registerServerContactGuard(owner,permitted)
+    Body.registerServerHeldPoseGuard(owner,heldPosePermitted)
     Body.register(owner,contact)
     var panel = CreatureChatEvents.registerCustomInteraction(owner,'身体接触',function (raw) {
         var request = JSON.parse(String(raw))
@@ -978,6 +991,7 @@
         rematchSpeech.clear()
         if (typeof CreatureChatEvents.releaseNpcSpeechOwner === 'function') CreatureChatEvents.releaseNpcSpeechOwner(owner)
         Body.unregisterServerContactGuard(owner)
+        Body.unregisterServerHeldPoseGuard(owner)
         Body.unregister(owner)
         if (global.restBeatenItemContact === beatenItemContact) delete global.restBeatenItemContact
         if (global.restSpongeContact === spongeContact) delete global.restSpongeContact

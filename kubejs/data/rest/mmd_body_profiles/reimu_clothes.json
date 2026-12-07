@@ -2,6 +2,7 @@
   "models": [
     "博麗霊夢 ver3.00 · 触摸与战损"
   ],
+  "phased_default_sleep": true,
   "parts": {
     "bow": {
       "material": "头饰(?:·.*)?"
@@ -65,7 +66,7 @@
       ]
     },
     "coat_mount": {
-      "material": "肌|ちくわ|领巾|腰带",
+      "material": "肌|ちくわ|腰带",
       "rest_min": [
         -2.15,
         12.6,
@@ -139,6 +140,7 @@
       "gesture": "item_use",
       "part": "bow_mount",
       "item": "youkaishomecoming:reimu_hairband",
+      "refit_ticks": 8,
       "set_morph": {
         "name": "隐藏·头饰",
         "from": 1,
@@ -377,6 +379,7 @@
       "gesture": "item_use",
       "part": "scarf_mount",
       "item": "kubejs:reimu_scarf",
+      "refit_ticks": 8,
       "set_morph": {
         "name": "隐藏·领巾",
         "from": 1,
@@ -388,6 +391,10 @@
       "gesture": "item_use",
       "part": "coat_mount",
       "item": "kubejs:reimu_coat",
+      "refit_ticks": 8,
+      "requires_morphs": {
+        "隐藏·领巾": 1
+      },
       "set_morph": {
         "name": "隐藏·外褂",
         "from": 1,
@@ -399,6 +406,7 @@
       "gesture": "item_use",
       "part": "obi_mount",
       "item": "kubejs:reimu_obi",
+      "refit_ticks": 8,
       "set_morph": {
         "name": "隐藏·腰带",
         "from": 1,
@@ -410,6 +418,7 @@
       "gesture": "item_use",
       "part": "left_arm",
       "item": "kubejs:reimu_left_sleeve",
+      "refit_ticks": 8,
       "set_morph": {
         "name": "隐藏·左袖",
         "from": 1,
@@ -421,6 +430,7 @@
       "gesture": "item_use",
       "part": "right_arm",
       "item": "kubejs:reimu_right_sleeve",
+      "refit_ticks": 8,
       "set_morph": {
         "name": "隐藏·右袖",
         "from": 1,
@@ -432,6 +442,10 @@
       "gesture": "item_use",
       "part": "skirt_mount",
       "item": "kubejs:reimu_red_skirt",
+      "refit_ticks": 8,
+      "requires_morphs": {
+        "隐藏·腰带": 1
+      },
       "set_morph": {
         "name": "隐藏·红外裙",
         "from": 1,
@@ -443,6 +457,11 @@
       "gesture": "item_use",
       "part": "skirt_mount",
       "item": "kubejs:reimu_white_skirt",
+      "refit_ticks": 8,
+      "requires_morphs": {
+        "隐藏·红外裙": 1,
+        "隐藏·腰带": 1
+      },
       "set_morph": {
         "name": "隐藏·白内裙",
         "from": 1,
@@ -454,6 +473,7 @@
       "gesture": "item_use",
       "part": "feet_mount",
       "item": "kubejs:reimu_shoes",
+      "refit_ticks": 8,
       "set_morph": {
         "name": "隐藏·鞋",
         "from": 1,

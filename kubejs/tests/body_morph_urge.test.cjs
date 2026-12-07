@@ -600,7 +600,8 @@ test('/cchat_script clothes_restore resets manual removals/loosenings but skips 
 })
 
 test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard while keeping bare-hand guard strict', () => {
-    let guard = null
+    let guard = null, holdGuard = null
+    let sleeping = true, hypnotized = false
     const unload = []
     const receivers = {}
     const playerId = id(20), npcId = id(21), screenId = id(22)
@@ -618,7 +619,7 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
     }
     const globalObj = {
         restBodyContactBeaten: () => false,
-        bodyContactState: () => ({ sleeping: true, hypnotized: false, aroused: false, visibility: 'unseen' })
+        bodyContactState: () => ({ sleeping, hypnotized, aroused: false, visibility: 'unseen' })
     }
     const classes = {
         UUID: { fromString: s => String(s), randomUUID: () => id(99) },
@@ -629,7 +630,8 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
         BodyContactMovement: { activelyWalking: () => false },
         BodyInteractionApi: {
             registerServerContactGuard(owner, fn) { guard = fn },
-            canReach: () => true, interrupt() {}, register() {}, unregister() {}, unregisterServerContactGuard() {}
+            registerServerHeldPoseGuard(owner, fn) { holdGuard = fn },
+            canReach: () => true, interrupt() {}, register() {}, unregister() {}, unregisterServerContactGuard() {}, unregisterServerHeldPoseGuard() { holdGuard = null }
         }
     }
     const ok = { isSuccess: () => true }
@@ -667,4 +669,13 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
     assert.equal(allowedDuringWear, true)
     // After wear finishes, bare-hand guard is immediately strict again
     assert.equal(guard(playerId, npcId), false)
+    assert.equal(holdGuard(playerId, npcId), true)
+    sleeping = false
+    hypnotized = true
+    assert.equal(guard(playerId, npcId), false)
+    assert.equal(holdGuard(playerId, npcId), true)
+    hypnotized = false
+    assert.equal(holdGuard(playerId, npcId), false)
+    for (const fn of unload) fn()
+    assert.equal(holdGuard, null)
 })

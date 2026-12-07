@@ -50,6 +50,7 @@ function game(item, config = JSON.parse(read('config/care_tool_thresholds.json')
         AttentiveTalkGoal: {holdPosition: () => ({close() {}})},
         ModelStateApi: {getState: () => null}, BodyContactMovement: {activelyWalking: () => false}, BodyInteractionApi: {
             registerServerContactGuard(owner, callback) { guard = callback }, canReach: () => true,
+            registerServerHeldPoseGuard() {}, unregisterServerHeldPoseGuard() {},
             interrupt() {}, register() {}, unregister() {}, unregisterServerContactGuard() {}
         }
     }

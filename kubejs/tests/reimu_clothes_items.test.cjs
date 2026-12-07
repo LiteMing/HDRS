@@ -177,8 +177,10 @@ test('each garment has exactly one remove reward and one F8 wear-back rule', () 
         assert.equal(remove.part, part);
         assert.deepEqual(remove.set_morph, {name: morph});
         assert.deepEqual(rewards[remove.id], {item, count: 1});
-        assert.deepEqual(wear, {id: ruleId('wear', part), gesture: 'item_use', part: mount, item,
-            set_morph: {name: morph, from: 1, to: 0}});
+        const blockers = {coat: {'隐藏·领巾': 1}, red_skirt: {'隐藏·腰带': 1},
+            white_skirt: {'隐藏·红外裙': 1, '隐藏·腰带': 1}}[part];
+        assert.deepEqual(wear, {id: ruleId('wear', part), gesture: 'item_use', part: mount, item, refit_ticks: 8,
+            ...(blockers && {requires_morphs: blockers}), set_morph: {name: morph, from: 1, to: 0}});
     }
     for (const [part, morph, threshold, label] of [
         ['scarf', '衣装·领巾松开', 1.6, '解下领巾'], ['obi', '衣装·腰带松开', 1.8, '解下腰带'],

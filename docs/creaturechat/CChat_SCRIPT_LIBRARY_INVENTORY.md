@@ -71,6 +71,7 @@
 - 玩家隐形期间，`cchat/dialogue/cchat_pmx_touch_urge.js` 把当前手势的触觉来源记为匿名，`f8_dialogue_focus.js` 释放朝向该玩家的注视。显形时仍在持续接触并被角色看见，才生成新的认人事实。
 - PMX 触觉观察给 CHAT 提供自然部位、动作幅度、次数和松手状态。同一触摸者在 200 tick 记忆窗内对同一可辨部位连续使用同一手势时按起点计数，包括相邻发束和同侧衣袖；睡眠和来源只在实时触觉摘要说明一次，附近有可辨玩家时保留“没看清是哪位玩家”。原始坐标与权重仅在开启脚本的 traceSettlement 后进入调试日志。
 - `startup_scripts/body_contact_opening.js` 在 Forge 打开 F8 前检查当前目标的准入回执。
+- `server_scripts/f8_dialogue_focus.js` 单独授权松手后的姿态保持。站立催眠和睡眠中可依次保持两条手臂，翻身时由 MmdSkin 收回姿态。服装数据包定义穿回前置条件和 8 刻复位时间，`client_scripts/body_contact_item_wear.js` 将同款玩家 PMX 的本地目录映射到服务端模型 ID。
 - `server_scripts/f8_dialogue_focus.js` 通过 MmdSkin 0.6.8 的 `BodyInteractionApi.interrupt(playerUuid, targetUuid)` 中断视野外的普通触摸。隐形、睡眠、催眠和已获准的接触允许角色走动，失去可达性时仍会退出。
 - `server_scripts/f8_dialogue_focus.js` 在正面发起请求时取得驻足 Goal，同意后沿用，拒绝、取消、超时或失去可达性时释放。普通 F8 与 CChat 面板都在获准后开屏，叫停后关屏。匿名接触中看清玩家时，另写 `rest:touch_recognition` 视觉事实。催眠免询问进入时等概率选择静默或一次随机反馈。
 - `server_scripts/body_contact_decision.js` 将本次已同意普通触摸的事实传给可辨认来源的部位判定。触摸判定为推理和 JSON 共预留最多 1024 个输出 token。`server_scripts/body_contact_stop_action.js` 向普通 CHAT 提供绑定当前接触的叫停动作。
