@@ -437,8 +437,10 @@ test('runtime pays full rewards and a third-help Bond, publishes latecomer and s
     ]).flat())
     assert.deepEqual(game.bonds[0].slice(0, 4), [npc, player, 'rest:wish_care_1', 'CARE'])
     assert.equal(game.bonds.length, 1)
-    assert.ok(game.bars.every(bar => bar.actionbar && bar.uuid === player))
-    assert.deepEqual(game.bars.map(bar => Number(bar.text.match(/\d+/)[0])), [40, 20, 20])
+    assert.ok(game.bars.every(bar => bar.actionbar))
+    const rewardBars = game.bars.filter(bar => bar.uuid === player && bar.text.includes('积分'))
+    assert.deepEqual(rewardBars.map(bar => Number(bar.text.match(/\d+/)[0])), [40, 20, 20])
+    assert.ok(game.bars.some(bar => bar.uuid === player && bar.text.includes('新心愿')))
     assert.equal(game.api.getPoints(other), 0)
     assert.equal(game.api.getTotalPoints(player), 80)
     assert.equal(game.api.hasMilestone(player, milestone), true)
@@ -1492,4 +1494,29 @@ test('runtime reads the safe time aliases when Java accessors are missing or thr
     game.level.getGameTime = () => 4321
     game.request('sync')
     assert.equal(game.packets.at(-1).state.serverTick, 4321)
+})
+
+test('acquiring new player or nearby NPC wishes sends one actionbar reminder without repeating on idle scans', () => {
+    const game = runtime({cfg: config()})
+    game.update({now: 24000, dirt: 0.5, sky: false})
+    game.login()
+    const initialNewBars = game.bars.filter(bar => bar.uuid === player && bar.actionbar && bar.text.includes('新心愿'))
+    assert.equal(initialNewBars.length, 1)
+    assert.match(initialNewBars[0].text, /^获得 4 条新心愿：/)
+
+    const beforeNpcScan = game.bars.length
+    game.api.scanNow()
+    const npcBars = game.bars.slice(beforeNpcScan).filter(bar => bar.uuid === player && bar.actionbar && bar.text.includes('有了新心愿：'))
+    assert.equal(npcBars.length, 1)
+    assert.match(npcBars[0].text, /博丽灵梦有了新心愿：洗去泥渍/)
+
+    const afterFirstScan = game.bars.length
+    game.api.scanNow()
+    assert.equal(game.bars.length, afterFirstScan)
+
+    game.update({now: 42000})
+    game.request('draw')
+    const refreshBar = game.bars.at(-1)
+    assert.equal(refreshBar.actionbar, true)
+    assert.match(refreshBar.text, /^获得 4 条新心愿：/)
 })

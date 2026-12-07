@@ -407,6 +407,28 @@
         try { player.displayClientMessage(Text.of(text), true) }
         catch (error) { warnOnce('send actionbar', error) }
     }
+    function newWishText(wishes) {
+        if (!wishes || !wishes.length) return ''
+        if (wishes.length === 1) return '新心愿：' + wishes[0].title
+        return '获得 ' + wishes.length + ' 条新心愿：' + wishes[0].title + ' 等'
+    }
+    function notifyNewWishes(player, wishes) {
+        var text = newWishText(wishes)
+        if (text) actionbar(player, text)
+    }
+    function notifyNewNpcWish(npc, close, event) {
+        if (!event || event.type !== 'npc_active' || !event.wish || !event.wish.title) return
+        var text = npcName(npc) + '有了新心愿：' + event.wish.title
+        var targetId = event.wish.targetPlayerId
+        if (targetId) {
+            var target = online(targetId)
+            if (target && nearby(target, npc)) actionbar(target, text)
+            return
+        }
+        ;(close || []).forEach(function (player) {
+            if (isPlayer(player)) actionbar(player, text)
+        })
+    }
     function tell(player, text) { call(player, 'tell', [text]) }
     function applyMilestones(milestones, player, npc, npcId, playerId) {
         ;(milestones || []).forEach(function (milestone) {
@@ -549,7 +571,10 @@
         var close = players.filter(function (player) { return nearby(player, npc) })
         var state = npcState(npc, {npcId: npcId, nowTick: now, server: world, level: levelOf(npc),
             nearbyPlayers: close, gift: gift}, seasonal)
-        engine.evaluateNpcState(npcId, state, now).forEach(function (event) { publishEvent(row, event) })
+        engine.evaluateNpcState(npcId, state, now).forEach(function (event) {
+            publishEvent(row, event)
+            notifyNewNpcWish(npc, close, event)
+        })
         publishActive(row, engine.getNpcWishes(npcId, '', now).globalWish)
         close.forEach(function (player) {
             publishActive(row, engine.getNpcWishes(npcId, idOf(player), now).targetedWish)
@@ -600,7 +625,10 @@
         eachList(players, function (player) {
             if (!isPlayer(player)) return
             settleExistingMilestones(player, now)
-            if (!daily) engine.drawPlayerWish(idOf(player), now)
+            if (!daily) {
+                var drawn = engine.drawPlayerWish(idOf(player), now)
+                if (drawn) notifyNewWishes(player, [drawn])
+            }
         })
         save()
         eachList(players, function (player) { if (isPlayer(player)) sync(player, now, false) })
@@ -648,7 +676,8 @@
         var npcPresent = inspect ? localNpcs(player).length > 0 : nearbyIds.some(function (npcId) {
             return nearby(player, npcs[npcId].entity)
         })
-        engine.rollDaily(id, now, null, npcPresent, false)
+        var rolled = engine.rollDaily(id, now, null, npcPresent, false)
+        if (rolled && rolled.length) notifyNewWishes(player, rolled)
         if (advance) {
             var close = tickCompanions(player, now, continuous ? previous : null, position, dimension)
             sampled[id] = {tick: now, position: position, dimension: dimension, close: close}
@@ -812,7 +841,7 @@
             if (state.refreshed) return '今天已经刷新过心愿。'
             if (wait > 0) return '距离下次刷新还有 ' + wait + ' 秒。'
             var drawn = engine.rollDaily(id, now, null, localNpcs(player).length > 0, true)
-            return drawn.length ? '今日心愿已刷新。' : '当前没有可刷新的心愿。'
+            return drawn.length ? newWishText(drawn) : '当前没有可刷新的心愿。'
         }
         if (state.active.length >= state.maxActive) return '探索心愿已满。'
         if (wait > 0) return '距离下次抽取还有 ' + wait + ' 秒。'
@@ -822,12 +851,13 @@
     function claim(player, id, now) {
         var playerId = idOf(player), event = engine.claimPlayerWish(playerId, id, now)
         if (!event) return '这项心愿暂时无法领取。'
-        if (daily) engine.rollDaily(playerId, now, null, localNpcs(player).length > 0, false)
+        var rolled = daily ? engine.rollDaily(playerId, now, null, localNpcs(player).length > 0, false) : []
         save()
         var row = event.npcId && npcs[event.npcId]
         applyReward(event.reward, player, row && row.entity, event.npcId, playerId)
         applyMilestones(event.newMilestones, player, row && row.entity, event.npcId, playerId)
-        return '已领取 ' + event.points + ' 点心愿点。'
+        var extra = newWishText(rolled)
+        return extra ? '已领取 ' + event.points + ' 点心愿点 · ' + extra : '已领取 ' + event.points + ' 点心愿点。'
     }
     function redeem(player, id, now) {
         var playerId = idOf(player), npc = engine.redemptionNeedsNpc(id) ? localNpcs(player)[0] : null
@@ -838,6 +868,11 @@
             if (!npc && event.newMilestones.some(function (milestone) { return milestone.reward && engine.needsNpc(milestone.reward) }))
                 npc = localNpcs(player)[0]
             applyMilestones(event.newMilestones, player, npc, idOf(npc), playerId)
+            if (event.reward && event.reward.refreshPlayerWishes) {
+                var active = snapshot(playerId, now, null).active
+                var added = active && active.length ? active[active.length - 1] : null
+                if (added && added.title) return '已兑换：' + event.title + ' · 新心愿：' + added.title
+            }
             return '已兑换：' + event.title
         }
         var messages = {unknown: '这项兑换已下架。', cooldown: '兑换冷却剩余 ' + result.waitSeconds + ' 秒。',
@@ -872,6 +907,7 @@
                 var message = draw(player, now)
                 save()
                 sync(player, now, false)
+                if (message.indexOf('新心愿') >= 0) actionbar(player, message)
                 tell(player, message)
             })))
             .then(commands.literal('npc_check').executes(command(function (player, now) {
@@ -922,7 +958,10 @@
         var now = tick()
         settleExistingMilestones(player, now)
         if (daily) updateDaily(player, now, true, true)
-        else engine.drawPlayerWish(idOf(player), now)
+        else {
+            var drawn = engine.drawPlayerWish(idOf(player), now)
+            if (drawn) notifyNewWishes(player, [drawn])
+        }
         save()
         sync(player, now, true)
     })
