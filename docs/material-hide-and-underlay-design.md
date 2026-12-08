@@ -18,7 +18,7 @@
 3. **真正的物理瓶颈不是“怎么藏”，而是“衣服底下有没有做素体（删面问题）”**：
    - 社区 PMX 为省面和防穿模，经常删掉衣服覆盖区的躯干/大腿皮肤网格；
    - 实测 49 个安装模型中：
-     - 部分模型具备完整素体或局部完整兜底（如 `宝改-早苗` 全身、`宝改-幽々子` 的 `obi`/`skirt`/`hat`、两版精制灵梦）；
+     - 部分模型具备完整素体或局部完整兜底（如两版精制灵梦全身、`宝改-幽々子` 的 `obi`/`skirt`/`Dreamcast`、`宝改-早苗` 的 `skirt`/`Sode`）；
      - 许多模型存在局部或大面积删面空腔——**即便 `宝改-幽々子` 总体有 6,279 个皮肤顶点，逐层细查核心躯干（`|X| <= 2.2`）时仍发现 `肌1` 在 `Y = [13.88, 16.00]` 存在 2.1 PMX 单位的空胸/腹断层**，`宝改-靈夢` 胸口（`Y = [13.70, 15.21]`）与 `宝改-妹紅` 躯干更是完全删面。
    - 若不加几何体检直接隐藏删面区的衣服，NPC 会瞬间变成“空心断层人”。
 
@@ -99,7 +99,7 @@
 
 | 层级 | 验收项 |
 |---|---|
-| **`MC-MMD-rust` JUnit (`:common:test`)** | `BodyMorphTransitionApiTest`（材质隐藏增删/64上限/NBT读写/跨维复制/`snapshots`并集/网络编解码）；`BodyMorphProfilesTest`（`set_materials` 规则解析、前提校验、`BodyManipulationApi` 权限拦截、`BodyPullGuides`）；`MaterialVisibilityApplicationServiceTest`（F8 全显/反选/单切不揭开服务端隐藏、不污染磁盘配置）；`PmxUnderlayAnalyzerTest`（合成模型 + 真实东方 PMX 验证：`宝改-幽々子` `obi`/`skirt`/`hat`=`true` 且 `kimono`=`false`，`宝改-早苗`=`true`，`宝改-靈夢` 胸口=`false`，`宝改-妹紅` 躯干=`false`，两版灵梦=`true`）；`PmxSemanticSummaryExtractorTest`（5 套真实 PMX 含 underlay 字段仍 `<= 12,000` UTF-8 字节）。 |
+| **`MC-MMD-rust` JUnit (`:common:test`)** | `BodyMorphTransitionApiTest`（材质隐藏增删/64上限/NBT读写/跨维复制/`snapshots`并集/网络编解码）；`BodyMorphProfilesTest`（`set_materials` 规则解析、前提校验、`BodyManipulationApi` 权限拦截、`BodyPullGuides`）；`MaterialVisibilityApplicationServiceTest`（F8 全显/反选/单切不揭开服务端隐藏、不污染磁盘配置）；`PmxUnderlayAnalyzerTest`（合成模型 + 真实东方 PMX 验证：`宝改-幽々子` `obi`/`skirt`/`hat`=`true` 且 `kimono`=`false`，`宝改-早苗` `skirt`/`Sode`=`true` 且 `cloth`=`false`（实测 `Body`/`shitagi` 在 `Y=[14.0,14.8]` 无三角面），`宝改-靈夢` `着物`=`false`，`宝改-妹紅` 躯干=`false`，两版灵梦=`true`）；`PmxSemanticSummaryExtractorTest`（5 套真实 PMX 含 underlay 字段仍 `<= 12,000` UTF-8 字节）。 |
 | **`MC-MMD-rust` 构建** | `:forge:remapJar --offline -x :common:buildRustNative` 成功产出 `0.9.24` JAR（零 Rust 重编）。 |
 | **`归家之梦ReSt` 自动化验收** | `battle_damage.test.cjs`、`clothes_mending.test.cjs`、`model_semantics.test.cjs`、`body_morph_urge.test.cjs`、`creaturechat_rhino_syntax.test.cjs` 全通过；`BattleDamageRhinoCheck.java` 与安装版 Rhino 编译全通过；严格 Acorn ES5 零报错。 |
 
