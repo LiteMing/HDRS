@@ -20,6 +20,7 @@
     var StringTag = Java.loadClass('net.minecraft.nbt.StringTag')
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var channel = 'rest:battle_damage_', nbtKey = 'rest:battle_damage'
+    var PI = Math.acos(-1)
     var wearListener = 'rest:battle_damage_wear'
     var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
     var maxHoles = Math.floor(Math.max(1, Math.min(24, cfg.maxHoles)))
@@ -347,7 +348,7 @@
     function burstPoints(part, center, count, side, seed) {
         var result = [{rest: center.slice(), radiusScale: 1}]
         for (var i = 1; i < count; i++) {
-            var angle = (seed % 7) * 0.41 + (i - 1) * Math.PI * 2 / Math.max(1, count - 1)
+            var angle = (seed % 7) * 0.41 + (i - 1) * PI * 2 / Math.max(1, count - 1)
             var radius = 0.72 + 0.12 * (i % 2)
             var candidate = [center[0] + Math.cos(angle) * radius, center[1] + Math.sin(angle) * radius, center[2]]
             result.push({rest: nearestSurface(part, candidate, side).rest, radiusScale: 0.48})
@@ -702,7 +703,7 @@
             }
         }
         if (!origin || distance2(origin, contact) < 0.00001) {
-            var yaw = Number(npc.yBodyRot) * Math.PI / 180
+            var yaw = Number(npc.yBodyRot) * PI / 180
             var height = style === 'fire' ? 0.34 : style === 'explosion' ? 0.47 : 0.64
             contact = [x, y + h * height, z]
             origin = [x - Math.sin(yaw), contact[1], z + Math.cos(yaw)]
@@ -712,7 +713,7 @@
             to: lerp(contact, origin, -0.85 / length), contact: contact}
     }
     function localPoint(entry, p) {
-        var npc = entry.npc, angle = Number(npc.yBodyRot) * Math.PI / 180
+        var npc = entry.npc, angle = Number(npc.yBodyRot) * PI / 180
         var dx = p[0] - Number(npc.getX()), dz = p[2] - Number(npc.getZ())
         var scale = entry.config.fallbackHeight / Math.max(0.1, Number(npc.getBbHeight()))
         return [(dx * Math.cos(angle) + dz * Math.sin(angle)) * scale, (p[1] - Number(npc.getY())) * scale,

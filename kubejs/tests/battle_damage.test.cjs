@@ -288,7 +288,9 @@ function setup(configOverride = config, clientConfig = configOverride) {
         const handlers = {}, global = {};
         const on = (name, fn) => { handlers[name] = fn; };
         const logger = {...console, info: message => verifyLogs.push(message), error: message => verifyLogs.push(message)};
-        const ctx = vm.createContext({global, console: logger,
+        const rhinoMath = Object.create(Math);
+        Object.defineProperty(rhinoMath, 'PI', {value: undefined});
+        const ctx = vm.createContext({global, console: logger, Math: rhinoMath,
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
             JsonIO: {readString: () => JSON.stringify(client ? clientConfig : configOverride)},
             Platform: {isClientEnvironment: () => client},
@@ -418,6 +420,18 @@ test('melee probes follow the attacker look ray through the target collision box
     assert.ok(probe.ray[4] < probe.ray[1]);
     assert.ok(probe.ray[5] < 0.5);
     assert.equal(probe.style, 'melee');
+});
+
+test('combat damage keeps finite model coordinates when installed Rhino omits Math.PI', () => {
+    const f = setup();
+    const attacker = new Player(f.level, 10, null, 0, 4);
+    attacker.look = [0, -0.12, -1];
+    f.mobs.push(attacker);
+    f.hurt({type: 'player_attack', direct: attacker, damage: 6});
+    f.advance(config.probeTimeoutTicks + 1);
+    const holes = f.state().holes;
+    assert.ok(holes.length > 0);
+    assert.ok(holes.every(hole => hole.center.every(Number.isFinite)));
 });
 
 test('selected player binds through the F8 registry, gets self snapshots, and retains NBT across clone', () => {
@@ -687,6 +701,7 @@ test('count creates separate programmatic holes while durability is charged once
     assert.ok(result.holes.every(hole => Math.abs(hole.wear - 2.5) < 1e-8));
     assert.ok(result.holes.slice(1).every((hole, index) =>
         Math.sqrt(hole.center.reduce((sum, value, axis) => sum + (value - result.holes[index].center[axis]) ** 2, 0)) > 0.8));
+    assert.ok(result.holes.every(hole => hole.center.every(Number.isFinite)));
 });
 
 test('nearby rips merge, heavy hits penetrate, destroyed cloth hides and releases slots', () => {
