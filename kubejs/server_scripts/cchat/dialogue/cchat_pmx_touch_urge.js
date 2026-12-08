@@ -100,7 +100,12 @@
         return '';
     }
 
-    function bodyPart(material, bone, morph) {
+    function bodyPart(material, bone, morph, model) {
+        if (model && typeof global !== 'undefined' && global.restModelSemantics
+                && typeof global.restModelSemantics.lookupTouch === 'function') {
+            var semantic = global.restModelSemantics.lookupTouch(model, material, bone, morph)
+            if (semantic && semantic.part) return semantic.part
+        }
         var surface = label(material), joint = label(bone), shape = label(morph);
         var labels = [joint, surface, shape];
         // Hair accessories and garments may be weighted to a hair or torso bone.
@@ -220,7 +225,7 @@
         var last = previous || {tier:0};
         if (!thresholds[gesture] || (phase === 'update' && input.get('fresh') == false)) return last;
         if (!part) part = last.part && input.get('partChanged') != true ? last.part :
-            bodyPart(input.get('material'), input.get('bone'), input.get('morph'));
+            bodyPart(input.get('material'), input.get('bone'), input.get('morph'), String(input.get('model') || ''));
         if (last.part && last.part !== part) last = {tier:0, point:last.point, time:last.time};
         var measured = input.get('sampleTick');
         var time = measured != null && isFinite(Number(measured)) ? Number(measured) : tick;
@@ -382,11 +387,12 @@
         }
         ep.active = phase !== 'end';
         ep.last = tick;
+        ep.model = String(input.get('model') || '');
         var materialName = String(input.get('material') || ''), bone = String(input.get('bone') || '');
         var morph = String(input.get('morph') || '');
         var part = ep.fact && ep.fact.part;
         if (!part || ep.material !== materialName || ep.bone !== bone || ep.morph !== morph) {
-            part = bodyPart(materialName, bone, morph);
+            part = bodyPart(materialName, bone, morph, ep.model);
             ep.material = materialName;
             ep.bone = bone;
             ep.morph = morph;
@@ -402,8 +408,12 @@
         var deferred = typeof global !== 'undefined' && typeof global.cchatPmxTouchAwaitingDecision === 'function'
             && global.cchatPmxTouchAwaitingDecision(npc, player);
         var material = label(input.get('material'));
-        var key = keyPart(material) || (generic.test(material) && (keyPart(label(input.get('bone')))
-            || (gesture === 'adjust' && keyPart(label(input.get('morph'))))));
+        var semanticKey = typeof global !== 'undefined' && global.restModelSemantics
+            && typeof global.restModelSemantics.lookupTouch === 'function'
+            ? global.restModelSemantics.lookupTouch(ep.model, materialName, bone, morph) : null;
+        var key = semanticKey && typeof semanticKey.sensitive === 'boolean' ? semanticKey.sensitive
+            : keyPart(material) || (generic.test(material) && (keyPart(label(input.get('bone')))
+                || (gesture === 'adjust' && keyPart(label(input.get('morph'))))));
         var baseFactor = (key ? keyGestureFactor[gesture] : gestureFactor[gesture]) * policy.urgeScale;
         if (tick - body.lastEligible < 20) return;
         body.lastEligible = tick;
@@ -493,7 +503,7 @@
         var part = ep.fact.part;
         if (earlierPart) {
             if (earlierPart[0] !== ep.gesture) return false;
-            part = bodyPart(earlierPart[1], earlierPart[2], earlierPart[3]);
+            part = bodyPart(earlierPart[1], earlierPart[2], earlierPart[3], ep.model);
         }
         pending.delete(gestureId);
         var tier = earlierPart && Number(earlierPart[4]);

@@ -12,9 +12,11 @@ function run(file, globals) {
     vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), globals, {filename: file})
 }
 
-function pmx() {
+function pmx(semantics, deferred) {
     let receive, observe
     const records = [], global = {}
+    if (semantics) global.restModelSemantics = semantics
+    if (deferred) global.cchatPmxTouchAwaitingDecision = () => true
     const player = {isInvisible: () => false}
     const server = {tickCount: 100, getPlayerList: () => ({getPlayer: () => player})}
     const classes = {
@@ -40,9 +42,52 @@ function pmx() {
         records, server,
         receive: fields => receive(sample(fields)),
         observe: () => JSON.parse(observe(JSON.stringify({npcId: 'npc', serverTick: server.tickCount}))),
-        motion: (fields, previous) => global.cchatPmxTouchMotion(sample(fields), previous, server.tickCount)
+        motion: (fields, previous) => global.cchatPmxTouchMotion(sample(fields), previous, server.tickCount),
+        resolve: (...args) => global.cchatPmxTouchResolve(...args)
     }
 }
+
+test('PMX semantic annotations resolve cryptic material and bone labels and control sensitive touch weighting', () => {
+    const calls = []
+    const semantic = {
+        lookupTouch(model, material, bone, morph) {
+            calls.push([model, material, bone, morph])
+            const entries = {
+                材質1: {part: '左大腿', sensitive: true},
+                Dreamcast: {part: '右小腿', sensitive: false},
+                其他: {part: '肩膀', sensitive: false}
+            }
+            if (entries[material]) return entries[material]
+            if (bone === '左ひら５') return {part: '左手臂', sensitive: false}
+            return null
+        }
+    }
+    const h = pmx(semantic)
+    for (const [material, bone, part] of [
+        ['材質1', '', '左大腿'], ['Dreamcast', '', '右小腿'], ['其他', '', '肩膀'], ['Body', '左ひら５', '左手臂']
+    ]) assert.equal(h.motion({model: 'cryptic-model', material, bone}).part, part)
+    h.receive({model: 'cryptic-model', material: '材質1'})
+    assert.equal(h.records[0][2], 4)
+    assert.ok(calls.some(call => call[0] === 'cryptic-model' && call[1] === '材質1'))
+})
+
+test('PMX semantics flow through resolveTouch without side-prefix duplication and null falls back to regex', () => {
+    const calls = []
+    const semantic = {lookupTouch(model, material, bone) {
+        calls.push([model, material, bone])
+        if (material === 'Dreamcast') return {part: '左大腿', sensitive: true}
+        return null
+    }}
+    const h = pmx(semantic, true)
+    h.receive({model: 'cryptic-model', material: '材質1', bone: '左足D'})
+    assert.equal(h.resolve('npc', 'player', 'gesture', null, ['stroke', 'Dreamcast', '', '', 0, false]), true)
+    assert.ok(calls.some(call => call[0] === 'cryptic-model' && call[1] === 'Dreamcast'))
+
+    const fallback = pmx({lookupTouch: () => null})
+    assert.equal(fallback.motion({model: 'cryptic-model', material: 'Body', bone: '左足D'}).part, '左大腿')
+    const noApi = pmx()
+    assert.equal(noApi.motion({model: 'cryptic-model', material: 'Body', bone: '左足D'}).part, '左大腿')
+})
 
 for (const [family, cases] of [
     ['Japanese MMD and PMX D-bones', {

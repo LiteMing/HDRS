@@ -69,7 +69,7 @@ const isPack = fs.existsSync(path.join(packRoot, 'server_scripts'));
 const targetDirs = isPack
     ? ['server_scripts', 'startup_scripts', 'client_scripts'].map(dir => path.join(packRoot, dir))
     : [path.resolve(__dirname, '../examples/kubejs')];
-const strictEs5 = /^(battle_damage(_events)?|injury_care(_items)?|clothes_mending|sewing_kit|reimu_clothes_items|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)\.js$/;
+const strictEs5 = /^(battle_damage(_events)?|injury_care(_items)?|clothes_mending|sewing_kit|reimu_clothes_items|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon|model_semantics)\.js$/;
 
 function scriptFiles(dir) {
     assert.ok(fs.existsSync(dir), `Missing script directory: ${dir}`);
