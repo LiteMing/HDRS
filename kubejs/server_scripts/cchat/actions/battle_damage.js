@@ -103,9 +103,14 @@
         }
         return own(cfg.models, model) ? model : null
     }
-    function styleFor(style) {
+    function styleFor(style, side) {
         var value = own(cfg.styles, style)
-        return (typeof value === 'string' ? own(cfg.styles, value) : value) || cfg.styles.projectile
+        value = (typeof value === 'string' ? own(cfg.styles, value) : value) || cfg.styles.projectile
+        if (!value.surfaceSlash || !point(side) || Math.abs(side[0]) <= Math.abs(side[2])) return value
+        var oriented = Object.create(null)
+        Object.keys(value).forEach(function (key) { oriented[key] = value[key] })
+        oriented.radii = [value.radii[2], value.radii[1], value.radii[0]]
+        return oriented
     }
     function fresh(model) {
         var state = {version: 1, model: model, parts: {}, stage: 0, holes: [], nextId: 1}
@@ -309,18 +314,56 @@
         })
         return best
     }
-    function programmaticCenter(part) {
-        return nearestSurface(part, part.fallbackCenter, [0, 0, 1]).rest
+    function radicalInverse(index, base) {
+        var result = 0, fraction = 1 / base, value = Math.max(1, Math.floor(index))
+        while (value > 0) {
+            result += value % base * fraction
+            value = Math.floor(value / base)
+            fraction /= base
+        }
+        return result
     }
-    function addHole(state, part, id, rest, style, severity, wear) {
-        var scale = 0.7 + 1.65 * severity
+    function sampledSurface(part, index) {
+        var sections = partSections(part), sequence = Math.max(1, index)
+        var section = sections[Math.floor(radicalInverse(sequence, 5) * sections.length)]
+        var x = section[0] + (0.15 + 0.7 * radicalInverse(sequence, 2)) * (section[3] - section[0])
+        var y = section[1] + (0.15 + 0.7 * radicalInverse(sequence, 3)) * (section[4] - section[1])
+        var z = (section[2] + section[5]) * 0.5
+        return nearestSurface(part, [x, y, z], [0, 0, 1]).rest
+    }
+    function spreadPoints(part, count, seed, existing) {
+        var result = [], blocked = existing.slice(), spacing = finite(cfg.scatterSpacing) ? cfg.scatterSpacing : 0.85
+        var attempts = Math.max(64, count * 48)
+        for (var i = 0; i < attempts && result.length < count; i++) {
+            var candidate = sampledSurface(part, seed + i), separated = true
+            for (var j = 0; j < blocked.length; j++) {
+                if (distance2(candidate, blocked[j]) < spacing * spacing) { separated = false; break }
+            }
+            if (separated) { result.push(candidate); blocked.push(candidate) }
+        }
+        while (result.length < count) result.push(sampledSurface(part, seed + attempts + result.length))
+        return result
+    }
+    function burstPoints(part, center, count, side, seed) {
+        var result = [{rest: center.slice(), radiusScale: 1}]
+        for (var i = 1; i < count; i++) {
+            var angle = (seed % 7) * 0.41 + (i - 1) * Math.PI * 2 / Math.max(1, count - 1)
+            var radius = 0.72 + 0.12 * (i % 2)
+            var candidate = [center[0] + Math.cos(angle) * radius, center[1] + Math.sin(angle) * radius, center[2]]
+            result.push({rest: nearestSurface(part, candidate, side).rest, radiusScale: 0.48})
+        }
+        return result
+    }
+    function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale) {
+        var scale = (0.9 + 1.35 * severity) * radiusScale
         var radii = style.radii.map(function (r) { return r * scale })
-        var strength = 0.28 + 0.64 * severity
+        var strengthBase = finite(style.strengthBase) ? style.strengthBase : 0.28
+        var strengthPerSeverity = finite(style.strengthPerSeverity) ? style.strengthPerSeverity : 0.64
+        var strength = clamp(strengthBase + strengthPerSeverity * severity, 0.1, 0.98)
         var nearest = null, least = Infinity
-        state.holes.forEach(function (hole) {
+        if (!separate) state.holes.forEach(function (hole) {
             if (hole.part !== id) return
-            var d = distance2(hole.center, rest)
-            var reach = Math.min(1.1, 0.2 + 0.6 * Math.max.apply(null, hole.radii.concat(radii)))
+            var d = distance2(hole.center, rest), reach = finite(cfg.mergeRadius) ? cfg.mergeRadius : 0.45
             if (d <= reach * reach && d < least) { nearest = hole; least = d }
         })
         if (nearest) {
@@ -336,7 +379,7 @@
             strength: strength, jagged: style.jagged, edgeWidth: style.edgeWidth, edgeRgb: style.edgeRgb,
             seed: (serial * 2654435761) | 0, wear: wear})
     }
-    function damagePart(entry, state, id, rest, amount, ratio, style, weights, through) {
+    function damagePart(entry, state, id, placements, amount, ratio, style, weights, through) {
         var part = entry.config.parts[id], row = state.parts[id]
         if (hidden(entry, state, id, weights) || (!through && !part.hideMorph && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
         var previous = row.durability
@@ -346,7 +389,10 @@
             state.holes = state.holes.filter(function (hole) { return hole.part !== id })
         } else {
             var severity = clamp(0.62 * ratio + 0.38 * (1 - row.durability / part.maxDurability), 0, 1)
-            addHole(state, part, id, rest, style, severity, previous - row.durability)
+            var wear = (previous - row.durability) / placements.length
+            placements.forEach(function (placement) {
+                addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1, placement.radiusScale)
+            })
         }
         return true
     }
@@ -384,15 +430,39 @@
     function apply(entry, options) {
         var id = options.part, part = own(entry.config.parts, id)
         if (!part || !finite(options.damage) || options.damage <= 0 || (options.rest !== undefined && !point(options.rest))) return null
+        if (options.style !== undefined && !own(cfg.styles, options.style)) return null
+        if (options.count !== undefined && (!finite(options.count) || options.count % 1 !== 0 || options.count < 1 || options.count > 12)) return null
         var state = JSON.parse(JSON.stringify(entry.state)), weights = damageWeights(entry)
-        var rest = options.rest ? inside(options.rest, part.restBounds, 0) : programmaticCenter(part)
+        var side = point(options.side) ? options.side : null
+        var style = styleFor(options.style, side), explicitCount = options.count !== undefined
+        var count = explicitCount ? options.count : Math.max(1, Math.min(12, Math.floor(Number(style.fragments) || 1)))
         var ratio = options.damage / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
-        var amount = ratio * cfg.durabilityPerReference, style = styleFor(options.style)
-        if (!damagePart(entry, state, id, rest, amount, ratio, style, weights, false)) return null
+        var amount = ratio * cfg.durabilityPerReference, placements
+        if (options.rest) {
+            var rest = inside(options.rest, part.restBounds, 0)
+            placements = count > 1 ? burstPoints(part, rest, count, side || [0, 0, 1], state.nextId) :
+                [{rest: rest, radiusScale: 1}]
+        } else if (count > 1 && !explicitCount) {
+            var center = spreadPoints(part, 1, state.nextId, state.holes.filter(function (hole) {
+                return hole.part === id
+            }).map(function (hole) { return hole.center }))[0]
+            placements = burstPoints(part, center, count, side || [0, 0, 1], state.nextId)
+        } else {
+            placements = spreadPoints(part, count, state.nextId, state.holes.filter(function (hole) {
+                return hole.part === id
+            }).map(function (hole) { return hole.center })).map(function (point) {
+                return {rest: point, radiusScale: 1}
+            })
+        }
+        if (!damagePart(entry, state, id, placements, amount, ratio, style, weights, false)) return null
         if (part.penetrateTo && ratio >= cfg.penetrationThreshold) {
             var inner = own(entry.config.parts, part.penetrateTo), factor = cfg.penetrationDamageFactor
-            if (inner) damagePart(entry, state, part.penetrateTo, nearestSurface(inner, rest, options.side).rest,
-                amount * factor, ratio * factor, style, weights, true)
+            if (inner) {
+                var innerPlacements = placements.map(function (placement) {
+                    return {rest: nearestSurface(inner, placement.rest, side).rest, radiusScale: placement.radiusScale}
+                })
+                damagePart(entry, state, part.penetrateTo, innerPlacements, amount * factor, ratio * factor, style, weights, true)
+            }
         }
         return commit(entry, state, weights, options.world)
     }
@@ -560,6 +630,38 @@
         if (source.is(DamageTags.IS_PROJECTILE) || direct instanceof Projectile) return direct instanceof Arrow ? 'arrow' : 'projectile'
         return sourceActual(source) ? 'melee' : null
     }
+    function aimedImpact(npc, attacker) {
+        if (typeof attacker.getEyePosition !== 'function' || typeof attacker.getLookAngle !== 'function') return null
+        var origin = vec(attacker.getEyePosition()), direction = vec(attacker.getLookAngle())
+        var length = Math.sqrt(distance2(direction, [0, 0, 0]))
+        if (!(length > 0.000001)) return null
+        direction = direction.map(function (value) { return value / length })
+        var x = Number(npc.getX()), y = Number(npc.getY()), z = Number(npc.getZ())
+        var width = Math.max(0.1, Number(npc.getBbWidth ? npc.getBbWidth() : 0.6))
+        var height = Math.max(0.1, Number(npc.getBbHeight()))
+        var min = [x - width * 0.5 - 0.18, y - 0.08, z - width * 0.5 - 0.18]
+        var max = [x + width * 0.5 + 0.18, y + height + 0.08, z + width * 0.5 + 0.18]
+        var center = [x, y + height * 0.5, z]
+        var maxDistance = Math.max(4.5, Math.sqrt(distance2(origin, center)) + 0.6)
+        var enter = 0, exit = maxDistance
+        for (var axis = 0; axis < 3; axis++) {
+            if (Math.abs(direction[axis]) < 0.000001) {
+                if (origin[axis] < min[axis] || origin[axis] > max[axis]) return null
+                continue
+            }
+            var first = (min[axis] - origin[axis]) / direction[axis]
+            var last = (max[axis] - origin[axis]) / direction[axis]
+            enter = Math.max(enter, Math.min(first, last))
+            exit = Math.min(exit, Math.max(first, last))
+            if (enter > exit) return null
+        }
+        if (exit < 0 || enter > maxDistance) return null
+        var contactDistance = Math.max(0, enter)
+        var endDistance = Math.min(maxDistance, Math.max(contactDistance + 0.15, exit + 0.15))
+        var contact = origin.map(function (value, axis) { return value + direction[axis] * contactDistance })
+        var end = origin.map(function (value, axis) { return value + direction[axis] * endDistance })
+        return {from: origin, to: end, contact: contact}
+    }
     function impact(npc, direct, style, source) {
         var x = Number(npc.getX()), y = Number(npc.getY()), z = Number(npc.getZ()), h = Number(npc.getBbHeight())
         var center = [x, y + h * 0.62, z], incoming = source.getSourcePosition()
@@ -576,9 +678,10 @@
                     to: p.map(function (n, i) { return n + 1.4 * v[i] / speed }), contact: p}
             }
             if (direct instanceof Living) {
+                var aimed = aimedImpact(npc, direct)
+                if (aimed) return aimed
                 origin = vec(direct.getEyePosition())
-                var heightDelta = (Number(direct.getY()) - y) * 0.35
-                contact = [x, clamp(y + h * 0.66 + heightDelta, y + h * 0.23, y + h * 0.86), z]
+                contact = center
             } else {
                 origin = p
                 contact = [x, clamp(p[1], y + h * 0.1, y + h), z]
@@ -806,6 +909,7 @@
         var Entity = Arguments.ENTITY
         var Word = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType')
         var Amount = Java.loadClass('com.mojang.brigadier.arguments.DoubleArgumentType')
+        var Count = Java.loadClass('com.mojang.brigadier.arguments.IntegerArgumentType')
         var Component = Java.loadClass('net.minecraft.network.chat.Component')
         var range = 12
         function isOtherNpc(entity, executor) {
@@ -847,6 +951,13 @@
                 }
                 return builder.buildFuture()
             }
+        }
+        function suggestStyles(ctx, builder) {
+            var prefix = String(builder.getRemainingLowerCase())
+            Object.keys(cfg.styles).forEach(function (style) {
+                if (style.toLowerCase().indexOf(prefix) === 0) builder.suggest(style)
+            })
+            return builder.buildFuture()
         }
         function run(action, explicitTarget) {
             return function (ctx) {
@@ -890,16 +1001,25 @@
         }
         function targetArgument() { return C.argument('target', Entity.create(event)) }
         function hit(explicitTarget) {
+            function applyHit(hasStyle, hasCount) {
+                return run(function (npc, ctx) {
+                    var options = {part: String(Word.getString(ctx, 'part')),
+                        damage: Number(Amount.getDouble(ctx, 'amount'))}
+                    if (hasStyle) options.style = String(Word.getString(ctx, 'style'))
+                    if (hasCount) options.count = Number(Count.getInteger(ctx, 'count'))
+                    return global.restBattleDamage.applyDamage(npc, options)
+                }, explicitTarget)
+            }
+            var style = C.argument('style', Word.word()).suggests(suggestStyles)
+                .executes(applyHit(true, false))
+                .then(C.argument('count', Count.integer(1, 12)).executes(applyHit(true, true)))
             return C.literal('hit').then(C.argument('part', Word.word()).suggests(suggestPresentParts(explicitTarget))
-                .then(C.argument('amount', Amount.doubleArg(0.01)).executes(run(function (npc, ctx) {
-                return global.restBattleDamage.applyDamage(npc, {part: String(Word.getString(ctx, 'part')),
-                    damage: Number(Amount.getDouble(ctx, 'amount'))})
-            }, explicitTarget))))
+                .then(C.argument('amount', Amount.doubleArg(0.01)).executes(applyHit(false, false)).then(style)))
         }
         rootNode.then(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
             .executes(function (ctx) {
                 commandSource(ctx).sendSuccess(Component.literal('/cchat_script battle_damage ' +
-                    'status|repair|reset|verify [target] · hit <part> <amount> · target <target> <action>'), false)
+                    'status|repair|reset|verify [target] · hit <part> <amount> [style] [count] · target <target> <action>'), false)
                 return 1
             })
             .then(C.literal('status').executes(run(getState)).then(targetArgument().executes(run(getState, true))))

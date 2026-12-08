@@ -179,6 +179,7 @@ class Living {
     getY() { return 64; }
     getZ() { return this.z; }
     getBbHeight() { return 1.8; }
+    getBbWidth() { return 0.6; }
     getBoundingBox() { return {inflate: radius => ({x: this.x, z: this.z, radius})}; }
     rayTrace(range, fluids) {
         assert.equal(range, 12);
@@ -192,6 +193,7 @@ class Living {
     distanceToSqr(e) { return (this.x - e.x) ** 2 + (this.z - e.z) ** 2; }
     position() { return vector(this.x, this.getY(), this.z); }
     getEyePosition() { return vector(this.x, this.getY() + 1.62, this.z); }
+    getLookAngle() { return vector(...(this.look || [0, 0, -1])); }
     getDeltaMovement() { return vector(0, 0, 0); }
     sendData(channel, {json}) { this.outbox.push({channel, value: JSON.parse(json)}); }
 }
@@ -233,6 +235,7 @@ function setup(configOverride = config, clientConfig = configOverride) {
         UUID: {randomUUID: () => 'token-' + ++serial, fromString: String},
         StringArgumentType: {word: () => 'word', getString: (ctx, name) => ctx.args[name]},
         DoubleArgumentType: {doubleArg: min => min, getDouble: (ctx, name) => ctx.args[name]},
+        IntegerArgumentType: {integer: (min, max) => ({min, max}), getInteger: (ctx, name) => ctx.args[name]},
         Component,
         ModelStateApi: {getState: e => e.model ? {modelId: () => e.model} : null},
         ServerModelRegistry: {modelName: id => mobs.find(e => e.uuid === id)?.selected || ''},
@@ -399,6 +402,22 @@ test('a fast arrow probe crosses the target even when damage fires before its po
     const probe = f.near.outbox.find(packet => packet.channel === channels('probe')).value;
     assert.deepEqual(probe.ray, [0, 65.49, 0.8, 0, 65.49, -1.4]);
     assert.equal(probe.fallbackPart, 'coat');
+});
+
+test('melee probes follow the attacker look ray through the target collision box', () => {
+    const f = setup();
+    const attacker = new Player(f.level, 9, null, 0, 4);
+    attacker.look = [0, -0.12, -1];
+    f.mobs.push(attacker);
+    f.watch(f.near);
+    f.hurt({type: 'player_attack', direct: attacker});
+    const probe = f.near.outbox.find(packet => packet.channel === channels('probe')).value;
+    assert.equal(probe.ray[0], attacker.x);
+    assert.equal(probe.ray[1], attacker.getEyePosition().y());
+    assert.equal(probe.ray[2], attacker.z);
+    assert.ok(probe.ray[4] < probe.ray[1]);
+    assert.ok(probe.ray[5] < 0.5);
+    assert.equal(probe.style, 'melee');
 });
 
 test('selected player binds through the F8 registry, gets self snapshots, and retains NBT across clone', () => {
@@ -609,6 +628,48 @@ test('actual damage classification ignores non-combat and canceled hits', () => 
     f.hurt({type: 'abyssal_danmaku', direct: null, source: [0, 65.15, 2]});
     f.advance(1);
     assert.ok(f.state().holes.length >= 2);
+});
+
+test('damage styles have distinct cutout profiles and orient slash cuts along the surface', () => {
+    const styles = ['projectile', 'arrow', 'danmaku', 'fire', 'explosion', 'magic', 'slash', 'melee'];
+    const profiles = styles.map(style => config.styles[style]);
+    assert.ok(profiles.every(profile => typeof profile === 'object'));
+    assert.equal(new Set(profiles.map(profile => profile.edgeRgb)).size, styles.length);
+    assert.equal(new Set(profiles.map(profile => JSON.stringify(profile.radii))).size, styles.length);
+
+    const frontFixture = setup();
+    const frontResult = frontFixture.api.applyDamage(frontFixture.npc,
+        {part: 'coat', damage: 1, style: 'slash', side: [0, 0, 1]});
+    const frontHole = frontResult.holes[0];
+    const sideFixture = setup();
+    const sideHole = sideFixture.api.applyDamage(sideFixture.npc,
+        {part: 'coat', damage: 1, style: 'slash', side: [1, 0, 0]}).holes[0];
+    assert.ok(frontResult.holes.length);
+    assert.ok(frontHole.radii[0] > frontHole.radii[2]);
+    assert.ok(sideHole.radii[2] > sideHole.radii[0]);
+});
+
+test('one point of damage creates a visible cutout core and explosions add satellite holes', () => {
+    const weak = setup();
+    const small = weak.api.applyDamage(weak.npc, {part: 'coat', damage: 1, style: 'arrow'}).holes[0];
+    assert.ok(small.strength - 0.475 * small.jagged > 0.25);
+
+    const blast = setup();
+    const result = blast.api.applyDamage(blast.npc, {part: 'coat', damage: 1, style: 'explosion'});
+    assert.equal(result.holes.length, 3);
+    assert.ok(result.holes[1].radii[0] < result.holes[0].radii[0]);
+    assert.ok(result.holes[2].radii[0] < result.holes[0].radii[0]);
+});
+
+test('count creates separate programmatic holes while durability is charged once', () => {
+    const f = setup();
+    const result = f.api.applyDamage(f.npc, {part: 'coat', damage: 2, style: 'slash', count: 4});
+    assert.equal(result.holes.length, 4);
+    assert.equal(result.parts.coat.durability, 90);
+    assert.ok(result.holes.every(hole => hole.part === 'coat'));
+    assert.ok(result.holes.every(hole => Math.abs(hole.wear - 2.5) < 1e-8));
+    assert.ok(result.holes.slice(1).every((hole, index) =>
+        Math.sqrt(hole.center.reduce((sum, value, axis) => sum + (value - result.holes[index].center[axis]) ** 2, 0)) > 0.8));
 });
 
 test('nearby rips merge, heavy hits penetrate, destroyed cloth hides and releases slots', () => {
@@ -933,6 +994,25 @@ test('native ENTITY branches apply status, hit and repair only to the resolved t
     assert.equal(run('status target', {target: f.far}), 0);
     assert.equal(run('status target', {target: {}}), 0);
     assert.equal(failures.length, 2);
+});
+
+test('hit command suggests all styles and accepts an optional bounded hole count', () => {
+    const f = setup(), {command, source, failures, run} = admin(f, f.near);
+    const style = command.children.hit.children.part.children.amount.children.style;
+    const values = [];
+    const future = {};
+    assert.equal(style.suggest({getSource: () => source, args: {}}, {
+        getRemainingLowerCase: () => '', suggest: value => values.push(value), buildFuture: () => future
+    }), future);
+    assert.deepEqual(values, Object.keys(config.styles));
+
+    assert.equal(run('hit part amount style count', {
+        part: 'coat', amount: 2, style: 'slash', count: 3
+    }), 1);
+    assert.equal(f.state().holes.length, 3);
+    assert.equal(f.state().parts.coat.durability, 90);
+    assert.equal(run('hit part amount style', {part: 'coat', amount: 1, style: 'unknown'}), 0);
+    assert.match(failures.at(-1), /没有可操作的战损目标或部位/);
 });
 
 test('all verify routes restore prior battle damage, raw NBT and morphs and only sync the restored state', () => {
