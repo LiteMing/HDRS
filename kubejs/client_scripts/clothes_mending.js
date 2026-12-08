@@ -79,13 +79,19 @@
         guides.forEach(function (guide) {
             var part = guide.part, p = guide.center
             if (!guide.hole) part.materials.forEach(function (name) { materials[name] = true })
-            var bone = null, anchor, i
-            for (i = 0; i < part.bone.length && !bone; i++) {
+            var bone = null, anchor, nearestAnchor = Infinity, i
+            for (i = 0; i < part.bone.length; i++) {
                 var name = part.bone[i]
                 if (!Object.prototype.hasOwnProperty.call(bones, name))
                     bones[name] = Bones.findWorldTransform(npc, model, name).orElse(null)
-                bone = bones[name]
-                anchor = part.boneRestPos[i]
+                var candidate = bones[name]
+                if (!candidate) continue
+                var candidateAnchor = part.boneRestPos[i], anchorDistance = squared(p, candidateAnchor)
+                if (anchorDistance < nearestAnchor) {
+                    bone = candidate
+                    anchor = candidateAnchor
+                    nearestAnchor = anchorDistance
+                }
             }
             if (surfaceRest) {
                 var d = squared(surfaceRest, p)

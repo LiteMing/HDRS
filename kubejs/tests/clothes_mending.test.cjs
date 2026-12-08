@@ -414,6 +414,22 @@ test('needle stitches a Yuyuko kimono cutout without stage morphs', () => {
     assert.equal(f.changes().at(-1).label, '衣物已全部修好');
 });
 
+test('needle stitches a Reimu scarf cutout through its guided PMX hole id', () => {
+    const f = game();
+    const center = [0.05, 14.88, 1.43];
+    const hole = f.hit('scarf', 4, {rest: center}).holes.find(candidate => candidate.part === 'scarf');
+    assert.ok(hole);
+    f.begin();
+    for (let i = 0; i < 14; i++) {
+        const rest = i % 2 ? offset(center, [.24, .12, 0]) : center;
+        f.sample(f.npc, null, {guide: {id: hole.id, rest}});
+    }
+    assert.equal(f.state().holes.length, 0);
+    assert.ok(f.state().parts.scarf.durability > parts.scarf.maxDurability - 4);
+    assert.equal(f.changes().at(-1).kind, 'closed');
+    assert.equal(f.changes().at(-1).part, 'scarf');
+});
+
 test('air sewing skips a destroyed Yuyuko material-hidden hat', () => {
     const f = game(), selected = '宝改-幽々子'
     f.npc.model = selected
@@ -484,7 +500,7 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
     const npc = {uuid: makeId('npc'), isSleeping: () => true, isRemoved: () => false};
     const draws = [], floating = [], packets = [], receives = {}, clientEvents = {}, calls = [];
     let selection, markerCalls = 0, hasGuide = true;
-    let sleeveShift = [-.1, -.2, .5], resolved = model, tip = null, hit = null;
+    let sleeveShift = [-.1, -.2, .5], scarfShifts = Object.create(null), resolved = model, tip = null, hit = null;
     const stack = {id: needle, count: 1, isEmpty: () => false, isEdible: () => false, getUseDuration: () => 0};
     const player = {uuid: makeId('self'), inventory: {selected: 0}, mainHandItem: stack,
         sendData: (channel, {json}) => { if (json) packets.push(JSON.parse(json)); }};
@@ -521,7 +537,8 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
             assert.equal(selected, model);
             // Deliberately omit the primary bone for the cutout to verify its fallback anchor.
             if (name === parts.left_sleeve.bone[0]) return {orElse: () => null};
-            return {orElse: () => new Bone(name === parts.left_sleeve.bone[1] ? sleeveShift : [.02, .38, .6])};
+            return {orElse: () => new Bone(name === parts.left_sleeve.bone[1] ? sleeveShift :
+                Object.prototype.hasOwnProperty.call(scarfShifts, name) ? scarfShifts[name] : [.02, .38, .6])};
         }},
         Matrix4d: Bone, Matrix4f: Projection, Vector3d: Vec, Vector3f: Vec, Stage: {AFTER_ENTITIES: 'after'}
     };
@@ -614,11 +631,39 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
     draw();
     labelAt('左袖 · 破口', animated(opening.center, leftAnchor, sleeveShift), 0xd6f6ff);
 
-    hit = meshHit('领巾', parts.scarf.fallbackCenter);
+    const sleeveState = state;
+    const scarfRest = [0.05, 14.88, 1.43];
+    state = gameState.hit('scarf', 4, {rest: scarfRest});
+    const scarfHole = state.holes.find(hole => hole.part === 'scarf');
+    assert.ok(scarfHole);
+    const scarfBones = parts.scarf.bone;
+    scarfShifts = {
+        [scarfBones[0]]: [.42, .18, .26],
+        [scarfBones[1]]: [-.31, .27, .58],
+        [scarfBones[2]]: [.65, -.16, .34]
+    };
+    const scarfAnchorDistances = parts.scarf.boneRestPos.map(anchor => anchor.reduce((sum, n, i) =>
+        sum + Math.pow(n - scarfRest[i], 2), 0));
+    const scarfAnchorIndex = scarfAnchorDistances.indexOf(Math.min(...scarfAnchorDistances));
+    assert.equal(scarfAnchorIndex, 1);
+    const scarfWorld = animated(scarfRest, parts.scarf.boneRestPos[scarfAnchorIndex],
+        scarfShifts[scarfBones[scarfAnchorIndex]]);
+    hit = meshHit('领巾', scarfRest);
     drag('TICK');
     tool.world(render);
-    assert.equal(selection.activeKey, '');
-    assert.deepEqual(selection.activeMaterials, ['领巾']);
+    assert.equal(selection.activeKey, 'rest:battle_damage/' + scarfHole.id);
+    assert.deepEqual(selection.activeMaterials, []);
+    draw();
+    labelAt('领巾 · 破口', scarfWorld, 0xd6f6ff);
+    tip = new Vec(...scarfWorld.map(value => value / 2));
+    drag('TICK');
+    tool.world(render);
+    const scarfSample = packets.at(-1);
+    assert.equal(scarfSample.mendGuide.id, scarfHole.id);
+    near(scarfSample.mendGuide.rest, scarfRest);
+    near(scarfSample.mendGuide.world, scarfWorld);
+    tip = null;
+    state = sleeveState;
 
     const damaged = state;
     state = gameState.globals.restBattleDamage.repairDamaged(gameState.npc);
