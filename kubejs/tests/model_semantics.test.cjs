@@ -221,10 +221,19 @@ test('client summary polling sends C2S and saves S2C, with graceful API absence'
         pollSummary() { return this.ready ? JSON.stringify(summary()) : '' },
         saveJson(hashValue, id, json) { saved.push({hashValue, id, json}); return true },
         clearCached() { return true }, hasCached() { return false },
-        listLoadedModelIds() { return [] }
+        listLoadedModelIds() { return ['model-beta'] }
+    }
+    class MockArrayList {
+        constructor(items) { this.items = Array.from(items || []) }
+        size() { return this.items.length }
+        get(index) { return this.items[index] }
     }
     const context = {
-        Java: {loadClass(name) { assert.equal(name, 'com.shiroha.mmdskin.api.ModelSemanticsApi'); return api }},
+        Java: {loadClass(name) {
+            if (name === 'java.util.ArrayList') return MockArrayList
+            assert.equal(name, 'com.shiroha.mmdskin.api.ModelSemanticsApi')
+            return api
+        }},
         NetworkEvents: {dataReceived(channel, callback) { clientListeners[channel] = callback }},
         ClientEvents: {tick(callback) { tickCallbacks.push(callback) }},
         Client: {player: {sendData(channel, data) { sent.push({channel, data}) }}}, console
@@ -238,6 +247,9 @@ test('client summary polling sends C2S and saves S2C, with graceful API absence'
     const json = JSON.stringify({pmxSha256: hash, modelId: 'model-alpha', bones: {}})
     clientListeners['rest:model_semantics_res']({data: {getString(key) { return ({pmxSha256: hash, modelId: 'model-alpha', json})[key] }}})
     assert.equal(saved.length, 1)
+    clientListeners['rest:model_semantics_config']({data: {getBoolean(key) { return key === 'enabled' || key === 'autoAnnotateOnLoad' }}})
+    for (let i = 0; i < 40; i++) tickCallbacks.forEach(callback => callback())
+    assert.ok(requested.includes('model-beta'))
 
     const absentContext = {
         Java: {loadClass() { throw new Error('missing API') }},

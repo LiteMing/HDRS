@@ -10,6 +10,7 @@
         if (!warned) { console.warn('[ModelSemantics] ModelSemanticsApi unavailable. Upgrade MmdSkin to 0.9.23 or newer.'); warned = true }
         return
     }
+    var ArrayList = Java.loadClass('java.util.ArrayList')
     var enabled = true
     var autoAnnotateOnLoad = false
     var pending = Object.create(null)
@@ -70,7 +71,7 @@
         })
         if (!enabled || !autoAnnotateOnLoad || ticks % 40 !== 0 || Object.keys(pending).length) return
         try {
-            var models = Api.listLoadedModelIds()
+            var models = new ArrayList(Api.listLoadedModelIds())
             for (var i = 0; i < models.size(); i++) {
                 var modelId = String(models.get(i))
                 if (seen[modelId] || Api.hasCached(modelId)) { seen[modelId] = true; continue }
