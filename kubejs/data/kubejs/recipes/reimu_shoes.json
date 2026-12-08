@@ -1,9 +1,20 @@
 {
   "type": "minecraft:crafting_shaped",
-  "pattern": ["L L", "S S"],
+  "pattern": [
+    "L L",
+    "S S"
+  ],
   "key": {
-    "L": {"item": "minecraft:leather"},
-    "S": {"tag": "minecraft:wooden_slabs"}
+    "L": {
+      "item": "minecraft:leather"
+    },
+    "S": {
+      "tag": "minecraft:wooden_slabs"
+    }
   },
-  "result": {"item": "kubejs:reimu_shoes", "count": 1}
+  "result": {
+    "item": "kubejs:reimu_clothing",
+    "count": 1,
+    "nbt": "{rest_garment:\"shoes\",CustomModelData:8,display:{Name:\"{\\\"text\\\":\\\"灵梦的木屐\\\"}\"}}"
+  }
 }

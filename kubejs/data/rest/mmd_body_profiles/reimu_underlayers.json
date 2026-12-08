@@ -1,0 +1,117 @@
+{
+  "models": [
+    "博麗霊夢r18·衣装迁移"
+  ],
+  "parts": {
+    "chest_wrap": {
+      "material": "その他",
+      "material_index": 42
+    },
+    "chest_wrap_mount": {
+      "material": "身体",
+      "rest_min": [
+        -1.42,
+        13.85,
+        0.12
+      ],
+      "rest_max": [
+        1.42,
+        15.65,
+        1.95
+      ]
+    },
+    "bloomers": {
+      "material": "ドロワーズ",
+      "material_index": 37
+    },
+    "bloomers_mount": {
+      "material": "身体",
+      "rest_min": [
+        -1.95,
+        9.55,
+        -1.45
+      ],
+      "rest_max": [
+        1.95,
+        12.4,
+        1.45
+      ]
+    }
+  },
+  "transitions": [
+    {
+      "id": "rest:reimu_remove_chest_wrap",
+      "guide_label": "拆下胸前裹布",
+      "gesture": "ctrl",
+      "part": "chest_wrap",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 1.6,
+      "requires_morphs": {
+        "隐藏·外褂": 1
+      },
+      "set_morph": {
+        "name": "隐藏·胸前裹布"
+      }
+    },
+    {
+      "id": "rest:reimu_wear_chest_wrap",
+      "gesture": "item_use",
+      "part": "chest_wrap_mount",
+      "item": "kubejs:reimu_clothing",
+      "requires_morphs": {
+        "隐藏·外褂": 1
+      },
+      "set_morph": {
+        "name": "隐藏·胸前裹布",
+        "from": 1,
+        "to": 0
+      },
+      "input_item_nbt": {
+        "rest_garment": "chest_wrap"
+      }
+    },
+    {
+      "id": "rest:reimu_remove_bloomers",
+      "guide_label": "拆下灯笼裤",
+      "gesture": "ctrl",
+      "part": "bloomers",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "threshold": 2,
+      "requires_morphs": {
+        "隐藏·白内裙": 1,
+        "隐藏·红外裙": 1,
+        "隐藏·腰带": 1
+      },
+      "set_morph": {
+        "name": "隐藏·灯笼裤"
+      }
+    },
+    {
+      "id": "rest:reimu_wear_bloomers",
+      "gesture": "item_use",
+      "part": "bloomers_mount",
+      "item": "kubejs:reimu_clothing",
+      "requires_morphs": {
+        "隐藏·白内裙": 1,
+        "隐藏·红外裙": 1,
+        "隐藏·腰带": 1
+      },
+      "set_morph": {
+        "name": "隐藏·灯笼裤",
+        "from": 1,
+        "to": 0
+      },
+      "input_item_nbt": {
+        "rest_garment": "bloomers"
+      }
+    }
+  ]
+}

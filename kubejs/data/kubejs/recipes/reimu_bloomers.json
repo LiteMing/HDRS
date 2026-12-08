@@ -1,9 +1,20 @@
 {
   "type": "minecraft:crafting_shaped",
-  "pattern": ["SWS", "W W"],
+  "pattern": [
+    "SWS",
+    "W W"
+  ],
   "key": {
-    "W": {"item": "minecraft:white_wool"},
-    "S": {"item": "minecraft:string"}
+    "W": {
+      "item": "minecraft:white_wool"
+    },
+    "S": {
+      "item": "minecraft:string"
+    }
   },
-  "result": {"item": "kubejs:reimu_bloomers", "count": 1}
+  "result": {
+    "item": "kubejs:reimu_clothing",
+    "count": 1,
+    "nbt": "{rest_garment:\"bloomers\",CustomModelData:10,display:{Name:\"{\\\"text\\\":\\\"灵梦的灯笼裤\\\"}\"}}"
+  }
 }

@@ -1,10 +1,23 @@
 {
   "type": "minecraft:crafting_shaped",
-  "pattern": ["RYR", " S "],
+  "pattern": [
+    "RYR",
+    " S "
+  ],
   "key": {
-    "R": {"item": "minecraft:red_wool"},
-    "Y": {"item": "minecraft:yellow_wool"},
-    "S": {"item": "minecraft:string"}
+    "R": {
+      "item": "minecraft:red_wool"
+    },
+    "Y": {
+      "item": "minecraft:yellow_wool"
+    },
+    "S": {
+      "item": "minecraft:string"
+    }
   },
-  "result": {"item": "kubejs:reimu_obi", "count": 1}
+  "result": {
+    "item": "kubejs:reimu_clothing",
+    "count": 1,
+    "nbt": "{rest_garment:\"obi\",CustomModelData:3,display:{Name:\"{\\\"text\\\":\\\"灵梦的腰带\\\"}\"}}"
+  }
 }

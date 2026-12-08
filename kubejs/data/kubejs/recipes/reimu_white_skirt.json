@@ -1,9 +1,21 @@
 {
   "type": "minecraft:crafting_shaped",
-  "pattern": [" S ", "WWW", "W W"],
+  "pattern": [
+    " S ",
+    "WWW",
+    "W W"
+  ],
   "key": {
-    "W": {"item": "minecraft:white_wool"},
-    "S": {"item": "minecraft:string"}
+    "W": {
+      "item": "minecraft:white_wool"
+    },
+    "S": {
+      "item": "minecraft:string"
+    }
   },
-  "result": {"item": "kubejs:reimu_white_skirt", "count": 1}
+  "result": {
+    "item": "kubejs:reimu_clothing",
+    "count": 1,
+    "nbt": "{rest_garment:\"white_skirt\",CustomModelData:7,display:{Name:\"{\\\"text\\\":\\\"灵梦的白内裙\\\"}\"}}"
+  }
 }

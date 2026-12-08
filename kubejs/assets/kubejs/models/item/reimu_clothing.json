@@ -1,0 +1,68 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "kubejs:item/reimu_scarf"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "custom_model_data": 1
+      },
+      "model": "kubejs:item/reimu_clothing/scarf"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 2
+      },
+      "model": "kubejs:item/reimu_clothing/coat"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 3
+      },
+      "model": "kubejs:item/reimu_clothing/obi"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 4
+      },
+      "model": "kubejs:item/reimu_clothing/left_sleeve"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 5
+      },
+      "model": "kubejs:item/reimu_clothing/right_sleeve"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 6
+      },
+      "model": "kubejs:item/reimu_clothing/red_skirt"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 7
+      },
+      "model": "kubejs:item/reimu_clothing/white_skirt"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 8
+      },
+      "model": "kubejs:item/reimu_clothing/shoes"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 9
+      },
+      "model": "kubejs:item/reimu_clothing/chest_wrap"
+    },
+    {
+      "predicate": {
+        "custom_model_data": 10
+      },
+      "model": "kubejs:item/reimu_clothing/bloomers"
+    }
+  ]
+}

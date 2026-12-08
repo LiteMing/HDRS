@@ -1,13 +1,6 @@
 {
   "items": [
     "youkaishomecoming:reimu_hairband",
-    "kubejs:reimu_scarf",
-    "kubejs:reimu_coat",
-    "kubejs:reimu_obi",
-    "kubejs:reimu_left_sleeve",
-    "kubejs:reimu_right_sleeve",
-    "kubejs:reimu_red_skirt",
-    "kubejs:reimu_white_skirt",
-    "kubejs:reimu_shoes"
+    "kubejs:reimu_clothing"
   ]
 }

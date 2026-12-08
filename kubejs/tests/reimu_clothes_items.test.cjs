@@ -11,8 +11,10 @@ const root = path.resolve(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const json = file => JSON.parse(read(file));
 const profile = json('kubejs/data/rest/mmd_body_profiles/reimu_clothes.json');
+const underlayers = json('kubejs/data/rest/mmd_body_profiles/reimu_underlayers.json');
 const rewards = json('kubejs/config/body_morph_rewards.json');
 const drag = json('kubejs/config/body_morph_item_drag.json');
+const clothing = json('kubejs/config/reimu_clothing_items.json');
 const garments = [
     ['scarf', '灵梦的领巾', '领巾', 'scarf_mount', '01 领巾', 0.30, 1.0],
     ['coat', '灵梦的外褂', '外褂', 'coat_mount', '02 外褂', 0.48, 0.75],
@@ -24,9 +26,10 @@ const garments = [
     ['shoes', '灵梦的木屐', '鞋', 'feet_mount', '08 鞋', 0.32, 0.85],
     ['bow', null, '头饰', 'bow_mount', '09 头饰', 0.45, 0.38]
 ];
-const itemId = part => part === 'bow' ? 'youkaishomecoming:reimu_hairband' : 'kubejs:reimu_' + part;
+const itemId = part => part === 'bow' ? 'youkaishomecoming:reimu_hairband' : clothing.item;
 const ruleId = (action, part) => `rest:reimu_${action}_${part}`;
 const rules = new Map(profile.transitions.map(rule => [rule.id, rule]));
+const underlayerRules = new Map(underlayers.transitions.map(rule => [rule.id, rule]));
 
 function crc32(bytes) {
     let crc = 0xffffffff;
@@ -64,7 +67,7 @@ function checkIcon(file) {
     return rows.toString('hex');
 }
 
-test('startup registers eight single-stack garments with Chinese names and distinct 16×16 RGBA icons', () => {
+test('startup registers one stackable-by-variant clothing item with distinct 16×16 RGBA variant icons', () => {
     const registrations = new Map();
     const event = {create(id) {
         assert.ok(!registrations.has(id), id);
@@ -80,21 +83,36 @@ test('startup registers eight single-stack garments with Chinese names and disti
         assert.equal(type, 'item');
         register(event);
     }}});
-    assert.equal(registrations.size, 8);
+    assert.deepEqual([...registrations.keys()], ['reimu_clothing']);
+    assert.deepEqual(registrations.get('reimu_clothing'), {
+        displayName: '灵梦的衣物', maxStackSize: 1, texture: 'kubejs:item/reimu_scarf'
+    });
     const pixels = new Set();
-    for (const [part, displayName] of garments.filter(([, name]) => name)) {
-        const id = 'reimu_' + part;
-        assert.deepEqual(registrations.get(id), {displayName, maxStackSize: 1, texture: 'kubejs:item/' + id});
-        pixels.add(checkIcon(`kubejs/assets/kubejs/textures/item/${id}.png`));
+    for (const variant of Object.values(clothing.variants)) {
+        const texture = variant.texture.replace('kubejs:item/', '');
+        pixels.add(checkIcon(`kubejs/assets/kubejs/textures/item/${texture}.png`));
     }
-    assert.equal(pixels.size, 8);
+    assert.equal(pixels.size, Object.keys(clothing.variants).length);
+    assert.equal(pixels.size, 10);
 });
 
-test('the live Equipment defaults bind nine bare IDs to the installed standalone PMXs', () => {
+test('custom model data resolves each clothing variant to its texture', () => {
+    const model = json('kubejs/assets/kubejs/models/item/reimu_clothing.json');
+    const overrides = new Map(model.overrides.map(entry => [entry.predicate.custom_model_data, entry.model]));
+    for (const [variantId, variant] of Object.entries(clothing.variants)) {
+        assert.equal(overrides.get(variant.customModelData), `kubejs:item/reimu_clothing/${variantId}`);
+        assert.deepEqual(json(`kubejs/assets/kubejs/models/item/reimu_clothing/${variantId}.json`), {
+            parent: 'minecraft:item/generated', textures: {layer0: variant.texture}
+        });
+    }
+});
+
+test('the live Equipment defaults bind clothing variants and the special bow to standalone PMXs', () => {
     const defaults = json('3d-skin/Equipment/defaults.json');
-    assert.deepEqual(Object.keys(defaults).sort(), garments.map(([part]) => itemId(part)).sort());
+    const defaultKey = part => part === 'bow' ? itemId(part) : itemId(part) + '#' + part;
+    assert.deepEqual(Object.keys(defaults).sort(), garments.map(([part]) => defaultKey(part)).sort());
     for (const [part, , , , folder, scale, handScale] of garments) {
-        const binding = defaults[itemId(part)];
+        const binding = defaults[defaultKey(part)];
         assert.deepEqual(binding, {asset: '@parts:博麗霊夢 ver3.00/' + folder, bone: '', stow: false,
             x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, scale, centerPivot: true, handScale});
         const model = path.join(root, '3d-skin/部件库', binding.asset.slice('@parts:'.length), 'model.pmx');
@@ -104,8 +122,8 @@ test('the live Equipment defaults bind nine bare IDs to the installed standalone
 });
 
 test('all selectors and transition references resolve against the live Reimu PMX in MmdSkin coordinates', () => {
-    assert.deepEqual(profile.models, ['博麗霊夢 ver3.00 · 触摸与战损']);
-    const pmx = readPmx(path.join(root, '3d-skin/EntityPlayer', profile.models[0], 'model.pmx'));
+    assert.ok(profile.models.includes('博麗霊夢 ver3.00 · 触摸与战损'));
+    const pmx = readPmx(path.join(root, '3d-skin/EntityPlayer', '博麗霊夢 ver3.00 · 触摸与战损', 'model.pmx'));
     const morphed = new Set(pmx.morphs), bones = new Set(pmx.bones.map(bone => bone.name));
     const matcher = pattern => pattern ? new RegExp(`^(?:${pattern})$`) : null;
     for (const [name, selector] of Object.entries(profile.parts)) {
@@ -168,18 +186,23 @@ test('all selectors and transition references resolve against the live Reimu PMX
 test('each garment has exactly one remove reward and one F8 wear-back rule', () => {
     assert.equal(profile.transitions.filter(rule => rule.id.startsWith('rest:reimu_remove_')).length, 9);
     assert.equal(profile.transitions.filter(rule => rule.gesture === 'item_use').length, 9);
-    assert.deepEqual(Object.keys(rewards).sort(), garments.map(([part]) => ruleId('remove', part)).sort());
-    assert.deepEqual([...drag.items].sort(), garments.map(([part]) => itemId(part)).sort());
+    assert.deepEqual(Object.keys(rewards).sort(), [
+        ...garments.map(([part]) => ruleId('remove', part)),
+        ruleId('remove', 'chest_wrap'), ruleId('remove', 'bloomers')
+    ].sort());
+    assert.deepEqual([...drag.items].sort(), [itemId('bow'), clothing.item].sort());
     for (const [part, , label, mount] of garments) {
         const item = itemId(part), morph = '隐藏·' + label;
         const remove = rules.get(ruleId('remove', part)), wear = rules.get(ruleId('wear', part));
         assert.equal(remove.gesture, 'ctrl');
         assert.equal(remove.part, part);
         assert.deepEqual(remove.set_morph, {name: morph});
-        assert.deepEqual(rewards[remove.id], {item, count: 1});
+        assert.deepEqual(rewards[remove.id], part === 'bow'
+            ? {item, count: 1} : {item, variant: part, count: 1});
         const blockers = {coat: {'隐藏·领巾': 1}, red_skirt: {'隐藏·腰带': 1},
             white_skirt: {'隐藏·红外裙': 1, '隐藏·腰带': 1}}[part];
-        assert.deepEqual(wear, {id: ruleId('wear', part), gesture: 'item_use', part: mount, item, refit_ticks: 8,
+        assert.deepEqual(wear, {id: ruleId('wear', part), gesture: 'item_use', part: mount, item,
+            ...(part === 'bow' ? {} : {input_item_nbt: {rest_garment: part}}), refit_ticks: 8,
             ...(blockers && {requires_morphs: blockers}), set_morph: {name: morph, from: 1, to: 0}});
     }
     for (const [part, morph, threshold, label] of [
@@ -191,11 +214,64 @@ test('each garment has exactly one remove reward and one F8 wear-back rule', () 
         assert.deepEqual(remove.direction, [0, -1, 0]);
         assert.equal(remove.threshold, threshold);
         assert.equal(remove.guide_label, label);
-        assert.deepEqual(remove.requires_morphs, morph ? {[morph]: 1} : undefined);
+        const removalPrerequisites = part === 'white_skirt'
+            ? {'隐藏·红外裙': 1, '隐藏·腰带': 1}
+            : morph ? {[morph]: 1} : undefined;
+        assert.deepEqual(remove.requires_morphs, removalPrerequisites);
         if (morph?.startsWith('衣装·')) assert.deepEqual(rules.get(ruleId('loosen', part)), {
             id: ruleId('loosen', part), gesture: 'alt', part, input_morph: morph, threshold: 0.65, set_morph: {name: morph}
         });
     }
+});
+
+test('legacy underlayer rules use NBT variants only for the model that has those morphs', () => {
+    assert.deepEqual(underlayers.models, ['博麗霊夢r18·衣装迁移']);
+    for (const part of ['chest_wrap', 'bloomers']) {
+        const remove = underlayerRules.get(ruleId('remove', part));
+        const wear = underlayerRules.get(ruleId('wear', part));
+        assert.equal(remove.gesture, 'ctrl');
+        assert.equal(wear.item, clothing.item);
+        assert.deepEqual(wear.input_item_nbt, {rest_garment: part});
+        assert.deepEqual(rewards[remove.id], {item: clothing.item, variant: part, count: 1});
+        if (part === 'bloomers') {
+            assert.ok(wear.requires_morphs['隐藏·红外裙']);
+            assert.ok(wear.requires_morphs['隐藏·白内裙']);
+        } else {
+            assert.deepEqual(wear.requires_morphs, {'隐藏·外褂': 1});
+        }
+    }
+    const v3Morphs = new Set(readPmx(path.join(root, '3d-skin/EntityPlayer',
+        '博麗霊夢 ver3.00 · 触摸与战损', 'model.pmx')).morphs);
+    assert.equal(v3Morphs.has('隐藏·胸前裹布'), false);
+    assert.equal(v3Morphs.has('隐藏·灯笼裤'), false);
+});
+
+test('body morph rewards preserve the selected clothing variant NBT and bow item', () => {
+    const given = [];
+    const context = {
+        Java: {loadClass: () => ({register() {}, unregister() {}})},
+        JsonIO: {read(file) {
+            if (file.endsWith('body_morph_rewards.json')) return rewards;
+            if (file.endsWith('reimu_clothing_items.json')) return clothing;
+            throw new Error('Unexpected JSON file ' + file);
+        }},
+        Item: {of(item, value) {
+            return typeof value === 'number' ? {item, count: value} : {item, nbt: value, count: 1};
+        }},
+        global: {},
+        console: {info() {}}
+    };
+    vm.runInNewContext(read('kubejs/server_scripts/body_contact_morph_rewards.js'), context);
+    const player = {uuid: 'player', give(stack) { given.push(stack); }};
+    assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_red_skirt', player, 'npc', 'drag'), true);
+    assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_bow', player, 'npc', 'drag'), true);
+
+    assert.equal(given[0].item, clothing.item);
+    assert.equal(given[0].count, 1);
+    assert.match(given[0].nbt, /rest_garment:"red_skirt"/);
+    assert.match(given[0].nbt, /CustomModelData:6/);
+    assert.match(given[0].nbt, /灵梦的红外裙/);
+    assert.deepEqual(given[1], {item: 'youkaishomecoming:reimu_hairband', count: 1});
 });
 
 test('the installed MmdSkin JAR matches the pack lock', () => {

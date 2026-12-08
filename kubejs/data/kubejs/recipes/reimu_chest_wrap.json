@@ -1,9 +1,20 @@
 {
   "type": "minecraft:crafting_shaped",
-  "pattern": ["WSW", " W "],
+  "pattern": [
+    "WSW",
+    " W "
+  ],
   "key": {
-    "W": {"item": "minecraft:white_wool"},
-    "S": {"item": "minecraft:string"}
+    "W": {
+      "item": "minecraft:white_wool"
+    },
+    "S": {
+      "item": "minecraft:string"
+    }
   },
-  "result": {"item": "kubejs:reimu_chest_wrap", "count": 1}
+  "result": {
+    "item": "kubejs:reimu_clothing",
+    "count": 1,
+    "nbt": "{rest_garment:\"chest_wrap\",CustomModelData:9,display:{Name:\"{\\\"text\\\":\\\"灵梦的胸前裹布\\\"}\"}}"
+  }
 }

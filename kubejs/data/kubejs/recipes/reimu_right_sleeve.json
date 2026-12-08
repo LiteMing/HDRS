@@ -1,10 +1,23 @@
 {
   "type": "minecraft:crafting_shaped",
-  "pattern": ["WW", "RS"],
+  "pattern": [
+    "WW",
+    "RS"
+  ],
   "key": {
-    "R": {"item": "minecraft:red_wool"},
-    "W": {"item": "minecraft:white_wool"},
-    "S": {"item": "minecraft:string"}
+    "R": {
+      "item": "minecraft:red_wool"
+    },
+    "W": {
+      "item": "minecraft:white_wool"
+    },
+    "S": {
+      "item": "minecraft:string"
+    }
   },
-  "result": {"item": "kubejs:reimu_right_sleeve", "count": 1}
+  "result": {
+    "item": "kubejs:reimu_clothing",
+    "count": 1,
+    "nbt": "{rest_garment:\"right_sleeve\",CustomModelData:5,display:{Name:\"{\\\"text\\\":\\\"灵梦的右袖\\\"}\"}}"
+  }
 }

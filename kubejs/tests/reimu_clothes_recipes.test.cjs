@@ -9,6 +9,7 @@ const root = path.resolve(__dirname, '../..');
 const data = path.join(root, 'kubejs/data');
 const shaped = 'minecraft:crafting_shaped';
 const shapeless = 'minecraft:crafting_shapeless';
+const clothing = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/reimu_clothing_items.json'), 'utf8'));
 
 // Index the installed JAR's ZIP directory and inflate JSON entries on demand.
 function jar(file) {
@@ -92,24 +93,35 @@ function localRecipe(relative) {
     return JSON.parse(fs.readFileSync(path.join(data, relative), 'utf8'));
 }
 
-const garments = new Map();
+const registeredItems = new Set();
 vm.runInNewContext(fs.readFileSync(path.join(root, 'kubejs/startup_scripts/reimu_clothes_items.js'), 'utf8'), {
     StartupEvents: {registry(type, register) {
         assert.equal(type, 'item');
         register({create(id) {
-            assert.match(id, /^reimu_[a-z_]+$/);
-            assert.ok(!garments.has(id), id);
-            garments.set(id, localRecipe('kubejs/recipes/' + id + '.json'));
+            assert.equal(id, 'reimu_clothing');
+            assert.ok(!registeredItems.has(id), id);
+            registeredItems.add(id);
             return {displayName() { return this; }, maxStackSize() { return this; }, texture() { return this; }};
         }});
     }}
 });
+const garments = new Map(Object.keys(clothing.variants).map(variant =>
+    ['reimu_' + variant, localRecipe('kubejs/recipes/reimu_' + variant + '.json')]));
 
-test('all ten registered garments have valid vanilla shaped recipes and count one', () => {
+function expectedNbt(variant) {
+    const data = clothing.variants[variant];
+    const nameJson = JSON.stringify({text: data.displayName});
+    return '{rest_garment:' + JSON.stringify(variant) + ',CustomModelData:' + data.customModelData
+        + ',display:{Name:' + JSON.stringify(nameJson) + '}}';
+}
+
+test('one registered clothing item receives ten valid recipes with distinct NBT variants', () => {
+    assert.deepEqual([...registeredItems], ['reimu_clothing']);
     assert.equal(garments.size, 10);
     for (const [id, recipe] of garments) {
         assert.equal(recipe.type, shaped, id);
-        assert.deepEqual(recipe.result, {item: 'kubejs:' + id, count: 1}, id);
+        const variant = id.slice('reimu_'.length);
+        assert.deepEqual(recipe.result, {item: clothing.item, count: 1, nbt: expectedNbt(variant)}, id);
         const {pattern, key} = recipe;
         assert.ok(Array.isArray(pattern) && pattern.length >= 1 && pattern.length <= 3, id);
         const width = pattern[0].length;
