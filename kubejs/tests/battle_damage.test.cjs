@@ -661,6 +661,23 @@ test('one point of damage creates a visible cutout core and explosions add satel
     assert.ok(result.holes[2].radii[0] < result.holes[0].radii[0]);
 });
 
+test('high-severity slashes get a second offset cut unless count is explicit', () => {
+    const light = setup();
+    assert.equal(light.api.applyDamage(light.npc,
+        {part: 'left_sleeve', damage: 4, style: 'slash'}).holes.length, 1);
+
+    const heavy = setup();
+    const cuts = heavy.api.applyDamage(heavy.npc,
+        {part: 'left_sleeve', damage: 13, style: 'slash'}).holes;
+    assert.equal(cuts.length, 2);
+    assert.ok(Math.abs(cuts[0].center[1] - cuts[1].center[1]) > 0.3);
+    assert.ok(Math.abs(cuts[0].center[0] - cuts[1].center[0]) < 0.01);
+
+    const explicit = setup();
+    assert.equal(explicit.api.applyDamage(explicit.npc,
+        {part: 'left_sleeve', damage: 13, style: 'slash', count: 1}).holes.length, 1);
+});
+
 test('count creates separate programmatic holes while durability is charged once', () => {
     const f = setup();
     const result = f.api.applyDamage(f.npc, {part: 'coat', damage: 2, style: 'slash', count: 4});

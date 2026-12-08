@@ -354,6 +354,12 @@
         }
         return result
     }
+    function slashPairPoints(part, center) {
+        var bounds = part.restBounds, offset = center[1] + 0.42 <= bounds.max[1] ? 0.42 : -0.42
+        var second = [center[0], center[1] + offset, center[2]]
+        return [{rest: center.slice(), radiusScale: 1},
+            {rest: inside(second, bounds, 0), radiusScale: 0.9}]
+    }
     function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale) {
         var scale = (0.9 + 1.35 * severity) * radiusScale
         var radii = style.radii.map(function (r) { return r * scale })
@@ -435,18 +441,26 @@
         var state = JSON.parse(JSON.stringify(entry.state)), weights = damageWeights(entry)
         var side = point(options.side) ? options.side : null
         var style = styleFor(options.style, side), explicitCount = options.count !== undefined
-        var count = explicitCount ? options.count : Math.max(1, Math.min(12, Math.floor(Number(style.fragments) || 1)))
         var ratio = options.damage / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
         var amount = ratio * cfg.durabilityPerReference, placements
+        var previous = state.parts[id].durability
+        var projected = Math.max(0, previous - amount)
+        var severity = clamp(0.62 * ratio + 0.38 * (1 - projected / part.maxDurability), 0, 1)
+        var count = explicitCount ? options.count : Math.max(1, Math.min(12, Math.floor(Number(style.fragments) || 1)))
+        if (!explicitCount && finite(style.extraSegmentSeverity) && severity >= style.extraSegmentSeverity)
+            count = Math.max(count, 2)
         if (options.rest) {
             var rest = inside(options.rest, part.restBounds, 0)
-            placements = count > 1 ? burstPoints(part, rest, count, side || [0, 0, 1], state.nextId) :
-                [{rest: rest, radiusScale: 1}]
+            if (count === 2 && style.surfaceSlash && !explicitCount)
+                placements = slashPairPoints(part, rest)
+            else placements = count > 1 ? burstPoints(part, rest, count, side || [0, 0, 1], state.nextId) :
+                    [{rest: rest, radiusScale: 1}]
         } else if (count > 1 && !explicitCount) {
             var center = spreadPoints(part, 1, state.nextId, state.holes.filter(function (hole) {
                 return hole.part === id
             }).map(function (hole) { return hole.center }))[0]
-            placements = burstPoints(part, center, count, side || [0, 0, 1], state.nextId)
+            placements = count === 2 && style.surfaceSlash ? slashPairPoints(part, center) :
+                burstPoints(part, center, count, side || [0, 0, 1], state.nextId)
         } else {
             placements = spreadPoints(part, count, state.nextId, state.holes.filter(function (hole) {
                 return hole.part === id

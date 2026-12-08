@@ -28,7 +28,7 @@
     "fire": {"radii": [0.5, 0.54, 0.46], "jagged": 0.65, "edgeWidth": 0.24, "edgeRgb": 2363404, "strengthBase": 0.38, "strengthPerSeverity": 0.56},
     "explosion": {"radii": [0.68, 0.66, 0.57], "jagged": 0.72, "edgeWidth": 0.28, "edgeRgb": 1641480, "strengthBase": 0.4, "strengthPerSeverity": 0.56, "fragments": 3},
     "magic": {"radii": [0.43, 0.59, 0.39], "jagged": 0.55, "edgeWidth": 0.22, "edgeRgb": 5323660, "strengthBase": 0.36, "strengthPerSeverity": 0.58},
-    "slash": {"radii": [1.05, 0.18, 0.3], "jagged": 0.4, "edgeWidth": 0.17, "edgeRgb": 6632235, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true},
+    "slash": {"radii": [1.05, 0.18, 0.3], "jagged": 0.4, "edgeWidth": 0.17, "edgeRgb": 6632235, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true, "extraSegmentSeverity": 0.65},
     "melee": {"radii": [0.61, 0.37, 0.43], "jagged": 0.52, "edgeWidth": 0.19, "edgeRgb": 4666938, "strengthBase": 0.34, "strengthPerSeverity": 0.58}
   },
   "models": {
