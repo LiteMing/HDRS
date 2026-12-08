@@ -3,7 +3,7 @@
   "modpack": "归家之梦ReSt",
   "minecraft_version": "1.20.1",
   "loader": "forge",
-  "updated_at": "2026-12-08T13:35:04+08:00",
+  "updated_at": "2026-12-08T15:47:18+08:00",
   "mods": {
     "creaturechat": {
       "jar": "creaturechat-forge-1.4.0-dev+29+1.20.1.jar",
@@ -17,12 +17,12 @@
       ]
     },
     "mmdskin": {
-      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.21-windows-x64.jar",
-      "version": "1.0.5-1.20.1-HCDRS_0.9.21",
-      "bytes": 5697105,
-      "sha256": "5a9a83f42738c4d73f3d83062aaaf6acafaa3134fde9d6b721d344e66d861b31",
+      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.22-windows-x64.jar",
+      "version": "1.0.5-1.20.1-HCDRS_0.9.22",
+      "bytes": 5697121,
+      "sha256": "586f07972ca53ff6c375cae6c4f4bc56929d07317c36cc312a20683eaab35d68",
       "source_repo": "D:/IdeaProjects/MC模组/MC-MMD-rust",
-      "source_commit": "4082950",
+      "source_commit": "d718df2b",
       "owned_scripts": [
         "kubejs/server_scripts/body_contact_*.js",
         "kubejs/server_scripts/f8_*.js",
@@ -31,7 +31,11 @@
         "kubejs/server_scripts/cchat/actions/skin_care.js",
         "kubejs/server_scripts/cchat/actions/weather_wipe.js",
         "kubejs/server_scripts/cchat/actions/battle_damage.js",
-        "kubejs/server_scripts/cchat/actions/clothes_mending.js"
+        "kubejs/server_scripts/cchat/actions/injury_care.js",
+        "kubejs/server_scripts/cchat/actions/clothes_mending.js",
+        "kubejs/startup_scripts/injury_care_items.js",
+        "kubejs/client_scripts/battle_damage.js",
+        "kubejs/client_scripts/f8_feeding.js"
       ]
     },
     "itemdrag": {
