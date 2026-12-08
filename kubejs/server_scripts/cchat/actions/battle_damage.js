@@ -79,6 +79,12 @@
             throw new Error('[battle_damage] Expected clothesProfileIds to be an array of non-empty strings for ' + name)
         model.materialPart = materialPart
         model.wearRulePart = wearRulePart
+        Object.keys(model.garmentVariantParts || {}).forEach(function (partId) {
+            var part = own(model.parts, partId), variant = model.garmentVariantParts[partId]
+            if (!part || !nonEmptyString(variant) || variant.length > 64 || !/^[a-z0-9_]+$/.test(variant))
+                throw new Error('[battle_damage] Invalid garment variant mapping ' + name + '/' + partId)
+            part.garmentVariant = variant
+        })
         Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id]
             var rule = nonEmptyString(part.wearRuleId) ? part.wearRuleId :
@@ -485,6 +491,64 @@
         var entry = active(npc)
         return entry ? readOnly(snapshot(entry)) : null
     }
+    function exportGarmentDamage(npc, variant) {
+        var entry = active(npc), id = null
+        if (!entry || typeof variant !== 'string') return null
+        Object.keys(entry.config.parts).some(function (partId) {
+            if (entry.config.parts[partId].garmentVariant !== variant) return false
+            id = partId
+            return true
+        })
+        if (!id || entry.state.parts[id].hiddenByDamage) return null
+        var part = entry.config.parts[id], row = entry.state.parts[id]
+        var holes = entry.state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) {
+            return {center: hole.center.slice(), radii: hole.radii.slice(), strength: hole.strength,
+                jagged: hole.jagged, edgeWidth: hole.edgeWidth, edgeRgb: hole.edgeRgb,
+                seed: hole.seed, wear: hole.wear}
+        })
+        return JSON.stringify({version: 1, variant: variant, maxDurability: part.maxDurability,
+            durability: row.durability, holes: holes})
+    }
+    function decodeGarmentDamage(entry, id, raw) {
+        var part = entry.config.parts[id], saved
+        if (!part.garmentVariant || typeof raw !== 'string' || raw.length > 16384) return null
+        try { saved = JSON.parse(raw) } catch (invalid) { return null }
+        if (!saved || saved.version !== 1 || saved.variant !== part.garmentVariant
+                || Number(saved.maxDurability) !== part.maxDurability
+                || !finite(saved.durability) || saved.durability < 0 || saved.durability > part.maxDurability
+                || !Array.isArray(saved.holes) || saved.holes.length > maxHoles) return null
+        var holes = []
+        for (var i = 0; i < saved.holes.length; i++) {
+            var hole = saved.holes[i]
+            if (!hole || !point(hole.center) || !point(hole.radii)
+                    || !hole.radii.every(function (value) { return value > 0 && value <= 6 })
+                    || !finite(hole.strength) || hole.strength <= 0 || hole.strength > 1
+                    || !finite(hole.jagged) || hole.jagged < 0 || hole.jagged > 1
+                    || !finite(hole.edgeWidth) || hole.edgeWidth < 0 || hole.edgeWidth > 0.5
+                    || !finite(hole.edgeRgb) || hole.edgeRgb % 1 !== 0 || hole.edgeRgb < 0 || hole.edgeRgb > 0xffffff
+                    || !finite(hole.seed) || hole.seed % 1 !== 0
+                    || !finite(hole.wear) || hole.wear < 0 || hole.wear > part.maxDurability) return null
+            holes.push({center: inside(hole.center, part.restBounds, 0), radii: hole.radii.slice(),
+                strength: hole.strength, jagged: hole.jagged, edgeWidth: hole.edgeWidth,
+                edgeRgb: hole.edgeRgb, seed: hole.seed | 0, wear: hole.wear})
+        }
+        return {durability: saved.durability, holes: holes}
+    }
+    function applyGarmentDamage(entry, id, raw, weights) {
+        var saved = decodeGarmentDamage(entry, id, raw)
+        if (!saved) return false
+        var state = JSON.parse(JSON.stringify(entry.state)), part = entry.config.parts[id]
+        state.parts[id] = {durability: saved.durability, hiddenByDamage: false}
+        state.holes = state.holes.filter(function (hole) { return hole.part !== id })
+        saved.holes.forEach(function (hole) {
+            if (state.holes.length >= maxHoles) state.holes.shift()
+            var serial = state.nextId++
+            state.holes.push({id: 'h' + serial, part: id, materials: part.materials, center: hole.center,
+                radii: hole.radii, strength: hole.strength, jagged: hole.jagged, edgeWidth: hole.edgeWidth,
+                edgeRgb: hole.edgeRgb, seed: hole.seed, wear: hole.wear})
+        })
+        return !!commit(entry, state, weights)
+    }
     function findHoles(npc, rest, radius, part) {
         var state = getState(npc)
         if (!state || !point(rest) || !finite(radius) || radius < 0) return Object.freeze([])
@@ -621,6 +685,10 @@
         if (!entry || entry.model !== model) return
         var weights = damageWeights(entry), loosen = modelCfg.loosenMorphs ? own(modelCfg.loosenMorphs, id) : null
         if (loosen && weight(weights, loosen) > 0) Morphs.setMorphWeight(npc, model, loosen, 0)
+        var itemTag = fact.get('itemTag')
+        var damageTag = String(cfg.garmentDamageTag || 'rest_garment_damage')
+        var garmentDamage = itemTag && typeof itemTag.getString === 'function' ? String(itemTag.getString(damageTag) || '') : ''
+        if (garmentDamage && applyGarmentDamage(entry, id, garmentDamage, weights)) return
 
         if (!entry.state.parts[id].hiddenByDamage) {
             sync(entry)
@@ -846,6 +914,7 @@
 
     global.restBattleDamage = {
         getState: getState, findHoles: findHoles,
+        exportGarmentDamage: exportGarmentDamage,
         applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
         mendHole: mendHole, mendPart: mendPart, repairDamaged: repairDamaged, repairAll: repairAll
     }

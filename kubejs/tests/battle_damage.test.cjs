@@ -26,7 +26,7 @@ const profiles = {'rest:reimu_clothes': clothesProfile,
 
 const reimuMaterials = {coat: ['外褂'], scarf: ['领巾'], obi: ['腰带'],
     left_sleeve: ['左袖', '左袖·内侧'], right_sleeve: ['右袖', '右袖·内侧'],
-    red_skirt: ['红外裙'], white_skirt: ['白内裙', '白内裙·腰紐'], bow: ['头饰'],
+    red_skirt: ['红外裙'], white_skirt: ['白内裙', '白内裙·腰紐'], bow: ['头饰'], shoes: ['靴'],
     drawers: ['ドロワーズ'], sarashi: ['その他']};
 const calibration = {
     '博麗霊夢 ver3.00 · 触摸与战损': {count: 41, materials: reimuMaterials, profiles: ['rest:reimu_clothes']},
@@ -47,6 +47,19 @@ for (const [name, expected] of Object.entries(calibration)) {
         assert.deepEqual(data.restBounds, measure(pmx, data.materialNames).restBounds);
         assert.deepEqual(data.clothesProfileIds, expected.profiles);
         assert.equal(Object.hasOwn(data, 'clothesProfileId'), false);
+        if (name === model) {
+            assert.deepEqual(data.garmentVariantParts, {coat: 'coat', scarf: 'scarf', obi: 'obi',
+                left_sleeve: 'left_sleeve', right_sleeve: 'right_sleeve', red_skirt: 'red_skirt',
+                white_skirt: 'white_skirt', bow: 'bow', shoes: 'shoes'});
+        } else if (name === migrated) {
+            assert.deepEqual(data.garmentVariantParts, {coat: 'coat', scarf: 'scarf', obi: 'obi',
+                left_sleeve: 'left_sleeve', right_sleeve: 'right_sleeve', red_skirt: 'red_skirt',
+                white_skirt: 'white_skirt', bow: 'bow', shoes: 'shoes', drawers: 'bloomers', sarashi: 'chest_wrap'});
+            assert.equal(data.parts.drawers.wearRuleId, 'rest:reimu_wear_bloomers');
+            assert.equal(data.parts.sarashi.wearRuleId, 'rest:reimu_wear_chest_wrap');
+        } else {
+            assert.equal(data.garmentVariantParts, undefined);
+        }
         const transitions = (expected.profiles || []).flatMap(id => {
             assert.ok(profiles[id].models.includes(name), id);
             return profiles[id].transitions;
@@ -333,13 +346,14 @@ function setup(configOverride = config, clientConfig = configOverride) {
         }
     }
     function report(packet, player = near) { s.handlers[channels('hit')]({...nbtPacket(packet.value), player}); }
-    function wear(part, target = npc, profileId = 'rest:reimu_clothes') {
+    function wear(part, target = npc, profileId = 'rest:reimu_clothes', damageData = null) {
         const rule = profiles[profileId].transitions.find(r => r.id === 'rest:reimu_wear_' + part);
         const {name, from, to} = rule.set_morph;
         assert.equal(weights(target, target.model).get(name), from);
         weights(target, target.model).set(name, to);
         const fact = new Map(Object.entries({profileId, gesture: rule.gesture, ruleId: rule.id,
-            model: target.model, player: near.uuid, target: target.uuid, item: rule.item, morph: name, fromWeight: from, weight: to}));
+            model: target.model, player: near.uuid, target: target.uuid, item: rule.item, morph: name,
+            fromWeight: from, weight: to, itemTag: {getString: key => key === 'rest_garment_damage' ? damageData || '' : ''}}));
         for (const listener of transitionListeners.values()) listener(fact);
     }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
@@ -476,7 +490,7 @@ test('a second model protects its own skin and restores its torn hat through its
     const marisa = {...config.models[model], skinMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌', 'Cape'],
         clothesProfileIds: ['pack:marisa_clothes'], wearRulePrefix: 'pack:marisa_wear_',
         loosenMorphs: {hat: 'morph_hat_loose'}, parts: {hat, cape}};
-    const withModel = row => ({...config, models: {...config.models, [second]: row}});
+    const withModel = row => ({...config, models: {...config.models, [second]: {...row, garmentVariantParts: undefined}}});
     const unsafe = {...marisa, parts: {...marisa.parts, skin: {...hat, materials: ['BodySkin']}}};
     assert.throws(() => setup(withModel(unsafe)), /Unsafe or duplicate clothing material .*\/BodySkin/);
     for (const skinMaterials of [undefined, 'BodySkin', ['BodySkin', 1]]) {
@@ -747,6 +761,53 @@ test('wear-back closes all four loosen morphs and exposes the same mendable hole
     }
     assert.deepEqual(f.morphWrites.filter(op => op[0] === 'single'),
         Object.values(loosen).map(morph => ['single', model, morph, 0]));
+});
+
+test('garment items preserve per-part durability and holes across removal and wear-back', () => {
+    const f = setup();
+    const damaged = f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 8, rest: [0, 8, 3.4], style: 'arrow'});
+    const exported = f.api.exportGarmentDamage(f.npc, 'red_skirt');
+    const itemDamage = JSON.parse(exported);
+    assert.equal(itemDamage.version, 1);
+    assert.equal(itemDamage.variant, 'red_skirt');
+    assert.equal(itemDamage.maxDurability, parts.red_skirt.maxDurability);
+    assert.equal(itemDamage.durability, damaged.parts.red_skirt.durability);
+    assert.deepEqual(itemDamage.holes.map(hole => hole.center), plain(damaged.holes
+        .filter(hole => hole.part === 'red_skirt').map(hole => hole.center)));
+    assert.equal(f.api.exportGarmentDamage(f.npc, 'unknown'), null);
+
+    const target = new Living(f.level, 4, model, 0, 1);
+    f.mobs.push(target);
+    const otherDamage = f.api.applyDamage(target, {part: 'coat', damage: 5});
+    f.weights(target, model).set(parts.red_skirt.hideMorph, 1);
+    f.wear('red_skirt', target, 'rest:reimu_clothes', exported);
+
+    const restored = f.state(target);
+    assert.equal(restored.parts.red_skirt.durability, itemDamage.durability);
+    assert.equal(restored.parts.red_skirt.hiddenByDamage, false);
+    assert.deepEqual(plain(restored.holes.filter(hole => hole.part === 'red_skirt').map(hole => ({
+        center: hole.center, radii: hole.radii, strength: hole.strength, jagged: hole.jagged,
+        edgeWidth: hole.edgeWidth, edgeRgb: hole.edgeRgb, wear: hole.wear
+    }))), itemDamage.holes.map(hole => ({
+        center: hole.center, radii: hole.radii, strength: hole.strength, jagged: hole.jagged,
+        edgeWidth: hole.edgeWidth, edgeRgb: hole.edgeRgb, wear: hole.wear
+    })));
+    assert.deepEqual(plain(restored.holes.filter(hole => hole.part === 'coat')),
+        plain(otherDamage.holes.filter(hole => hole.part === 'coat')));
+    assert.equal(f.weights(target, model).get(parts.red_skirt.hideMorph), 0);
+});
+
+test('legacy underlayer wear rules restore carried garment damage through explicit part mappings', () => {
+    const f = setup();
+    const target = new Living(f.level, 5, migrated, 0, 1);
+    f.mobs.push(target);
+    const damaged = f.api.applyDamage(target, {part: 'drawers', damage: 12, rest: [0, 10, 0]});
+    const exported = f.api.exportGarmentDamage(target, 'bloomers');
+    assert.ok(exported);
+    f.weights(target, migrated).set(config.models[migrated].parts.drawers.hideMorph, 1);
+    f.wear('bloomers', target, 'rest:reimu_underlayers', exported);
+    assert.equal(f.state(target).parts.drawers.durability, damaged.parts.drawers.durability);
+    assert.ok(f.state(target).holes.some(hole => hole.part === 'drawers'));
 });
 
 test('wear-back restores every torn garment, recomputes stage, saves NBT and keeps other holes', () => {
@@ -1076,8 +1137,8 @@ test('all verify routes restore prior battle damage, raw NBT and morphs and only
         const report = JSON.parse(log.slice(prefix.length));
         assert.equal(report.target, f.npc.uuid);
         assert.equal(report.model, model);
-        assert.equal(report.parts, 10);
-        assert.equal(report.materials, 13);
+        assert.equal(report.parts, 11);
+        assert.equal(report.materials, 14);
         assert.equal(report.bodyMorphTransitionApi, true);
         assert.match(report.clientApis, /SurfaceCutoutApi\/SurfaceCutoutGuideApi/);
     }

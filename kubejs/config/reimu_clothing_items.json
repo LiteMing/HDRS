@@ -2,15 +2,56 @@
   "item": "kubejs:reimu_clothing",
   "variantTag": "rest_garment",
   "variants": {
-    "scarf": {"displayName": "灵梦的领巾", "customModelData": 1, "texture": "kubejs:item/reimu_scarf"},
-    "coat": {"displayName": "灵梦的外褂", "customModelData": 2, "texture": "kubejs:item/reimu_coat"},
-    "obi": {"displayName": "灵梦的腰带", "customModelData": 3, "texture": "kubejs:item/reimu_obi"},
-    "left_sleeve": {"displayName": "灵梦的左袖", "customModelData": 4, "texture": "kubejs:item/reimu_left_sleeve"},
-    "right_sleeve": {"displayName": "灵梦的右袖", "customModelData": 5, "texture": "kubejs:item/reimu_right_sleeve"},
-    "red_skirt": {"displayName": "灵梦的红外裙", "customModelData": 6, "texture": "kubejs:item/reimu_red_skirt"},
-    "white_skirt": {"displayName": "灵梦的白内裙", "customModelData": 7, "texture": "kubejs:item/reimu_white_skirt"},
-    "shoes": {"displayName": "灵梦的木屐", "customModelData": 8, "texture": "kubejs:item/reimu_shoes"},
-    "chest_wrap": {"displayName": "灵梦的胸前裹布", "customModelData": 9, "texture": "kubejs:item/reimu_chest_wrap"},
-    "bloomers": {"displayName": "灵梦的灯笼裤", "customModelData": 10, "texture": "kubejs:item/reimu_bloomers"}
-  }
+    "scarf": {
+      "displayName": "灵梦的领巾",
+      "customModelData": 1,
+      "texture": "kubejs:item/reimu_scarf"
+    },
+    "coat": {
+      "displayName": "灵梦的外褂",
+      "customModelData": 2,
+      "texture": "kubejs:item/reimu_coat"
+    },
+    "obi": {
+      "displayName": "灵梦的腰带",
+      "customModelData": 3,
+      "texture": "kubejs:item/reimu_obi"
+    },
+    "left_sleeve": {
+      "displayName": "灵梦的左袖",
+      "customModelData": 4,
+      "texture": "kubejs:item/reimu_left_sleeve"
+    },
+    "right_sleeve": {
+      "displayName": "灵梦的右袖",
+      "customModelData": 5,
+      "texture": "kubejs:item/reimu_right_sleeve"
+    },
+    "red_skirt": {
+      "displayName": "灵梦的红外裙",
+      "customModelData": 6,
+      "texture": "kubejs:item/reimu_red_skirt"
+    },
+    "white_skirt": {
+      "displayName": "灵梦的白内裙",
+      "customModelData": 7,
+      "texture": "kubejs:item/reimu_white_skirt"
+    },
+    "shoes": {
+      "displayName": "灵梦的木屐",
+      "customModelData": 8,
+      "texture": "kubejs:item/reimu_shoes"
+    },
+    "chest_wrap": {
+      "displayName": "灵梦的胸前裹布",
+      "customModelData": 9,
+      "texture": "kubejs:item/reimu_chest_wrap"
+    },
+    "bloomers": {
+      "displayName": "灵梦的灯笼裤",
+      "customModelData": 10,
+      "texture": "kubejs:item/reimu_bloomers"
+    }
+  },
+  "damageTag": "rest_garment_damage"
 }

@@ -1,5 +1,6 @@
 {
   "maxHoles": 24,
+  "garmentDamageTag": "rest_garment_damage",
   "mergeRadius": 0.45,
   "scatterSpacing": 0.85,
   "probeTimeoutTicks": 6,
@@ -39,6 +40,7 @@
       "fallbackHeight": 19.5,
       "skinMaterials": ["肌"],
       "clothesProfileIds": ["rest:reimu_clothes"],
+      "garmentVariantParts": {"coat":"coat","scarf":"scarf","obi":"obi","left_sleeve":"left_sleeve","right_sleeve":"right_sleeve","red_skirt":"red_skirt","white_skirt":"white_skirt","bow":"bow","shoes":"shoes"},
       "wearRulePrefix": "rest:reimu_wear_",
       "loosenMorphs": {"left_sleeve": "衣装·左袖放宽", "right_sleeve": "衣装·右袖放宽",
         "scarf": "衣装·领巾松开", "obi": "衣装·腰带松开"},
@@ -172,6 +174,15 @@
           "boneRestPos": [[0,16.731689453125,-0.04506760835647583]],
           "materials": ["头饰"]
         },
+        "shoes": {
+          "restBounds": {"min":[-1.7154237031936646,5.960464477539063e-8,-0.9508821964263916],"max":[1.7154237031936646,3.368424415588379,1.958821415901184]},
+          "fallbackCenter": [0,1.6842122375965118,0.5039696097373962],
+          "fallbackSections": [[-1.60515,0,-0.95088,1.60515,1.5,1.95882],[-1.61296,1.5,-0.91542,1.61296,3,0.40728],[-1.71542,3,-0.71118,1.71542,3.36842,0.29156]],
+          "weightedBones": ["左ひざ","右ひざ","左足首","右足首"],
+          "label": "木屐", "bone": ["左足首","右足首"], "maxDurability": 75, "hideMorph": "隐藏·鞋", "layer": "outer", "stageWeight": 0, "penetrateTo": null,
+          "boneRestPos": [[0.962722897529602,0.9010052680969238,-0.31501924991607666],[-0.962722897529602,0.9010052680969238,-0.31501924991607666]],
+          "materials": ["靴"]
+        },
         "drawers": {
           "restBounds": {"min":[-2.09822678565979,8.57717514038086,-1.3604340553283691],"max":[2.09822678565979,12.244449615478516,1.107699990272522]},
           "fallbackCenter": [0,10.410812377929688,-0.12636703252792358],
@@ -205,6 +216,7 @@
       "fallbackHeight": 19.5,
       "skinMaterials": ["身体", "身体·汗", "絆創膏上", "絆創膏下", "肌色ニプレス", "ハートニプレス", "ハートニプレス下"],
       "clothesProfileIds": ["rest:reimu_clothes", "rest:reimu_underlayers"],
+      "garmentVariantParts": {"coat":"coat","scarf":"scarf","obi":"obi","left_sleeve":"left_sleeve","right_sleeve":"right_sleeve","red_skirt":"red_skirt","white_skirt":"white_skirt","bow":"bow","shoes":"shoes","drawers":"bloomers","sarashi":"chest_wrap"},
       "wearRulePrefix": "rest:reimu_wear_",
       "loosenMorphs": {
         "left_sleeve": "衣装·左袖放宽",
@@ -459,6 +471,15 @@
           "boneRestPos": [
             [0, 16.75778579711914, -0.04506760835647583]
           ]
+        },
+        "shoes": {
+          "restBounds": {"min":[-1.7177449464797974,-0.011473864316940308,-1.4419834613800049],"max":[1.7131024599075317,3.356950521469116,1.4677200317382812]},
+          "fallbackCenter": [-0.0023212432861328125,1.672738328576088,0.012868285179138184],
+          "fallbackSections": [[-1.60748,-0.01147,-1.44198,1.60283,1.48853,1.46772],[-1.61528,1.48853,-1.40652,1.61064,2.98853,-0.08382],[-1.71774,2.98853,-1.20228,1.7131,3.35695,-0.19954]],
+          "weightedBones": ["左ひざ","右ひざ","左足首","右足首"],
+          "label": "木屐", "bone": ["左足首","右足首"], "maxDurability": 75, "hideMorph": "隐藏·鞋", "layer": "outer", "stageWeight": 0, "penetrateTo": null,
+          "boneRestPos": [[0.8596559762954712,0.8970063924789429,-0.7772235870361328],[-0.8596559762954712,0.8970063924789429,-0.7772235870361328]],
+          "materials": ["靴"]
         },
         "drawers": {
           "label": "灯笼裤",

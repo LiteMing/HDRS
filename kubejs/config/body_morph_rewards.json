@@ -1,16 +1,57 @@
 {
   "rest:reimu_remove_bow": {
     "item": "youkaishomecoming:reimu_hairband",
+    "count": 1,
+    "damagePart": "bow"
+  },
+  "rest:reimu_remove_scarf": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "scarf",
     "count": 1
   },
-  "rest:reimu_remove_scarf": {"item": "kubejs:reimu_clothing", "variant": "scarf", "count": 1},
-  "rest:reimu_remove_coat": {"item": "kubejs:reimu_clothing", "variant": "coat", "count": 1},
-  "rest:reimu_remove_obi": {"item": "kubejs:reimu_clothing", "variant": "obi", "count": 1},
-  "rest:reimu_remove_left_sleeve": {"item": "kubejs:reimu_clothing", "variant": "left_sleeve", "count": 1},
-  "rest:reimu_remove_right_sleeve": {"item": "kubejs:reimu_clothing", "variant": "right_sleeve", "count": 1},
-  "rest:reimu_remove_red_skirt": {"item": "kubejs:reimu_clothing", "variant": "red_skirt", "count": 1},
-  "rest:reimu_remove_white_skirt": {"item": "kubejs:reimu_clothing", "variant": "white_skirt", "count": 1},
-  "rest:reimu_remove_shoes": {"item": "kubejs:reimu_clothing", "variant": "shoes", "count": 1},
-  "rest:reimu_remove_chest_wrap": {"item": "kubejs:reimu_clothing", "variant": "chest_wrap", "count": 1},
-  "rest:reimu_remove_bloomers": {"item": "kubejs:reimu_clothing", "variant": "bloomers", "count": 1}
+  "rest:reimu_remove_coat": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "coat",
+    "count": 1
+  },
+  "rest:reimu_remove_obi": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "obi",
+    "count": 1
+  },
+  "rest:reimu_remove_left_sleeve": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "left_sleeve",
+    "count": 1
+  },
+  "rest:reimu_remove_right_sleeve": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "right_sleeve",
+    "count": 1
+  },
+  "rest:reimu_remove_red_skirt": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "red_skirt",
+    "count": 1
+  },
+  "rest:reimu_remove_white_skirt": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "white_skirt",
+    "count": 1
+  },
+  "rest:reimu_remove_shoes": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "shoes",
+    "count": 1
+  },
+  "rest:reimu_remove_chest_wrap": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "chest_wrap",
+    "count": 1
+  },
+  "rest:reimu_remove_bloomers": {
+    "item": "kubejs:reimu_clothing",
+    "variant": "bloomers",
+    "count": 1
+  }
 }

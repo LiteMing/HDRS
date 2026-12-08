@@ -198,7 +198,7 @@ test('each garment has exactly one remove reward and one F8 wear-back rule', () 
         assert.equal(remove.part, part);
         assert.deepEqual(remove.set_morph, {name: morph});
         assert.deepEqual(rewards[remove.id], part === 'bow'
-            ? {item, count: 1} : {item, variant: part, count: 1});
+            ? {item, count: 1, damagePart: 'bow'} : {item, variant: part, count: 1});
         const blockers = {coat: {'隐藏·领巾': 1}, red_skirt: {'隐藏·腰带': 1},
             white_skirt: {'隐藏·红外裙': 1, '隐藏·腰带': 1}}[part];
         assert.deepEqual(wear, {id: ruleId('wear', part), gesture: 'item_use', part: mount, item,
@@ -248,6 +248,9 @@ test('legacy underlayer rules use NBT variants only for the model that has those
 
 test('body morph rewards preserve the selected clothing variant NBT and bow item', () => {
     const given = [];
+    const exported = [];
+    const target = {uuid: 'npc'};
+    const damage = JSON.stringify({version: 1, variant: 'red_skirt', durability: 92});
     const context = {
         Java: {loadClass: () => ({register() {}, unregister() {}})},
         JsonIO: {read(file) {
@@ -258,20 +261,27 @@ test('body morph rewards preserve the selected clothing variant NBT and bow item
         Item: {of(item, value) {
             return typeof value === 'number' ? {item, count: value} : {item, nbt: value, count: 1};
         }},
-        global: {},
+        global: {restBattleDamage: {exportGarmentDamage(entity, variant) {
+            assert.equal(entity, target);
+            exported.push(variant);
+            return damage;
+        }}},
         console: {info() {}}
     };
     vm.runInNewContext(read('kubejs/server_scripts/body_contact_morph_rewards.js'), context);
     const player = {uuid: 'player', give(stack) { given.push(stack); }};
-    assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_red_skirt', player, 'npc', 'drag'), true);
-    assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_bow', player, 'npc', 'drag'), true);
+    assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_red_skirt', player, 'npc', 'drag', target), true);
+    assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_bow', player, 'npc', 'drag', target), true);
 
     assert.equal(given[0].item, clothing.item);
     assert.equal(given[0].count, 1);
     assert.match(given[0].nbt, /rest_garment:"red_skirt"/);
     assert.match(given[0].nbt, /CustomModelData:6/);
     assert.match(given[0].nbt, /灵梦的红外裙/);
-    assert.deepEqual(given[1], {item: 'youkaishomecoming:reimu_hairband', count: 1});
+    assert.match(given[0].nbt, /rest_garment_damage:/);
+    assert.equal(given[1].item, 'youkaishomecoming:reimu_hairband');
+    assert.match(given[1].nbt, /rest_garment_damage:/);
+    assert.deepEqual(exported, ['red_skirt', 'bow']);
 });
 
 test('the installed MmdSkin JAR matches the pack lock', () => {

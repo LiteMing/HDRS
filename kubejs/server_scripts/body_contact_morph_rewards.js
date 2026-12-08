@@ -5,25 +5,40 @@
     var clothing = JsonIO.read('kubejs/config/reimu_clothing_items.json') || {}
     var owner = 'rest:body_morph_rewards'
 
-    function clothingNbt(variantId, variant) {
+    function damageNbt(damage) {
+        if (!damage) return ''
+        return ',' + String(clothing.damageTag || 'rest_garment_damage') + ':' + JSON.stringify(String(damage))
+    }
+
+    function clothingNbt(variantId, variant, damage) {
         var nameJson = JSON.stringify({text: String(variant.displayName)})
         return '{' + String(clothing.variantTag) + ':' + JSON.stringify(String(variantId))
             + ',CustomModelData:' + Number(variant.customModelData)
-            + ',display:{Name:' + JSON.stringify(nameJson) + '}}'
+            + ',display:{Name:' + JSON.stringify(nameJson) + '}' + damageNbt(damage) + '}'
     }
 
-    function grantReward(rule, player, targetId, transitionId) {
+    function grantReward(rule, player, targetId, transitionId, target) {
         if (!rule || !Object.prototype.hasOwnProperty.call(rewards, rule)) return false
         var reward = rewards[rule]
         if (!player || !reward || !reward.item) return false
         var count = Number(reward.count) || 1
+        var damage = null, damagePart = String(reward.damagePart || reward.variant || '')
+        if (target && damagePart && global.restBattleDamage
+                && typeof global.restBattleDamage.exportGarmentDamage === 'function') {
+            try { damage = global.restBattleDamage.exportGarmentDamage(target, damagePart) }
+            catch (error) { console.warn('[BodyMorphRewards] could not export garment damage for ' + rule + ': ' + error) }
+        }
         var stack
         if (reward.variant) {
             var variantId = String(reward.variant)
             var variant = clothing.variants && clothing.variants[variantId]
             if (String(reward.item) !== String(clothing.item) || !variant || !variant.displayName
                     || !Number.isInteger(Number(variant.customModelData)) || Number(variant.customModelData) <= 0) return false
-            stack = Item.of(String(reward.item), clothingNbt(variantId, variant))
+            stack = Item.of(String(reward.item), clothingNbt(variantId, variant, damage))
+            stack.count = count
+        } else if (damage) {
+            stack = Item.of(String(reward.item), '{' + String(clothing.damageTag || 'rest_garment_damage')
+                + ':' + JSON.stringify(String(damage)) + '}')
             stack.count = count
         } else {
             stack = Item.of(String(reward.item), count)
@@ -40,7 +55,10 @@
         if (typeof global.restBodyMorphRequiresApproval === 'function' && global.restBodyMorphRequiresApproval(fact)) return
         var player = Utils.server.getPlayerList().getPlayer(UUID.fromString(String(fact.get('player'))))
         if (player == null) return
-        grantReward(rule, player, String(fact.get('target')), String(fact.get('transitionId')))
+        var targetId = String(fact.get('target'))
+        var target = player.level && typeof player.level.getEntity === 'function'
+            ? player.level.getEntity(UUID.fromString(targetId)) : null
+        grantReward(rule, player, targetId, String(fact.get('transitionId')), target)
     })
 
     global.restGrantBodyMorphReward = grantReward
