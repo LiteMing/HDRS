@@ -75,7 +75,7 @@
         var rayLengthSquared = ray && squared(ray, [0, 0, 0])
         var surface = hit && String(hit.entityId()) === target && String(hit.modelId()) === model && hit.restPosition()
         var surfaceRest = surface && array(surface)
-        var best = null, bestSample = null, nearest = Infinity, onMesh = null, meshDistance = Infinity
+        var best = null, bestSample = null, nearest = Infinity, onMesh = null, onMeshSample = null, meshDistance = Infinity
         guides.forEach(function (guide) {
             var part = guide.part, p = guide.center
             if (!guide.hole) part.materials.forEach(function (name) { materials[name] = true })
@@ -95,7 +95,11 @@
             }
             if (surfaceRest) {
                 var d = squared(surfaceRest, p)
-                if (d <= guide.reach * guide.reach && d < meshDistance) { onMesh = guide; meshDistance = d }
+                if (d <= guide.reach * guide.reach && d < meshDistance) {
+                    onMesh = guide
+                    meshDistance = d
+                    onMeshSample = {id: guide.id, rest: surfaceRest, world: array(hit.worldPosition())}
+                }
             }
             if (!bone) return
             var world = bone.transformPosition(new Vector(p[0]-anchor[0], p[1]-anchor[1], p[2]-anchor[2]))
@@ -132,7 +136,8 @@
         }
         var materialNames = Object.keys(materials)
         if (Guide) Guide.setGuide(npc, model, cutoutKeys, materialNames, activeCutoutKey, activeMaterialNames)
-        return bestSample && {target: target, model: model, mendGuide: bestSample}
+        var mendSample = onMeshSample || bestSample
+        return mendSample && {target: target, model: model, mendGuide: mendSample}
     }
     function draw(gui) {
         if (Guide) Guide.drawOverlay()

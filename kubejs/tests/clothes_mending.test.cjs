@@ -60,6 +60,9 @@ test('all mending anchors match installed PMX bone origins in MmdSkin rest coord
     for (const entry of Object.values(config.models)) {
         const pmx = readPmx(path.join(root, entry.pmx));
         for (const part of Object.values(entry.parts)) {
+            if (part.label === '领巾') {
+                assert.deepEqual(part.bone, part.weightedBones.filter(name => name.indexOf('スカーフ') === 0), part.label);
+            }
             assert.deepEqual(part.boneRestPos, part.bone.map(name => {
                 const matches = pmx.bones.filter(bone => bone.name === name);
                 assert.equal(matches.length, 1, name);
@@ -537,8 +540,9 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
             assert.equal(selected, model);
             // Deliberately omit the primary bone for the cutout to verify its fallback anchor.
             if (name === parts.left_sleeve.bone[0]) return {orElse: () => null};
-            return {orElse: () => new Bone(name === parts.left_sleeve.bone[1] ? sleeveShift :
-                Object.prototype.hasOwnProperty.call(scarfShifts, name) ? scarfShifts[name] : [.02, .38, .6])};
+            if (Object.prototype.hasOwnProperty.call(scarfShifts, name))
+                return {orElse: () => scarfShifts[name] && new Bone(scarfShifts[name])};
+            return {orElse: () => new Bone(name === parts.left_sleeve.bone[1] ? sleeveShift : [.02, .38, .6])};
         }},
         Matrix4d: Bone, Matrix4f: Projection, Vector3d: Vec, Vector3f: Vec, Stage: {AFTER_ENTITIES: 'after'}
     };
@@ -661,8 +665,18 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
     const scarfSample = packets.at(-1);
     assert.equal(scarfSample.mendGuide.id, scarfHole.id);
     near(scarfSample.mendGuide.rest, scarfRest);
-    near(scarfSample.mendGuide.world, scarfWorld);
+    near(scarfSample.mendGuide.world, [0, 0, .4]);
     tip = null;
+    scarfShifts = Object.fromEntries(scarfBones.map(name => [name, null]));
+    drag('TICK');
+    tool.world(render);
+    const surfaceFallback = packets.at(-1);
+    assert.equal(surfaceFallback.mendGuide.id, scarfHole.id);
+    near(surfaceFallback.mendGuide.rest, scarfRest);
+    near(surfaceFallback.mendGuide.world, [0, 0, .4]);
+    assert.equal(selection.activeKey, 'rest:battle_damage/' + scarfHole.id);
+    draw();
+    assert.ok(draws.some(text => text.startsWith('领巾 · 破口')));
     state = sleeveState;
 
     const damaged = state;

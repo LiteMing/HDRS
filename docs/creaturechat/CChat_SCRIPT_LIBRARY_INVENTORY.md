@@ -1634,7 +1634,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - `kubejs/startup_scripts/sewing_kit.js` 注册单件物品 `kubejs:sewing_needle`。铁粒、线和任意羊毛无序合成，Item Drag 从物品资源读取针尖和基点。首次注册需要重启客户端与服务端。
 - 服务端 `cchat/actions/f8_feeding.js` 校验拖动会话、手持物品、目标和可达性。`cchat/actions/clothes_mending.js` 允许直接修补自己、睡眠中或被催眠的 NPC。清醒的 NPC 按裁缝针的好感和气氛门槛判定。处于中间区间时交给 JEV。命中洞下皮肤或内衬时按 PMX 静止坐标搜索活跃破口。脱落部件累计走针距离后复原，并留下新的大破口。扎针速度阈值为每 tick 1.15 PMX 单位，单步位移上限为 1.85 PMX 单位。扎针提醒间隔为每玩家 16 tick。
 - `kubejs/client_scripts/clothes_mending.js` 读取战损快照，经 MmdSkin 0.9.10 的 `SurfaceCutoutGuideApi` 为破口、脱落衣料和无破口的受损衣料绘制蓝色描边与淡色半透明填充，当前目标高亮。蓝色浮动标签随骨骼移动。拾取命中已裁切的衣料时，战损客户端会补做一次穿洞取样以识别下方皮肤或内衬。缺失网格可用骨骼锚点引导走针，服务端校验位置、范围与对应战损。F8 底部通过 `rest:feeding_mend` 显示修补进度和回执。
-- PMX 引导按破口位置选取最近的部位骨骼锚点。灵梦领巾登记三个实际加权骨骼，针尖引导会随对应领巾段移动。
+- PMX 引导按破口位置选取最近的部位骨骼锚点。灵梦两套模型都登记领巾实际加权骨骼，针尖引导随对应领巾段移动；骨骼矩阵不可用时，贴近破口的 PMX 表面命中也会提供缝补坐标、文字与轮廓高亮。
 - `bridge_feeding_fact.js`、`bridge_feeding_relationship.js` 处理 `CLOTHES_MENDED` 和 `SEWING_PRICK`。缝合破口、接回脱落部件和补满耐久分别记一次里程碑，关系增益沿用好感与信赖每日上限。扎针只减 4 气氛。心愿运行时以 `battle_damage` 状态提供者动态登记 `rest:npc_mend_clothes`，激活期间第一次缝补里程碑结算 22 积分和对应角色的关系奖励。
 - `kubejs/tests/clothes_mending.test.cjs` 覆盖物品资源、实际 PMX 骨骼、F8 请求、睡眠与催眠通行、清醒拒绝回执、战损恢复、CChat 感知与心愿，以及客户端描边和高亮清理。`run_cchat_checks.ps1 -BattleDamageOnly` 用安装版 Rhino 实测 0.9.10 的 `setGuide` 原生数组转 `String[]`。`-SurfaceCareOnly` 也编译缝补脚本。
 
