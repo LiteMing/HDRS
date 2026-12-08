@@ -9,7 +9,7 @@
     var channel = 'rest:battle_damage_', slots = Math.min(24, cfg.maxHoles)
     var STYLE_CUT = 1, STYLE_BRUISE = 2, STYLE_BURN = 3
     var STYLE_PUNCTURE = 4, STYLE_BLOOD = 5, STYLE_BANDAGE = 6
-    var entries = Object.create(null), queue = [], level = null, frameTick = 0
+    var entries = Object.create(null), queue = [], level = null, frameTick = 0, styledOverlayApi = null
 
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
 
@@ -80,10 +80,26 @@
             var patchKey = surfaceKey(kind, id, materialIndex)
             wanted[patchKey] = true
             var signature = JSON.stringify([center,radii,rgb,opacity,grain,normal,solid,seed,style,jagged])
-            if ((previous && previous.appliedSurfaces && previous.appliedSurfaces[patchKey] === signature) ||
-                    Overlay.putStyled(entity, modelName, patchKey, material, priority,
-                        center[0],center[1],center[2],radii[0],radii[1],radii[2],rgb,opacity,grain,seed,0,0,normal,solid,style,jagged))
-                applied[patchKey] = signature
+            var wasApplied = previous && previous.appliedSurfaces && previous.appliedSurfaces[patchKey] === signature
+            if (!wasApplied && styledOverlayApi !== false) {
+                try {
+                    if (typeof Overlay.putStyled === 'function') {
+                        styledOverlayApi = true
+                        wasApplied = Overlay.putStyled(entity, modelName, patchKey, material, priority,
+                            center[0],center[1],center[2],radii[0],radii[1],radii[2],rgb,opacity,grain,seed,
+                            0,0,normal,solid,style,jagged)
+                    } else styledOverlayApi = false
+                } catch (missingStyledApi) {
+                    styledOverlayApi = false
+                }
+                if (styledOverlayApi === false)
+                    console.info('[battle_damage] MmdSkin putStyled is unavailable; using putDetailed for surface overlays')
+            }
+            if (!wasApplied && styledOverlayApi === false)
+                wasApplied = Overlay.putDetailed(entity, modelName, patchKey, material, priority,
+                    center[0],center[1],center[2],radii[0],radii[1],radii[2],rgb,opacity,grain,seed,
+                    0,0,normal,solid)
+            if (wasApplied) applied[patchKey] = signature
         }
         state.injuries.forEach(function (injury) {
             candidates.push({kind:injury.bandaged ? 'bandage' : 'wound', item:injury,

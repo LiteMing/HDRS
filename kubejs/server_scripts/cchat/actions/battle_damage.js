@@ -30,6 +30,7 @@
     var maxInjuries = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxInjuries) || 24)))
     var maxBloodStains = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxBloodStains) || 24)))
     var occupied = 0, pendingByTarget = Object.create(null)
+    var optionalMorphApi = Object.create(null)
 
     function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
     function clamp(v, min, max) { return Math.max(min, Math.min(max, v)) }
@@ -121,13 +122,17 @@
     })
 
     function boundModel(npc) {
+        var model = boundModelId(npc)
+        return own(cfg.models, model) ? model : null
+    }
+    function boundModelId(npc) {
         var binding = Models.getState(npc)
         var model = binding && String(binding.modelId())
         if (!model && npc instanceof Player) {
             var playerUuid = npc.uuid || (typeof npc.getUuid === 'function' ? npc.getUuid() : null)
             model = playerUuid ? String(PlayerModels.modelName(playerUuid) || '') : ''
         }
-        return own(cfg.models, model) ? model : null
+        return model || ''
     }
     function styleFor(style, side) {
         var value = own(cfg.styles, style)
@@ -182,14 +187,14 @@
             var saved = savedParts.getCompound(id), part = model.parts[id], row = state.parts[id]
             var d = Number(saved.getDouble('durability'))
             if (finite(d)) row.durability = durability(d, part.maxDurability)
-            row.hiddenByDamage = canDestroy(part) && row.durability === 0 && saved.getBoolean('hiddenByDamage')
+            row.hiddenByDamage = canHidePart(part) && row.durability === 0 && saved.getBoolean('hiddenByDamage')
         })
         var holes = tag.getList('holes', 10)
         for (var i = 0; i < holes.size() && state.holes.length < maxHoles; i++) {
             var hole = holes.getCompound(i), partId = String(hole.getString('part')), part = own(model.parts, partId)
             var id = String(hole.getString('id')), c = readPoint(hole, 'center'), r = readPoint(hole, 'radii')
             var strength = Number(hole.getDouble('strength'))
-            if (!part || state.parts[partId].hiddenByDamage || !/^h[1-9][0-9]{0,9}$/.test(id) || used[id] ||
+            if (!part || !/^h[1-9][0-9]{0,9}$/.test(id) || used[id] ||
                 !point(c) || !point(r) || !r.every(function (n) { return n > 0 && n <= 6 }) || !(strength > 0 && strength <= 1)) continue
             used[id] = true
             state.nextId = Math.max(state.nextId, Number(id.slice(1)) + 1)
@@ -310,6 +315,7 @@
     }
     function ownedHiddenMaterials(entry, state) {
         var result = [], seen = Object.create(null)
+        if (!supportsMorphApi('getHiddenMaterials') && !supportsMorphApi('setMaterialsHidden')) return result
         Object.keys(state.parts).forEach(function (id) {
             var part = entry.config.parts[id]
             if (!state.parts[id].hiddenByDamage || part.hideMaterials !== true) return
@@ -322,13 +328,30 @@
         return result
     }
     function canDestroy(part) { return !!(part && (part.hideMorph || part.hideMaterials === true)) }
+    function canHidePart(part) {
+        return !!(part && (part.hideMorph || part.hideMaterials === true && supportsMorphApi('setMaterialsHidden')))
+    }
     function weight(weights, name) { return name ? Number(weights.get(name)) || 0 : 0 }
     function damageWeights(entry) {
         return entry.verifying ? new HashMap() : Morphs.getMorphWeights(entry.npc, entry.model)
     }
+    function supportsMorphApi(name) {
+        var supported = own(optionalMorphApi, name)
+        if (supported !== null) return supported
+        try { supported = typeof Morphs[name] === 'function' }
+        catch (missingMethod) { supported = false }
+        optionalMorphApi[name] = supported
+        return supported
+    }
     function damageHiddenMaterials(entry) {
         if (entry.verifying) return new HashSet()
-        return typeof Morphs.getHiddenMaterials === 'function' ? Morphs.getHiddenMaterials(entry.npc, entry.model) : null
+        if (!supportsMorphApi('getHiddenMaterials')) return null
+        try { return Morphs.getHiddenMaterials(entry.npc, entry.model) }
+        catch (error) {
+            optionalMorphApi.getHiddenMaterials = false
+            console.warn('[battle_damage] MmdSkin getHiddenMaterials failed, using morph-only hide state: ' + error)
+            return null
+        }
     }
     function hasHiddenMaterial(hiddenMats, material) {
         return !!hiddenMats && (typeof hiddenMats.contains === 'function' ? hiddenMats.contains(material) :
@@ -337,7 +360,12 @@
     function hidden(entry, state, id, weights, hiddenMats) {
         var part = entry.config.parts[id]
         if (hiddenMats === undefined) hiddenMats = damageHiddenMaterials(entry)
-        if (state.parts[id].hiddenByDamage) return true
+        if (state.parts[id].hiddenByDamage) {
+            if (part.hideMorph) return true
+            if (part.hideMaterials !== true) return false
+            if (hiddenMats !== null) return part.materials.every(function (mat) { return hasHiddenMaterial(hiddenMats, mat) })
+            return supportsMorphApi('setMaterialsHidden')
+        }
         if (part.hideMorph && weight(weights, part.hideMorph) >= 0.999) return true
         if (part.hideMaterials === true && hiddenMats)
             return part.materials.every(function (mat) { return hasHiddenMaterial(hiddenMats, mat) })
@@ -413,7 +441,7 @@
             var morph = model.parts[id].hideMorph
             if (state.parts[id].hiddenByDamage && morph && !weights.containsKey(morph)) updates.put(morph, Float.valueOf('1'))
             if (state.parts[id].hiddenByDamage && model.parts[id].hideMaterials === true &&
-                    typeof Morphs.setMaterialsHidden === 'function') model.parts[id].materials.forEach(function (material) {
+                    supportsMorphApi('setMaterialsHidden')) model.parts[id].materials.forEach(function (material) {
                 if (!hasHiddenMaterial(hiddenMats, material)) materialUpdates.put(material, JBoolean.TRUE)
             })
         })
@@ -422,7 +450,13 @@
             if (weight(weights, name) !== expected) updates.put(name, Float.valueOf(String(expected)))
         })
         if (!updates.isEmpty()) Morphs.setMorphWeights(entry.npc, entry.model, updates)
-        if (!materialUpdates.isEmpty()) Morphs.setMaterialsHidden(entry.npc, entry.model, materialUpdates)
+        if (!materialUpdates.isEmpty() && supportsMorphApi('setMaterialsHidden')) {
+            try { Morphs.setMaterialsHidden(entry.npc, entry.model, materialUpdates) }
+            catch (error) {
+                optionalMorphApi.setMaterialsHidden = false
+                console.warn('[battle_damage] MmdSkin setMaterialsHidden failed, material-hide restore skipped: ' + error)
+            }
+        }
     }
 
     function inside(p, bounds, margin) {
@@ -583,7 +617,7 @@
         if (hidden(entry, state, id, weights, hiddenMats) || (!through && !canDestroy(part) && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
         var previous = row.durability
         row.durability = Math.max(0, previous - amount)
-        var destroyed = row.durability === 0 && canDestroy(part) && !hidden(entry, state, id, weights, hiddenMats)
+        var destroyed = row.durability === 0 && canHidePart(part) && !hidden(entry, state, id, weights, hiddenMats)
         if (destroyed) {
             row.hiddenByDamage = true
             state.holes = state.holes.filter(function (hole) { return hole.part !== id })
@@ -611,6 +645,7 @@
     }
     function commit(entry, state, weights, world) {
         var previous = entry.state, model = entry.config, changes = new HashMap(), materialChanges = new HashMap(), released = [], torn = []
+        var canSetMaterialsHidden = supportsMorphApi('setMaterialsHidden')
         state.stage = calculateStage(model, state)
         if (entry.verifying) {
             entry.state = state
@@ -622,11 +657,13 @@
             if (previous.parts[id].hiddenByDamage === state.parts[id].hiddenByDamage) return
             if (state.parts[id].hiddenByDamage) {
                 if (morph) changes.put(morph, Float.valueOf('1'))
-                if (part.hideMaterials === true) part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.TRUE) })
+                if (part.hideMaterials === true && canSetMaterialsHidden)
+                    part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.TRUE) })
                 torn.push(id)
             } else {
                 if (morph && weight(weights, morph) === 1) released.push(morph)
-                if (part.hideMaterials === true) part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.FALSE) })
+                if (part.hideMaterials === true && canSetMaterialsHidden)
+                    part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.FALSE) })
             }
         })
         if (state.stage !== previous.stage) {
@@ -643,8 +680,8 @@
                 return null
             }
         }
-        if (!materialChanges.isEmpty() && (typeof Morphs.setMaterialsHidden !== 'function' ||
-                !Morphs.setMaterialsHidden(entry.npc, entry.model, materialChanges))) {
+        if (!materialChanges.isEmpty() && canSetMaterialsHidden &&
+                !Morphs.setMaterialsHidden(entry.npc, entry.model, materialChanges)) {
             for (var releasedIndex = 0; releasedIndex < cleared.length; releasedIndex++)
                 Morphs.setMorphWeight(entry.npc, entry.model, cleared[releasedIndex], 1)
             rollbackMorphs(entry, changes, weights)
@@ -1380,7 +1417,14 @@
                 var source = commandSource(ctx)
                 var npc = resolveTarget(ctx, explicitTarget)
                 var result = action(npc, ctx)
-                if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标或部位')); return 0 }
+                if (!result) {
+                    if (action === getState && npc) {
+                        var modelId = boundModelId(npc)
+                        var reason = modelId ? '目标当前模型未登记战损配置：' + modelId : '目标没有当前生效的 MmdSkin 模型绑定'
+                        source.sendFailure(Component.literal(reason))
+                    } else source.sendFailure(Component.literal('没有可操作的战损目标或部位'))
+                    return 0
+                }
                 var summary = Object.keys(result.parts).map(function (id) {
                     var part = result.parts[id]
                     return id + '=' + Math.round(part.durability) + '/' + part.maxDurability + (part.hidden ? ' 隐藏' : '')
@@ -1436,7 +1480,7 @@
         rootNode.then(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
             .executes(function (ctx) {
                 commandSource(ctx).sendSuccess(Component.literal('/cchat_script battle_damage ' +
-                    'status|repair|reset|verify [target] · hit <part> <amount> [style] [count] · target <target> <action>'), false)
+                    'status|repair|reset|verify [target selector/player name/UUID] · hit <part> <amount> [style] [count] · target <target selector/player name/UUID> <action>'), false)
                 return 1
             })
             .then(C.literal('status').executes(run(getState)).then(targetArgument().executes(run(getState, true))))

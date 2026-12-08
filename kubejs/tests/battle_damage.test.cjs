@@ -276,7 +276,8 @@ class ThrownPotion extends Projectile {
     getItem() { return this.stack; }
     getBoundingBox() { return {inflate: radius => ({radius})}; }
 }
-function setup(configOverride = config, clientConfig = configOverride, modelName = model) {
+function setup(configOverride = config, clientConfig = configOverride, modelName = model, materialApi = true,
+        styledOverlayApiAvailable = true) {
     let serial = 0;
     const morphWrites = [], cutouts = [], overlays = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
     const verifyLogs = [];
@@ -299,6 +300,52 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         if (!entity.weights.has(selected)) entity.weights.set(selected, new HashMap());
         return entity.weights.get(selected);
     }
+    const morphApi = {
+        register: (id, listener) => transitionListeners.set(id, listener),
+        unregister: id => transitionListeners.delete(id),
+        getMorphWeights: weights,
+        getHiddenMaterials(e) { return e.hiddenMaterials || new HashSet(); },
+        setMaterialsHidden(e, selected, changes) {
+            if (e.rejectMaterials) return false;
+            if (!e.hiddenMaterials) e.hiddenMaterials = new HashSet();
+            changes.forEach((hidden, material) => hidden ? e.hiddenMaterials.add(material) : e.hiddenMaterials.delete(material));
+            return true;
+        },
+        setMorphWeight(e, selected, name, value) {
+            morphWrites.push(['single', selected, name, value]);
+            weights(e, selected).set(name, value);
+            return true;
+        },
+        setMorphWeights(e, selected, changes) {
+            if (e.rejectMorphs) return false;
+            morphWrites.push(['set', selected, Object.fromEntries(changes)]);
+            for (const [k, v] of changes) weights(e, selected).set(k, v);
+            return true;
+        },
+        clearMorphWeight(e, selected, name) {
+            morphWrites.push(['clear', selected, name]);
+            weights(e, selected).delete(name);
+            return true;
+        }
+    };
+    const morphApiForRuntime = materialApi ? morphApi : new Proxy(morphApi, {
+        get(target, name, receiver) {
+            if (name === 'getHiddenMaterials' || name === 'setMaterialsHidden')
+                throw new TypeError('Java method not found: ' + String(name));
+            return Reflect.get(target, name, receiver);
+        }
+    });
+    const overlayApi = {
+        clear: (...args) => overlays.push(['clear', ...args]),
+        putDetailed: (...args) => { overlays.push(['putDetailed', ...args]); return true; },
+        putStyled: (...args) => { overlays.push(['putStyled', ...args]); return true; }
+    };
+    const overlayApiForRuntime = styledOverlayApiAvailable ? overlayApi : new Proxy(overlayApi, {
+        get(target, name, receiver) {
+            if (name === 'putStyled') throw new TypeError('Java method not found: putStyled');
+            return Reflect.get(target, name, receiver);
+        }
+    });
     const classes = new Map(Object.entries({
         KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
         Projectile, AbstractArrow: Arrow, ThrownPotion,
@@ -312,34 +359,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         Component,
         ModelStateApi: {getState: e => e.model ? {modelId: () => e.model} : null},
         ServerModelRegistry: {modelName: id => mobs.find(e => e.uuid === id)?.selected || ''},
-        BodyMorphTransitionApi: {
-            register: (id, listener) => transitionListeners.set(id, listener),
-            unregister: id => transitionListeners.delete(id),
-            getMorphWeights: weights,
-            getHiddenMaterials(e) { return e.hiddenMaterials || new HashSet(); },
-            setMaterialsHidden(e, selected, changes) {
-                if (e.rejectMaterials) return false;
-                if (!e.hiddenMaterials) e.hiddenMaterials = new HashSet();
-                changes.forEach((hidden, material) => hidden ? e.hiddenMaterials.add(material) : e.hiddenMaterials.delete(material));
-                return true;
-            },
-            setMorphWeight(e, selected, name, value) {
-                morphWrites.push(['single', selected, name, value]);
-                weights(e, selected).set(name, value);
-                return true;
-            },
-            setMorphWeights(e, selected, changes) {
-                if (e.rejectMorphs) return false;
-                morphWrites.push(['set', selected, Object.fromEntries(changes)]);
-                for (const [k, v] of changes) weights(e, selected).set(k, v);
-                return true;
-            },
-            clearMorphWeight(e, selected, name) {
-                morphWrites.push(['clear', selected, name]);
-                weights(e, selected).delete(name);
-                return true;
-            }
-        },
+        BodyMorphTransitionApi: morphApiForRuntime,
         DamageTypeTags: {IS_PROJECTILE: 'projectile', IS_FIRE: 'fire', IS_EXPLOSION: 'explosion'},
         SoundEvents: {WOOL_BREAK: 'wool'}, ParticleTypes: {CLOUD: 'cloud'},
         Minecraft: {getInstance: () => ({level, player: clientPlayer})}, Stage: {AFTER_ENTITIES: 'after'},
@@ -351,10 +371,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
                 return true;
             }
         },
-        SurfaceOverlayApi: {
-            clear: (...args) => overlays.push(['clear', ...args]),
-            putStyled: (...args) => { overlays.push(['putStyled', ...args]); return true; }
-        },
+        SurfaceOverlayApi: overlayApiForRuntime,
         ModelRaycastApi: {raycastModel(e, selected, ...ray) {
             rayCalls.push({entity: e, model: selected, ray});
             const hit = rayHits.shift();
@@ -465,6 +482,16 @@ test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest an
     assert.ok(visible.injuries.length);
     assert.ok(f.overlays.some(operation => operation[0] === 'putStyled'
         && String(operation[3]).startsWith('rest:injury/w')));
+});
+
+test('client injury overlays fall back to putDetailed when installed MmdSkin lacks putStyled', () => {
+    const f = setup(config, config, model, true, false);
+    f.watch(f.near);
+    assert.ok(f.api.applyDamage(f.npc, {part: 'coat', damage: 4, rest: [0.19, 14.8, 1.1]}));
+    f.deliver();
+    assert.ok(f.overlays.some(operation => operation[0] === 'putDetailed'
+        && String(operation[3]).startsWith('rest:injury/w')));
+    assert.equal(f.overlays.some(operation => operation[0] === 'putStyled'), false);
 });
 
 test('wound materials and skin bounds exactly match each configured base PMX mesh', () => {
@@ -1374,6 +1401,41 @@ test('native ENTITY branches apply status, hit and repair only to the resolved t
     assert.equal(run('status target', {target: f.far}), 0);
     assert.equal(run('status target', {target: {}}), 0);
     assert.equal(failures.length, 2);
+});
+
+test('status explains when a resolved UUID has no battle-damage model binding', () => {
+    const f = setup(), {failures, run} = admin(f, f.near);
+    const target = new Living(f.level, 6, 'Unconfigured PMX', 30, 0);
+    f.mobs.push(target);
+    assert.equal(run('status target', {target}), 0);
+    assert.deepEqual(failures, ['目标当前模型未登记战损配置：Unconfigured PMX']);
+});
+
+test('older MmdSkin keeps UUID status, material damage, holes, and persistence working without optional hide APIs', () => {
+    const f = setup(config, config, yuyuko, false);
+    const npc = new Villager(f.level, 8, yuyuko, 0, 0);
+    npc.uuid = '3a2c6cf8-8433-4638-bca9-f63028d8bb67';
+    f.mobs.push(npc);
+
+    const damaged = f.api.applyDamage(npc, {part: 'obi', damage: 120});
+    assert.ok(damaged);
+    assert.equal(damaged.parts.obi.durability, 0);
+    assert.equal(damaged.parts.obi.hiddenByDamage, false);
+    assert.equal(damaged.parts.obi.hidden, false);
+    assert.ok(damaged.holes.length > 0);
+    assert.deepEqual(Array.from(npc.data.getCompound(key).getList('ownedHiddenMaterials')), []);
+
+    f.s.handlers.scriptUnload();
+    f.s.reload();
+    const reloaded = f.api.getState(npc);
+    assert.equal(reloaded.parts.obi.hiddenByDamage, false);
+    assert.equal(reloaded.parts.obi.hidden, false);
+    assert.equal(reloaded.holes.length, damaged.holes.length);
+
+    const {messages, run} = admin(f, f.near);
+    assert.equal(run('status target', {target: npc}), 1);
+    assert.match(messages.at(-1), /^\[3a2c6cf8-8433-4638-bca9-f63028d8bb67\]/);
+    assert.equal(f.verifyLogs.some(message => String(message).indexOf('getHiddenMaterials') >= 0), false);
 });
 
 test('hit command suggests all styles and accepts an optional bounded hole count', () => {

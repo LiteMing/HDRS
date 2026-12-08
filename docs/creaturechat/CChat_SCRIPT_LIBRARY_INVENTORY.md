@@ -1627,6 +1627,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - 省略目标时，优先使用 12 格内准星瞄到的已绑定战损模型的 NPC，其次选范围内最近的其他已绑定 NPC，最后使用执行实体。显式目标接受单实体选择器、玩家名或 UUID。瞄准实体后可在 `/battle_damage target ` 按 Tab 补全 UUID，`<part>` 也支持 Tab 补全。命令反馈以目标显示名开头。
 - `verify` 检查已绑定模型、服务端 `BodyMorphTransitionApi` 和战损衣料配置。它用临时完好快照在首个配置部件上模拟轻伤，验证破口写入 NBT、缝合及耐久回升，然后恢复原始状态和 NBT，再向追踪客户端同步。服务端日志使用 `[battle_damage][verify] PASS` 或 `FAIL` 前缀并附结构化详情。`SurfaceCutoutApi` 与 `SurfaceCutoutGuideApi` 的渲染由客户端验证。
 - 阶段 2 校验入口为 `kubejs/tests/run_cchat_checks.ps1 -BattleDamageOnly`，覆盖真实 PMX、ES5、安装版 Rhino、客户端／服务端行为模拟与自检命令的恢复路径。
+- 2026-12-08，`cchat/actions/battle_damage.js` 将 MmdSkin 的材质隐藏查询和写入接口作为可选能力处理。接口缺少时，`status <UUID>`、材质型衣料耐久结算和破口存档仍可用，材质部件用破口遮罩呈现损伤。客户端使用 `SurfaceOverlayApi.putStyled` 绘制分类型覆层，当前安装的 MmdSkin 0.9.23 自动回退至 `putDetailed`。
 
 ## 2026-12-07 F8 裁缝针线（阶段 3）
 

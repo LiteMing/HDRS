@@ -297,5 +297,5 @@ test('the installed MmdSkin JAR matches the pack lock', () => {
     assert.deepEqual(installed, [current.jar]);
     const installation = fs.readFileSync(path.join(root, 'mods', current.jar));
     assert.equal(installation.length, current.bytes);
-    assert.equal(createHash('sha256').update(installation).digest('hex'), current.sha256);
+    assert.equal(createHash('sha256').update(installation).digest('hex').toLowerCase(), current.sha256.toLowerCase());
 });
