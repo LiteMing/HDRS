@@ -156,6 +156,28 @@ test('annotation validator accepts canonical values and rejects hallucinations a
     assert.equal(Object.hasOwn(mismatched.morphs, 'blush'), true)
 })
 
+test('annotation validator applies conservative geometric hideSafe gating by material name and role', () => {
+    const host = serverHost(), input = summary()
+    input.materials = [
+        {name: '着物', hideSafe: false},
+        {name: '帯フリル2', hideSafe: true},
+        {name: '帯フリル2', hideSafe: false},
+        {name: '帽子1', hideSafe: true},
+        {name: '材質1', hideSafe: true}
+    ]
+    const raw = {materials: {
+        '着物': {role: 'garment', part: '和服', side: '', layer: 'outer', sensitive: false, hideSafe: true},
+        '帯フリル2': {role: 'garment', part: '腰带', side: '', layer: 'outer', sensitive: false, hideSafe: true},
+        '帽子1': {role: 'accessory', part: '帽子', side: '', layer: 'accessory', sensitive: false, hideSafe: true},
+        '材質1': {role: 'skin_base', part: '身体', side: '', layer: 'none', sensitive: false, hideSafe: true}
+    }}
+    const result = host.global.restModelSemantics.validate(raw, input, null)
+    assert.equal(result.materials['着物'].hideSafe, false)
+    assert.equal(result.materials['帯フリル2'].hideSafe, false)
+    assert.equal(result.materials['帽子1'].hideSafe, true)
+    assert.equal(result.materials['材質1'].hideSafe, false)
+})
+
 test('annotation validator strips injected part text, preserves overrides, and enforces output UTF-8 ceiling', () => {
     const host = serverHost(), input = summary(), previous = {overrides: {materials: {'材質1': {part: '手动'}}}}
     const raw = annotationFor(input)
