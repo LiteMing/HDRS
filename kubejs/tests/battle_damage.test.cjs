@@ -353,7 +353,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         },
         SurfaceOverlayApi: {
             clear: (...args) => overlays.push(['clear', ...args]),
-            putDetailed: (...args) => { overlays.push(['putDetailed', ...args]); return true; }
+            putStyled: (...args) => { overlays.push(['putStyled', ...args]); return true; }
         },
         ModelRaycastApi: {raycastModel(e, selected, ...ray) {
             rayCalls.push({entity: e, model: selected, ray});
@@ -463,7 +463,7 @@ test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest an
     const visible = f.c.global.restBattleDamageClient.getState(f.npc);
     assert.deepEqual(plain(visible.holes[0].center), rest);
     assert.ok(visible.injuries.length);
-    assert.ok(f.overlays.some(operation => operation[0] === 'putDetailed'
+    assert.ok(f.overlays.some(operation => operation[0] === 'putStyled'
         && String(operation[3]).startsWith('rest:injury/w')));
 });
 
@@ -552,7 +552,7 @@ test('r18 injury overlays use only the body mesh and respect the shared surface 
     const activePatches = new Map();
     for (const call of f.overlays) {
         if (call[0] === 'clear') activePatches.delete(call[3]);
-        if (call[0] === 'putDetailed') activePatches.set(call[3], call);
+        if (call[0] === 'putStyled') activePatches.set(call[3], call);
     }
     const overlays = [...activePatches.values()];
     assert.ok(overlays.length <= config.wounds.maxSurfacePatches);
@@ -1112,18 +1112,55 @@ test('combat hits create separate skin injuries and persistent blood stains, and
     assert.equal(state.injuries[0].kind, 'cut');
     assert.equal(state.injuries[0].bandaged, false);
     assert.equal(state.bloodStains.length, 1);
-    assert.ok(f.overlays.some(call => call[0] === 'putDetailed' && String(call[3]).startsWith('rest:injury/wound/')));
-    assert.ok(f.overlays.some(call => call[0] === 'putDetailed' && String(call[3]).startsWith('rest:injury/blood/')));
+    assert.ok(Math.abs(state.bloodStains[0].center[1] - state.injuries[0].center[1] + 0.10) < 1e-10);
+    assert.deepEqual(state.bloodStains[0].radii, state.injuries[0].radii.map((radius, axis) =>
+        Math.max(axis === 1 ? 0.16 : 0.14, radius * (axis === 1 ? 1.45 : 1.15))));
+    const wound = f.overlays.find(call => call[0] === 'putStyled' && String(call[3]).startsWith('rest:injury/wound/'));
+    const blood = f.overlays.find(call => call[0] === 'putStyled' && String(call[3]).startsWith('rest:injury/blood/'));
+    assert.ok(wound);
+    assert.equal(wound[20], 1);
+    assert.equal(wound[21], 0.42);
+    assert.ok(blood);
+    assert.equal(blood[12], 0x6b0d17);
+    assert.equal(blood[18], 0);
+    assert.equal(blood[20], 5);
+    assert.equal(blood[21], 0.75);
 
     const injury = state.injuries[0];
     assert.ok(f.api.bandageInjury(f.npc, injury.id));
     f.deliver();
     state = f.state();
     assert.equal(state.injuries[0].bandaged, true);
-    const bandage = f.overlays.findLast(call => call[0] === 'putDetailed' && String(call[3]).startsWith('rest:injury/bandage/'));
+    const bandage = f.overlays.findLast(call => call[0] === 'putStyled' && String(call[3]).startsWith('rest:injury/bandage/'));
     assert.ok(bandage);
-    assert.equal(bandage.at(-2), 0.92);
-    assert.equal(bandage.at(-1), true);
+    assert.deepEqual(bandage.slice(9, 12), [
+        Math.min(6, Math.max(0.38, injury.radii[0] * 1.25)),
+        Math.min(6, Math.max(0.24, injury.radii[1] * 0.85)),
+        Math.min(6, Math.max(0.55, injury.radii[2] * 1.15))
+    ]);
+    assert.equal(bandage[18], 0.45);
+    assert.equal(bandage[19], true);
+    assert.equal(bandage[20], 6);
+    assert.equal(bandage[21], 0);
+});
+
+test('styled wound overlays select all six surface styles with tailored grain and normals', () => {
+    const f = setup();
+    f.watch(f.near);
+    f.advance(1);
+    for (const [style, rest] of [
+        ['slash', [0, 14.7, 1]], ['magic', [1, 14.7, 1]],
+        ['fire', [2, 14.7, 1]], ['projectile', [3, 14.7, 1]]
+    ]) f.api.applyDamage(f.npc, {part: 'coat', damage: 2, style, rest});
+    f.deliver();
+    const styledWounds = f.overlays.filter(call => call[0] === 'putStyled' &&
+        String(call[3]).startsWith('rest:injury/wound/'));
+    const byStyle = new Map(styledWounds.map(call => [call[20], call]));
+    for (const styleId of [1, 2, 3, 4]) assert.ok(byStyle.has(styleId), 'surface style ' + styleId);
+    assert.equal(byStyle.get(2)[18], 0);
+    assert.equal(byStyle.get(2)[21], 0.65);
+    assert.equal(byStyle.get(3)[21], 0.72);
+    assert.equal(byStyle.get(4)[21], 0.35);
 });
 
 test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {

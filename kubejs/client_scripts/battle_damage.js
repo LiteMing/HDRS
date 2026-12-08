@@ -7,6 +7,8 @@
     var mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance()
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var channel = 'rest:battle_damage_', slots = Math.min(24, cfg.maxHoles)
+    var STYLE_CUT = 1, STYLE_BRUISE = 2, STYLE_BURN = 3
+    var STYLE_PUNCTURE = 4, STYLE_BLOOD = 5, STYLE_BANDAGE = 6
     var entries = Object.create(null), queue = [], level = null, frameTick = 0
 
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
@@ -65,22 +67,22 @@
             number(stain.amount) && stain.amount > 0 && stain.amount <= 1 && number(stain.seed)
     }
     function woundColor(kind) {
-        if (kind === 'cut') return {rgb: 0xa53645, grain: 0.32, normal: 0.18}
-        if (kind === 'burn') return {rgb: 0x69402e, grain: 0.68, normal: 0.22}
-        if (kind === 'puncture') return {rgb: 0x982733, grain: 0.5, normal: 0.12}
-        return {rgb: 0x684775, grain: 0.72, normal: 0.24}
+        if (kind === 'cut') return {style: STYLE_CUT, rgb: 0x9e1824, grain: 0.35, jagged: 0.42, normal: 0.35, solid: false}
+        if (kind === 'burn') return {style: STYLE_BURN, rgb: 0x5c2b1a, grain: 0.65, jagged: 0.72, normal: 0.40, solid: false}
+        if (kind === 'puncture') return {style: STYLE_PUNCTURE, rgb: 0x8f1420, grain: 0.45, jagged: 0.35, normal: 0.25, solid: false}
+        return {style: STYLE_BRUISE, rgb: 0x623966, grain: 0.55, jagged: 0.65, normal: 0, solid: false}
     }
     function applySurface(entity, modelName, model, state, previous) {
         var materials = model.woundMaterials || [], wanted = Object.create(null), applied = Object.create(null)
         var configuredBudget = Number(cfg.wounds && cfg.wounds.maxSurfacePatches) || 8
         var budget = Math.min(10, Math.max(0, Math.floor(configuredBudget))), candidates = []
-        function put(kind, id, materialIndex, material, center, radii, rgb, opacity, grain, normal, solid, seed, priority) {
+        function put(kind, id, materialIndex, material, center, radii, rgb, opacity, grain, normal, solid, seed, priority, style, jagged) {
             var patchKey = surfaceKey(kind, id, materialIndex)
             wanted[patchKey] = true
-            var signature = JSON.stringify([center,radii,rgb,opacity,grain,normal,solid,seed])
+            var signature = JSON.stringify([center,radii,rgb,opacity,grain,normal,solid,seed,style,jagged])
             if ((previous && previous.appliedSurfaces && previous.appliedSurfaces[patchKey] === signature) ||
-                    Overlay.putDetailed(entity, modelName, patchKey, material, priority,
-                        center[0],center[1],center[2],radii[0],radii[1],radii[2],rgb,opacity,grain,seed,0,0,normal,solid))
+                    Overlay.putStyled(entity, modelName, patchKey, material, priority,
+                        center[0],center[1],center[2],radii[0],radii[1],radii[2],rgb,opacity,grain,seed,0,0,normal,solid,style,jagged))
                 applied[patchKey] = signature
         }
         state.injuries.forEach(function (injury) {
@@ -99,23 +101,25 @@
             budget -= materials.length
             var item = candidate.item
             if (candidate.kind === 'bandage') {
-                var wrapRadii = item.radii.map(function (radius) { return Math.min(6, radius * 1.55) })
+                var wrapRadii = [Math.min(6, Math.max(0.38, item.radii[0] * 1.25)),
+                    Math.min(6, Math.max(0.24, item.radii[1] * 0.85)),
+                    Math.min(6, Math.max(0.55, item.radii[2] * 1.15))]
                 materials.forEach(function (material, index) {
-                    put('bandage',item.id,index,material,item.center,wrapRadii,0xf0e1c8,0.98,0.78,0.92,true,
-                        Number(item.id.slice(1))*13+index,100)
+                    put('bandage',item.id,index,material,item.center,wrapRadii,0xf1e5d1,0.98,0.35,0.45,true,
+                        Number(item.id.slice(1))*13+index,100,STYLE_BANDAGE,0)
                 })
             } else if (candidate.kind === 'wound') {
                 var style = woundColor(item.kind)
                 materials.forEach(function (material, index) {
                     put('wound',item.id,index,material,item.center,item.radii,style.rgb,
-                        Math.min(0.9,0.28+item.severity*0.62),style.grain,style.normal,false,
-                        Number(item.id.slice(1))*7+index,60)
+                        Math.min(0.9,0.28+item.severity*0.62),style.grain,style.normal,style.solid,
+                        Number(item.id.slice(1))*7+index,60,style.style,style.jagged)
                 })
             } else {
                 var stain = item
                 materials.forEach(function (material, index) {
-                    put('blood',stain.id,index,material,stain.center,stain.radii,0x701722,
-                        Math.min(0.78,stain.amount*0.78),0.82,0.08,false,stain.seed+index,55)
+                    put('blood',stain.id,index,material,stain.center,stain.radii,0x6b0d17,
+                        Math.min(0.92,0.35+stain.amount*0.57),0.65,0,false,stain.seed+index,55,STYLE_BLOOD,0.75)
                 })
             }
         })

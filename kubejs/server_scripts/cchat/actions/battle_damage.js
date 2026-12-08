@@ -514,8 +514,10 @@
         }
         if (state.bloodStains.length >= maxBloodStains) state.bloodStains.shift()
         var serial = state.nextBloodId++
-        var stainRadii = radii.map(function (r, i) { return Math.max(i === 1 ? 0.09 : 0.12, r * (i === 1 ? 1.6 : 1.25)) })
+        var stainRadii = [Math.max(0.14, radii[0] * 1.15), Math.max(0.16, radii[1] * 1.45),
+            Math.max(0.14, radii[2] * 1.15)]
         var stainCenter = center.slice()
+        stainCenter[1] = center[1] - 0.10
         var stain = {id: 'b' + serial, part: partId, center: stainCenter, radii: stainRadii, amount: 0.45,
             seed: (serial * 1103515245) | 0}
         state.bloodStains.push(stain)
