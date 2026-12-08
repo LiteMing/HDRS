@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 225 个文件 / 926.5 MiB
+# 共 226 个文件 / 937.8 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -144,6 +144,7 @@ f0c120d93b7093f9843be451bca0db35f2573225350fc14c2d5609e7e2e9b8a2	5654368	mods/ba
 969d00a30190e11a6c835adb0b894399df460111ffeccd94d4e8085f303f2d7b	5499823	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.2-windows-x64.jar
 5038573725581363edf820c3006e78d29200e46ade024ba10954faaf6c4c3ff8	5695870	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.20-windows-x64.jar
 5a9a83f42738c4d73f3d83062aaaf6acafaa3134fde9d6b721d344e66d861b31	5697105	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.21-windows-x64.jar
+586f07972ca53ff6c375cae6c4f4bc56929d07317c36cc312a20683eaab35d68	5697121	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.22-windows-x64.jar
 f92441e097745757d466c01df4f2243df24939233282b0c42991c20ef3fd1c70	5513136	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.3-windows-x64.jar
 6dafb9d83e7c013446eeee4b34431d8a5ffaacecfa17800221d49aa4e8559d90	5520114	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.4-windows-x64.jar
 1b49b5dd020aa1f4bb60e5b2fc9f889020a5cfa986f88db13e026574cd5487ce	5550195	mods/backup/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.5-windows-x64.jar
@@ -180,7 +181,7 @@ ac4954d21a13279403baa5b15d3fcf34abc9abba384f5b78f118d663861f2dee	9879315	mods/ba
 50fcf8a1540dd5bc6f2b06f046823b114031af9b33d31756d18ca27c4f2957fd	9870083	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-pause.jar
 97c4e9ceadf132387c5e13491d0a7b4048594730bad40328f74944ade89b21cf	9879702	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-slow.jar
 877e70321d1af679bf380b953ed6b12e57dc4e9d5ea5d51eda4a616670942a44	9882990	mods/backup/youkaishomecoming-2.7.0+HCDRS_0.40.1-graze-wide.jar
-b032f5fc3ae3f9439a8d9cf326a883d03c16de37ccc0a4fcb7d25104f9766a58	5832773	mods/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar
+399a165c8cd04a5edc8889956d16ed31fdc2f3c46c2bbb86292a7b8af007b9ee	11847419	mods/cchat_voicechat_bridge-forge-1.20.1-1.0.5.jar
 1e895e85cf5b1e1905ef3178ec155c8badfe22a1577b92c09143a5aa1f4ce0f2	1181413	mods/cloth-config-11.1.136-forge.jar
 7618b5aa9fec2fb3cf3ebe2df2ae460e9e7bd1a498be0682a610111cf5025c10	347896	mods/cmdcam-0.2.5.jar
 e645bae42e22a79c2b46e221327abb0faff60049c7471548f33d70f8682b3bee	32206	mods/command_structures_forge-4.1.0+1.20.1.jar
@@ -208,7 +209,7 @@ c04abba4fd354dd8c0e8a732f1f05f4dca893d2e1d962b2ab128bbd411478747	1038209	mods/ge
 c586bcf244fee438da24314b214f59fd6497bb662efebd8d2e6c9a6ae1dd85a7	3120450	mods/ldlib-forge-1.20.1-1.0.52.jar
 436bbd58bec3225940a15ca662ea83d56f00e0e24c27f07632887af04d84c174	692591	mods/llmcore-1.7.2.jar
 2e150f6bfb672449f1f05000560c49e71e67867e68649e8f0d3a124ab26e0824	23946	mods/llmjs-2.5.0.jar
-586f07972ca53ff6c375cae6c4f4bc56929d07317c36cc312a20683eaab35d68	5697121	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.22-windows-x64.jar
+e9822b59adabc95d5affeb90ccf38f87ddad74ba019c86e20cb0e140d4a6f207	5747372	mods/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.23-windows-x64.jar
 9d205a6139f5a2d60a6a08942e7ac62b0a57d60095d3e3dc4f3a03c187a912eb	4884268	mods/mobbattlemusic-HCDRS_0.5.0-all.jar
 682640707331db2fc2a43ea023896622d9179849cf74d3313e3ffea8ec3c2371	114550	mods/moreoverlays-1.24.1-mc1.20.1-forge.jar
 0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef	2851119	mods/oculus-mc1.20.1-1.8.0.jar
