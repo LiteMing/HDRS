@@ -13,6 +13,7 @@ function createHarness(opts = {}) {
     let rootSeq = 0
     const morphListeners = new Map()
     const morphWeights = new Map() // npcId -> Map(morph -> weight)
+    const hiddenMaterials = new Map()
     const rewardsGiven = []
     const hints = []
     const recordedEvents = []
@@ -109,7 +110,20 @@ function createHarness(opts = {}) {
             getMap(ent).set(morph, Number(w))
             return true
         },
-        getMorphWeights(ent) { return getMap(ent) }
+        getMorphWeights(ent) { return getMap(ent) },
+        getHiddenMaterials(ent) {
+            const key = String(ent.uuid)
+            if (!hiddenMaterials.has(key)) hiddenMaterials.set(key, new Set())
+            return hiddenMaterials.get(key)
+        },
+        setMaterialsHidden(ent, model, updates) {
+            const set = Transitions.getHiddenMaterials(ent)
+            updates.forEach((hidden, material) => hidden ? set.add(material) : set.delete(material))
+            return true
+        },
+        setMaterialHidden(ent, model, material, hidden) {
+            return Transitions.setMaterialsHidden(ent, model, new Map([[material, hidden]]))
+        }
     }
 
     const Models = {
@@ -196,7 +210,9 @@ function createHarness(opts = {}) {
         Mob,
         Player,
         Component: { literal: s => String(s) },
-        UUID: { fromString: s => String(s) }
+        UUID: { fromString: s => String(s) },
+        HashMap: class extends Map { put(k, v) { this.set(k, v) } isEmpty() { return this.size === 0 } },
+        Boolean: { TRUE: true, FALSE: false }
     }
 
     const ok = { isSuccess: () => true, getMessage: () => '' }
@@ -274,7 +290,12 @@ function createHarness(opts = {}) {
             item: ''
         }, overrides)
         // Simulate mmdskin commitMorph setting weight before notifying listeners
-        Transitions.setMorphWeight(npc, raw.model, raw.morph, raw.weight)
+        if (raw.materialAction) {
+            const updates = new Map()
+            for (const material of raw.hideMaterials || []) updates.set(material, true)
+            for (const material of raw.showMaterials || []) updates.set(material, false)
+            Transitions.setMaterialsHidden(npc, raw.model, updates)
+        } else if (raw.morph) Transitions.setMorphWeight(npc, raw.model, raw.morph, raw.weight)
         const fact = { get: k => raw[k] }
         for (const fn of morphListeners.values()) fn(fact)
         return raw
@@ -316,6 +337,7 @@ function createHarness(opts = {}) {
         setRecognizedName: v => { recognizedName = v },
         getWeight: morph => getMap(npc).get(morph) ?? 0,
         setWeight: (morph, w) => getMap(npc).set(morph, w),
+        isMaterialHidden: material => Transitions.getHiddenMaterials(npc).has(material),
         observeClothing: () => clothingObserver ? JSON.parse(clothingObserver(JSON.stringify({ npcId })) || 'null') : null,
         fireTransition, startAutonomousSpeech, deliverChatMessage, runTick,
         global: globalObj,
@@ -354,6 +376,25 @@ test('awake removal holds morph & reward until JEV passes (OR gate)', () => {
     assert.equal(h.emittedFixtures[0].fixture.playerId, h.playerId)
     assert.equal(h.emittedFixtures[0].fixture.summary, 'Tester摘下了你的蝴蝶结头饰。')
     assert.equal(h.observeClothing().summary, '当前衣着状态：蝴蝶结头饰已被摘下。')
+})
+
+test('awake set_materials removal rolls back while pending, commits on approval, and stays restored on rejection', () => {
+    const accepted = createHarness()
+    accepted.fireTransition({ruleId: 'rest:reimu_remove_bow', morph: '', materialAction: 'hide', hideMaterials: ['帽子1']})
+    assert.equal(accepted.isMaterialHidden('帽子1'), false)
+    assert.equal(accepted.getWeight('隐藏·头饰'), 0)
+    assert.equal(accepted.decisionCalls.length, 1)
+    accepted.decisionCalls[0].callback({allow: true, classification: 'APPROPRIATE', stop: false, feedback: ''})
+    assert.equal(accepted.isMaterialHidden('帽子1'), true)
+
+    const rejected = createHarness({budgetQuiet: true})
+    rejected.setBudgetQuiet(true)
+    rejected.fireTransition({ruleId: 'rest:reimu_remove_bow', morph: '', materialAction: 'hide', hideMaterials: ['帽子1']})
+    assert.equal(rejected.isMaterialHidden('帽子1'), false)
+    assert.equal(rejected.decisionCalls.length, 1)
+    rejected.decisionCalls[0].callback({allow: false, classification: 'INAPPROPRIATE', stop: true, feedback: ''})
+    assert.equal(rejected.isMaterialHidden('帽子1'), false)
+    assert.equal(rejected.getWeight('隐藏·头饰'), 0)
 })
 
 test('awake removal: JEV rejects, CHAT explicit rest:touch_continue passes', () => {

@@ -199,6 +199,27 @@
         return !!Events.recordPlayerObservation(npc, player, path, prefix + anonText, '', scaledFactor, floor)
     }
 
+    function materialList(value) {
+        if (!value) return []
+        if (Array.isArray(value)) return value
+        if (typeof value.toArray === 'function') return Array.prototype.slice.call(value.toArray())
+        var result = []
+        if (typeof value.iterator === 'function') {
+            var iterator = value.iterator()
+            while (iterator.hasNext()) result.push(String(iterator.next()))
+        }
+        return result
+    }
+
+    function setMaterialTransition(npc, model, hideMaterials, showMaterials, reverse) {
+        if (typeof Transitions.setMaterialsHidden !== 'function') return false
+        var HashMap = Java.loadClass('java.util.HashMap'), JBoolean = Java.loadClass('java.lang.Boolean')
+        var updates = new HashMap()
+        materialList(hideMaterials).forEach(function (material) { updates.put(String(material), reverse ? JBoolean.FALSE : JBoolean.TRUE) })
+        materialList(showMaterials).forEach(function (material) { updates.put(String(material), reverse ? JBoolean.TRUE : JBoolean.FALSE) })
+        return updates.isEmpty() || Transitions.setMaterialsHidden(npc, model, updates)
+    }
+
     function notifyPlayer(player, text) {
         if (!player || !text || typeof player.displayClientMessage !== 'function') return
         try { player.displayClientMessage(Text.of(text), true) } catch (ignored) {}
@@ -211,7 +232,8 @@
             delete pendingApprovals[req.key]
             var winner = req.jev === 'pass' && req.chat === 'pass' ? 'jev+chat' : req.jev === 'pass' ? 'jev' : 'chat'
             if (!req.npc || req.npc.isRemoved() || !req.npc.isAlive() || currentModel(req.npc) !== req.model) return
-            Transitions.setMorphWeight(req.npc, req.model, req.morph, req.toWeight)
+            if (req.materialAction) setMaterialTransition(req.npc, req.model, req.hideMaterials, req.showMaterials, false)
+            else Transitions.setMorphWeight(req.npc, req.model, req.morph, req.toWeight)
             emitMorphFact(req.npc, req.player, req.npcId, req.playerId, req.ruleId, req.rule,
                 req.part, req.morph, req.fromWeight, req.toWeight, req.policy, req.recognizedName)
             if (typeof global.restGrantBodyMorphReward === 'function') {
@@ -227,7 +249,8 @@
             req.settled = true
             delete pendingApprovals[req.key]
             if (req.npc && !req.npc.isRemoved() && req.npc.isAlive() && currentModel(req.npc) === req.model) {
-                Transitions.setMorphWeight(req.npc, req.model, req.morph, req.fromWeight)
+                if (req.materialAction) setMaterialTransition(req.npc, req.model, req.hideMaterials, req.showMaterials, true)
+                else Transitions.setMorphWeight(req.npc, req.model, req.morph, req.fromWeight)
             }
             var livePlayer = Utils.server && Utils.server.getPlayerList().getPlayer(UUID.fromString(req.playerId))
             if (livePlayer && !livePlayer.isRemoved()) {
@@ -249,6 +272,9 @@
         var npcId = String(fact.get('target') || '')
         var model = String(fact.get('model') || '')
         var morph = String(fact.get('morph') || '')
+        var materialAction = String(fact.get('materialAction') || '')
+        var hideMaterials = materialList(fact.get('hideMaterials'))
+        var showMaterials = materialList(fact.get('showMaterials'))
         var fromWeight = Number(fact.get('fromWeight'))
         var toWeight = Number(fact.get('weight'))
         var gestureId = String(fact.get('gestureId') || '')
@@ -308,9 +334,12 @@
         }
 
         // Awake clothing removal: revert immediately and hold until CHAT or JEV approves.
-        Transitions.setMorphWeight(npc, model, morph, fromWeight)
+        if (materialAction && ['hide', 'show', 'mixed'].indexOf(materialAction) >= 0)
+            setMaterialTransition(npc, model, hideMaterials, showMaterials, true)
+        else materialAction = ''
+        if (!materialAction) Transitions.setMorphWeight(npc, model, morph, fromWeight)
 
-        var slotKey = npcId + '|' + model + '|' + morph
+        var slotKey = npcId + '|' + model + '|' + (materialAction ? 'materials:' + hideMaterials.join(',') + ':' + showMaterials.join(',') : morph)
         if (pendingApprovals[slotKey]) {
             notifyPlayer(player, '对方还在对刚才的动作作出反应。')
             return
@@ -327,6 +356,9 @@
             model: model,
             part: part,
             morph: morph,
+            materialAction: materialAction,
+            hideMaterials: hideMaterials,
+            showMaterials: showMaterials,
             fromWeight: fromWeight,
             toWeight: toWeight,
             gestureId: gestureId,
@@ -443,6 +475,21 @@
         return owned
     }
 
+    function battleDamageOwnedHiddenMaterials(npc, model) {
+        var owned = Object.create(null)
+        if (!npc || typeof npc.getPersistentData !== 'function') return owned
+        try {
+            var root = npc.getPersistentData().getCompound('rest:battle_damage')
+            if (!root || String(root.getString('model') || '') !== model) return owned
+            var list = root.getList('ownedHiddenMaterials', 8)
+            for (var i = 0; list && i < Number(list.size()); i++) {
+                var name = String(list.getString(i) || '')
+                if (name) owned[name] = true
+            }
+        } catch (ignored) {}
+        return owned
+    }
+
     function cancelPendingFor(npcId) {
         var prefix = String(npcId) + '|'
         Object.keys(pendingApprovals).forEach(function (key) {
@@ -462,6 +509,7 @@
         var weights = Transitions.getMorphWeights(npc, model)
         var force = !!(options && options.force)
         var damageOwned = force ? Object.create(null) : battleDamageOwnedMorphs(npc, model)
+        var materialOwned = force ? Object.create(null) : battleDamageOwnedHiddenMaterials(npc, model)
         cancelPendingFor(String(npc.uuid))
         var restored = []
         var restoredLabels = []
@@ -483,12 +531,25 @@
                 restoredLabels.push(label)
             }
         }
+        var skippedMaterials = []
+        if (typeof Transitions.getHiddenMaterials === 'function' && typeof Transitions.setMaterialHidden === 'function') {
+            var hiddenMaterials = Transitions.getHiddenMaterials(npc, model)
+            var materials = materialList(hiddenMaterials)
+            for (var materialIndex = 0; materialIndex < materials.length; materialIndex++) {
+                var material = String(materials[materialIndex])
+                if (materialOwned[material]) {
+                    skippedMaterials.push(material)
+                    continue
+                }
+                Transitions.setMaterialHidden(npc, model, material, false)
+            }
+        }
         return {
             npcId: String(npc.uuid),
             model: model,
             restored: restored,
             restoredLabels: restoredLabels,
-            skippedBattleDamage: skippedBattleDamage
+            skippedBattleDamage: skippedBattleDamage.concat(skippedMaterials)
         }
     }
 

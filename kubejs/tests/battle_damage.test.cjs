@@ -125,7 +125,56 @@ test('Yuyuko measures both 帯フリル2 slots and includes Dreamcast in the hat
     assert.equal(data.fallbackHeight, 21.6);
     assert.equal(+measure(pmx, ['顔']).restBounds.max[1].toFixed(2), 21.47);
     assert.equal(+pmx.bones.find(b => b.name === '頭').position[1].toFixed(2), 19.12);
+    assert.equal(data.parts.obi.hideMorph, null);
+    assert.equal(data.parts.obi.hideMaterials, true);
+    assert.equal(data.parts.skirt.hideMaterials, true);
+    assert.equal(data.parts.hat.hideMaterials, true);
+    assert.equal(data.parts.kimono.hideMorph, null);
+    assert.equal(data.parts.kimono.hideMaterials, undefined);
 });
+
+test('Yuyuko destruction owns material hides across reload, repair, and reset while kimono stays visible', () => {
+    const f = setup(), npc = new Villager(f.level, 8, yuyuko, 0, 0)
+    f.mobs.push(npc)
+    const data = config.models[yuyuko]
+    for (const id of ['hat', 'obi', 'skirt']) {
+        const part = data.parts[id]
+        const result = f.api.applyDamage(npc, {part: id, damage: 120})
+        assert.equal(result.parts[id].hiddenByDamage, true, id)
+        for (const material of part.materials) assert.equal(npc.hiddenMaterials.has(material), true, material)
+    }
+    const saved = npc.data.getCompound(key)
+    assert.deepEqual(Array.from(saved.getList('ownedMorphs')), [])
+    assert.deepEqual(new Set(Array.from(saved.getList('ownedHiddenMaterials'), String)),
+        new Set(['帽子1', '帽子2', '帽子3', 'Dreamcast', '帯1', '帯2', '帯フリル2',
+            'スカート1', 'スカート2', 'スカート3', 'スカート4', 'スカート5']))
+    f.api.applyDamage(npc, {part: 'kimono', damage: 120})
+    assert.equal(f.api.getState(npc).parts.kimono.durability, 0)
+    assert.equal(f.api.getState(npc).parts.kimono.hiddenByDamage, false)
+    assert.equal(npc.hiddenMaterials.has('着物'), false)
+
+    f.s.handlers.scriptUnload()
+    f.s.reload()
+    f.api.getState(npc)
+    for (const id of ['hat', 'obi', 'skirt']) assert.equal(f.api.getState(npc).parts[id].hiddenByDamage, true)
+    f.api.repairDamaged(npc)
+    for (const id of ['hat', 'obi', 'skirt']) {
+        assert.equal(f.api.getState(npc).parts[id].hiddenByDamage, true)
+        for (const material of data.parts[id].materials) assert.equal(npc.hiddenMaterials.has(material), true)
+    }
+    f.api.repairAll(npc)
+    assert.equal(npc.hiddenMaterials.size, 0)
+    assert.ok(Object.values(f.api.getState(npc).parts).every(part => !part.hiddenByDamage))
+})
+
+test('battle damage rejects conflicting destruction modes and empty material-hide allowlists', () => {
+    const conflict = structuredClone(config)
+    conflict.models[yuyuko].parts.hat.hideMorph = '隐藏·帽子'
+    assert.throws(() => setup(conflict), /Part cannot set both hideMorph and hideMaterials/)
+    const empty = structuredClone(config)
+    empty.models[yuyuko].parts.hat.materials = []
+    assert.throws(() => setup(empty), /hideMaterials requires non-empty materials/)
+})
 
 function vector(x, y, z) { return {x: () => x, y: () => y, z: () => z}; }
 class Component {
@@ -166,6 +215,7 @@ class ListTag extends Array {
     size() { return this.length; }
     add(v) { this.push(v); }
     getDouble(i) { return this[i]; }
+    getString(i) { return String(this[i]); }
     getCompound(i) { return this[i]; }
     copy() { return this.map(v => v && v.copy ? v.copy() : v); }
 }
@@ -252,7 +302,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     const classes = new Map(Object.entries({
         KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
         Projectile, AbstractArrow: Arrow, ThrownPotion,
-        HashMap, HashSet, WeakHashMap: WeakMapJava, Float: {valueOf: Number},
+        HashMap, HashSet, WeakHashMap: WeakMapJava, Float: {valueOf: Number}, Boolean: {TRUE: true, FALSE: false},
         ThrownPotion,
         CompoundTag: Compound, ListTag, DoubleTag: {valueOf: Number}, StringTag: {valueOf: String},
         UUID: {randomUUID: () => 'token-' + ++serial, fromString: String},
@@ -266,6 +316,13 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
             register: (id, listener) => transitionListeners.set(id, listener),
             unregister: id => transitionListeners.delete(id),
             getMorphWeights: weights,
+            getHiddenMaterials(e) { return e.hiddenMaterials || new HashSet(); },
+            setMaterialsHidden(e, selected, changes) {
+                if (e.rejectMaterials) return false;
+                if (!e.hiddenMaterials) e.hiddenMaterials = new HashSet();
+                changes.forEach((hidden, material) => hidden ? e.hiddenMaterials.add(material) : e.hiddenMaterials.delete(material));
+                return true;
+            },
             setMorphWeight(e, selected, name, value) {
                 morphWrites.push(['single', selected, name, value]);
                 weights(e, selected).set(name, value);

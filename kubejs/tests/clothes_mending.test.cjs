@@ -108,6 +108,7 @@ class Player extends Living {}
 
 function game(damageConfig = config) {
     const outbox = [], fixtures = [], sounds = [], particles = [], unload = [];
+    const hiddenMaterials = new WeakMap();
     const callbacks = {}, receives = {}, metrics = new Map(), extensions = new Map();
     let serial = 0, dragId = 0, seq, epoch, permit = true, hypnotized = false, blocked = false;
     const handlers = (...names) => Object.fromEntries(names.map(name => [name, fn => (callbacks[name] ||= []).push(fn)]));
@@ -150,11 +151,18 @@ function game(damageConfig = config) {
         BodyMorphTransitionApi: {
             register() {}, unregister() {},
             getMorphWeights: e => e.weights,
+            getHiddenMaterials: e => hiddenMaterials.get(e) || new Set(),
+            setMaterialsHidden(e, model, updates) {
+                let hidden = hiddenMaterials.get(e);
+                if (!hidden) { hidden = new Set(); hiddenMaterials.set(e, hidden); }
+                updates.forEach((value, material) => value ? hidden.add(material) : hidden.delete(material));
+                return true;
+            },
             setMorphWeights(e, model, updates) { for (const [k,v] of updates) e.weights.set(k, v); return true; },
             clearMorphWeight(e, model, name) { e.weights.delete(name); return true; }
         },
         CompoundTag: Compound, ListTag,
-        HashMap: class extends Compound { containsKey(key) { return this.has(key); } },
+        HashMap: class extends Compound { containsKey(key) { return this.has(key); } }, Boolean: {TRUE: true, FALSE: false},
         DoubleTag: {valueOf: Number}, StringTag: {valueOf: String}, Float: {valueOf: Number},
         SoundEvents: {WOOL_BREAK: 'tear', WOOL_PLACE: 'thread', EXPERIENCE_ORB_PICKUP: 'prick'},
         ParticleTypes: {CLOUD: 'cloud'}
@@ -211,6 +219,7 @@ function game(damageConfig = config) {
         permit: value => { permit = value; }, block: value => { blocked = value; },
         hypnotize: () => { hypnotized = true; },
         state: (entity = npc) => globals.restBattleDamage.getState(entity),
+        isMaterialHidden: (entity, material) => !!hiddenMaterials.get(entity) && hiddenMaterials.get(entity).has(material),
         hit(part, damage, options = {}, entity = npc) {
             return globals.restBattleDamage.applyDamage(entity, {part, damage, ...options});
         },
@@ -404,6 +413,22 @@ test('needle stitches a Yuyuko kimono cutout without stage morphs', () => {
     assert.equal(f.changes().at(-1).kind, 'closed');
     assert.equal(f.changes().at(-1).label, '衣物已全部修好');
 });
+
+test('air sewing skips a destroyed Yuyuko material-hidden hat', () => {
+    const f = game(), selected = '宝改-幽々子'
+    f.npc.model = selected
+    f.npc.type = 'minecraft:villager'
+    const part = config.models[selected].parts.hat
+    const destroyed = f.hit('hat', 120)
+    assert.equal(destroyed.parts.hat.hiddenByDamage, true)
+    assert.equal(f.isMaterialHidden(f.npc, 'Dreamcast'), true)
+    f.begin()
+    for (let i = 0; i < 15; i++) f.sample(f.npc, null, {guide: {id: 'hat', rest: part.fallbackCenter}, selected})
+    assert.equal(f.state().parts.hat.hiddenByDamage, true)
+    assert.equal(f.state().parts.hat.durability, 0)
+    assert.equal(f.isMaterialHidden(f.npc, 'Dreamcast'), true)
+    assert.deepEqual(f.changes(), [])
+})
 
 test('CChat dynamically offers a mending wish, pays the right NPC relationship and pays the wish once across reload', () => {
     const f = game();

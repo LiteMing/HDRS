@@ -12,7 +12,9 @@
     var Sounds = Java.loadClass('net.minecraft.sounds.SoundEvents')
     var Particles = Java.loadClass('net.minecraft.core.particles.ParticleTypes')
     var HashMap = Java.loadClass('java.util.HashMap')
+    var HashSet = Java.loadClass('java.util.HashSet')
     var Float = Java.loadClass('java.lang.Float')
+    var JBoolean = Java.loadClass('java.lang.Boolean')
     var UUID = Java.loadClass('java.util.UUID')
     var Compound = Java.loadClass('net.minecraft.nbt.CompoundTag')
     var ListTag = Java.loadClass('net.minecraft.nbt.ListTag')
@@ -100,6 +102,10 @@
         })
         Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id]
+            if (part.hideMorph && part.hideMaterials === true)
+                throw new Error('[battle_damage] Part cannot set both hideMorph and hideMaterials: ' + name + '/' + id)
+            if (part.hideMaterials === true && (!Array.isArray(part.materials) || !part.materials.length))
+                throw new Error('[battle_damage] hideMaterials requires non-empty materials: ' + name + '/' + id)
             var rule = nonEmptyString(part.wearRuleId) ? part.wearRuleId :
                 nonEmptyString(model.wearRulePrefix) ? model.wearRulePrefix + id : null
             if (rule) {
@@ -176,7 +182,7 @@
             var saved = savedParts.getCompound(id), part = model.parts[id], row = state.parts[id]
             var d = Number(saved.getDouble('durability'))
             if (finite(d)) row.durability = durability(d, part.maxDurability)
-            row.hiddenByDamage = !!part.hideMorph && row.durability === 0 && saved.getBoolean('hiddenByDamage')
+            row.hiddenByDamage = canDestroy(part) && row.durability === 0 && saved.getBoolean('hiddenByDamage')
         })
         var holes = tag.getList('holes', 10)
         for (var i = 0; i < holes.size() && state.holes.length < maxHoles; i++) {
@@ -227,7 +233,7 @@
     function save(entry) {
         var data = entry.npc.getPersistentData(), old = data.getCompound(nbtKey), state = entry.state
         var tag = new Compound(), parts = new Compound(), holes = new ListTag(), injuries = new ListTag()
-        var bloodStains = new ListTag(), owned = new ListTag()
+        var bloodStains = new ListTag(), owned = new ListTag(), ownedMaterials = new ListTag()
         tag.putInt('version', 2)
         tag.putString('model', state.model)
         tag.putInt('stage', state.stage)
@@ -276,11 +282,13 @@
             bloodStains.add(row)
         })
         ownedMorphs(entry, state).forEach(function (name) { owned.add(StringTag.valueOf(name)) })
+        ownedHiddenMaterials(entry, state).forEach(function (name) { ownedMaterials.add(StringTag.valueOf(name)) })
         tag.put('parts', parts)
         tag.put('holes', holes)
         tag.put('injuries', injuries)
         tag.put('bloodStains', bloodStains)
         tag.put('ownedMorphs', owned)
+        tag.put('ownedHiddenMaterials', ownedMaterials)
         var archive = old.getCompound('archive').copy(), previous = String(old.getString('model'))
         if (previous !== state.model && own(cfg.models, previous)) {
             var record = old.copy()
@@ -295,25 +303,53 @@
     function ownedMorphs(entry, state) {
         var result = []
         Object.keys(state.parts).forEach(function (id) {
-            if (state.parts[id].hiddenByDamage) result.push(entry.config.parts[id].hideMorph)
+            if (state.parts[id].hiddenByDamage && entry.config.parts[id].hideMorph) result.push(entry.config.parts[id].hideMorph)
         })
         if (state.stage) result.push(entry.config.damageStageMorphs[state.stage - 1])
         return result
     }
+    function ownedHiddenMaterials(entry, state) {
+        var result = [], seen = Object.create(null)
+        Object.keys(state.parts).forEach(function (id) {
+            var part = entry.config.parts[id]
+            if (!state.parts[id].hiddenByDamage || part.hideMaterials !== true) return
+            part.materials.forEach(function (material) {
+                if (seen[material]) return
+                seen[material] = true
+                result.push(material)
+            })
+        })
+        return result
+    }
+    function canDestroy(part) { return !!(part && (part.hideMorph || part.hideMaterials === true)) }
     function weight(weights, name) { return name ? Number(weights.get(name)) || 0 : 0 }
     function damageWeights(entry) {
         return entry.verifying ? new HashMap() : Morphs.getMorphWeights(entry.npc, entry.model)
     }
-    function hidden(entry, state, id, weights) {
-        return state.parts[id].hiddenByDamage || weight(weights, entry.config.parts[id].hideMorph) >= 0.999
+    function damageHiddenMaterials(entry) {
+        if (entry.verifying) return new HashSet()
+        return typeof Morphs.getHiddenMaterials === 'function' ? Morphs.getHiddenMaterials(entry.npc, entry.model) : null
+    }
+    function hasHiddenMaterial(hiddenMats, material) {
+        return !!hiddenMats && (typeof hiddenMats.contains === 'function' ? hiddenMats.contains(material) :
+            typeof hiddenMats.has === 'function' ? hiddenMats.has(material) : false)
+    }
+    function hidden(entry, state, id, weights, hiddenMats) {
+        var part = entry.config.parts[id]
+        if (hiddenMats === undefined) hiddenMats = damageHiddenMaterials(entry)
+        if (state.parts[id].hiddenByDamage) return true
+        if (part.hideMorph && weight(weights, part.hideMorph) >= 0.999) return true
+        if (part.hideMaterials === true && hiddenMats)
+            return part.materials.every(function (mat) { return hasHiddenMaterial(hiddenMats, mat) })
+        return false
     }
     function viewers(npc) { return global.restBattleDamageViewers ? global.restBattleDamageViewers(npc) : [] }
     function snapshot(entry) {
         if (!entry.state) return null
         var state = entry.state, model = entry.config, parts = {}, hiddenParts = []
-        var weights = damageWeights(entry)
+        var weights = damageWeights(entry), hiddenMats = damageHiddenMaterials(entry)
         Object.keys(model.parts).forEach(function (id) {
-            var part = model.parts[id], row = state.parts[id], isHidden = hidden(entry, state, id, weights)
+            var part = model.parts[id], row = state.parts[id], isHidden = hidden(entry, state, id, weights, hiddenMats)
             parts[id] = {label: part.label, layer: part.layer, durability: row.durability, maxDurability: part.maxDurability,
                 hiddenByDamage: row.hiddenByDamage, hidden: isHidden, fallbackCenter: part.fallbackCenter}
             if (isHidden) hiddenParts.push(id)
@@ -322,7 +358,7 @@
             holes: state.holes.filter(function (hole) { return !parts[hole.part].hidden }),
             injuries: state.injuries,
             bloodStains: state.bloodStains,
-            ownedMorphs: ownedMorphs(entry, state)}
+            ownedMorphs: ownedMorphs(entry, state), ownedHiddenMaterials: ownedHiddenMaterials(entry, state)}
     }
     function immutable(value) {
         if (value && typeof value === 'object') { Object.keys(value).forEach(function (key) { immutable(value[key]) }); Object.freeze(value) }
@@ -372,15 +408,21 @@
     function restoreMorphs(entry) {
         var state = entry.state, model = entry.config, updates = new HashMap()
         var weights = Morphs.getMorphWeights(entry.npc, entry.model)
+        var materialUpdates = new HashMap(), hiddenMats = damageHiddenMaterials(entry)
         Object.keys(model.parts).forEach(function (id) {
             var morph = model.parts[id].hideMorph
-            if (state.parts[id].hiddenByDamage && !weights.containsKey(morph)) updates.put(morph, Float.valueOf('1'))
+            if (state.parts[id].hiddenByDamage && morph && !weights.containsKey(morph)) updates.put(morph, Float.valueOf('1'))
+            if (state.parts[id].hiddenByDamage && model.parts[id].hideMaterials === true &&
+                    typeof Morphs.setMaterialsHidden === 'function') model.parts[id].materials.forEach(function (material) {
+                if (!hasHiddenMaterial(hiddenMats, material)) materialUpdates.put(material, JBoolean.TRUE)
+            })
         })
         if (state.stage) model.damageStageMorphs.forEach(function (name, i) {
             var expected = state.stage === i + 1 ? 1 : 0
             if (weight(weights, name) !== expected) updates.put(name, Float.valueOf(String(expected)))
         })
         if (!updates.isEmpty()) Morphs.setMorphWeights(entry.npc, entry.model, updates)
+        if (!materialUpdates.isEmpty()) Morphs.setMaterialsHidden(entry.npc, entry.model, materialUpdates)
     }
 
     function inside(p, bounds, margin) {
@@ -535,10 +577,11 @@
     }
     function damagePart(entry, state, id, placements, amount, ratio, style, weights, through) {
         var part = entry.config.parts[id], row = state.parts[id]
-        if (hidden(entry, state, id, weights) || (!through && !part.hideMorph && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
+        var hiddenMats = damageHiddenMaterials(entry)
+        if (hidden(entry, state, id, weights, hiddenMats) || (!through && !canDestroy(part) && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
         var previous = row.durability
         row.durability = Math.max(0, previous - amount)
-        var destroyed = row.durability === 0 && part.hideMorph && weight(weights, part.hideMorph) === 0
+        var destroyed = row.durability === 0 && canDestroy(part) && !hidden(entry, state, id, weights, hiddenMats)
         if (destroyed) {
             row.hiddenByDamage = true
             state.holes = state.holes.filter(function (hole) { return hole.part !== id })
@@ -565,7 +608,7 @@
         npc.level.sendParticles(Particles.CLOUD, p[0], p[1], p[2], 8, 0.16, 0.13, 0.16, 0.035)
     }
     function commit(entry, state, weights, world) {
-        var previous = entry.state, model = entry.config, changes = new HashMap(), released = [], torn = []
+        var previous = entry.state, model = entry.config, changes = new HashMap(), materialChanges = new HashMap(), released = [], torn = []
         state.stage = calculateStage(model, state)
         if (entry.verifying) {
             entry.state = state
@@ -573,22 +616,64 @@
             return readOnly(snapshot(entry))
         }
         Object.keys(model.parts).forEach(function (id) {
-            var morph = model.parts[id].hideMorph
-            if (!morph || previous.parts[id].hiddenByDamage === state.parts[id].hiddenByDamage) return
-            if (state.parts[id].hiddenByDamage) { changes.put(morph, Float.valueOf('1')); torn.push(id) }
-            else if (weight(weights, morph) === 1) released.push(morph)
+            var part = model.parts[id], morph = part.hideMorph
+            if (previous.parts[id].hiddenByDamage === state.parts[id].hiddenByDamage) return
+            if (state.parts[id].hiddenByDamage) {
+                if (morph) changes.put(morph, Float.valueOf('1'))
+                if (part.hideMaterials === true) part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.TRUE) })
+                torn.push(id)
+            } else {
+                if (morph && weight(weights, morph) === 1) released.push(morph)
+                if (part.hideMaterials === true) part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.FALSE) })
+            }
         })
         if (state.stage !== previous.stage) {
             model.damageStageMorphs.forEach(function (name, i) { changes.put(name, Float.valueOf(state.stage === i + 1 ? '1' : '0')) })
         }
         if (!changes.isEmpty() && !Morphs.setMorphWeights(entry.npc, entry.model, changes)) return null
-        // Removing the server override allows any F8-local choice for the same key to show through.
-        for (var i = 0; i < released.length; i++) if (!Morphs.clearMorphWeight(entry.npc, entry.model, released[i])) return null
+        var cleared = []
+        for (var i = 0; i < released.length; i++) {
+            if (Morphs.clearMorphWeight(entry.npc, entry.model, released[i])) cleared.push(released[i])
+            else {
+                for (var restored = 0; restored < cleared.length; restored++)
+                    Morphs.setMorphWeight(entry.npc, entry.model, cleared[restored], 1)
+                rollbackMorphs(entry, changes, weights)
+                return null
+            }
+        }
+        if (!materialChanges.isEmpty() && (typeof Morphs.setMaterialsHidden !== 'function' ||
+                !Morphs.setMaterialsHidden(entry.npc, entry.model, materialChanges))) {
+            for (var releasedIndex = 0; releasedIndex < cleared.length; releasedIndex++)
+                Morphs.setMorphWeight(entry.npc, entry.model, cleared[releasedIndex], 1)
+            rollbackMorphs(entry, changes, weights)
+            return null
+        }
         entry.state = state
         save(entry)
         sync(entry)
         if (torn.length) tear(entry.npc, world)
         return readOnly(snapshot(entry))
+    }
+    function rollbackMorphs(entry, changes, weights) {
+        var keys = changes.keySet(), morph, oldWeight
+        if (typeof keys.iterator === 'function') {
+            var iterator = keys.iterator()
+            while (iterator.hasNext()) {
+                morph = String(iterator.next())
+                oldWeight = weight(weights, morph)
+                if (oldWeight > 0) Morphs.setMorphWeight(entry.npc, entry.model, morph, oldWeight)
+                else Morphs.clearMorphWeight(entry.npc, entry.model, morph)
+            }
+        } else {
+            var jsIterator = keys.values(), next = jsIterator.next()
+            while (!next.done) {
+                morph = String(next.value)
+                oldWeight = weight(weights, morph)
+                if (oldWeight > 0) Morphs.setMorphWeight(entry.npc, entry.model, morph, oldWeight)
+                else Morphs.clearMorphWeight(entry.npc, entry.model, morph)
+                next = jsIterator.next()
+            }
+        }
     }
     function apply(entry, options) {
         var id = options.part, part = own(entry.config.parts, id)
