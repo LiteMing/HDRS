@@ -1403,6 +1403,53 @@ test('native ENTITY branches apply status, hit and repair only to the resolved t
     assert.equal(failures.length, 2);
 });
 
+test('developer blood and wound commands add, clear, suggest parts, and persist pure wounds', () => {
+    const f = setup(), {command, entityType, messages, run, source} = admin(f, f.near);
+    const target = new Living(f.level, 7, yuyuko, 24, 0);
+    f.mobs.push(target);
+    f.near.selected = model;
+    const suggestions = [], future = {};
+    assert.equal(command.children.blood.children.add.children.part.suggest({getSource: () => source, args: {}}, {
+        getRemainingLowerCase: () => 'co', suggest: value => suggestions.push(value), buildFuture: () => future
+    }), future);
+    assert.deepEqual(suggestions, ['coat']);
+    const targetSuggestions = [], targetPart = command.children.target.children.target.children.blood.children.add.children.part;
+    targetPart.suggest({getSource: () => source, args: {target}}, {
+        getRemainingLowerCase: () => '', suggest: value => targetSuggestions.push(value), buildFuture: () => future
+    });
+    assert.deepEqual(targetSuggestions, Object.keys(config.models[yuyuko].parts).filter(id =>
+        config.models[yuyuko].parts[id].canInjure !== false));
+    const kinds = [], woundKind = command.children.wound.children.add.children.part.children.kind;
+    woundKind.suggest({getSource: () => source, args: {}}, {
+        getRemainingLowerCase: () => '', suggest: value => kinds.push(value), buildFuture: () => future
+    });
+    assert.deepEqual(kinds, ['cut', 'bruise', 'burn', 'puncture']);
+
+    assert.equal(run('blood add part amount count', {part: 'coat', amount: 1.4, count: 2}), 1);
+    assert.equal(f.state().bloodStains.length, 2);
+    assert.equal(f.state().bloodStains[0].amount, 1);
+    assert.equal(run('target target blood add part', {target, part: 'kimono'}), 1);
+    assert.equal(f.state(target).bloodStains.length, 1);
+    assert.equal(f.npc.data.getCompound(key).getList('bloodStains').size(), 2);
+    assert.equal(run('blood clear'), 1);
+    assert.equal(f.state().bloodStains.length, 0);
+    assert.equal(f.npc.data.getCompound(key).getList('bloodStains').size(), 0);
+
+    assert.equal(run('wound add part kind severity count', {part: 'coat', kind: 'cut', severity: .7, count: 2}), 1);
+    const wounds = f.state().injuries;
+    assert.equal(wounds.length, 2);
+    assert.ok(wounds.every(wound => wound.kind === 'cut'));
+    assert.equal(f.state().bloodStains.length, 0, 'developer wounds must remain unobscured');
+    const persisted = f.npc.data.getCompound(key);
+    assert.equal(persisted.getList('injuries').size(), 2);
+    f.s.handlers.scriptUnload(); f.s.reload();
+    assert.equal(f.api.getState(f.npc).injuries.length, 2);
+    assert.equal(run('target target wound clear', {target: f.npc}), 1);
+    assert.equal(f.state().injuries.length, 0);
+    assert.match(messages.at(-1), /伤痕 0/);
+    assert.equal(run('wound add part kind', {part: 'coat', kind: 'bad'}), 0);
+});
+
 test('status explains when a resolved UUID has no battle-damage model binding', () => {
     const f = setup(), {failures, run} = admin(f, f.near);
     const target = new Living(f.level, 6, 'Unconfigured PMX', 30, 0);

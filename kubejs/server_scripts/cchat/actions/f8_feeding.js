@@ -207,6 +207,22 @@
         drag.target = null
         drag.careRecognized = drag.careNotice = null
     }
+    function sameDraggedStack(held, tracked) {
+        if (!held || !tracked || held.isEmpty() || tracked.isEmpty()) return false
+        if (Stacks.isSameItemSameTags(held, tracked)) return true
+        if (String(held.id) !== String(tracked.id)) return false
+        var damageable = typeof held.isDamageableItem === 'function' ? held.isDamageableItem() : Number(held.getMaxDamage()) > 0
+        if (!damageable) return false
+        function withoutDamage(stack) {
+            var tag = stack.getTag()
+            if (!tag) return null
+            tag = tag.copy()
+            tag.remove('Damage')
+            return tag.isEmpty() ? null : tag
+        }
+        var a = withoutDamage(held), b = withoutDamage(tracked)
+        return a === null ? b === null : b !== null && a.equals(b)
+    }
     function command(event) {
         if (retired) return
         var raw = String(event.data.getString('json'))
@@ -243,7 +259,9 @@
         var drag = user && user.drag
         if (!drag || m.id !== drag.id || m.seq <= drag.seq) return
         drag.seq = m.seq
-        if (drag.level !== player.level || drag.slot !== slot || !Stacks.isSameItemSameTags(held,drag.stack)
+        var sameStack = sameDraggedStack(held, drag.stack)
+        if (sameStack && !Stacks.isSameItemSameTags(held, drag.stack)) drag.stack = held.copyWithCount(1)
+        if (drag.level !== player.level || drag.slot !== slot || !sameStack
                 || m.phase === 'cancel') {
             if (drag.level === player.level) endPath(player, drag)
             user.drag = null
@@ -266,7 +284,7 @@
             drag.blockOffer = null
             if (drag.item === 'kubejs:blood_cleaner') {
                 var injuryCare = global.restInjuryCare
-                var refilled = match && injuryCare && injuryCare.refill(player,m.pos,m.world)
+                var refilled = match && injuryCare && injuryCare.refill(player,m.pos,m.world,drag)
                 if (refilled) {
                     bindItem(drag,player.mainHandItem)
                     send(player,'block_result',{epoch:epoch,id:drag.id,seq:m.seq,item:drag.item})
@@ -477,9 +495,11 @@
             var p = users[id].player, stack = p.mainHandItem
             if (now - drag.last > 40 || !p.isAlive() || p.isSpectator() || p.level !== drag.level
                     || Number(p.inventory.selected) !== drag.slot
-                    || !Stacks.isSameItemSameTags(stack,drag.stack)) {
+                    || !sameDraggedStack(stack,drag.stack)) {
                 if (p.level === drag.level) endPath(p, drag)
                 users[id].drag = null
+            } else if (!Stacks.isSameItemSameTags(stack, drag.stack)) {
+                drag.stack = stack.copyWithCount(1)
             }
         })
     })

@@ -37,13 +37,14 @@
         player.inventory.removeItem(Number(player.inventory.selected), 1)
         player.inventoryMenu.broadcastChanges()
     }
-    function damageCleaner(player) {
+    function damageCleaner(player, drag) {
         var held = player.mainHandItem
         var next = Number(held.getDamageValue()) + 1
         var maximum = Number(held.getMaxDamage())
         if (!(maximum > 0) || next >= maximum) removeOne(player)
         else {
             held.setDamageValue(next)
+            if (drag && !held.isEmpty()) drag.stack = held.copyWithCount(1)
             player.inventoryMenu.broadcastChanges()
         }
     }
@@ -84,7 +85,7 @@
         if (lastClean !== undefined && now - lastClean < 10) return false
         if (!battle.cleanBlood(npc, stain.id, cleanPerUse)) return false
         drag.injuryLastClean[stain.id] = now
-        damageCleaner(player)
+        damageCleaner(player, drag)
         show(player, '正在擦拭' + state.parts[stain.part].label + '的血污。清洁工具需要在水中冲洗。')
         report(player,npc,drag,cleaner,'BLOOD_CLEANED',state.parts[stain.part].label,Number(npc.level.getTime()))
         return true
@@ -98,11 +99,12 @@
         var fluid = player.level.getFluidState(new BlockPos(pos[0], pos[1], pos[2]))
         return fluid.isSource() && fluid.is(FluidTags.WATER)
     }
-    function refill(player, pos, world) {
+    function refill(player, pos, world, drag) {
         if (!canRefill(player, pos, world)) return false
         var held = player.mainHandItem
         if (Number(held.getDamageValue()) <= 0) return false
         held.setDamageValue(0)
+        if (drag && !held.isEmpty()) drag.stack = held.copyWithCount(1)
         player.inventoryMenu.broadcastChanges()
         show(player, '清洁工具已在水中洗净。')
         return true

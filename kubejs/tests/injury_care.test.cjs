@@ -107,17 +107,20 @@ test('blood cleaning uses durability per stroke and a source water block restore
     const f = setup();
     f.player.mainHandItem = {id: 'kubejs:blood_cleaner', count: 1, damage: 9,
         getDamageValue() { return this.damage; }, getMaxDamage() { return 96; },
+        isEmpty() { return false; }, copyWithCount() { return this; },
         setDamageValue(value) { this.damage = value; }};
-    const drag = {item: 'kubejs:blood_cleaner'};
+    const drag = {item: 'kubejs:blood_cleaner', stack: null};
     assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 20), true);
     assert.equal(f.player.mainHandItem.damage, 10);
+    assert.equal(drag.stack, f.player.mainHandItem);
     assert.ok(f.blood < 0.8);
     assert.equal(f.facts[0].outcome, 'BLOOD_CLEANED');
     assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 25), false,
         'cleaner rate limit avoids consuming durability on every sample');
     assert.equal(f.api.canRefill(f.player, [1, 2, 3], [1, 2, 3]), true);
-    assert.equal(f.api.refill(f.player, [1, 2, 3], [1, 2, 3]), true);
+    assert.equal(f.api.refill(f.player, [1, 2, 3], [1, 2, 3], drag), true);
     assert.equal(f.player.mainHandItem.damage, 0);
+    assert.equal(drag.stack, f.player.mainHandItem);
 });
 
 test('blood cleaner is admitted as a refill container and forwards hover/use to injury care', () => {

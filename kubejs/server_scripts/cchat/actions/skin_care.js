@@ -54,6 +54,36 @@
     function maxDirt(entry) {
         return Math.max.apply(null, Object.keys(entry.regions).map(function (zone) { return entry.dirt[zone] }))
     }
+    function stateSnapshot(entry) {
+        return {model:entry.model, dirt:Object.assign({},entry.dirt), maxDirt:maxDirt(entry), zones:Object.keys(entry.regions)}
+    }
+    function getState(npc) {
+        if (!isNpc(npc)) return null
+        var model = currentModel(npc)
+        if (!model) return null
+        var entry = register(npc, model)
+        bind(entry, model, Number(npc.level.getGameTime ? npc.level.getGameTime() : npc.level.getTime()))
+        return entry.skin ? stateSnapshot(entry) : null
+    }
+    function setDirt(npc, zone, amount) {
+        var state = getState(npc), entry = state && tracked[String(npc.uuid)]
+        if (!entry || typeof zone !== 'string' || !isFinite(Number(amount))) return null
+        var value = Math.max(0, Math.min(1, Number(amount)))
+        if (zone === 'all') Object.keys(entry.regions).forEach(function (key) { entry.dirt[key] = value })
+        else if (Object.prototype.hasOwnProperty.call(entry.regions, zone)) entry.dirt[zone] = value
+        else return null
+        save(entry)
+        sync(entry, Number(npc.level.getGameTime ? npc.level.getGameTime() : npc.level.getTime()))
+        return stateSnapshot(entry)
+    }
+    function clearDirt(npc) {
+        var state = getState(npc), entry = state && tracked[String(npc.uuid)]
+        if (!entry) return null
+        Object.keys(entry.regions).forEach(function (zone) { entry.dirt[zone] = 0 })
+        save(entry)
+        sync(entry, Number(npc.level.getGameTime ? npc.level.getGameTime() : npc.level.getTime()))
+        return stateSnapshot(entry)
+    }
     function modelConfig(model) {
         return Object.prototype.hasOwnProperty.call(cfg.models,model) ? cfg.models[model] : null
     }
@@ -210,7 +240,8 @@
         if (global.cchatWishes && bathCleaned) global.cchatWishes.reportNpcSelfClean(npc, 'SELF_BATH_CLEAN')
         return true
     }
-    global.restSkinCare = {contact:contact}
+    global.restSkinCare = {contact:contact, getState:getState, setDirt:setDirt, clearDirt:clearDirt}
+    registerCommand('skin_care', buildCommand)
     EntityEvents.spawned(function (event) { if (isNpc(event.entity)) register(event.entity) })
     ServerEvents.tick(function (event) {
         var now = Number(event.server.tickCount)
@@ -229,4 +260,92 @@
             if (entry.npc.isRemoved() || !update(entry,now)) delete tracked[id]
         })
     })
+    if (typeof CreatureChatEvents !== 'undefined' && typeof CreatureChatEvents.onScriptUnload === 'function') {
+        CreatureChatEvents.onScriptUnload(function () {
+            if (global.restSkinCare && global.restSkinCare.contact === contact) delete global.restSkinCare
+            if (Array.isArray(global.cchatScriptSubcommandBuilders)) global.cchatScriptSubcommandBuilders =
+                global.cchatScriptSubcommandBuilders.filter(function (item) { return item && item.builder !== buildCommand })
+        })
+    }
+
+    function registerCommand(name, builder) {
+        if (typeof global.registerCchatScriptSubcommand === 'function') {
+            global.registerCchatScriptSubcommand(name, builder)
+            return
+        }
+        if (!global.cchatScriptSubcommandBuilders) global.cchatScriptSubcommandBuilders = []
+        global.cchatScriptSubcommandBuilders = global.cchatScriptSubcommandBuilders.filter(function (item) {
+            return item && item.name !== name
+        })
+        global.cchatScriptSubcommandBuilders.push({name:name, builder:builder})
+    }
+    function buildCommand(rootNode, C, Arguments, event) {
+        var Entity = Arguments.ENTITY, Word = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType')
+        var Amount = Java.loadClass('com.mojang.brigadier.arguments.DoubleArgumentType')
+        var Component = Java.loadClass('net.minecraft.network.chat.Component'), range = 12
+        function sourceOf(ctx) { return typeof ctx.getSource === 'function' ? ctx.getSource() : ctx.source }
+        function validTarget(entity, executor) {
+            return entity && entity !== executor && String(entity.type) !== 'minecraft:player' && !entity.isRemoved() && !!currentModel(entity)
+        }
+        function defaultTarget(executor) {
+            if (!executor) return null
+            var aimed = executor.rayTrace(range, false).entity
+            if (validTarget(aimed, executor) && entityDistance(executor, aimed) <= range * range) return aimed
+            var nearby = executor.level.getEntitiesWithin(executor.getBoundingBox().inflate(range)), closest = null, least = Infinity
+            for (var i = 0; i < nearby.size(); i++) {
+                var candidate = nearby.get(i)
+                if (!validTarget(candidate, executor)) continue
+                var distance = entityDistance(executor, candidate)
+                if (distance <= range * range && distance < least) { closest = candidate; least = distance }
+            }
+            return closest
+        }
+        function entityDistance(a, b) {
+            var x = Number(a.getX()) - Number(b.getX()), y = Number(a.getY()) - Number(b.getY()), z = Number(a.getZ()) - Number(b.getZ())
+            return x*x + y*y + z*z
+        }
+        function resolve(ctx, explicit) { return explicit ? Entity.getResult(ctx, 'target') : defaultTarget(sourceOf(ctx).getEntity()) }
+        function suggestZones(explicit) {
+            return function (ctx, builder) {
+                try {
+                    var npc = resolve(ctx, explicit), state = npc && getState(npc), prefix = String(builder.getRemainingLowerCase())
+                    if (state) ['all'].concat(state.zones).forEach(function (zone) {
+                        if (zone.toLowerCase().indexOf(prefix) === 0) builder.suggest(zone)
+                    })
+                } catch (error) {}
+                return builder.buildFuture()
+            }
+        }
+        function run(action, explicit) {
+            return function (ctx) {
+                var source = sourceOf(ctx), npc = resolve(ctx, explicit), result = npc && action(npc, ctx)
+                if (!result) { source.sendFailure(Component.literal('没有可操作的皮肤护理目标或区域')); return 0 }
+                source.sendSuccess(Component.literal('[' + String(npc.getDisplayName().getString()) + '] ' + result.model +
+                    ' · 脏污 ' + result.maxDirt.toFixed(3)), false)
+                return 1
+            }
+        }
+        function status(explicit) { return run(function (npc) { return getState(npc) }, explicit) }
+        function clear(explicit) { return run(function (npc) { return clearDirt(npc) }, explicit) }
+        function dirt(explicit) {
+            return run(function (npc, ctx) { return setDirt(npc, String(Word.getString(ctx, 'zone')), Number(Amount.getDouble(ctx, 'amount'))) }, explicit)
+        }
+        function targetArgument() { return C.argument('target', Entity.create(event)) }
+        function dirtNode(explicit) {
+            return C.literal('dirt').then(C.argument('zone', Word.word()).suggests(suggestZones(explicit))
+                .then(C.argument('amount', Amount.doubleArg(0)).executes(dirt(explicit))))
+        }
+        rootNode.then(C.literal('skin_care').requires(function (source) { return source.hasPermission(2) })
+            .executes(function (ctx) {
+                sourceOf(ctx).sendSuccess(Component.literal('/cchat_script skin_care status [target] · dirt <zone|all> <amount> · clear [target] · target <target> status|clear|dirt <zone|all> <amount>'), false)
+                return 1
+            })
+            .then(C.literal('status').executes(status(false)).then(targetArgument().executes(status(true))))
+            .then(dirtNode(false))
+            .then(C.literal('clear').executes(clear(false)).then(targetArgument().executes(clear(true))))
+            .then(C.literal('target').then(targetArgument()
+                .then(C.literal('status').executes(status(true)))
+                .then(C.literal('clear').executes(clear(true)))
+                .then(dirtNode(true)))))
+    }
 })()

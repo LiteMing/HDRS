@@ -765,6 +765,61 @@
         var entry = active(npc)
         return entry ? readOnly(snapshot(entry)) : null
     }
+    function developerPart(entry, requested) {
+        if (requested) return own(entry.config.parts, requested) && entry.config.parts[requested].canInjure !== false ? requested : null
+        var ids = Object.keys(entry.config.parts)
+        for (var i = 0; i < ids.length; i++) if (entry.config.parts[ids[i]].canInjure !== false) return ids[i]
+        return null
+    }
+    function developerCenter(entry, part, index) {
+        var center = sampledSurface(entry.config.parts[part], index)
+        return entry.config.skinBounds ? inside(center, entry.config.skinBounds, 0) : center
+    }
+    function addBlood(npc, options) {
+        var entry = active(npc)
+        if (!entry) return null
+        options = options || {}
+        var part = developerPart(entry, options.part), count = finite(options.count) ? Number(options.count) : 1
+        if (!part || count % 1 !== 0 || count < 1 || count > 12) return null
+        var amount = finite(options.amount) ? clamp(Number(options.amount), 0.05, 1) : 0.75
+        var state = JSON.parse(JSON.stringify(entry.state)), target = entry.config.parts[part]
+        for (var i = 0; i < count; i++) {
+            if (state.bloodStains.length >= maxBloodStains) state.bloodStains.shift()
+            var serial = state.nextBloodId++, center = developerCenter(entry, part, serial)
+            state.bloodStains.push({id:'b' + serial, part:part, center:center, radii:[0.36,0.28,0.22], amount:amount,
+                seed:(serial * 1103515245) | 0})
+        }
+        return commit(entry, state, damageWeights(entry))
+    }
+    function clearBlood(npc) {
+        var entry = active(npc)
+        if (!entry) return null
+        var state = JSON.parse(JSON.stringify(entry.state))
+        state.bloodStains = []
+        return commit(entry, state, damageWeights(entry))
+    }
+    function addWound(npc, options) {
+        var entry = active(npc)
+        if (!entry) return null
+        options = options || {}
+        var part = developerPart(entry, options.part), kind = options.kind || 'cut'
+        var count = finite(options.count) ? Number(options.count) : 1
+        if (!part || ['cut','bruise','burn','puncture'].indexOf(kind) < 0 || count % 1 !== 0 || count < 1 || count > 12) return null
+        var severity = finite(options.severity) ? clamp(Number(options.severity), 0.05, 1) : 0.75
+        var state = JSON.parse(JSON.stringify(entry.state)), oldBlood = JSON.parse(JSON.stringify(state.bloodStains))
+        var oldNextBlood = state.nextBloodId, style = {injuryKind:kind, radii:[0.42,0.18,0.12]}
+        for (var i = 0; i < count; i++) addInjury(state, part, developerCenter(entry, part, state.nextInjuryId),
+            style, severity, 1, gameTime(npc))
+        if (options.withBlood !== true) { state.bloodStains = oldBlood; state.nextBloodId = oldNextBlood }
+        return commit(entry, state, damageWeights(entry))
+    }
+    function clearWounds(npc) {
+        var entry = active(npc)
+        if (!entry) return null
+        var state = JSON.parse(JSON.stringify(entry.state))
+        state.injuries = []
+        return commit(entry, state, damageWeights(entry))
+    }
     function exportGarmentDamage(npc, variant) {
         var entry = active(npc), id = null
         if (!entry || typeof variant !== 'string') return null
@@ -1281,7 +1336,8 @@
         exportGarmentDamage: exportGarmentDamage,
         applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
         mendHole: mendHole, mendPart: mendPart, bandageInjury: bandageInjury, cleanBlood: cleanBlood,
-        potionTreat: potionTreat, repairDamaged: repairDamaged, repairAll: repairAll
+        potionTreat: potionTreat, repairDamaged: repairDamaged, repairAll: repairAll,
+        addBlood: addBlood, clearBlood: clearBlood, addWound: addWound, clearWounds: clearWounds
     }
     function arrival(npc) {
         if (npc instanceof Living) arrivals[String(npc.uuid)] = npc
@@ -1477,10 +1533,70 @@
             return C.literal('hit').then(C.argument('part', Word.word()).suggests(suggestPresentParts(explicitTarget))
                 .then(C.argument('amount', Amount.doubleArg(0.01)).executes(applyHit(false, false)).then(style)))
         }
+        function suggestDamageParts(explicitTarget) {
+            return function (ctx, builder) {
+                try {
+                    var npc = resolveTarget(ctx, explicitTarget), entry = npc && active(npc)
+                    var prefix = String(builder.getRemainingLowerCase())
+                    if (entry) Object.keys(entry.config.parts).forEach(function (id) {
+                        if (entry.config.parts[id].canInjure !== false && id.toLowerCase().indexOf(prefix) === 0) builder.suggest(id)
+                    })
+                } catch (error) {}
+                return builder.buildFuture()
+            }
+        }
+        function suggestWoundKinds(ctx, builder) {
+            var prefix = String(builder.getRemainingLowerCase())
+            ;['cut','bruise','burn','puncture'].forEach(function (kind) { if (kind.indexOf(prefix) === 0) builder.suggest(kind) })
+            return builder.buildFuture()
+        }
+        function damageCommand(explicitTarget, category) {
+            var clearAction = category === 'blood' ? clearBlood : clearWounds
+            var clear = C.literal('clear').executes(runDamage(clearAction, explicitTarget, category))
+            var add
+            if (category === 'blood') {
+                var bloodCount = C.argument('count', Count.integer(1, 12)).executes(runBlood(explicitTarget, true, true))
+                var bloodAmount = C.argument('amount', Amount.doubleArg(0.05)).executes(runBlood(explicitTarget, true, false)).then(bloodCount)
+                add = C.literal('add').then(C.argument('part', Word.word()).suggests(suggestDamageParts(explicitTarget))
+                    .executes(runBlood(explicitTarget, false, false)).then(bloodAmount))
+            } else {
+                var woundCount = C.argument('count', Count.integer(1, 12)).executes(runWound(explicitTarget, true, true))
+                var woundSeverity = C.argument('severity', Amount.doubleArg(0.05)).executes(runWound(explicitTarget, true, false)).then(woundCount)
+                add = C.literal('add').then(C.argument('part', Word.word()).suggests(suggestDamageParts(explicitTarget))
+                    .then(C.argument('kind', Word.word()).suggests(suggestWoundKinds)
+                        .executes(runWound(explicitTarget, false, false)).then(woundSeverity)))
+            }
+            return C.literal(category).then(add).then(clear)
+        }
+        function runDamage(action, explicitTarget, category) {
+            return function (ctx) {
+                var source = commandSource(ctx), npc = resolveTarget(ctx, explicitTarget), result = npc && action(npc)
+                if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标')); return 0 }
+                source.sendSuccess(Component.literal('[' + String(npc.getDisplayName().getString()) + '] 已更新' +
+                    (category === 'blood' ? '血污 ' + result.bloodStains.length : '伤痕 ' + result.injuries.length)), false)
+                return 1
+            }
+        }
+        function runBlood(explicitTarget, hasAmount, hasCount) {
+            return function (ctx) {
+                var options = {part:String(Word.getString(ctx, 'part'))}
+                if (hasAmount) options.amount = Number(Amount.getDouble(ctx, 'amount'))
+                if (hasCount) options.count = Number(Count.getInteger(ctx, 'count'))
+                return runDamage(function (npc) { return addBlood(npc, options) }, explicitTarget, 'blood')(ctx)
+            }
+        }
+        function runWound(explicitTarget, hasSeverity, hasCount) {
+            return function (ctx) {
+                var options = {part:String(Word.getString(ctx, 'part')), kind:String(Word.getString(ctx, 'kind')), withBlood:false}
+                if (hasSeverity) options.severity = Number(Amount.getDouble(ctx, 'severity'))
+                if (hasCount) options.count = Number(Count.getInteger(ctx, 'count'))
+                return runDamage(function (npc) { return addWound(npc, options) }, explicitTarget, 'wound')(ctx)
+            }
+        }
         rootNode.then(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
             .executes(function (ctx) {
                 commandSource(ctx).sendSuccess(Component.literal('/cchat_script battle_damage ' +
-                    'status|repair|reset|verify [target selector/player name/UUID] · hit <part> <amount> [style] [count] · target <target selector/player name/UUID> <action>'), false)
+                    'status|repair|reset|verify [target selector/player name/UUID] · hit <part> <amount> [style] [count] · blood add|clear · wound add|clear · target <target selector/player name/UUID> <action>'), false)
                 return 1
             })
             .then(C.literal('status').executes(run(getState)).then(targetArgument().executes(run(getState, true))))
@@ -1488,11 +1604,15 @@
             .then(C.literal('repair').executes(run(repairDamaged)).then(targetArgument().executes(run(repairDamaged, true))))
             .then(C.literal('reset').executes(run(repairAll)).then(targetArgument().executes(run(repairAll, true))))
             .then(C.literal('verify').executes(runVerify(false)).then(targetArgument().executes(runVerify(true))))
+            .then(damageCommand(false, 'blood'))
+            .then(damageCommand(false, 'wound'))
             .then(C.literal('target').then(targetArgument()
                 .then(C.literal('status').executes(run(getState, true)))
                 .then(hit(true))
                 .then(C.literal('verify').executes(runVerify(true)))
                 .then(C.literal('repair').executes(run(repairDamaged, true)))
-                .then(C.literal('reset').executes(run(repairAll, true))))))
+                .then(C.literal('reset').executes(run(repairAll, true)))
+                .then(damageCommand(true, 'blood'))
+                .then(damageCommand(true, 'wound')))))
     }
 })()
