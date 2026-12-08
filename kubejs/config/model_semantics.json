@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "autoAnnotateOnLoad": false,
+  "maxConcurrent": 2,
+  "cooldownMs": 30000,
+  "maxAutoPerHour": 12,
+  "maxSummaryBytes": 12000,
+  "maxOutputBytes": 24000,
+  "maxTokens": 4096,
+  "timeoutSeconds": 45
+}
