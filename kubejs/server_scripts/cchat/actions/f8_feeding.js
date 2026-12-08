@@ -197,6 +197,9 @@
         drag.stack = held.copyWithCount(1)
         drag.item = String(held.id)
         drag.sponge = drag.item === 'minecraft:sponge' || drag.item === 'minecraft:wet_sponge'
+        drag.injuryCare = global.restInjuryCare && !!global.restInjuryCare.kind(drag.item)
+        drag.bandagedInjuries = Object.create(null)
+        drag.injuryLastClean = Object.create(null)
         drag.name = String(held.getHoverName().getString())
         drag.duration = Math.max(1, Number(held.getUseDuration()))
         drag.bite = held.isEdible() ? {samples:0,collider:0,max:0,last:'no_contact'} : null
@@ -248,7 +251,9 @@
         }
         drag.last = now
         if (m.phase === 'block_hover') {
-            var available = !!global.restCanFillDraggedContainer && global.restCanFillDraggedContainer(player,m.pos,m.world)
+            var care = global.restInjuryCare
+            var available = drag.item === 'kubejs:blood_cleaner' && care && care.canRefill(player,m.pos,m.world)
+            available = !!available || (!!global.restCanFillDraggedContainer && global.restCanFillDraggedContainer(player,m.pos,m.world))
             drag.blockOffer = available ? m.pos.join(',') : null
             send(player,'block_offer',{epoch:epoch,id:drag.id,seq:m.seq,available:available})
             return
@@ -259,6 +264,15 @@
             endPath(player, drag)
             var match = drag.blockOffer && Array.isArray(m.pos) && m.pos.join(',') === drag.blockOffer
             drag.blockOffer = null
+            if (drag.item === 'kubejs:blood_cleaner') {
+                var injuryCare = global.restInjuryCare
+                var refilled = match && injuryCare && injuryCare.refill(player,m.pos,m.world)
+                if (refilled) {
+                    bindItem(drag,player.mainHandItem)
+                    send(player,'block_result',{epoch:epoch,id:drag.id,seq:m.seq,item:drag.item})
+                } else send(player,'block_result',{epoch:epoch,id:drag.id,seq:m.seq,item:'vanilla'})
+                return
+            }
             var original = drag.item
             var eligible = global.restCanFillDraggedContainer && global.restCanFillDraggedContainer(player,m.pos,m.world)
             var fallback = !match && !eligible ? 'vanilla' : ''
@@ -289,7 +303,7 @@
         var mouthOnly = m.phase === 'mouth'
         if (!mouthOnly && m.phase !== 'sample' && m.phase !== 'surface') return
         if (player.isUsingItem()) { leave(player,drag,now,false); endPath(player,drag); return }
-        var npc = findTarget(player, m.target, true, drag.sponge || drag.item === 'kubejs:sewing_needle')
+        var npc = findTarget(player, m.target, true, drag.sponge || drag.item === 'kubejs:sewing_needle' || drag.injuryCare)
         var world = point(m.world)
         if (drag.item === 'kubejs:sewing_needle') {
             if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||
@@ -297,6 +311,13 @@
             if (!validSurface(player, npc, m, world)) m.rest = m.materialName = null
             if (m.mendGuide && !reachablePoint(player, npc, point(m.mendGuide.world))) m.mendGuide = null
             global.restClothesMending.contact(player, npc, drag, m, now)
+            return
+        }
+        if (drag.injuryCare) {
+            if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||
+                    !global.restInjuryCare) return
+            if (!validSurface(player, npc, m, world)) return
+            global.restInjuryCare.contact(player,npc,drag,m,now)
             return
         }
         var profile = m.folder !== '$self' && m.folder !== '$default' &&

@@ -13,6 +13,9 @@
   "edgeReach": 0.65,
   "mending": {"partReach": 0.65, "holeMinimumReach": 0.65, "holeReachScale": 1.45,
     "holeMendPerPmxUnit": 0.20, "partMendPerPmxUnit": 30},
+  "wounds": {"maxInjuries": 24, "maxBloodStains": 24, "maxSkinDistance": 1.8, "maxSurfacePatches": 8, "mergeRadius": 0.42,
+    "bandageHealIntervalTicks": 1200, "bandageHealPerInterval": 0.025, "potionChance": 0.35,
+    "contactRadius": 0.72, "skinDepthRadius": 0.7, "cleanerCleanPerUse": 0.14},
   "fallbackReach": 1.15,
   "ignoredDamageTypes": ["starve", "in_wall", "fall", "fly_into_wall", "drown", "freeze", "out_of_world", "generic_kill", "outside_border", "cramming", "dry_out"],
   "damageTypes": {
@@ -23,14 +26,14 @@
     "sting": "melee", "cactus": "slash", "sweet_berry_bush": "slash", "lightning_bolt": "magic"
   },
   "styles": {
-    "projectile": {"radii": [0.42, 0.46, 0.52], "jagged": 0.26, "edgeWidth": 0.16, "edgeRgb": 3876129, "strengthBase": 0.28, "strengthPerSeverity": 0.64},
-    "arrow": {"radii": [0.24, 0.31, 0.34], "jagged": 0.12, "edgeWidth": 0.13, "edgeRgb": 6959160, "strengthBase": 0.32, "strengthPerSeverity": 0.58},
-    "danmaku": {"radii": [0.21, 0.23, 0.26], "jagged": 0.08, "edgeWidth": 0.1, "edgeRgb": 12140898, "strengthBase": 0.3, "strengthPerSeverity": 0.58},
-    "fire": {"radii": [0.5, 0.54, 0.46], "jagged": 0.65, "edgeWidth": 0.24, "edgeRgb": 2363404, "strengthBase": 0.38, "strengthPerSeverity": 0.56},
-    "explosion": {"radii": [0.68, 0.66, 0.57], "jagged": 0.72, "edgeWidth": 0.28, "edgeRgb": 1641480, "strengthBase": 0.4, "strengthPerSeverity": 0.56, "fragments": 3},
-    "magic": {"radii": [0.43, 0.59, 0.39], "jagged": 0.55, "edgeWidth": 0.22, "edgeRgb": 5323660, "strengthBase": 0.36, "strengthPerSeverity": 0.58},
-    "slash": {"radii": [1.05, 0.18, 0.3], "jagged": 0.4, "edgeWidth": 0.17, "edgeRgb": 6632235, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true, "extraSegmentSeverity": 0.65},
-    "melee": {"radii": [0.61, 0.37, 0.43], "jagged": 0.52, "edgeWidth": 0.19, "edgeRgb": 4666938, "strengthBase": 0.34, "strengthPerSeverity": 0.58}
+    "projectile": {"radii": [0.42, 0.46, 0.52], "jagged": 0.26, "edgeWidth": 0.16, "edgeRgb": 3876129, "strengthBase": 0.28, "strengthPerSeverity": 0.64, "injuryKind": "puncture"},
+    "arrow": {"radii": [0.24, 0.31, 0.34], "jagged": 0.12, "edgeWidth": 0.13, "edgeRgb": 6959160, "strengthBase": 0.32, "strengthPerSeverity": 0.58, "injuryKind": "puncture"},
+    "danmaku": {"radii": [0.21, 0.23, 0.26], "jagged": 0.08, "edgeWidth": 0.1, "edgeRgb": 12140898, "strengthBase": 0.3, "strengthPerSeverity": 0.58, "injuryKind": "puncture"},
+    "fire": {"radii": [0.5, 0.54, 0.46], "jagged": 0.65, "edgeWidth": 0.24, "edgeRgb": 2363404, "strengthBase": 0.38, "strengthPerSeverity": 0.56, "injuryKind": "burn"},
+    "explosion": {"radii": [0.68, 0.66, 0.57], "jagged": 0.72, "edgeWidth": 0.28, "edgeRgb": 1641480, "strengthBase": 0.4, "strengthPerSeverity": 0.56, "fragments": 3, "injuryKind": "bruise"},
+    "magic": {"radii": [0.43, 0.59, 0.39], "jagged": 0.55, "edgeWidth": 0.22, "edgeRgb": 5323660, "strengthBase": 0.36, "strengthPerSeverity": 0.58, "injuryKind": "bruise"},
+    "slash": {"radii": [1.05, 0.18, 0.3], "jagged": 0.4, "edgeWidth": 0.17, "edgeRgb": 6632235, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true, "extraSegmentSeverity": 0.65, "injuryKind": "cut"},
+    "melee": {"radii": [0.61, 0.37, 0.43], "jagged": 0.52, "edgeWidth": 0.19, "edgeRgb": 4666938, "strengthBase": 0.34, "strengthPerSeverity": 0.58, "injuryKind": "bruise"}
   },
   "models": {
     "博麗霊夢 ver3.00 · 触摸与战损": {
@@ -39,12 +42,14 @@
       "damageStageThresholds": [0.25, 0.55, 0.82],
       "fallbackHeight": 19.5,
       "skinMaterials": ["肌"],
+      "woundMaterials": ["肌"],
       "clothesProfileIds": ["rest:reimu_clothes"],
       "garmentVariantParts": {"coat":"coat","scarf":"scarf","obi":"obi","left_sleeve":"left_sleeve","right_sleeve":"right_sleeve","red_skirt":"red_skirt","white_skirt":"white_skirt","bow":"bow","shoes":"shoes"},
       "wearRulePrefix": "rest:reimu_wear_",
       "loosenMorphs": {"left_sleeve": "衣装·左袖放宽", "right_sleeve": "衣装·右袖放宽",
         "scarf": "衣装·领巾松开", "obi": "衣装·腰带松开"},
       "restBounds": {"min":[-7.2664875984191895,5.960464477539063e-8,-7.639411926269531],"max":[7.2664875984191895,21.00566864013672,4.4426493644714355]},
+      "skinBounds": {"min":[-7.2664875984191895,0.05289808660745621,-1.3021619319915771],"max":[7.2664875984191895,17.415027618408203,1.6949741840362549]},
       "materialNames": ["前髪","後ろ髪","横髪","髪中","ちくわ","肌","外褂","领巾","靴","ドロワーズ","白内裙","红外裙","头饰","左袖","左袖·内侧","顔","白目","目","目（しいたけ）","目（￥）","目（AL発光）","目　ハイ","舌","歯","口","眉","青ざめ顔","照れ顔","照れ２","照れ３","ブチ","汗","涙","狂化","その他","☆未使用　予備１","☆未使用　予備２","腰带","右袖","右袖·内侧","白内裙·腰紐"],
       "parts": {
         "coat": {
@@ -155,6 +160,7 @@
           "materials": ["白内裙", "白内裙·腰紐"]
         },
         "bow": {
+          "canInjure": false,
           "restBounds": {"min":[-5.381991863250732,6.7168498039245605,-7.639411926269531],"max":[5.381991863250732,21.00566864013672,-0.9814183712005615]},
           "fallbackCenter": [0,13.86125922203064,-4.310415148735046],
           "fallbackSections": [
@@ -175,6 +181,7 @@
           "materials": ["头饰"]
         },
         "shoes": {
+          "canInjure": false,
           "restBounds": {"min":[-1.7154237031936646,5.960464477539063e-8,-0.9508821964263916],"max":[1.7154237031936646,3.368424415588379,1.958821415901184]},
           "fallbackCenter": [0,1.6842122375965118,0.5039696097373962],
           "fallbackSections": [[-1.60515,0,-0.95088,1.60515,1.5,1.95882],[-1.61296,1.5,-0.91542,1.61296,3,0.40728],[-1.71542,3,-0.71118,1.71542,3.36842,0.29156]],
@@ -215,6 +222,7 @@
       "damageStageThresholds": [0.25, 0.55, 0.82],
       "fallbackHeight": 19.5,
       "skinMaterials": ["身体", "身体·汗", "絆創膏上", "絆創膏下", "肌色ニプレス", "ハートニプレス", "ハートニプレス下"],
+      "woundMaterials": ["身体"],
       "clothesProfileIds": ["rest:reimu_clothes", "rest:reimu_underlayers"],
       "garmentVariantParts": {"coat":"coat","scarf":"scarf","obi":"obi","left_sleeve":"left_sleeve","right_sleeve":"right_sleeve","red_skirt":"red_skirt","white_skirt":"white_skirt","bow":"bow","shoes":"shoes","drawers":"bloomers","sarashi":"chest_wrap"},
       "wearRulePrefix": "rest:reimu_wear_",
@@ -228,6 +236,7 @@
         "min": [-6.391739845275879, -0.011473864316940308, -7.639411926269531],
         "max": [6.391737461090088, 21.03176498413086, 4.4426493644714355]
       },
+      "skinBounds": {"min":[-6.391739845275879,0.07555652409791946,-1.3156743049621582],"max":[6.391737461090088,17.344234466552734,1.5203152894973755]},
       "materialNames": ["前髪", "後ろ髪", "横髪", "髪中", "ちくわ", "头饰", "顔", "白目", "目", "目（しいたけ）", "目（￥）", "目（AL発光）", "目　ハイ", "舌", "歯", "口", "眉", "青ざめ顔", "照れ顔", "照れ２", "照れ３", "ブチ", "汗", "涙", "狂化", "☆未使用　予備１", "☆未使用　予備２", "身体", "絆創膏上", "絆創膏下", "肌色ニプレス", "身体·汗", "ハートニプレス", "靴", "ハートニプレス下", "外褂", "领巾", "ドロワーズ", "白内裙", "红外裙", "左袖", "左袖·内侧", "その他", "腰带", "右袖", "右袖·内侧", "红外裙·腰扣"],
       "parts": {
         "coat": {
@@ -443,6 +452,7 @@
           ]
         },
         "bow": {
+          "canInjure": false,
           "label": "头饰",
           "bone": ["頭"],
           "maxDurability": 65,
@@ -473,6 +483,7 @@
           ]
         },
         "shoes": {
+          "canInjure": false,
           "restBounds": {"min":[-1.7177449464797974,-0.011473864316940308,-1.4419834613800049],"max":[1.7131024599075317,3.356950521469116,1.4677200317382812]},
           "fallbackCenter": [-0.0023212432861328125,1.672738328576088,0.012868285179138184],
           "fallbackSections": [[-1.60748,-0.01147,-1.44198,1.60283,1.48853,1.46772],[-1.61528,1.48853,-1.40652,1.61064,2.98853,-0.08382],[-1.71774,2.98853,-1.20228,1.7131,3.35695,-0.19954]],
@@ -553,10 +564,12 @@
       "damageStageThresholds": [],
       "fallbackHeight": 21.6,
       "skinMaterials": ["肌1", "肌2"],
+      "woundMaterials": ["肌1", "肌2"],
       "restBounds": {
         "min": [-7.9741621017456055, 0, -6.425882816314697],
         "max": [7.9741621017456055, 22.442787170410156, 5.105875492095947]
       },
+      "skinBounds": {"min":[-7.9741621017456055,0.6093798875808716,-1.3809328079223633],"max":[7.9741621017456055,19.539091110229492,2.2470703125]},
       "materialNames": ["着物", "肌1", "肌2", "帯1", "帯2", "帯フリル2", "帯フリル2", "スカート1", "スカート2", "スカート3", "スカート4", "スカート5", "下駄", "目", "ハイライト", "口内", "顔", "顔＿線なし", "白目", "眉", "舌", "歯", "はぅ", "涙", "照れ", "青ざめ", "星", "ハート", "後ろ髪1", "中髪1", "中髪2", "後ろ髪2", "後ろ髪3", "前髪1", "前髪2", "前髪3", "前髪4", "前髪5", "前髪6", "前髪7", "前髪8", "前髪9", "前髪10", "Dreamcast", "帽子1", "帽子2", "帽子3"],
       "parts": {
         "kimono": {
@@ -641,6 +654,7 @@
           ]
         },
         "hat": {
+          "canInjure": false,
           "label": "帽子",
           "bone": ["頭"],
           "maxDurability": 65,

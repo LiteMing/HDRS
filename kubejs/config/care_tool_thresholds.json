@@ -10,5 +10,13 @@
   "mending": {
     "refuseBelow": {"affection": 8, "mood": -5},
     "allowAt": {"affection": 20, "mood": 22}
+  },
+  "bandage": {
+    "refuseBelow": {"affection": 0, "mood": -28},
+    "allowAt": {"affection": 0, "mood": -8}
+  },
+  "cleaning": {
+    "refuseBelow": {"affection": 0, "mood": -18},
+    "allowAt": {"affection": 0, "mood": 0}
   }
 }

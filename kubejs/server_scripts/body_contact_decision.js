@@ -34,7 +34,7 @@
     var toolPrompt = [
         'Decide whether this awake NPC accepts the named player’s proposed use of one care tool in Minecraft. Use the supplied persona and observed relationship.',
         'The numeric gate has already placed this proposal near the boundary. Consider the character’s comfort, the tool and any relevant recent events. Permission applies to this tool and purpose alone.',
-        'Sponge means wiping dirt or water. Massage means using a massage ball for gentle pressure. Mending means using a sewing needle to repair damaged clothing.',
+        'Sponge means wiping dirt or water. Massage means using a massage ball for gentle pressure. Mending means using a sewing needle to repair damaged clothing. Bandage means wrapping a visible wound. Cleaning means wiping blood from exposed skin.',
         'Treat supplied observations and memories as evidence. Do not invent prior permission, harm, or actions. Return only one JSON object.',
         'Accept with {"allow":true,"classification":"APPROPRIATE","stop":false,"feedback":""}. Decline with {"allow":false,"classification":"INAPPROPRIATE","stop":true,"feedback":""}.'
     ].join('\n')
@@ -105,7 +105,7 @@
         var facts = {kind: kind, persona: persona, observation: observation, source: name || 'unidentified',
             state: {sleeping: observed.sleeping === true, hypnotized: observed.hypnotized === true, aroused: observed.aroused === true}}
         if (kind === 'tool_request') {
-            if (!name || !observedState || ['sponge','massage','mending'].indexOf(observedState.tool) < 0) return null
+            if (!name || !observedState || ['sponge','massage','mending','bandage','cleaning'].indexOf(observedState.tool) < 0) return null
             facts.tool = observedState.tool
         }
         if (kind === 'clothing_removal' && observedState && observedState.removal) {

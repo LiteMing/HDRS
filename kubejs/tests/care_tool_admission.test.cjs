@@ -7,6 +7,7 @@ const vm = require('node:vm')
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const id = n => '71790000-0000-4000-8000-' + String(n).padStart(12, '0')
 const sponge = 'minecraft:sponge', ball = 'kubejs:massage_ball', needle = 'kubejs:sewing_needle'
+const bandage = 'kubejs:bandage', cleaner = 'kubejs:blood_cleaner'
 const accept = {allow: true, classification: 'APPROPRIATE', stop: false}
 
 function game(item, config = JSON.parse(read('config/care_tool_thresholds.json'))) {
@@ -162,6 +163,20 @@ test('a borderline massage waits before opening and approval lasts through the s
     assert.equal(f.requests.length, 4)
     f.requests[3].complete(null, 'timeout')
     assert.equal(f.use({item: ball}), true)
+})
+
+test('bandage and blood cleaner use dedicated tool-request permissions', () => {
+    for (const [item, expectedTool] of [[bandage, 'bandage'], [cleaner, 'cleaning']]) {
+        const f = game(item)
+        f.npc.stats = {affection: 0, trust: 0, mood: -12}
+        f.open()
+        assert.equal(f.requests.length, 1)
+        assert.equal(f.requests[0].kind, 'tool_request')
+        assert.equal(f.requests[0].tool, expectedTool)
+        f.requests[0].complete(accept)
+        f.advance(4)
+        assert.equal(f.use(), true)
+    }
 })
 
 test('ordinary touch still asks in front and behind with no care tool equipped', () => {

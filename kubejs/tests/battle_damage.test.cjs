@@ -9,6 +9,7 @@ const root = path.resolve(__dirname, '../..');
 const script = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
 const config = JSON.parse(script('config/battle_damage.json'));
 const [model] = Object.keys(config.models);
+const baseModel = config.models[model];
 const migrated = '博麗霊夢r18·衣装迁移';
 const yuyuko = '宝改-幽々子';
 const {parts, damageStageMorphs, materialNames} = config.models[model];
@@ -146,11 +147,13 @@ class Compound {
     }
     put(k, v) { this.values.set(k, v); }
     putInt(k, v) { this.put(k, v); }
+    putLong(k, v) { this.put(k, v); }
     putDouble(k, v) { this.put(k, v); }
     putString(k, v) { this.put(k, v); }
     get(k) { return this.values.get(k); }
     putBoolean(k, v) { this.put(k, v); }
     getInt(k) { return this.values.get(k) || 0; }
+    getLong(k) { return this.values.get(k) || 0; }
     getDouble(k) { return this.getInt(k); }
     getString(k) { return this.values.get(k) || ''; }
     getBoolean(k) { return this.values.get(k) || false; }
@@ -218,20 +221,25 @@ class Projectile {
     getDeltaMovement() { return vector(...this.velocity); }
 }
 class Arrow extends Projectile {}
-
-function setup(configOverride = config, clientConfig = configOverride) {
+class ThrownPotion extends Projectile {
+    constructor(level, stack) { super([0, 65, 0], [0, 0, 0]); this.level = level; this.stack = stack; }
+    getItem() { return this.stack; }
+    getBoundingBox() { return {inflate: radius => ({radius})}; }
+}
+function setup(configOverride = config, clientConfig = configOverride, modelName = model) {
     let serial = 0;
-    const morphWrites = [], cutouts = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
+    const morphWrites = [], cutouts = [], overlays = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
     const verifyLogs = [];
     const transitionListeners = new Map();
     const mobs = [];
     const server = {tickCount: 0, getEntities: () => list(mobs),
         getPlayerList: () => ({getPlayer: uuid => mobs.find(m => m instanceof Player && m.uuid === uuid && !m.removed)})};
-    const level = {dimension: 'overworld', server, isClientSide: () => false,
+    const level = {dimension: 'overworld', server, getTime: () => server.tickCount, isClientSide: () => false,
         getEntity: id => mobs.find(m => (m.id === id || m.uuid === id) && !m.removed),
         getEntitiesWithin: ({x, z, radius}) => list(mobs.filter(e => Math.abs(e.x - x) <= radius && Math.abs(e.z - z) <= radius)),
+        getEntitiesOfClass: () => list(mobs.filter(e => e instanceof Living)),
         playSound: (...args) => sounds.push(args), sendParticles: (...args) => particles.push(args)};
-    const npc = new Living(level, 1, model, 0, 0);
+    const npc = new Living(level, 1, modelName, 0, 0);
     const far = new Player(level, 2, null, 2, 0);
     const near = new Player(level, 3, null, 1, 0);
     mobs.push(npc, far, near);
@@ -243,7 +251,9 @@ function setup(configOverride = config, clientConfig = configOverride) {
     }
     const classes = new Map(Object.entries({
         KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
-        Projectile, AbstractArrow: Arrow, HashMap, HashSet, WeakHashMap: WeakMapJava, Float: {valueOf: Number},
+        Projectile, AbstractArrow: Arrow, ThrownPotion,
+        HashMap, HashSet, WeakHashMap: WeakMapJava, Float: {valueOf: Number},
+        ThrownPotion,
         CompoundTag: Compound, ListTag, DoubleTag: {valueOf: Number}, StringTag: {valueOf: String},
         UUID: {randomUUID: () => 'token-' + ++serial, fromString: String},
         StringArgumentType: {word: () => 'word', getString: (ctx, name) => ctx.args[name]},
@@ -283,6 +293,10 @@ function setup(configOverride = config, clientConfig = configOverride) {
                 cutouts.push(['put', e.id, selected, id, Array.from(materials), ...args]);
                 return true;
             }
+        },
+        SurfaceOverlayApi: {
+            clear: (...args) => overlays.push(['clear', ...args]),
+            putDetailed: (...args) => { overlays.push(['putDetailed', ...args]); return true; }
         },
         ModelRaycastApi: {raycastModel(e, selected, ...ray) {
             rayCalls.push({entity: e, model: selected, ray});
@@ -358,7 +372,7 @@ function setup(configOverride = config, clientConfig = configOverride) {
     }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
         wear, transitionListeners, morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
-        api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
+        overlays, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
 test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest anchor and grouped material array', () => {
@@ -389,7 +403,106 @@ test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest an
     assert.deepEqual(plain(f.state().holes[0].center), rest);
     f.deliver();
     assert.deepEqual(f.cutouts.at(-1).slice(3, 5), ['rest:battle_damage/h1', parts.coat.materials]);
-    assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc).holes[0].center), rest);
+    const visible = f.c.global.restBattleDamageClient.getState(f.npc);
+    assert.deepEqual(plain(visible.holes[0].center), rest);
+    assert.ok(visible.injuries.length);
+    assert.ok(f.overlays.some(operation => operation[0] === 'putDetailed'
+        && String(operation[3]).startsWith('rest:injury/w')));
+});
+
+test('wound materials and skin bounds exactly match each configured base PMX mesh', () => {
+    for (const [name, expectedMaterials] of [
+        ['博麗霊夢 ver3.00 · 触摸与战损', ['肌']],
+        ['博麗霊夢r18·衣装迁移', ['身体']],
+        ['宝改-幽々子', ['肌1', '肌2']]
+    ]) {
+        const configured = config.models[name];
+        assert.deepEqual(configured.woundMaterials, expectedMaterials, name);
+        assert.ok(configured.woundMaterials.every(material => configured.skinMaterials.includes(material)), name);
+        const pmx = readPmx(path.join(root, configured.pmx));
+        const bounds = measure(pmx, expectedMaterials).restBounds;
+        assert.deepEqual(configured.skinBounds, bounds, name);
+    }
+    assert.equal(config.wounds.maxSkinDistance, 1.8);
+    assert.equal(config.wounds.maxSurfacePatches, 8);
+});
+
+test('accessory and footwear hits damage garments without creating skin wounds', () => {
+    for (const partId of ['bow', 'shoes']) {
+        const f = setup();
+        const part = baseModel.parts[partId];
+        assert.equal(part.canInjure, false);
+        f.api.applyDamage(f.npc, {part: partId, damage: 2, style: 'slash', rest: part.fallbackCenter});
+        const state = f.state();
+        assert.ok(state.parts[partId].durability < part.maxDurability, partId);
+        assert.ok(state.holes.some(hole => hole.part === partId), partId);
+        assert.equal(state.injuries.length, 0, partId);
+        assert.equal(state.bloodStains.length, 0, partId);
+    }
+
+    const yuyukoId = '宝改-幽々子', yuyuko = setup(config, config, yuyukoId);
+    const hat = config.models[yuyukoId].parts.hat;
+    assert.equal(hat.canInjure, false);
+    yuyuko.api.applyDamage(yuyuko.npc, {part: 'hat', damage: 2, style: 'slash', rest: hat.fallbackCenter});
+    assert.ok(yuyuko.state().holes.some(hole => hole.part === 'hat'));
+    assert.equal(yuyuko.state().injuries.length, 0);
+    assert.equal(yuyuko.state().bloodStains.length, 0);
+});
+
+test('far skirt hem damage keeps its cutout but drops the unreachable skin wound', () => {
+    const f = setup();
+    const hem = [0, 8, 4.4];
+    const bounds = baseModel.skinBounds;
+    const clamped = hem.map((value, axis) => Math.max(bounds.min[axis], Math.min(bounds.max[axis], value)));
+    assert.ok(Math.sqrt(hem.reduce((sum, value, axis) => sum + (value - clamped[axis]) ** 2, 0)) > config.wounds.maxSkinDistance);
+    f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 2, style: 'slash', rest: hem});
+    const state = f.state();
+    assert.ok(state.holes.some(hole => hole.part === 'red_skirt'));
+    assert.equal(state.injuries.length, 0);
+    assert.equal(state.bloodStains.length, 0);
+});
+
+test('torso injury projects onto skin bounds and command status reports injury and blood counts', () => {
+    const f = setup();
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 2, style: 'slash', rest: [0, 14.7, 2]});
+    const state = f.state();
+    assert.equal(state.injuries.length, 1);
+    assert.equal(state.bloodStains.length, 1);
+    const injury = state.injuries[0].center;
+    assert.ok(injury.every((value, axis) => value >= baseModel.skinBounds.min[axis] && value <= baseModel.skinBounds.max[axis]));
+    assert.ok(state.bloodStains[0].center.every((value, axis) =>
+        value >= baseModel.skinBounds.min[axis] && value <= baseModel.skinBounds.max[axis]));
+    const {messages, run} = admin(f, f.near);
+    assert.equal(run('status'), 1);
+    assert.match(messages.at(-1), /伤痕 1/);
+    assert.match(messages.at(-1), /血污 1/);
+    assert.match(messages.at(-1), / · 破洞 1/);
+});
+
+test('r18 injury overlays use only the body mesh and respect the shared surface budget', () => {
+    const modelName = '博麗霊夢r18·衣装迁移';
+    const f = setup(config, config, modelName);
+    f.watch(f.near);
+    f.advance(1);
+    const xValues = [-1.8, -1.2, -0.6, 0, 0.6, 1.2, 1.8];
+    xValues.forEach((x, index) => f.api.applyDamage(f.npc, {
+        part: 'coat', damage: 2, style: 'slash', rest: [x, 13.1 + index * 0.18, 1.4]
+    }));
+    const injuries = f.state().injuries;
+    assert.ok(injuries.length >= 5);
+    assert.ok(f.api.bandageInjury(f.npc, injuries[0].id));
+    f.deliver();
+    const activePatches = new Map();
+    for (const call of f.overlays) {
+        if (call[0] === 'clear') activePatches.delete(call[3]);
+        if (call[0] === 'putDetailed') activePatches.set(call[3], call);
+    }
+    const overlays = [...activePatches.values()];
+    assert.ok(overlays.length <= config.wounds.maxSurfacePatches);
+    assert.ok(overlays.length <= 8, 'keeps at least eight of sixteen SurfaceOverlayApi slots free for skin care');
+    assert.ok(overlays.every(call => call[2] === modelName && call[4] === '身体'));
+    assert.ok(overlays.some(call => String(call[3]).startsWith('rest:injury/bandage/')));
+    assert.equal(overlays.some(call => ['絆創膏上', 'ハートニプレス', '身体·汗'].includes(call[4])), false);
 });
 
 test('probe timeout and no observer use captured directional and height fallback', () => {
@@ -487,7 +600,8 @@ test('a second model protects its own skin and restores its torn hat through its
     const hat = {...parts.scarf, label: 'Hat', materials: ['肌'], hideMorph: 'morph_hat_hidden', penetrateTo: undefined};
     const cape = {...parts.right_sleeve, label: 'Cape', materials: ['Cape'], hideMorph: 'morph_cape_hidden',
         penetrateTo: undefined};
-    const marisa = {...config.models[model], skinMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌', 'Cape'],
+    const marisa = {...config.models[model], skinMaterials: ['BodySkin'], woundMaterials: ['BodySkin'],
+        materialNames: ['BodySkin', '肌', 'Cape'],
         clothesProfileIds: ['pack:marisa_clothes'], wearRulePrefix: 'pack:marisa_wear_',
         loosenMorphs: {hat: 'morph_hat_loose'}, parts: {hat, cape}};
     const withModel = row => ({...config, models: {...config.models, [second]: {...row, garmentVariantParts: undefined}}});
@@ -495,6 +609,12 @@ test('a second model protects its own skin and restores its torn hat through its
     assert.throws(() => setup(withModel(unsafe)), /Unsafe or duplicate clothing material .*\/BodySkin/);
     for (const skinMaterials of [undefined, 'BodySkin', ['BodySkin', 1]]) {
         assert.throws(() => setup(withModel({...marisa, skinMaterials})), /skinMaterials to be an array of strings/);
+    }
+    for (const woundMaterials of [undefined, [], ['肌'], ['BodySkin', 1]]) {
+        assert.throws(() => setup(withModel({...marisa, woundMaterials})), /woundMaterials to be non-empty and contained/);
+    }
+    for (const skinBounds of [{min:[0,0,0], max:[-1,1,1]}, {min:[0,0], max:[1,1,1]}]) {
+        assert.throws(() => setup(withModel({...marisa, skinBounds})), /skinBounds with ordered finite min\/max vectors/);
     }
     for (const clothesProfileIds of ['pack:marisa_clothes', [''], [1]]) {
         assert.throws(() => setup(withModel({...marisa, clothesProfileIds})), /array of non-empty strings/);
@@ -921,6 +1041,79 @@ test('3D hole query and incremental mend close holes, restore wear, and isolate 
     assert.equal(done.holes.length, 0);
     assert.equal(done.parts.left_sleeve.durability, 80);
     assert.equal(f.api.mendHole(f.npc, hole.id, 1), null);
+});
+
+test('combat hits create separate skin injuries and persistent blood stains, and bandages use raised overlays', () => {
+    const f = setup();
+    f.watch(f.near);
+    f.advance(1);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    f.deliver();
+    let state = f.state();
+    assert.equal(state.version, 2);
+    assert.equal(state.injuries.length, 1);
+    assert.equal(state.injuries[0].kind, 'cut');
+    assert.equal(state.injuries[0].bandaged, false);
+    assert.equal(state.bloodStains.length, 1);
+    assert.ok(f.overlays.some(call => call[0] === 'putDetailed' && String(call[3]).startsWith('rest:injury/wound/')));
+    assert.ok(f.overlays.some(call => call[0] === 'putDetailed' && String(call[3]).startsWith('rest:injury/blood/')));
+
+    const injury = state.injuries[0];
+    assert.ok(f.api.bandageInjury(f.npc, injury.id));
+    f.deliver();
+    state = f.state();
+    assert.equal(state.injuries[0].bandaged, true);
+    const bandage = f.overlays.findLast(call => call[0] === 'putDetailed' && String(call[3]).startsWith('rest:injury/bandage/'));
+    assert.ok(bandage);
+    assert.equal(bandage.at(-2), 0.92);
+    assert.equal(bandage.at(-1), true);
+});
+
+test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
+    const woundConfig = JSON.parse(JSON.stringify(config));
+    woundConfig.wounds.potionChance = 1;
+    const f = setup(woundConfig);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const injury = f.state().injuries[0];
+    const unbandagedSeverity = injury.severity;
+    f.advance(1200);
+    assert.equal(f.state().injuries[0].severity, unbandagedSeverity);
+
+    f.api.bandageInjury(f.npc, injury.id);
+    const bandagedSeverity = f.state().injuries[0].severity;
+    f.advance(1199);
+    assert.equal(f.state().injuries[0].severity, bandagedSeverity);
+    f.advance(1);
+    assert.equal(f.state().injuries[0].severity, bandagedSeverity - 0.025);
+    assert.ok(f.state().injuries[0].radii[0] < injury.radii[0]);
+
+    const saved = f.npc.data.getCompound('rest:battle_damage');
+    assert.equal(saved.getInt('version'), 2);
+    assert.equal(saved.getList('injuries').getCompound(0).getBoolean('bandaged'), true);
+    const removed = f.api.potionTreat(f.npc, 0, 0);
+    assert.equal(removed.injuries.length, 0);
+    assert.equal(removed.bloodStains.length, 1);
+});
+
+test('drinkable and thrown instant-healing potions invoke random wound treatment', () => {
+    const woundConfig = JSON.parse(JSON.stringify(config));
+    woundConfig.wounds.potionChance = 1;
+    const drink = setup(woundConfig);
+    drink.api.applyDamage(drink.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const drinkStack = {id: 'minecraft:potion', getTag: () => ({getString: key => key === 'Potion' ? 'minecraft:healing' : ''})};
+    drink.s.handlers['net.minecraftforge.event.entity.living.LivingEntityUseItemEvent$Finish']({
+        getEntity: () => drink.npc, getItem: () => drinkStack
+    });
+    assert.equal(drink.state().injuries.length, 0);
+
+    const splash = setup(woundConfig);
+    splash.api.applyDamage(splash.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const splashStack = {id: 'minecraft:splash_potion', getTag: () => ({getString: key => key === 'Potion' ? 'minecraft:strong_healing' : ''})};
+    const projectile = new ThrownPotion(splash.level, splashStack);
+    splash.s.handlers['net.minecraftforge.event.entity.ProjectileImpactEvent']({
+        getProjectile: () => projectile, isCanceled: () => false
+    });
+    assert.equal(splash.state().injuries.length, 0);
 });
 
 test('full hole budget evicts oldest key before writing a replacement and model switch clears and reloads state', () => {

@@ -23,6 +23,10 @@
         if (!player || !reward || !reward.item) return false
         var count = Number(reward.count) || 1
         var damage = null, damagePart = String(reward.damagePart || reward.variant || '')
+        if (!target && player.level && typeof player.level.getEntity === 'function' && targetId) {
+            try { target = player.level.getEntity(UUID.fromString(String(targetId))) }
+            catch (error) { target = null }
+        }
         if (target && damagePart && global.restBattleDamage
                 && typeof global.restBattleDamage.exportGarmentDamage === 'function') {
             try { damage = global.restBattleDamage.exportGarmentDamage(target, damagePart) }

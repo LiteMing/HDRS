@@ -81,6 +81,7 @@ class Vec {
 class Compound extends Map {
     copy() { return new Compound(this); }
     put(key, value) { this.set(key, value); }
+    putLong(key, value) { this.put(key, value); }
     putDouble(key, value) { this.put(key, value); }
     putInt(key, value) { this.put(key, value); }
     putBoolean(key, value) { this.put(key, value); }
@@ -88,6 +89,7 @@ class Compound extends Map {
     getCompound(key) { return this.get(key) || new Compound(); }
     getList(key) { return this.get(key) || new ListTag(); }
     getInt(key) { return this.get(key) || 0; }
+    getLong(key) { return this.get(key) || 0; }
     getDouble(key) { return this.getInt(key); }
     getBoolean(key) { return !!this.get(key); }
     getString(key) { return this.get(key) || ''; }
@@ -155,7 +157,7 @@ function game(damageConfig = config) {
         HashMap: class extends Compound { containsKey(key) { return this.has(key); } },
         DoubleTag: {valueOf: Number}, StringTag: {valueOf: String}, Float: {valueOf: Number},
         SoundEvents: {WOOL_BREAK: 'tear', WOOL_PLACE: 'thread', EXPERIENCE_ORB_PICKUP: 'prick'},
-        ParticleTypes: {CLOUD: 'cloud', CRIT: 'crit', WAX_ON: 'stitch'}
+        ParticleTypes: {CLOUD: 'cloud'}
     };
     const context = vm.createContext({
         global: globals, console, Utils: {server}, Text: {of: String},
@@ -256,7 +258,7 @@ test('F8 stitches a 3D hole through skin, enforces permission and model identity
     assert.equal(f.state().parts.left_sleeve.durability, 80);
     assert.deepEqual(f.facts().map(fact => fact.payload.latest), ['CLOTHES_MENDED']);
     assert.equal(f.changes().at(-1).kind, 'closed');
-    assert.ok(f.particles.some(p => p[0] === 'stitch'));
+    assert.equal(f.particles.length, 0);
 
     f.permit(false);
     const own = f.hit('left_sleeve', 4, {}, f.player).holes[0];
@@ -319,7 +321,8 @@ test('fast skin contact skips work and is rate limited across regrabs, with mood
 
 test('fast sewing on a second model pricks BodySkin and works normally on cloth named 肌', () => {
     const selected = 'Kirisame Marisa (fixture)';
-    const otherModel = {...config.models[model], skinMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌'],
+    const otherModel = {...config.models[model], garmentVariantParts: {}, skinMaterials: ['BodySkin'],
+        woundMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌'],
         parts: {hat: {...parts.right_sleeve, label: 'Hat', materials: ['肌'], penetrateTo: undefined}}};
     const f = game({...config, models: {...config.models, [selected]: otherModel}});
     f.npc.model = selected;
@@ -334,6 +337,7 @@ test('fast sewing on a second model pricks BodySkin and works normally on cloth 
     assert.equal(f.state().holes[0].strength, strength);
     assert.deepEqual(f.changes().map(packet => packet.kind), ['prick']);
     assert.deepEqual(f.facts().map(fact => fact.payload.latest), ['SEWING_PRICK']);
+    assert.equal(f.particles.length, 0);
     stroke('肌');
     assert.ok(f.state().holes[0].strength < strength);
     assert.equal(f.changes().filter(packet => packet.kind === 'prick').length, 1);

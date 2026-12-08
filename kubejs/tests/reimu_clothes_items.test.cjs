@@ -249,10 +249,13 @@ test('legacy underlayer rules use NBT variants only for the model that has those
 test('body morph rewards preserve the selected clothing variant NBT and bow item', () => {
     const given = [];
     const exported = [];
-    const target = {uuid: 'npc'};
+    const targetId = '71790000-0000-4000-8000-000000000001';
+    const target = {uuid: targetId};
     const damage = JSON.stringify({version: 1, variant: 'red_skirt', durability: 92});
     const context = {
-        Java: {loadClass: () => ({register() {}, unregister() {}})},
+        Java: {loadClass(name) {
+            return name === 'java.util.UUID' ? {fromString: String} : {register() {}, unregister() {}};
+        }},
         JsonIO: {read(file) {
             if (file.endsWith('body_morph_rewards.json')) return rewards;
             if (file.endsWith('reimu_clothing_items.json')) return clothing;
@@ -269,9 +272,10 @@ test('body morph rewards preserve the selected clothing variant NBT and bow item
         console: {info() {}}
     };
     vm.runInNewContext(read('kubejs/server_scripts/body_contact_morph_rewards.js'), context);
-    const player = {uuid: 'player', give(stack) { given.push(stack); }};
+    const player = {uuid: 'player', level: {getEntity: uuid => String(uuid) === targetId ? target : null}, give(stack) { given.push(stack); }};
     assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_red_skirt', player, 'npc', 'drag', target), true);
     assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_bow', player, 'npc', 'drag', target), true);
+    assert.equal(context.global.restGrantBodyMorphReward('rest:reimu_remove_coat', player, targetId, 'drag'), true);
 
     assert.equal(given[0].item, clothing.item);
     assert.equal(given[0].count, 1);
@@ -281,7 +285,10 @@ test('body morph rewards preserve the selected clothing variant NBT and bow item
     assert.match(given[0].nbt, /rest_garment_damage:/);
     assert.equal(given[1].item, 'youkaishomecoming:reimu_hairband');
     assert.match(given[1].nbt, /rest_garment_damage:/);
-    assert.deepEqual(exported, ['red_skirt', 'bow']);
+    assert.equal(given[2].item, clothing.item);
+    assert.match(given[2].nbt, /rest_garment:"coat"/);
+    assert.match(given[2].nbt, /rest_garment_damage:/);
+    assert.deepEqual(exported, ['red_skirt', 'bow', 'coat']);
 });
 
 test('the installed MmdSkin JAR matches the pack lock', () => {

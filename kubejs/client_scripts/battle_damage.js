@@ -1,6 +1,7 @@
 // requires: mmdskin
 ;(function () {
     var Cutout = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCutoutApi')
+    var Overlay = Java.loadClass('com.shiroha.mmdskin.api.SurfaceOverlayApi')
     var Raycast = Java.loadClass('com.shiroha.mmdskin.api.ModelRaycastApi')
     var Stage = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
     var mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance()
@@ -15,10 +16,15 @@
     function vector(value, n) { return Array.isArray(value) && value.length === n && value.every(number) }
     function vec(p) { return [Number(p.x()), Number(p.y()), Number(p.z())] }
     function key(id) { return 'rest:battle_damage/' + id }
+    function surfaceKey(kind, id, materialIndex) { return 'rest:injury/' + kind + '/' + id + '/' + materialIndex }
+    function clearSurface(entity, model, applied) {
+        Object.keys(applied || {}).forEach(function (patchKey) { Overlay.clear(entity, model, patchKey) })
+    }
     function reset() {
         Object.keys(entries).forEach(function (id) {
             var old = entries[id]
             if (old.model) Cutout.clearModel(old.entity, old.model)
+            if (old.model) clearSurface(old.entity, old.model, old.appliedSurfaces)
         })
         entries = Object.create(null)
         queue = []
@@ -47,6 +53,77 @@
             number(hole.strength) && hole.strength > 0 && hole.strength <= 1 && number(hole.jagged) && hole.jagged >= 0 && hole.jagged <= 1 &&
             number(hole.edgeWidth) && hole.edgeWidth >= 0 && hole.edgeWidth <= 0.5 && number(hole.edgeRgb) && number(hole.seed)
     }
+    function acceptInjury(model, injury) {
+        return injury && /^w[1-9][0-9]{0,9}$/.test(injury.id) && own(model.parts, injury.part) &&
+            vector(injury.center, 3) && vector(injury.radii, 3) && injury.radii.every(function (n) { return n > 0 && n <= 6 }) &&
+            ['bruise','cut','burn','puncture'].indexOf(injury.kind) >= 0 && number(injury.severity) &&
+            injury.severity > 0 && injury.severity <= 1 && typeof injury.bandaged === 'boolean'
+    }
+    function acceptBlood(model, stain) {
+        return stain && /^b[1-9][0-9]{0,9}$/.test(stain.id) && own(model.parts, stain.part) &&
+            vector(stain.center, 3) && vector(stain.radii, 3) && stain.radii.every(function (n) { return n > 0 && n <= 6 }) &&
+            number(stain.amount) && stain.amount > 0 && stain.amount <= 1 && number(stain.seed)
+    }
+    function woundColor(kind) {
+        if (kind === 'cut') return {rgb: 0xa53645, grain: 0.32, normal: 0.18}
+        if (kind === 'burn') return {rgb: 0x69402e, grain: 0.68, normal: 0.22}
+        if (kind === 'puncture') return {rgb: 0x982733, grain: 0.5, normal: 0.12}
+        return {rgb: 0x684775, grain: 0.72, normal: 0.24}
+    }
+    function applySurface(entity, modelName, model, state, previous) {
+        var materials = model.woundMaterials || [], wanted = Object.create(null), applied = Object.create(null)
+        var configuredBudget = Number(cfg.wounds && cfg.wounds.maxSurfacePatches) || 8
+        var budget = Math.min(10, Math.max(0, Math.floor(configuredBudget))), candidates = []
+        function put(kind, id, materialIndex, material, center, radii, rgb, opacity, grain, normal, solid, seed, priority) {
+            var patchKey = surfaceKey(kind, id, materialIndex)
+            wanted[patchKey] = true
+            var signature = JSON.stringify([center,radii,rgb,opacity,grain,normal,solid,seed])
+            if ((previous && previous.appliedSurfaces && previous.appliedSurfaces[patchKey] === signature) ||
+                    Overlay.putDetailed(entity, modelName, patchKey, material, priority,
+                        center[0],center[1],center[2],radii[0],radii[1],radii[2],rgb,opacity,grain,seed,0,0,normal,solid))
+                applied[patchKey] = signature
+        }
+        state.injuries.forEach(function (injury) {
+            candidates.push({kind:injury.bandaged ? 'bandage' : 'wound', item:injury,
+                priority:injury.bandaged ? 100 : 60})
+        })
+        state.bloodStains.forEach(function (stain) {
+            candidates.push({kind:'blood', item:stain, priority:55})
+        })
+        candidates.sort(function (a, b) {
+            if (a.priority !== b.priority) return b.priority - a.priority
+            return Number(b.item.id.slice(1)) - Number(a.item.id.slice(1))
+        })
+        candidates.forEach(function (candidate) {
+            if (budget < materials.length) return
+            budget -= materials.length
+            var item = candidate.item
+            if (candidate.kind === 'bandage') {
+                var wrapRadii = item.radii.map(function (radius) { return Math.min(6, radius * 1.55) })
+                materials.forEach(function (material, index) {
+                    put('bandage',item.id,index,material,item.center,wrapRadii,0xf0e1c8,0.98,0.78,0.92,true,
+                        Number(item.id.slice(1))*13+index,100)
+                })
+            } else if (candidate.kind === 'wound') {
+                var style = woundColor(item.kind)
+                materials.forEach(function (material, index) {
+                    put('wound',item.id,index,material,item.center,item.radii,style.rgb,
+                        Math.min(0.9,0.28+item.severity*0.62),style.grain,style.normal,false,
+                        Number(item.id.slice(1))*7+index,60)
+                })
+            } else {
+                var stain = item
+                materials.forEach(function (material, index) {
+                    put('blood',stain.id,index,material,stain.center,stain.radii,0x701722,
+                        Math.min(0.78,stain.amount*0.78),0.82,0.08,false,stain.seed+index,55)
+                })
+            }
+        })
+        if (previous && previous.appliedSurfaces) Object.keys(previous.appliedSurfaces).forEach(function (patchKey) {
+            if (!wanted[patchKey]) Overlay.clear(entity,modelName,patchKey)
+        })
+        return applied
+    }
     function receiveSync(event) {
         var packet = read(event, 45000)
         if (!matches(packet)) return
@@ -56,11 +133,17 @@
         if (old && old.entity === entity && packet.tick < old.tick) return
         if (old && (old.entity !== entity || old.model !== packet.model)) {
             if (old.model) Cutout.clearModel(old.entity, old.model)
+            if (old.model) clearSurface(old.entity, old.model, old.appliedSurfaces)
             delete entries[packet.targetUuid]
             old = null
         }
-        if (!model || !state || state.version !== 1 || state.model !== packet.model || !Array.isArray(state.holes)) return
+        if (!model || !state || (state.version !== 1 && state.version !== 2)
+                || state.model !== packet.model || !Array.isArray(state.holes)) return
+        if (!Array.isArray(state.injuries)) state.injuries = []
+        if (!Array.isArray(state.bloodStains)) state.bloodStains = []
         var holes = state.holes.slice(0, slots).filter(function (hole) { return acceptHole(model, hole) })
+        state.injuries = state.injuries.filter(function (injury) { return acceptInjury(model, injury) })
+        state.bloodStains = state.bloodStains.filter(function (stain) { return acceptBlood(model, stain) })
         var visible = Object.create(null), applied = Object.create(null)
         holes.forEach(function (hole) { visible[hole.id] = true })
         if (!holes.length && (!old || old.state.holes.length)) Cutout.clearModel(entity, packet.model)
@@ -75,7 +158,9 @@
                 applied[hole.id] = signature
         })
         state.holes = holes
-        entries[packet.targetUuid] = {entity: entity, model: packet.model, tick: packet.tick, state: state, applied: applied}
+        var appliedSurfaces = applySurface(entity,packet.model,model,state,old)
+        entries[packet.targetUuid] = {entity: entity, model: packet.model, tick: packet.tick, state: state,
+            applied: applied, appliedSurfaces: appliedSurfaces}
     }
     function receiveProbe(event) {
         var probe = read(event, 2400)
@@ -162,6 +247,7 @@
             var entry = entries[id]
             if (entry.entity.isRemoved() || level.getEntity(entry.entity.getId()) !== entry.entity) {
                 Cutout.clearModel(entry.entity, entry.model)
+                clearSurface(entry.entity, entry.model, entry.appliedSurfaces)
                 delete entries[id]
             }
         })

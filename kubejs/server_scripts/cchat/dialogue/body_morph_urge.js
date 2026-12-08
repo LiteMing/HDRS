@@ -217,7 +217,7 @@
             if (typeof global.restGrantBodyMorphReward === 'function') {
                 var livePlayer = Utils.server && Utils.server.getPlayerList().getPlayer(UUID.fromString(req.playerId))
                 if (livePlayer && livePlayer.isAlive() && !livePlayer.isRemoved()) {
-                    global.restGrantBodyMorphReward(req.ruleId, livePlayer, req.npcId, req.transitionId)
+                    global.restGrantBodyMorphReward(req.ruleId, livePlayer, req.npcId, req.transitionId, req.npc)
                 }
             }
             console.info('[BodyMorphUrge] approved rule=' + req.ruleId + ' by=' + winner + ' npc=' + req.npcId)

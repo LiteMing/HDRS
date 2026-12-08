@@ -213,13 +213,14 @@
         if (global.restClothesMendingSurface) global.restClothesMendingSurface.clear()
         drag.item = String(stack.id)
         drag.mending = drag.item === 'kubejs:sewing_needle'
+        drag.injuryCare = drag.item === 'kubejs:bandage' || drag.item === 'kubejs:blood_cleaner'
         drag.mendTarget = null
         drag.sponge = drag.item === 'minecraft:sponge' || drag.item === 'minecraft:wet_sponge'
         drag.guideStart = clientTick
         drag.probe = drag.probeTick = null
         drag.edible = edible(stack)
         drag.duration = Number(stack.getUseDuration())
-        drag.container = containers.indexOf(String(stack.id)) >= 0
+        drag.container = drag.item === 'kubejs:blood_cleaner' || containers.indexOf(String(stack.id)) >= 0
         DragClient.checkContainerUse(drag.session,drag.container)
         drag.target = null
         drag.core = null
@@ -254,7 +255,7 @@
         }
         if (phase === 'RELEASE' || phase === 'CANCEL') {
             var hit = event.getSurface()
-            if (phase === 'RELEASE' && !drag.filling && hit && !drag.mending) {
+            if (phase === 'RELEASE' && !drag.filling && hit && !drag.mending && !drag.injuryCare) {
                 command('surface',surfaceSample(hit, String(Catalog.folderNameForId(String(hit.modelId())))))
             }
             end(phase.toLowerCase())
@@ -268,7 +269,7 @@
             if (drag.probe) drag.probeTick = Number(event.getTick())
             drag.sampled = clientTick
             // The probe is already suppressed by Item Drag when the pickup ray is obstructed.
-            drag.pendingSample = !!drag.pending || !!((drag.edible || drag.mending) && drag.probe)
+            drag.pendingSample = !!drag.pending || !!((drag.edible || drag.mending || drag.injuryCare) && drag.probe)
             if (!drag.pendingSample) {
                 if (block && drag.target) { command('reset'); drag.target = drag.core = null }
                 update(null)
@@ -326,12 +327,42 @@
         drag.mendTarget = drag.id + '/' + sample.target + '/' + sample.model
         command('sample', sample)
     }
+    function applyInjuryCare(event, hit) {
+        var focus = screen && screen === mc.screen && screen.focusEntityId()
+        var npc = focus && findActor(focus, drag)
+        if (hit && (!focus || !focus.equals(hit.entityId()))) hit = null
+        if (!drag.pendingSample) return
+        drag.pendingSample = false
+        drag.pending = null
+        if (!npc || clientTick - drag.sampled > 1 || !hit) {
+            if (drag.target) command('miss')
+            drag.target = null
+            if (clientTick % 20 === 0) command('idle')
+            return
+        }
+        var sample = surfaceSample(hit, '')
+        var battle = global.restBattleDamageClient
+        var behind = battle && battle.traceBehindCutout && battle.traceBehindCutout(npc, sample, event.getCamera().getPosition())
+        if (behind) {
+            sample.material = behind.materialIndex
+            sample.materialName = behind.materialName
+            sample.rest = behind.rest
+            sample.world = behind.world
+            sample.pmx = behind.pmx
+        }
+        drag.target = sample.target
+        command('sample',sample)
+    }
     function applyContact(e) {
         var session = drag || released
         if (!session || !e.getStage().equals(Stage.AFTER_ENTITIES)) return
         var hit = drag && drag.pending, massageSample = null
         if (session.mending) {
             if (drag) applyMending(e, hit)
+            return
+        }
+        if (session.injuryCare) {
+            if (drag) applyInjuryCare(e,hit)
             return
         }
         if (massage && !massageError && global.restMassageSurface) {
@@ -392,7 +423,7 @@
         press:function(e){return seat('press',e)}, contact:contact,
         isDragging:function(){return !!drag && mc.screen === screen},
         guide:function(e) {
-            if (!epoch || !drag || drag.sponge || drag.mending || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
+            if (!epoch || !drag || drag.sponge || drag.mending || drag.injuryCare || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
             var npc = e.getEntity(), model = String(e.getModelId())
             var p = mouth(npc, String(Catalog.folderNameForId(model)))
             var head = p && resolveHeadBone(npc, model, p.bone)
@@ -406,6 +437,10 @@
                 surface.draw(graphics)
                 var mendingHint = surface.label(clientTick)
                 if (mendingHint) graphics.drawWordWrap(mc.font, Text.of(mendingHint), 12, screen.height-39, screen.width-24, -1)
+            }
+            if (session && session.injuryCare && screen === e.getScreen()) {
+                var careHint = session.item === 'kubejs:bandage' ? '拖到皮肤伤处包扎' : '拖到血污处擦拭 · 右键水源可冲洗清洁刷'
+                e.getGuiGraphics().drawWordWrap(mc.font,Text.of(careHint),12,screen.height-39,screen.width-24,-1)
             }
             if (!labelError && session && massage && session.item === String(massage.ball) && screen === e.getScreen()) {
                 var alpha = guideAlpha(session)

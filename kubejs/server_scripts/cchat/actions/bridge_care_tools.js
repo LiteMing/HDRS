@@ -2,8 +2,10 @@
 ;(function () {
     var rules = JSON.parse(String(JsonIO.readString('kubejs/config/care_tool_thresholds.json')))
     var items = {'minecraft:sponge':'sponge', 'minecraft:wet_sponge':'sponge',
-        'kubejs:massage_ball':'massage', 'kubejs:sewing_needle':'mending'}
-    var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按摩', mending:'用裁缝针修补衣物'}
+        'kubejs:massage_ball':'massage', 'kubejs:sewing_needle':'mending',
+        'kubejs:bandage':'bandage', 'kubejs:blood_cleaner':'cleaning'}
+    var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按摩', mending:'用裁缝针修补衣物',
+        bandage:'包扎伤口', cleaning:'擦拭血污'}
     var reviewTicks = 200
     var reviews = Object.create(null), live = true
     var npcRules = Object.create(null)

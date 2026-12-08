@@ -145,7 +145,12 @@ function createHarness(opts = {}) {
         }
     }
 
+    const exportedTargets = []
     const globalObj = {
+        restBattleDamage: {exportGarmentDamage(target, variant) {
+            exportedTargets.push({target, variant})
+            return JSON.stringify({version: 1, variant, durability: 92})
+        }},
         bodyContactState: () => ({ ...bodyState }),
         cchatPmxTouchPolicy: () => ({
             identifyPlayer: !bodyState.sleeping && !bodyState.hypnotized && bodyState.visibility === 'seen',
@@ -200,7 +205,8 @@ function createHarness(opts = {}) {
         Platform: { isLoaded: () => true },
         Utils: { server },
         Text: { of: String },
-        Item: { of: (item, count) => ({ item, count }) },
+        Item: { of: (item, value) => ({ item, nbt: typeof value === 'string' ? value : undefined,
+            count: typeof value === 'number' ? value : 1 }) },
         console: { info() {}, warn() {}, error() {} },
         JsonIO: {
             read: file => JSON.parse(read(file.slice('kubejs/'.length))),
@@ -314,7 +320,7 @@ function createHarness(opts = {}) {
         fireTransition, startAutonomousSpeech, deliverChatMessage, runTick,
         global: globalObj,
         subcommands,
-        extActions, rewardsGiven, hints, recordedEvents, emittedFixtures, decisionCalls, beatenContacts, consumedGestures, eventLogFacts,
+        extActions, rewardsGiven, hints, recordedEvents, emittedFixtures, decisionCalls, beatenContacts, consumedGestures, eventLogFacts, exportedTargets,
         unload: () => unloadHooks.forEach(fn => fn())
     }
 }
@@ -339,6 +345,10 @@ test('awake removal holds morph & reward until JEV passes (OR gate)', () => {
     assert.equal(h.getWeight('隐藏·头饰'), 1)
     assert.equal(h.rewardsGiven.length, 1)
     assert.equal(h.rewardsGiven[0].item, 'youkaishomecoming:reimu_hairband')
+    assert.equal(h.exportedTargets.length, 1)
+    assert.equal(h.exportedTargets[0].target, h.npc)
+    assert.equal(h.exportedTargets[0].variant, 'bow')
+    assert.match(h.rewardsGiven[0].nbt, /rest_garment_damage:/)
     assert.equal(h.emittedFixtures.length, 1)
     assert.equal(h.emittedFixtures[0].fixture.producer, 'rest:body_morph_event')
     assert.equal(h.emittedFixtures[0].fixture.playerId, h.playerId)

@@ -24,6 +24,9 @@
     var wearListener = 'rest:battle_damage_wear'
     var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
     var maxHoles = Math.floor(Math.max(1, Math.min(24, cfg.maxHoles)))
+    var woundCfg = cfg.wounds || {}
+    var maxInjuries = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxInjuries) || 24)))
+    var maxBloodStains = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxBloodStains) || 24)))
     var occupied = 0, pendingByTarget = Object.create(null)
 
     function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
@@ -37,6 +40,7 @@
     function lerp(a, b, t) { return a.map(function (v, i) { return v + (b[i] - v) * t }) }
     function dimension(entity) { return String(entity.level.dimension) }
     function tick(entity) { return Number(entity.level.server.tickCount) }
+    function gameTime(entity) { return Number(typeof entity.level.getTime === 'function' ? entity.level.getTime() : tick(entity)) }
     function sourceDirect(source) {
         if (!source) return null
         if (typeof source.getImmediate === 'function') return source.getImmediate()
@@ -69,6 +73,15 @@
         var wearRulePart = Object.create(null)
         if (!Array.isArray(skinMaterials) || !skinMaterials.every(function (material) { return typeof material === 'string' }))
             throw new Error('[battle_damage] Expected skinMaterials to be an array of strings for ' + name)
+        if (!Array.isArray(model.woundMaterials) || !model.woundMaterials.length ||
+                !model.woundMaterials.every(function (material) {
+                    return typeof material === 'string' && skinMaterials.indexOf(material) >= 0
+                }))
+            throw new Error('[battle_damage] Expected woundMaterials to be non-empty and contained in skinMaterials for ' + name)
+        if (Object.prototype.hasOwnProperty.call(model, 'skinBounds') && (!model.skinBounds ||
+                !point(model.skinBounds.min) || !point(model.skinBounds.max) ||
+                model.skinBounds.min.some(function (value, axis) { return value > model.skinBounds.max[axis] })))
+            throw new Error('[battle_damage] Expected skinBounds with ordered finite min/max vectors for ' + name)
         if (!Array.isArray(model.damageStageMorphs) || !Array.isArray(model.damageStageThresholds) ||
                 model.damageStageMorphs.length !== model.damageStageThresholds.length)
             throw new Error('[battle_damage] Expected matching damage stage morphs and thresholds for ' + name)
@@ -120,7 +133,7 @@
         return oriented
     }
     function fresh(model) {
-        var state = {version: 1, model: model, parts: {}, stage: 0, holes: [], nextId: 1}
+        var state = {version: 2, model: model, parts: {}, stage: 0, holes: [], injuries: [], bloodStains: [], nextId: 1, nextInjuryId: 1, nextBloodId: 1}
         Object.keys(cfg.models[model].parts).forEach(function (id) {
             state.parts[id] = {durability: cfg.models[model].parts[id].maxDurability, hiddenByDamage: false}
         })
@@ -152,9 +165,12 @@
         var state = fresh(name), model = cfg.models[name]
         var root = npc.getPersistentData().getCompound(nbtKey)
         var tag = String(root.getString('model')) === name ? root : root.getCompound('archive').getCompound(name)
-        if (tag.getInt('version') !== 1 || String(tag.getString('model')) !== name) return state
+        var version = Number(tag.getInt('version'))
+        if ((version !== 1 && version !== 2) || String(tag.getString('model')) !== name) return state
         var savedParts = tag.getCompound('parts'), used = Object.create(null)
         state.nextId = Math.max(1, Number(tag.getInt('nextId')))
+        state.nextInjuryId = Math.max(1, Number(tag.getInt('nextInjuryId')) || 1)
+        state.nextBloodId = Math.max(1, Number(tag.getInt('nextBloodId')) || 1)
         Object.keys(model.parts).forEach(function (id) {
             if (!savedParts.contains(id, 10)) return
             var saved = savedParts.getCompound(id), part = model.parts[id], row = state.parts[id]
@@ -176,16 +192,48 @@
                 edgeWidth: clamp(Number(hole.getDouble('edgeWidth')) || 0, 0, 0.5), edgeRgb: Number(hole.getInt('edgeRgb')) & 0xffffff,
                 seed: Number(hole.getInt('seed')), wear: clamp(Number(hole.getDouble('wear')) || 0, 0, part.maxDurability)})
         }
+        var savedInjuries = tag.getList('injuries', 10), usedInjuries = Object.create(null)
+        for (var j = 0; j < savedInjuries.size() && state.injuries.length < maxInjuries; j++) {
+            var injury = savedInjuries.getCompound(j), injuryPartId = String(injury.getString('part'))
+            var injuryPart = own(model.parts, injuryPartId), injuryId = String(injury.getString('id'))
+            var injuryCenter = readPoint(injury, 'center'), injuryRadii = readPoint(injury, 'radii')
+            var severity = Number(injury.getDouble('severity'))
+            var injuryKind = String(injury.getString('kind'))
+            if (!injuryPart || !/^w[1-9][0-9]{0,9}$/.test(injuryId) || usedInjuries[injuryId] ||
+                    !point(injuryCenter) || !point(injuryRadii) || !injuryRadii.every(function (n) { return n > 0 && n <= 6 }) ||
+                    ['bruise','cut','burn','puncture'].indexOf(injuryKind) < 0 || !(severity > 0 && severity <= 1)) continue
+            usedInjuries[injuryId] = true
+            state.nextInjuryId = Math.max(state.nextInjuryId, Number(injuryId.slice(1)) + 1)
+            state.injuries.push({id: injuryId, part: injuryPartId, center: inside(injuryCenter, model.restBounds, 0),
+                radii: injuryRadii, kind: injuryKind, severity: severity,
+                bandaged: injury.getBoolean('bandaged'), lastHealTick: Number(injury.getLong('lastHealTick'))})
+        }
+        var savedBlood = tag.getList('bloodStains', 10), usedBlood = Object.create(null)
+        for (var k = 0; k < savedBlood.size() && state.bloodStains.length < maxBloodStains; k++) {
+            var stain = savedBlood.getCompound(k), stainPartId = String(stain.getString('part'))
+            var stainId = String(stain.getString('id')), stainCenter = readPoint(stain, 'center'), stainRadii = readPoint(stain, 'radii')
+            var amount = Number(stain.getDouble('amount'))
+            if (!own(model.parts, stainPartId) || !/^b[1-9][0-9]{0,9}$/.test(stainId) || usedBlood[stainId] ||
+                    !point(stainCenter) || !point(stainRadii) || !stainRadii.every(function (n) { return n > 0 && n <= 6 }) ||
+                    !(amount > 0 && amount <= 1)) continue
+            usedBlood[stainId] = true
+            state.nextBloodId = Math.max(state.nextBloodId, Number(stainId.slice(1)) + 1)
+            state.bloodStains.push({id: stainId, part: stainPartId, center: inside(stainCenter, model.restBounds, 0),
+                radii: stainRadii, amount: amount, seed: Number(stain.getInt('seed'))})
+        }
         state.stage = calculateStage(model, state)
         return state
     }
     function save(entry) {
         var data = entry.npc.getPersistentData(), old = data.getCompound(nbtKey), state = entry.state
-        var tag = new Compound(), parts = new Compound(), holes = new ListTag(), owned = new ListTag()
-        tag.putInt('version', 1)
+        var tag = new Compound(), parts = new Compound(), holes = new ListTag(), injuries = new ListTag()
+        var bloodStains = new ListTag(), owned = new ListTag()
+        tag.putInt('version', 2)
         tag.putString('model', state.model)
         tag.putInt('stage', state.stage)
         tag.putInt('nextId', state.nextId)
+        tag.putInt('nextInjuryId', state.nextInjuryId)
+        tag.putInt('nextBloodId', state.nextBloodId)
         Object.keys(state.parts).forEach(function (id) {
             var row = state.parts[id], part = new Compound()
             part.putDouble('durability', row.durability)
@@ -205,9 +253,33 @@
             row.putInt('seed', hole.seed)
             holes.add(row)
         })
+        state.injuries.forEach(function (injury) {
+            var row = new Compound()
+            row.putString('id', injury.id)
+            row.putString('part', injury.part)
+            putPoint(row, 'center', injury.center)
+            putPoint(row, 'radii', injury.radii)
+            row.putString('kind', injury.kind)
+            row.putDouble('severity', injury.severity)
+            row.putBoolean('bandaged', injury.bandaged)
+            row.putLong('lastHealTick', injury.lastHealTick)
+            injuries.add(row)
+        })
+        state.bloodStains.forEach(function (stain) {
+            var row = new Compound()
+            row.putString('id', stain.id)
+            row.putString('part', stain.part)
+            putPoint(row, 'center', stain.center)
+            putPoint(row, 'radii', stain.radii)
+            row.putDouble('amount', stain.amount)
+            row.putInt('seed', stain.seed)
+            bloodStains.add(row)
+        })
         ownedMorphs(entry, state).forEach(function (name) { owned.add(StringTag.valueOf(name)) })
         tag.put('parts', parts)
         tag.put('holes', holes)
+        tag.put('injuries', injuries)
+        tag.put('bloodStains', bloodStains)
         tag.put('ownedMorphs', owned)
         var archive = old.getCompound('archive').copy(), previous = String(old.getString('model'))
         if (previous !== state.model && own(cfg.models, previous)) {
@@ -246,8 +318,11 @@
                 hiddenByDamage: row.hiddenByDamage, hidden: isHidden, fallbackCenter: part.fallbackCenter}
             if (isHidden) hiddenParts.push(id)
         })
-        return {version: 1, model: entry.model, parts: parts, stage: state.stage, hiddenParts: hiddenParts,
-            holes: state.holes.filter(function (hole) { return !parts[hole.part].hidden }), ownedMorphs: ownedMorphs(entry, state)}
+        return {version: 2, model: entry.model, parts: parts, stage: state.stage, hiddenParts: hiddenParts,
+            holes: state.holes.filter(function (hole) { return !parts[hole.part].hidden }),
+            injuries: state.injuries,
+            bloodStains: state.bloodStains,
+            ownedMorphs: ownedMorphs(entry, state)}
     }
     function immutable(value) {
         if (value && typeof value === 'object') { Object.keys(value).forEach(function (key) { immutable(value[key]) }); Object.freeze(value) }
@@ -276,7 +351,15 @@
             entry.model = name
             entry.config = name ? cfg.models[name] : null
             entry.state = name ? load(npc, name) : null
-            if (entry.state) restoreMorphs(entry)
+            if (entry.state) {
+                var root = npc.getPersistentData().getCompound(nbtKey)
+                var savedTag = String(root.getString('model')) === name ? root : root.getCompound('archive').getCompound(name)
+                var hadSaved = String(savedTag.getString('model')) === name && Number(savedTag.getInt('version')) >= 1
+                var migrated = hadSaved && Number(savedTag.getInt('version')) !== 2
+                var healed = healBandaged(entry.state, gameTime(npc))
+                restoreMorphs(entry)
+                if (migrated || (hadSaved && healed)) save(entry)
+            }
             sync(entry)
         }
         return entry
@@ -367,6 +450,62 @@
         return [{rest: center.slice(), radiusScale: 1},
             {rest: inside(second, bounds, 0), radiusScale: 0.9}]
     }
+    function injuryKind(style) {
+        if (style.injuryKind) return style.injuryKind
+        if (style.surfaceSlash) return 'cut'
+        if (style === cfg.styles.fire || style === cfg.styles.explosion) return 'burn'
+        if (style === cfg.styles.projectile || style === cfg.styles.arrow || style === cfg.styles.danmaku) return 'puncture'
+        return 'bruise'
+    }
+    function addBloodStain(state, partId, center, radii) {
+        var merge = Number(woundCfg.mergeRadius) || 0.42, nearest = null, least = Infinity
+        state.bloodStains.forEach(function (stain) {
+            if (stain.part !== partId) return
+            var d = distance2(stain.center, center)
+            if (d < merge * merge && d < least) { nearest = stain; least = d }
+        })
+        if (nearest) {
+            nearest.amount = Math.min(1, nearest.amount + 0.18)
+            nearest.radii = nearest.radii.map(function (r, i) { return Math.min(3, Math.max(r, radii[i] * 1.25)) })
+            nearest.center = lerp(nearest.center, center, 0.18)
+            return nearest
+        }
+        if (state.bloodStains.length >= maxBloodStains) state.bloodStains.shift()
+        var serial = state.nextBloodId++
+        var stainRadii = radii.map(function (r, i) { return Math.max(i === 1 ? 0.09 : 0.12, r * (i === 1 ? 1.6 : 1.25)) })
+        var stainCenter = center.slice()
+        var stain = {id: 'b' + serial, part: partId, center: stainCenter, radii: stainRadii, amount: 0.45,
+            seed: (serial * 1103515245) | 0}
+        state.bloodStains.push(stain)
+        return stain
+    }
+    function addInjury(state, partId, center, style, severity, radiusScale, now) {
+        var kind = injuryKind(style), scale = (0.42 + 0.65 * severity) * radiusScale
+        var radii = style.radii.map(function (r) { return clamp(r * scale, 0.07, 1.35) })
+        radii[2] = Math.max(radii[2], Number(woundCfg.skinDepthRadius) || 0.7)
+        var merge = Number(woundCfg.mergeRadius) || 0.42, nearest = null, least = Infinity
+        state.injuries.forEach(function (injury) {
+            if (injury.part !== partId) return
+            var d = distance2(injury.center, center)
+            if (d < merge * merge && d < least) { nearest = injury; least = d }
+        })
+        if (nearest) {
+            nearest.severity = Math.min(1, nearest.severity + severity * 0.18)
+            nearest.radii = nearest.radii.map(function (r, i) { return Math.min(2.5, Math.max(r, radii[i]) + radii[i] * 0.12) })
+            nearest.kind = kind
+            nearest.bandaged = false
+            nearest.lastHealTick = now
+            addBloodStain(state, partId, center, nearest.radii)
+            return nearest
+        }
+        if (state.injuries.length >= maxInjuries) state.injuries.shift()
+        var serial = state.nextInjuryId++
+        var injury = {id: 'w' + serial, part: partId, center: center.slice(), radii: radii, kind: kind,
+            severity: clamp(0.25 + 0.72 * severity, 0.2, 0.98), bandaged: false, lastHealTick: now}
+        state.injuries.push(injury)
+        addBloodStain(state, partId, center, radii)
+        return injury
+    }
     function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale) {
         var scale = (0.9 + 1.35 * severity) * radiusScale
         var radii = style.radii.map(function (r) { return r * scale })
@@ -384,29 +523,40 @@
             nearest.center = lerp(nearest.center, rest, 0.25)
             nearest.strength = Math.min(0.92, Math.max(nearest.strength, strength) + strength * 0.17)
             nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
-            return
+            return nearest
         }
         if (state.holes.length >= maxHoles) state.holes.shift()
         var serial = state.nextId++
-        state.holes.push({id: 'h' + serial, part: id, materials: part.materials, center: rest.slice(), radii: radii,
+        var hole = {id: 'h' + serial, part: id, materials: part.materials, center: rest.slice(), radii: radii,
             strength: strength, jagged: style.jagged, edgeWidth: style.edgeWidth, edgeRgb: style.edgeRgb,
-            seed: (serial * 2654435761) | 0, wear: wear})
+            seed: (serial * 2654435761) | 0, wear: wear}
+        state.holes.push(hole)
+        return hole
     }
     function damagePart(entry, state, id, placements, amount, ratio, style, weights, through) {
         var part = entry.config.parts[id], row = state.parts[id]
         if (hidden(entry, state, id, weights) || (!through && !part.hideMorph && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
         var previous = row.durability
         row.durability = Math.max(0, previous - amount)
-        if (row.durability === 0 && part.hideMorph && weight(weights, part.hideMorph) === 0) {
+        var destroyed = row.durability === 0 && part.hideMorph && weight(weights, part.hideMorph) === 0
+        if (destroyed) {
             row.hiddenByDamage = true
             state.holes = state.holes.filter(function (hole) { return hole.part !== id })
-        } else {
-            var severity = clamp(0.62 * ratio + 0.38 * (1 - row.durability / part.maxDurability), 0, 1)
-            var wear = (previous - row.durability) / placements.length
-            placements.forEach(function (placement) {
-                addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1, placement.radiusScale)
-            })
         }
+        var severity = clamp(0.62 * ratio + 0.38 * (1 - row.durability / part.maxDurability), 0, 1)
+        var wear = (previous - row.durability) / placements.length
+        placements.forEach(function (placement) {
+            if (!destroyed) addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1, placement.radiusScale)
+            if (part.canInjure === false) return
+            var woundCenter = placement.rest
+            if (entry.config.skinBounds) {
+                var clamped = inside(placement.rest, entry.config.skinBounds, 0)
+                var maxDistance = finite(woundCfg.maxSkinDistance) ? Math.max(0, Number(woundCfg.maxSkinDistance)) : Infinity
+                if (Math.sqrt(distance2(placement.rest, clamped)) > maxDistance) return
+                woundCenter = clamped
+            }
+            addInjury(state, id, woundCenter, style, severity, placement.radiusScale, gameTime(entry.npc))
+        })
         return true
     }
     function tear(npc, world) {
@@ -581,6 +731,96 @@
             return commit(entry, state, weights)
         }
         return null
+    }
+    function findInjuries(npc, rest, radius) {
+        var state = getState(npc)
+        if (!state || !point(rest) || !finite(radius) || radius < 0) return Object.freeze([])
+        return immutable(state.injuries.map(function (injury) {
+            return {injury: injury, distance: Math.sqrt(distance2(injury.center, rest))}
+        }).filter(function (entry) { return entry.distance <= radius })
+            .sort(function (a, b) { return a.distance - b.distance }))
+    }
+    function findBloodStains(npc, rest, radius) {
+        var state = getState(npc)
+        if (!state || !point(rest) || !finite(radius) || radius < 0) return Object.freeze([])
+        return immutable(state.bloodStains.map(function (stain) {
+            return {stain: stain, distance: Math.sqrt(distance2(stain.center, rest))}
+        }).filter(function (entry) { return entry.distance <= radius })
+            .sort(function (a, b) { return a.distance - b.distance }))
+    }
+    function bandageInjury(npc, injuryId) {
+        var entry = active(npc)
+        if (!entry || !nonEmptyString(injuryId)) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), injury = null
+        state.injuries.some(function (candidate) {
+            if (candidate.id !== injuryId) return false
+            injury = candidate
+            return true
+        })
+        if (!injury || injury.bandaged) return null
+        injury.bandaged = true
+        injury.lastHealTick = gameTime(npc)
+        return commit(entry, state, damageWeights(entry))
+    }
+    function cleanBlood(npc, stainId, amount) {
+        var entry = active(npc)
+        if (!entry || !nonEmptyString(stainId) || !finite(amount) || amount <= 0) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), changed = false
+        for (var i = 0; i < state.bloodStains.length; i++) {
+            var stain = state.bloodStains[i]
+            if (stain.id !== stainId) continue
+            stain.amount -= amount
+            if (stain.amount <= 0.02) state.bloodStains.splice(i, 1)
+            changed = true
+            break
+        }
+        return changed ? commit(entry, state, damageWeights(entry)) : null
+    }
+    function healBandaged(state, now) {
+        var period = Math.max(1, Number(woundCfg.bandageHealIntervalTicks) || 1200)
+        var perPeriod = clamp(Number(woundCfg.bandageHealPerInterval) || 0.025, 0.001, 1)
+        var changed = false
+        state.injuries = state.injuries.filter(function (injury) {
+            if (!injury.bandaged) return true
+            if (!finite(injury.lastHealTick) || injury.lastHealTick <= 0 || now < injury.lastHealTick) {
+                injury.lastHealTick = now
+                changed = true
+                return true
+            }
+            var periods = Math.floor((now - injury.lastHealTick) / period)
+            if (periods <= 0) return true
+            var previous = injury.severity
+            var remaining = Math.max(0, previous - perPeriod * periods)
+            injury.lastHealTick += periods * period
+            if (remaining <= 0.01) {
+                changed = true
+                return false
+            }
+            var scale = Math.pow(remaining / previous, 0.25)
+            injury.radii = injury.radii.map(function (radius) { return radius * scale })
+            injury.severity = remaining
+            changed = true
+            return true
+        })
+        return changed
+    }
+    function advanceHealing(entry, now) {
+        if (!entry.state || !entry.state.injuries.some(function (injury) { return injury.bandaged })) return null
+        var state = JSON.parse(JSON.stringify(entry.state))
+        if (!healBandaged(state, now)) return null
+        return commit(entry, state, damageWeights(entry))
+    }
+    function potionTreat(npc, chanceRoll, indexRoll) {
+        var entry = active(npc)
+        if (!entry || !entry.state.injuries.length) return null
+        var chance = finite(woundCfg.potionChance) ? clamp(Number(woundCfg.potionChance), 0, 1) : 0.35
+        var roll = finite(chanceRoll) ? clamp(chanceRoll, 0, 0.999999999) : Math.random()
+        if (roll >= chance) return false
+        var pick = finite(indexRoll) ? clamp(Math.floor(indexRoll * entry.state.injuries.length), 0, entry.state.injuries.length - 1) :
+            Math.floor(Math.random() * entry.state.injuries.length)
+        var state = JSON.parse(JSON.stringify(entry.state))
+        state.injuries.splice(pick, 1)
+        return commit(entry, state, damageWeights(entry))
     }
     function verify(npc, report) {
         var before = getState(npc)
@@ -913,10 +1153,11 @@
     }
 
     global.restBattleDamage = {
-        getState: getState, findHoles: findHoles,
+        getState: getState, findHoles: findHoles, findInjuries: findInjuries, findBloodStains: findBloodStains,
         exportGarmentDamage: exportGarmentDamage,
         applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
-        mendHole: mendHole, mendPart: mendPart, repairDamaged: repairDamaged, repairAll: repairAll
+        mendHole: mendHole, mendPart: mendPart, bandageInjury: bandageInjury, cleanBlood: cleanBlood,
+        potionTreat: potionTreat, repairDamaged: repairDamaged, repairAll: repairAll
     }
     function arrival(npc) {
         if (npc instanceof Living) arrivals[String(npc.uuid)] = npc
@@ -924,6 +1165,9 @@
     global.restBattleDamageEvents = {damage: function (event) {
         try { damage(event) }
         catch (error) { console.error('[battle_damage] damage handler failed: ' + error) }
+    }, healingPotion: function (npc) {
+        try { return potionTreat(npc) }
+        catch (error) { console.error('[battle_damage] healing potion handler failed: ' + error); return null }
     }, startTracking: function (npc) {
         // StartTracking may precede the vanilla spawn packet. The server tick sends the snapshot.
         var entry = entries[String(npc.uuid)]
@@ -953,6 +1197,7 @@
             if (npc.isRemoved()) { delete entries[id]; return }
             var entry = refresh(npc)
             if (!entry.model) { delete entries[id]; return }
+            if (advanceHealing(entry, gameTime(npc))) return
             if (now - entry.lastSync >= cfg.syncIntervalTicks) sync(entry)
         })
     })
@@ -1059,7 +1304,8 @@
                 }
                 var name = String(npc.getDisplayName().getString())
                 source.sendSuccess(Component.literal('[' + name + '] ' + result.model + ' · 战损 ' + result.stage +
-                    ' · 破洞 ' + result.holes.length + ' · ' + summary), false)
+                    ' · 破洞 ' + result.holes.length + ' · 伤痕 ' + result.injuries.length +
+                    ' · 血污 ' + result.bloodStains.length + ' · ' + summary), false)
                 return 1
             }
         }
