@@ -502,8 +502,8 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
     const makeId = value => ({toString: () => value, equals: other => String(other) === value});
     const npc = {uuid: makeId('npc'), isSleeping: () => true, isRemoved: () => false};
     const draws = [], floating = [], packets = [], receives = {}, clientEvents = {}, calls = [];
-    let selection, markerCalls = 0, hasGuide = true;
-    let sleeveShift = [-.1, -.2, .5], scarfShifts = Object.create(null), resolved = model, tip = null, hit = null;
+    let selection, markerCalls = 0, hasGuide = true, guideSetFails = false, guideDrawFails = false;
+    let sleeveShift = [-.1, -.2, .5], scarfShifts = Object.create(null), resolved = model, tip = null, hit = null, boneFailure = false;
     const stack = {id: needle, count: 1, isEmpty: () => false, isEdible: () => false, getUseDuration: () => 0};
     const player = {uuid: makeId('self'), inventory: {selected: 0}, mainHandItem: stack,
         sendData: (channel, {json}) => { if (json) packets.push(JSON.parse(json)); }};
@@ -526,18 +526,23 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
         Minecraft: {getInstance: () => mc}, BodyInteractionScreen: Body, Player, DragClient: {checkContainerUse() {}},
         SurfaceCutoutGuideApi: {
             setGuide(entity, selected, keys, materials, activeKey, activeMaterials) {
+                if (guideSetFails) throw new Error('simulated guide selection failure');
                 assert.equal(entity, npc);
                 assert.equal(selected, model);
                 selection = clean({keys, materials, activeKey, activeMaterials});
                 calls.push('setGuide');
             },
-            drawOverlay() { calls.push('drawOverlay'); },
+            drawOverlay() {
+                calls.push('drawOverlay');
+                if (guideDrawFails) throw new Error('simulated guide draw failure');
+            },
             clear() { selection = null; calls.push('clear'); }
         },
         NearbyMmdEntities: {resolveModelName: () => resolved},
         EntityBoneAttachmentApi: {findWorldTransform(entity, selected, name) {
             assert.equal(entity, npc);
             assert.equal(selected, model);
+            if (boneFailure) throw new Error('simulated bone matrix failure');
             // Deliberately omit the primary bone for the cutout to verify its fallback anchor.
             if (name === parts.left_sleeve.bone[0]) return {orElse: () => null};
             if (Object.prototype.hasOwnProperty.call(scarfShifts, name))
@@ -677,6 +682,7 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
     assert.equal(selection.activeKey, 'rest:battle_damage/' + scarfHole.id);
     draw();
     assert.ok(draws.some(text => text.startsWith('领巾 · 破口')));
+    labelAt('领巾 · 破口', [0,0,.4], 0xd6f6ff);
     state = sleeveState;
 
     const damaged = state;
@@ -732,4 +738,39 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
     assert.equal(packets.at(-1).materialName, '肌');
     assert.ok(draws.some(text => text.startsWith('左袖 · 破口')));
     assert.equal(markerCalls, 0);
+
+    state = gameState.hit('scarf', 4, {rest: scarfRest});
+    guideSetFails = true;
+    hit = meshHit('领巾', scarfRest);
+    drag('TICK');
+    tool.world(render);
+    assert.equal(packets.at(-1).phase, 'sample');
+    assert.equal(tool.failed, false);
+    hasGuide = false;
+    draw();
+    assert.ok(draws.some(text => text.startsWith('领巾 · 破口')));
+
+    guideSetFails = false;
+    hasGuide = true;
+    run('client_scripts/clothes_mending.js', context);
+    hit = meshHit('领巾', scarfRest);
+    drag('TICK');
+    tool.world(render);
+    assert.ok(selection);
+    guideDrawFails = true;
+    tool.world(render);
+    draw();
+    assert.ok(draws.some(text => text.includes('针尖')));
+    assert.equal(tool.failed, false);
+
+    guideDrawFails = false;
+    hasGuide = true;
+    run('client_scripts/clothes_mending.js', context);
+    boneFailure = true;
+    drag('TICK');
+    tool.world(render);
+    assert.equal(packets.at(-1).phase, 'sample');
+    assert.equal(tool.failed, false);
+    draw();
+    assert.ok(draws.some(text => text.includes('未对准')));
 });

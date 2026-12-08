@@ -1637,6 +1637,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - PMX 引导按破口位置选取最近的部位骨骼锚点。灵梦两套模型都登记领巾实际加权骨骼，针尖引导随对应领巾段移动；骨骼矩阵不可用时，贴近破口的 PMX 表面命中也会提供缝补坐标、文字与轮廓高亮。
 - `bridge_feeding_fact.js`、`bridge_feeding_relationship.js` 处理 `CLOTHES_MENDED` 和 `SEWING_PRICK`。缝合破口、接回脱落部件和补满耐久分别记一次里程碑，关系增益沿用好感与信赖每日上限。扎针只减 4 气氛。心愿运行时以 `battle_damage` 状态提供者动态登记 `rest:npc_mend_clothes`，激活期间第一次缝补里程碑结算 22 积分和对应角色的关系奖励。
 - `kubejs/tests/clothes_mending.test.cjs` 覆盖物品资源、实际 PMX 骨骼、F8 请求、睡眠与催眠通行、清醒拒绝回执、战损恢复、CChat 感知与心愿，以及客户端描边和高亮清理。`run_cchat_checks.ps1 -BattleDamageOnly` 用安装版 Rhino 实测 0.9.10 的 `setGuide` 原生数组转 `String[]`。`-SurfaceCareOnly` 也编译缝补脚本。
+- 2026-12-09，客户端缝补引导单独隔离 `SurfaceCutoutGuideApi` 的选择、绘制和清理异常；骨骼矩阵不可用时，文字标记投影到实际 PMX 表面命中点，底部保留可操作提示。相关 Node 测试覆盖 API 异常和骨骼矩阵异常时 F8 拖动仍可继续。
 
 ## 2026-12-07 灵梦衣物物品与 F8 穿回
 

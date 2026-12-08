@@ -11,15 +11,38 @@
     try { Guide = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCutoutGuideApi') }
     catch (e) { Guide = null }
     var mc = Minecraft.getInstance(), config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
-    var labels = [], hover = '', message = null, tracked = ''
+    var labels = [], hover = '', message = null, tracked = '', guideFailureLogged = false
+    var frameFailureLogged = false, labelFailureLogged = false
     var guideColor = (235 << 24) | 0x8ad4ff, activeColor = (235 << 24) | 0xd6f6ff
 
     function array(p) { return [Number(p.x()), Number(p.y()), Number(p.z())] }
     function squared(a, b) {
         return a.reduce(function (sum, n, i) { return sum + Math.pow(n - b[i], 2) }, 0)
     }
+    function disableGuide(operation, error) {
+        var failedGuide = Guide
+        Guide = null
+        if (failedGuide) {
+            try { failedGuide.clear() }
+            catch (ignored) {}
+        }
+        if (!guideFailureLogged) {
+            guideFailureLogged = true
+            console.error('[Clothes Mending] MmdSkin guide ' + operation + ' failed: ' + error)
+        }
+    }
+    function clearGuide() {
+        if (!Guide) return
+        try { Guide.clear() }
+        catch (error) { disableGuide('clear', error) }
+    }
+    function setGuide(entity, model, cutoutKeys, materialNames, activeCutoutKey, activeMaterialNames) {
+        if (!Guide) return
+        try { Guide.setGuide(entity, model, cutoutKeys, materialNames, activeCutoutKey, activeMaterialNames) }
+        catch (error) { disableGuide('selection', error) }
+    }
     function release() {
-        if (Guide) Guide.clear()
+        clearGuide()
         labels = []
         hover = ''
         tracked = ''
@@ -42,7 +65,7 @@
         })
         return list
     }
-    function frame(event, drag, npc, hit, tick) {
+    function frameInternal(event, drag, npc, hit, tick) {
         labels = []
         if (!drag || !npc) { clear(); return null }
         var model = String(Models.resolveModelName(npc, npc === mc.player))
@@ -51,7 +74,7 @@
         var battle = global.restBattleDamageClient, state = battle && battle.getState(npc)
         var definition = Object.prototype.hasOwnProperty.call(config.models, model) && config.models[model]
         if (!definition || !state || state.model !== model) {
-            if (Guide) Guide.clear()
+            clearGuide()
             hover = definition ? '正在同步衣物状态…' : '当前模型未配置战损衣物'
             return null
         }
@@ -61,7 +84,7 @@
                 return state.parts[id] && state.parts[id].hiddenByDamage
             }).map(function (id) { return state.parts[id].label })
             hover = destroyed.length ? destroyed.join('、') + '已完全损毁，需重新制作后穿戴' : '衣物完好，无需修补'
-            if (Guide) Guide.clear()
+            clearGuide()
             return null
         }
         hover = '沿着破口来回轻拖针尖'
@@ -103,14 +126,7 @@
             }
             if (!bone) return
             var world = bone.transformPosition(new Vector(p[0]-anchor[0], p[1]-anchor[1], p[2]-anchor[2]))
-            if (projection) {
-                var clip = projection.transformProject(new Pixel(world.x()-camera.x(), world.y()-camera.y(), world.z()-camera.z()))
-                if (clip.isFinite() && Math.abs(clip.x()) < 1 && Math.abs(clip.y()) < 1 && Math.abs(clip.z()) < 1) {
-                    guide.label = {x: (1+clip.x())*mc.screen.width/2, y: (1-clip.y())*mc.screen.height/2,
-                        text: guide.text, color: guideColor}
-                    labels.push(guide.label)
-                }
-            }
+            addLabel(projection, camera, [world.x(),world.y(),world.z()], guide, guideColor)
             if (!rayLengthSquared || (hit && !surface)) return
             // Test the needle's pick ray at the animated location of the guide.
             var center = array(world)
@@ -127,6 +143,8 @@
             bestSample = {id: guide.id, rest: rest, world: at}
         })
         var hovered = best || onMesh
+        if (onMesh && !onMesh.label && hit)
+            addLabel(projection, camera, array(hit.worldPosition()), onMesh, guideColor)
         var activeCutoutKey = '', activeMaterialNames = []
         if (hovered) {
             hover = hovered.text
@@ -135,17 +153,51 @@
             else activeMaterialNames = hovered.part.materials.slice()
         }
         var materialNames = Object.keys(materials)
-        if (Guide) Guide.setGuide(npc, model, cutoutKeys, materialNames, activeCutoutKey, activeMaterialNames)
+        setGuide(npc, model, cutoutKeys, materialNames, activeCutoutKey, activeMaterialNames)
         var mendSample = onMeshSample || bestSample
         return mendSample && {target: target, model: model, mendGuide: mendSample}
     }
-    function draw(gui) {
-        if (Guide) Guide.drawOverlay()
-        labels.forEach(function (p) {
-            gui.drawWordWrap(mc.font, Text.of(p.text), Math.floor(p.x)+4, Math.floor(p.y)-8, 84, p.color)
-        })
+    function frame(event, drag, npc, hit, tick) {
+        try { return frameInternal(event, drag, npc, hit, tick) }
+        catch (error) {
+            labels = []
+            clearGuide()
+            hover = '针尖未对准可修补的衣物，请移到破口上'
+            if (!frameFailureLogged) {
+                frameFailureLogged = true
+                console.error('[Clothes Mending] surface guide failed: ' + error)
+            }
+            return null
+        }
     }
-    function label(tick) { return message && tick < message.until ? message.label : hover }
+    function addLabel(projection, camera, world, guide, color) {
+        if (!projection || !world) return
+        var clip = projection.transformProject(new Pixel(world[0]-camera.x(), world[1]-camera.y(), world[2]-camera.z()))
+        if (!clip.isFinite() || Math.abs(clip.x()) >= 1 || Math.abs(clip.y()) >= 1 || Math.abs(clip.z()) >= 1) return
+        guide.label = {x:(1+clip.x())*mc.screen.width/2, y:(1-clip.y())*mc.screen.height/2,
+            text:guide.text, color:color}
+        labels.push(guide.label)
+    }
+    function draw(gui) {
+        if (Guide) {
+            try { Guide.drawOverlay() }
+            catch (error) { disableGuide('draw', error) }
+        }
+        try {
+            labels.forEach(function (p) {
+                gui.drawWordWrap(mc.font, Text.of(p.text), Math.floor(p.x)+4, Math.floor(p.y)-8, 84, p.color)
+            })
+        } catch (error) {
+            if (!labelFailureLogged) {
+                labelFailureLogged = true
+                console.error('[Clothes Mending] part label drawing failed: ' + error)
+            }
+        }
+    }
+    function label(tick) {
+        if (message && tick < message.until) return message.label
+        return hover || (tracked ? '把针尖移到衣物破口上，沿着破口轻轻拖动' : '')
+    }
     function feedback(packet, tick, drag, epoch) {
         if (!drag || packet.id !== drag.id || packet.epoch !== epoch || typeof packet.label !== 'string' ||
                 key(packet.id, packet.target, packet.model) !== (tracked || drag.mendTarget)) return

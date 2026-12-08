@@ -3,7 +3,6 @@
 ;(function () {
     var needle = 'kubejs:sewing_needle'
     var Sounds = Java.loadClass('net.minecraft.sounds.SoundEvents')
-    var Particles = Java.loadClass('net.minecraft.core.particles.ParticleTypes')
     var UUID = Java.loadClass('java.util.UUID')
     var config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var settings = config.mending
@@ -80,8 +79,6 @@
     function effect(npc, world, prick) {
         npc.level.playSound(null, world[0], world[1], world[2], prick ? Sounds.EXPERIENCE_ORB_PICKUP : Sounds.WOOL_PLACE,
             npc.getSoundSource(), prick ? 0.25 : 0.30, prick ? 1.65 : 1.15)
-        npc.level.sendParticles(prick ? Particles.CRIT : Particles.WAX_ON, world[0], world[1], world[2],
-            prick ? 4 : 2, 0.025, 0.025, 0.025, 0.012)
     }
     function report(player, npc, drag, kind, region, part, milestone, restoredAll) {
         if (player === npc) return
