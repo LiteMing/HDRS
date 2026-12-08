@@ -44,7 +44,9 @@ function setup(item, tags, damageable = true) {
     const level = {dimension:'overworld', getEntity:id => String(id) === npcId ? npc : player,
         clip:() => ({getType:() => 'MISS'}), getTime:() => 1};
     player.level = level; npc.level = level;
-    const global = {restInjuryCare:{kind:id => id === item ? 'cleaning' : '', contact() { contacts.push(true); }}};
+    const tool = {id:'injury_care',exclusive:true,containerRefill:true,allowSleeping:true,
+        canRefill() { return true; },refill() { return true; },onSample() { contacts.push(true); }};
+    const global = {restSurfaceToolBus:{resolve:id => id === item ? tool : null}};
     const classes = {UUID:{randomUUID:() => 'drag-token', fromString:String}, LivingEntity:Living,
         BodyInteractionApi:{canReach:() => true, entityReach:() => 4}, Vec3:Vec,
         ClipContext:class {}, Block:{}, Fluid:{}, ParticleTypes:{}, SoundEvents:{},
@@ -60,7 +62,7 @@ function setup(item, tags, damageable = true) {
     const epoch = JSON.parse(player.sent || '{}').epoch || 'unknown';
     function input(seq, phase, extra = {}) {
         receivers['rest:feeding_input']({server, player, data:{getString:() => JSON.stringify({epoch:actualEpoch, id:1, seq, slot:0,
-            phase, target:npcId, model:'model', materialName:'skin', material:0, pmx:[0,0,0], world:[0,0,0], ...extra})}});
+            phase, target:npcId, model:'model', materialName:'skin', material:0, rest:[0,0,0], pmx:[0,0,0], world:[0,0,0], ...extra})}});
     }
     let actualEpoch;
     // The hello offer exposes the generated epoch through sendData.
@@ -77,24 +79,24 @@ function assertContinues(f) {
     assert.equal(f.contacts.length, 2);
 }
 
-test('damage 0 to 1 with a null tag keeps both sample and server-tick drag paths alive', () => {
-    const sample = setup('kubejs:blood_cleaner', {}, true);
+test('damage 0 to 1 with a null tag keeps both sample and server-tick cleaning-brush drag paths alive', () => {
+    const sample = setup('kubejs:cleaning_brush', {}, true);
     sample.held.values = {Damage:1};
     assertContinues(sample);
-    const tick = setup('kubejs:blood_cleaner', {}, true);
+    const tick = setup('kubejs:cleaning_brush', {}, true);
     tick.held.values = {Damage:1};
     tick.tick();
     assertContinues(tick);
 });
 
-test('water rinse damage 1 to 0 keeps the drag alive', () => {
-    const f = setup('kubejs:blood_cleaner', {Damage:1}, true);
+test('water rinse damage 1 to 0 keeps the cleaning-brush drag alive', () => {
+    const f = setup('kubejs:cleaning_brush', {Damage:1}, true);
     f.held.values = {};
     assertContinues(f);
 });
 
 test('broken tools and non-Damage tag changes cancel the drag', () => {
-    const broken = setup('kubejs:blood_cleaner', {}, true);
+    const broken = setup('kubejs:cleaning_brush', {}, true);
     broken.held.empty = true;
     broken.input(1, 'sample');
     assert.equal(broken.contacts.length, 0);

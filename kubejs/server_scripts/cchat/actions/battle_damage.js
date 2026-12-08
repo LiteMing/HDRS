@@ -1,6 +1,7 @@
 // requires: mmdskin
 ;(function () {
     var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
+    var Canvas = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCanvasApi')
     // MmdSkin 0.9.5 also uses this registry for players selected through F8.
     var PlayerModels = Java.loadClass('com.shiroha.mmdskin.player.sync.ServerModelRegistry')
     var Morphs = Java.loadClass('com.shiroha.mmdskin.api.BodyMorphTransitionApi')
@@ -425,12 +426,43 @@
                 if (migrated || (hadSaved && healed)) save(entry)
             }
             sync(entry)
+            syncDecals(entry)
         }
         return entry
     }
     function active(npc) {
         var entry = refresh(npc)
         return entry && entry.state ? entry : null
+    }
+    function syncDecals(entry) {
+        if (!entry || !entry.state) return
+        var decals = []
+        entry.state.injuries.forEach(function (injury) {
+            var part = entry.config.parts[injury.part]
+            var materials = entry.config.woundMaterials && entry.config.woundMaterials.length ? entry.config.woundMaterials :
+                part && part.materials ? [part.materials[0]] : []
+            var style = injury.bandaged ? Canvas.DECAL_BANDAGE : injury.kind === 'cut' ? Canvas.DECAL_CUT : injury.kind === 'bruise' ? Canvas.DECAL_BRUISE :
+                injury.kind === 'burn' ? Canvas.DECAL_BURN : Canvas.DECAL_PUNCTURE
+            materials.forEach(function (material) {
+                if (!material) return
+                decals.push({material:material,style:style,x:injury.center[0],y:injury.center[1],z:injury.center[2],
+                    rx:injury.radii[0],ry:injury.radii[1],rz:injury.radii[2],rgb:injury.bandaged ? 0xf1e5d1 : 0x9e1824,
+                    opacity:injury.bandaged ? 0.98 : Math.min(0.9,0.28+injury.severity*0.62),jagged:0.45,
+                    seed:(Number(injury.id.slice(1))*13)|0})
+            })
+        })
+        Canvas.setDecalsJson(entry.npc,entry.model,JSON.stringify(decals))
+    }
+    function stampBlood(entry, stain) {
+        var part = entry && entry.config.parts[stain.part]
+        var materials = entry && entry.config.woundMaterials && entry.config.woundMaterials.length ? entry.config.woundMaterials :
+            part && part.materials ? [part.materials[0]] : []
+        materials.forEach(function (material) {
+            if (!material) return
+            Canvas.stampMask(entry.npc,entry.model,material,Canvas.CHANNEL_BLOOD,Canvas.BRUSH_DRIP,
+                stain.center[0],stain.center[1],stain.center[2],stain.center[0],stain.center[1],stain.center[2],
+                Math.max(stain.radii[0],stain.radii[1]),stain.amount,stain.seed)
+        })
     }
 
     function restoreMorphs(entry) {
@@ -690,6 +722,12 @@
         entry.state = state
         save(entry)
         sync(entry)
+        syncDecals(entry)
+        var previousBlood = Object.create(null)
+        previous.bloodStains.forEach(function (stain) { previousBlood[stain.id] = stain.amount })
+        state.bloodStains.forEach(function (stain) {
+            if (previousBlood[stain.id] === undefined || previousBlood[stain.id] !== stain.amount) stampBlood(entry,stain)
+        })
         if (torn.length) tear(entry.npc, world)
         return readOnly(snapshot(entry))
     }
@@ -802,7 +840,15 @@
         if (!entry) return null
         var state = JSON.parse(JSON.stringify(entry.state))
         state.bloodStains = []
-        return commit(entry, state, damageWeights(entry))
+        var result = commit(entry, state, damageWeights(entry))
+        if (result) Canvas.clearChannels(npc,entry.model,Canvas.CHANNEL_BLOOD)
+        return result
+    }
+    function clearPaint(npc) {
+        var entry = active(npc)
+        if (!entry) return null
+        Canvas.clearChannels(npc,entry.model,Canvas.CHANNEL_PAINT)
+        return readOnly(snapshot(entry))
     }
     function addWound(npc, options) {
         var entry = active(npc)
@@ -1496,9 +1542,10 @@
                     if (destroyed.length) summary += ' · 已跳过完全损毁部件：' + destroyed.join('、')
                 }
                 var name = String(npc.getDisplayName().getString())
+                var bloodPercent = Math.round(Number(Canvas.channelCoverage(npc,result.model,Canvas.CHANNEL_BLOOD))*100)
                 source.sendSuccess(Component.literal('[' + name + '] ' + result.model + ' · 战损 ' + result.stage +
                     ' · 破洞 ' + result.holes.length + ' · 伤痕 ' + result.injuries.length +
-                    ' · 血污 ' + result.bloodStains.length + ' · ' + summary), false)
+                    ' · 血污 ' + bloodPercent + '% · ' + summary), false)
                 return 1
             }
         }
@@ -1557,6 +1604,7 @@
             return builder.buildFuture()
         }
         function damageCommand(explicitTarget, category) {
+            if (category === 'paint') return C.literal('paint').then(C.literal('clear').executes(runDamage(clearPaint,explicitTarget,'paint')))
             var clearAction = category === 'blood' ? clearBlood : clearWounds
             var clear = C.literal('clear').executes(runDamage(clearAction, explicitTarget, category))
             var add
@@ -1579,7 +1627,7 @@
                 var source = commandSource(ctx), npc = resolveTarget(ctx, explicitTarget), result = npc && action(npc)
                 if (!result) { source.sendFailure(Component.literal('没有可操作的战损目标')); return 0 }
                 source.sendSuccess(Component.literal('[' + String(npc.getDisplayName().getString()) + '] 已更新' +
-                    (category === 'blood' ? '血污 ' + result.bloodStains.length : '伤痕 ' + result.injuries.length)), false)
+                    (category === 'blood' ? '血污覆盖 ' + Math.round(Number(Canvas.channelCoverage(npc,result.model,Canvas.CHANNEL_BLOOD))*100) + '%' : '伤痕 ' + result.injuries.length)), false)
                 return 1
             }
         }
@@ -1611,6 +1659,7 @@
             .then(C.literal('reset').executes(run(repairAll)).then(targetArgument().executes(run(repairAll, true))))
             .then(C.literal('verify').executes(runVerify(false)).then(targetArgument().executes(runVerify(true))))
             .then(damageCommand(false, 'blood'))
+            .then(damageCommand(false, 'paint'))
             .then(damageCommand(false, 'wound'))
             .then(C.literal('target').then(targetArgument()
                 .then(C.literal('status').executes(run(getState, true)))

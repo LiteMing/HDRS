@@ -115,7 +115,11 @@ function game(damageConfig = config) {
     const callbacks = {}, receives = {}, metrics = new Map(), extensions = new Map();
     let serial = 0, dragId = 0, seq, epoch, permit = true, hypnotized = false, blocked = false;
     const handlers = (...names) => Object.fromEntries(names.map(name => [name, fn => (callbacks[name] ||= []).push(fn)]));
-    const globals = {restCareTools: {contact(person, target, drag) {
+    const surfaceTools = Object.create(null);
+    const globals = {restSurfaceToolBus:{register(id,descriptor) { surfaceTools[id]=descriptor; },
+        unregister(id) { delete surfaceTools[id]; },resolve(itemId) {
+            return Object.keys(surfaceTools).map(id => surfaceTools[id]).find(tool => tool.match(itemId)) || null;
+        }},restCareTools: {contact(person, target, drag) {
         assert.equal(person, player);
         assert.equal(target, npc);
         assert.equal(drag.item, needle);
@@ -151,6 +155,9 @@ function game(damageConfig = config) {
         ItemStack: {isSameItemSameTags: (a, b) => a.id === b.id},
         BodyInteractionApi: {canReach: () => true, entityReach: () => 4},
         ModelStateApi: {getState: e => ({modelId: () => e.model})},
+        SurfaceCanvasApi: {CHANNEL_BLOOD:2,CHANNEL_DIRT:1,CHANNEL_PAINT:16,BRUSH_DRIP:2,BRUSH_SPONGE:4,
+            DECAL_CUT:1,DECAL_BRUISE:2,DECAL_BURN:3,DECAL_PUNCTURE:4,DECAL_BANDAGE:5,
+            setDecalsJson() {},stampMask() {},clearChannels() {},channelCoverage() { return 0; }},
         BodyMorphTransitionApi: {
             register() {}, unregister() {},
             getMorphWeights: e => e.weights,
@@ -515,6 +522,9 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
         iterator: () => { let found = false; return {hasNext: () => !found, next: () => { found = true; return npc; }}; }
     })}};
     const globals = {
+        restSurfaceToolBusClient:{register(id,descriptor) { this.tool=descriptor; },unregister() {},resolve(itemId) {
+            return itemId === 'kubejs:sewing_needle' ? this.tool : null;
+        }},
         restBattleDamageClient: {getState: () => state, traceBehindCutout(entity, sample) {
             assert.equal(entity, npc);
             if (sample.materialName !== '左袖') return null;

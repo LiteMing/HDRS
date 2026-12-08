@@ -7,7 +7,8 @@ const vm = require('node:vm')
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const id = n => '71790000-0000-4000-8000-' + String(n).padStart(12, '0')
 const sponge = 'minecraft:sponge', ball = 'kubejs:massage_ball', needle = 'kubejs:sewing_needle'
-const bandage = 'kubejs:bandage', cleaner = 'kubejs:blood_cleaner'
+const bandage = 'kubejs:bandage', cleaner = 'kubejs:cleaning_brush', legacyCleaner = 'kubejs:blood_cleaner'
+const graffiti = 'kubejs:graffiti_brush'
 const accept = {allow: true, classification: 'APPROPRIATE', stop: false}
 
 function game(item, config = JSON.parse(read('config/care_tool_thresholds.json'))) {
@@ -165,8 +166,8 @@ test('a borderline massage waits before opening and approval lasts through the s
     assert.equal(f.use({item: ball}), true)
 })
 
-test('bandage and blood cleaner use dedicated tool-request permissions', () => {
-    for (const [item, expectedTool] of [[bandage, 'bandage'], [cleaner, 'cleaning']]) {
+test('bandage and both cleaning-brush IDs use dedicated tool-request permissions', () => {
+    for (const [item, expectedTool] of [[bandage, 'bandage'], [cleaner, 'cleaning'], [legacyCleaner, 'cleaning']]) {
         const f = game(item)
         f.npc.stats = {affection: 0, trust: 0, mood: -12}
         f.open()
@@ -177,6 +178,19 @@ test('bandage and blood cleaner use dedicated tool-request permissions', () => {
         f.advance(4)
         assert.equal(f.use(), true)
     }
+})
+
+test('graffiti uses its own consent threshold and remains admitted while the NPC is beaten', () => {
+    const config = JSON.parse(read('config/care_tool_thresholds.json'))
+    assert.deepEqual(config.graffiti, {
+        refuseBelow: {affection: 0, mood: -28},
+        allowAt: {affection: 0, mood: -8}
+    })
+    const f = game(graffiti, config)
+    f.npc.body.beaten = true
+    f.global.restCareToolVisit = () => 'approved'
+    assert.equal(f.use({item: graffiti}), true)
+    assert.equal(f.requests.length, 0)
 })
 
 test('ordinary touch still asks in front and behind with no care tool equipped', () => {

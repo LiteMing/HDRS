@@ -279,7 +279,7 @@ class ThrownPotion extends Projectile {
 function setup(configOverride = config, clientConfig = configOverride, modelName = model, materialApi = true,
         styledOverlayApiAvailable = true) {
     let serial = 0;
-    const morphWrites = [], cutouts = [], overlays = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
+    const morphWrites = [], cutouts = [], overlays = [], canvasCalls = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
     const verifyLogs = [];
     const transitionListeners = new Map();
     const mobs = [];
@@ -371,7 +371,11 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
                 return true;
             }
         },
-        SurfaceOverlayApi: overlayApiForRuntime,
+        SurfaceCanvasApi: {CHANNEL_BLOOD:2,CHANNEL_DIRT:1,CHANNEL_PAINT:16,BRUSH_DRIP:2,BRUSH_SPONGE:4,
+            DECAL_CUT:1,DECAL_BRUISE:2,DECAL_BURN:3,DECAL_PUNCTURE:4,DECAL_BANDAGE:5,
+            stampMask(...args) { canvasCalls.push(['stampMask',...args]); return {hitAny: () => true}; },eraseMask() { return {hitAny: () => true}; },
+            stampPaint(...args) { canvasCalls.push(['stampPaint',...args]); return {hitAny: () => true}; },depositAmbientDirt() {},setAmbientDirt() {},
+            setDecalsJson(...args) { canvasCalls.push(['setDecalsJson',...args]); },stampHeat() {},clearChannels(...args) { canvasCalls.push(['clearChannels',...args]); },channelCoverage() { return 0.2; },sampleChannel() { return 0; },hasContent() { return false; }},
         ModelRaycastApi: {raycastModel(e, selected, ...ray) {
             rayCalls.push({entity: e, model: selected, ray});
             const hit = rayHits.shift();
@@ -446,7 +450,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
         wear, transitionListeners, morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
-        overlays, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
+        overlays, canvasCalls, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
 test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest anchor and grouped material array', () => {
@@ -480,18 +484,15 @@ test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest an
     const visible = f.c.global.restBattleDamageClient.getState(f.npc);
     assert.deepEqual(plain(visible.holes[0].center), rest);
     assert.ok(visible.injuries.length);
-    assert.ok(f.overlays.some(operation => operation[0] === 'putStyled'
-        && String(operation[3]).startsWith('rest:injury/w')));
+    assert.ok(f.canvasCalls.some(operation => operation[0] === 'setDecalsJson'));
 });
 
-test('client injury overlays fall back to putDetailed when installed MmdSkin lacks putStyled', () => {
+test('client battle damage renders cutouts without owning surface decals', () => {
     const f = setup(config, config, model, true, false);
     f.watch(f.near);
     assert.ok(f.api.applyDamage(f.npc, {part: 'coat', damage: 4, rest: [0.19, 14.8, 1.1]}));
     f.deliver();
-    assert.ok(f.overlays.some(operation => operation[0] === 'putDetailed'
-        && String(operation[3]).startsWith('rest:injury/w')));
-    assert.equal(f.overlays.some(operation => operation[0] === 'putStyled'), false);
+    assert.equal(f.overlays.length, 0);
 });
 
 test('wound materials and skin bounds exactly match each configured base PMX mesh', () => {
@@ -559,11 +560,11 @@ test('torso injury projects onto skin bounds and command status reports injury a
     const {messages, run} = admin(f, f.near);
     assert.equal(run('status'), 1);
     assert.match(messages.at(-1), /伤痕 1/);
-    assert.match(messages.at(-1), /血污 1/);
+    assert.match(messages.at(-1), /血污 20%/);
     assert.match(messages.at(-1), / · 破洞 1/);
 });
 
-test('r18 injury overlays use only the body mesh and respect the shared surface budget', () => {
+test('r18 wounds and bandages are submitted as unified surface decals', () => {
     const modelName = '博麗霊夢r18·衣装迁移';
     const f = setup(config, config, modelName);
     f.watch(f.near);
@@ -576,17 +577,9 @@ test('r18 injury overlays use only the body mesh and respect the shared surface 
     assert.ok(injuries.length >= 5);
     assert.ok(f.api.bandageInjury(f.npc, injuries[0].id));
     f.deliver();
-    const activePatches = new Map();
-    for (const call of f.overlays) {
-        if (call[0] === 'clear') activePatches.delete(call[3]);
-        if (call[0] === 'putStyled') activePatches.set(call[3], call);
-    }
-    const overlays = [...activePatches.values()];
-    assert.ok(overlays.length <= config.wounds.maxSurfacePatches);
-    assert.ok(overlays.length <= 8, 'keeps at least eight of sixteen SurfaceOverlayApi slots free for skin care');
-    assert.ok(overlays.every(call => call[2] === modelName && call[4] === '身体'));
-    assert.ok(overlays.some(call => String(call[3]).startsWith('rest:injury/bandage/')));
-    assert.equal(overlays.some(call => ['絆創膏上', 'ハートニプレス', '身体·汗'].includes(call[4])), false);
+    const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    assert.ok(decals.some(decal => decal.style === 5));
+    assert.ok(decals.every(decal => config.models[modelName].materialNames.includes(decal.material)));
 });
 
 test('probe timeout and no observer use captured directional and height fallback', () => {
@@ -784,7 +777,7 @@ test('a Yuyuko-bound villager takes combat cutouts and mends without stage morph
     assert.equal(mended.holes.length, 0);
     const clearStart = f.cutouts.length;
     f.deliver();
-    assert.deepEqual(f.cutouts.slice(clearStart), [['clearModel', villager.id, yuyuko]]);
+    assert.deepEqual(f.cutouts.slice(clearStart), [['clear', villager.id, yuyuko, 'rest:battle_damage/' + hole.id]]);
     assert.equal(f.c.global.restBattleDamageClient.getState(villager).holes.length, 0);
     assert.deepEqual(f.morphWrites, []);
 });
@@ -1127,7 +1120,7 @@ test('3D hole query and incremental mend close holes, restore wear, and isolate 
     assert.equal(f.api.mendHole(f.npc, hole.id, 1), null);
 });
 
-test('combat hits create separate skin injuries and persistent blood stains, and bandages use raised overlays', () => {
+test('combat hits stamp blood separately from wound decals, and bandaging updates the decal style', () => {
     const f = setup();
     f.watch(f.near);
     f.advance(1);
@@ -1142,52 +1135,32 @@ test('combat hits create separate skin injuries and persistent blood stains, and
     assert.ok(Math.abs(state.bloodStains[0].center[1] - state.injuries[0].center[1] + 0.10) < 1e-10);
     assert.deepEqual(state.bloodStains[0].radii, state.injuries[0].radii.map((radius, axis) =>
         Math.max(axis === 1 ? 0.16 : 0.14, radius * (axis === 1 ? 1.45 : 1.15))));
-    const wound = f.overlays.find(call => call[0] === 'putStyled' && String(call[3]).startsWith('rest:injury/wound/'));
-    const blood = f.overlays.find(call => call[0] === 'putStyled' && String(call[3]).startsWith('rest:injury/blood/'));
-    assert.ok(wound);
-    assert.equal(wound[20], 1);
-    assert.equal(wound[21], 0.42);
-    assert.ok(blood);
-    assert.equal(blood[12], 0x6b0d17);
-    assert.equal(blood[18], 0);
-    assert.equal(blood[20], 5);
-    assert.equal(blood[21], 0.75);
+    assert.ok(f.canvasCalls.some(call => call[0] === 'stampMask' && call[4] === 2));
+    let decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    assert.equal(decals[0].style, 1);
 
     const injury = state.injuries[0];
     assert.ok(f.api.bandageInjury(f.npc, injury.id));
     f.deliver();
     state = f.state();
     assert.equal(state.injuries[0].bandaged, true);
-    const bandage = f.overlays.findLast(call => call[0] === 'putStyled' && String(call[3]).startsWith('rest:injury/bandage/'));
-    assert.ok(bandage);
-    assert.deepEqual(bandage.slice(9, 12), [
-        Math.min(6, Math.max(0.38, injury.radii[0] * 1.25)),
-        Math.min(6, Math.max(0.24, injury.radii[1] * 0.85)),
-        Math.min(6, Math.max(0.55, injury.radii[2] * 1.15))
-    ]);
-    assert.equal(bandage[18], 0.45);
-    assert.equal(bandage[19], true);
-    assert.equal(bandage[20], 6);
-    assert.equal(bandage[21], 0);
+    decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    assert.equal(decals[0].style, 5);
 });
 
-test('styled wound overlays select all six surface styles with tailored grain and normals', () => {
+test('unified wound decals map cut, bruise, burn and puncture styles', () => {
     const f = setup();
     f.watch(f.near);
     f.advance(1);
-    for (const [style, rest] of [
-        ['slash', [0, 14.7, 1]], ['magic', [1, 14.7, 1]],
-        ['fire', [2, 14.7, 1]], ['projectile', [3, 14.7, 1]]
-    ]) f.api.applyDamage(f.npc, {part: 'coat', damage: 2, style, rest});
-    f.deliver();
-    const styledWounds = f.overlays.filter(call => call[0] === 'putStyled' &&
-        String(call[3]).startsWith('rest:injury/wound/'));
-    const byStyle = new Map(styledWounds.map(call => [call[20], call]));
-    for (const styleId of [1, 2, 3, 4]) assert.ok(byStyle.has(styleId), 'surface style ' + styleId);
-    assert.equal(byStyle.get(2)[18], 0);
-    assert.equal(byStyle.get(2)[21], 0.65);
-    assert.equal(byStyle.get(3)[21], 0.72);
-    assert.equal(byStyle.get(4)[21], 0.35);
+    for (const [style, rest, expected] of [
+        ['slash', [0, 14.7, 1], 1], ['magic', [1, 14.7, 1], 2],
+        ['fire', [2, 14.7, 1], 3], ['projectile', [3, 14.7, 1], 4]
+    ]) {
+        const isolated = setup();
+        isolated.api.applyDamage(isolated.npc, {part: 'coat', damage: 2, style, rest});
+        const decals = JSON.parse(isolated.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+        assert.equal(decals[0].style, expected, 'decal style ' + style);
+    }
 });
 
 test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
@@ -1257,7 +1230,7 @@ test('full hole budget evicts oldest key before writing a replacement and model 
     assert.deepEqual(plain(f.state().holes.map(h => h.id)), ['h2', 'h3']);
     assert.equal(f.c.global.restBattleDamageClient.getState(f.npc).holes.length, 2);
     f.s.global.restBattleDamage.repairAll(f.npc); f.deliver();
-    assert.equal(f.cutouts.at(-1)[0], 'clearModel');
+    assert.equal(f.cutouts.at(-1)[0], 'clear');
 });
 
 test('leaving tracking or switching binding invalidates replies, and repair clears pending damage', () => {
@@ -1649,12 +1622,6 @@ test('developer blood stains use skin-reaching depth and are not starved by woun
         assert.ok(stain.radii[2] >= 0.85, 'expected skin-reaching Z depth, got ' + stain.radii[2]);
     }
     f.deliver();
-    const activePatches = new Map();
-    for (const call of f.overlays) {
-        if (call[0] === 'clear') activePatches.delete(call[3]);
-        if (call[0] === 'putStyled') activePatches.set(call[3], call);
-    }
-    const bloodOverlays = [...activePatches.values()].filter(call => String(call[3]).startsWith('rest:injury/blood/'));
-    assert.equal(bloodOverlays.length, 2);
-    for (const call of bloodOverlays) assert.equal(call[20], 5);
+    const bloodStamps = f.canvasCalls.filter(call => call[0] === 'stampMask' && call[4] === 2);
+    assert.ok(bloodStamps.length >= 2);
 });

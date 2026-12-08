@@ -57,6 +57,7 @@
             if (released && released.mending) global.restClothesMendingSurface.release()
             else global.restClothesMendingSurface.clear()
         }
+        if (drag && drag.surfaceTool && drag.surfaceTool.onRelease) drag.surfaceTool.onRelease()
         if (drag) command(phase)
         drag = null
         clearFace()
@@ -209,18 +210,20 @@
         return Math.round(255*Math.max(0,Math.min(1,(40-age)/10)))
     }
     function setItem(stack) {
+        if (drag.surfaceTool && drag.surfaceTool.onClear) drag.surfaceTool.onClear()
         if (global.restMassageSurface) global.restMassageSurface.clear()
         if (global.restClothesMendingSurface) global.restClothesMendingSurface.clear()
         drag.item = String(stack.id)
-        drag.mending = drag.item === 'kubejs:sewing_needle'
-        drag.injuryCare = drag.item === 'kubejs:bandage' || drag.item === 'kubejs:blood_cleaner'
+        drag.surfaceTool = global.restSurfaceToolBusClient && global.restSurfaceToolBusClient.resolve(drag.item)
+        drag.mending = !!(drag.surfaceTool && drag.surfaceTool.id === 'sewing_needle')
+        drag.injuryCare = !!(drag.surfaceTool && drag.surfaceTool.id === 'injury_care')
         drag.mendTarget = null
-        drag.sponge = drag.item === 'minecraft:sponge' || drag.item === 'minecraft:wet_sponge'
+        drag.sponge = !!(drag.surfaceTool && drag.surfaceTool.sponge)
         drag.guideStart = clientTick
         drag.probe = drag.probeTick = null
         drag.edible = edible(stack)
         drag.duration = Number(stack.getUseDuration())
-        drag.container = drag.item === 'kubejs:blood_cleaner' || containers.indexOf(String(stack.id)) >= 0
+        drag.container = !!(drag.surfaceTool && drag.surfaceTool.containerRefill) || containers.indexOf(String(stack.id)) >= 0
         DragClient.checkContainerUse(drag.session,drag.container)
         drag.target = null
         drag.core = null
@@ -255,7 +258,7 @@
         }
         if (phase === 'RELEASE' || phase === 'CANCEL') {
             var hit = event.getSurface()
-            if (phase === 'RELEASE' && !drag.filling && hit && !drag.mending && !drag.injuryCare) {
+            if (phase === 'RELEASE' && !drag.filling && hit && !drag.surfaceTool) {
                 command('surface',surfaceSample(hit, String(Catalog.folderNameForId(String(hit.modelId())))))
             }
             end(phase.toLowerCase())
@@ -269,7 +272,7 @@
             if (drag.probe) drag.probeTick = Number(event.getTick())
             drag.sampled = clientTick
             // The probe is already suppressed by Item Drag when the pickup ray is obstructed.
-            drag.pendingSample = !!drag.pending || !!((drag.edible || drag.mending || drag.injuryCare) && drag.probe)
+            drag.pendingSample = !!drag.pending || !!((drag.edible || (drag.surfaceTool && drag.surfaceTool.needsProbe)) && drag.probe)
             if (!drag.pendingSample) {
                 if (block && drag.target) { command('reset'); drag.target = drag.core = null }
                 update(null)
@@ -365,6 +368,10 @@
             if (drag) applyInjuryCare(e,hit)
             return
         }
+        if (drag && drag.surfaceTool && drag.surfaceTool.needsProbe && !drag.sponge) {
+            applyBusTool(e,hit)
+            return
+        }
         if (massage && !massageError && global.restMassageSurface) {
             var focus = screen && screen === mc.screen && screen.focusEntityId()
             var npc = focus && findActor(focus,session)
@@ -394,6 +401,25 @@
         if (!hit && !mouthPoint) { update(null); return }
         var local = bone && world && bone.invert().transformPosition(world)
         update(npc,folder,local,hit,massageSample,mouthPoint)
+    }
+    function applyBusTool(event,hit) {
+        var focus = screen && screen === mc.screen && screen.focusEntityId()
+        var npc = focus && findActor(focus,drag)
+        if (hit && (!focus || !focus.equals(hit.entityId()))) hit = null
+        if (!drag.pendingSample) return
+        drag.pendingSample = false
+        drag.pending = null
+        if (!npc || clientTick-drag.sampled>1 || !hit) { if (drag.target) command('miss'); drag.target=null; return }
+        var sample = surfaceSample(hit,'')
+        var battle = global.restBattleDamageClient
+        var behind = drag.surfaceTool.traceBehindCutout && battle && battle.traceBehindCutout &&
+            battle.traceBehindCutout(npc,sample,event.getCamera().getPosition())
+        if (behind) {
+            sample.material = behind.materialIndex; sample.materialName = behind.materialName
+            sample.rest = behind.rest; sample.world = behind.world; sample.pmx = behind.pmx
+        }
+        drag.target = sample.target
+        drag.surfaceTool.onFrame(event,drag,npc,hit,{sample:sample,command:function (phase,data) { command(phase,data) }})
     }
     function seat(phase,e) {
         if (!epoch || drag || !screen || screen!==mc.screen || e.getScreen()!==screen
@@ -439,8 +465,13 @@
                 if (mendingHint) graphics.drawWordWrap(mc.font, Text.of(mendingHint), 12, screen.height-39, screen.width-24, -1)
             }
             if (session && session.injuryCare && screen === e.getScreen()) {
-                var careHint = session.item === 'kubejs:bandage' ? '拖到皮肤伤处包扎' : '拖到血污处擦拭 · 右键水源可冲洗清洁刷'
+                var careHint = session.item === 'kubejs:bandage' ? '拖到皮肤伤处包扎' : '拖到污渍或血迹处擦拭 · 右键水源可冲洗清洁刷'
                 e.getGuiGraphics().drawWordWrap(mc.font,Text.of(careHint),12,screen.height-39,screen.width-24,-1)
+            }
+            if (session && session.surfaceTool && !session.mending && !session.injuryCare &&
+                    screen === e.getScreen() && session.surfaceTool.hint) {
+                var toolHint = session.surfaceTool.hint(session)
+                if (toolHint) e.getGuiGraphics().drawWordWrap(mc.font,Text.of(toolHint),12,screen.height-39,screen.width-24,-1)
             }
             if (!labelError && session && massage && session.item === String(massage.ball) && screen === e.getScreen()) {
                 var alpha = guideAlpha(session)

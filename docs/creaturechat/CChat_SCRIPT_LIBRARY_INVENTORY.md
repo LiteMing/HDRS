@@ -11,7 +11,7 @@
 - CChat Web Studio 的「数值管理」使用此配置文件。公共门槛适用所有有 CChat 角色的 NPC。可选的 `npcs` 按角色实体 UUID 保存各工具的独立门槛，缺省工具继承公共门槛。保存后执行 `/reload` 更新实机判定。
 - 清醒且可认出玩家的 NPC 会在持工具按中键时先收到对应工具的请求，`f8_dialogue_focus.js` 收到许可才开屏并显示「对方默许你…」。关系低于下限时直接显示门槛，达到通过线时直接同意。只在中间区间调用 `body_contact_decision.js` 的 `tool_request`，按玩家、NPC 和工具缓存 200 刻，服务失败时按两条线的中点判定。从背后请求时，先等待 NPC 看清发起者。
 - `cchat/actions/bridge_care_tools.js` 对本次获准工具继续检查拒绝下限。NPC 转身后仍可使用同一工具，跌破下限后撤销当前工具许可。界面内换用其他工具时按其门槛判定并显示结果。手指触摸通过通用申请处理，隐身海绵清洁保留免询问路径。
-- `cchat/actions/f8_feeding.js` 在服务端采样时授权海绵与按摩球，`clothes_mending.js` 在实际破口命中后授权走针。`skin_care.js` 在全身脏污低于清洁线时经 `bridge_feeding_fact.js` 提交一次具名海绵清洁结算。`config/cchat_wishes.json` 和裁缝心愿定义调低一次性好感、信赖奖励。
+- `cchat/actions/surface_tool_bus.js` 与 `client_scripts/surface_tool_bus.js` 提供服务端和客户端表面工具注册表，F8 拖动保留食物采样、按摩敲击和耐久连续性，并按描述符分发缝补、护理、海绵及涂鸦笔工具。
 - `kubejs/tests/care_tool_admission.test.cjs` 覆盖三个工具的直接通过、拒绝、边界缓存、异常降级和叫停。关系数值、擦洗与缝补的结算由 `rest_relation_display.test.cjs`、`surface_care.test.cjs` 和 `clothes_mending.test.cjs` 验证。
 - 本次 103 项定向脚本回归通过。隔离 Forge 47.4.16 用拖拽采样验证了请求、明确拒绝、一次临界 JEV 同意与上背按摩结算。运行中的 ReSt 需依次执行 `/reload` 和 `/kubejs reload client_scripts`。
 
@@ -55,7 +55,7 @@
 - `config/skin_care.json` 为两份灵梦、早苗和幽々子设置皮肤区及外衣、裙摆和鞋等独立材质区。`deposition` 定义各类表面的干地速率、泥地增量、贴花范围和不透明度。`coveredBy` 阻止衣物下的皮肤积污，`layers.hiddenBy` 读取服务端已提交的衣物形态键。海绵按命中材质选区，旧存档的分区脏污和种子继续使用。
 - 服务端 `cchat/actions/skin_care.js` 支持绑定了已配置模型的非玩家活体，可用模型的 `entities` 字段限制实体类型。出生、接触和每 20 tick 的已加载实体扫描都能发现绑定，只对匹配的实体执行常规积灰、入水清洗和贴花同步。
 - `config/massage_regions.json` 为两份灵梦和幽々子各标定 21 个骨骼局部区域，早苗标定 19 区，`Body` 的足踝和脚尖骨骼均无皮肤顶点权重。幽々子的双腿和双足使用 D 骨，前臂使用有皮肤权重的 `手捩2`。`client_scripts/massage_surface.js` 和 `cchat/actions/massage_contact.js` 都按模型及区域校验材质，沿用朝向、部位标签、慢滚和快敲。
-- `client_scripts/skin_care.js` 按区域材质、局部范围和脏污量绘制。脏污贴花按不透明度使用最多 12 个槽，至少留 4 个槽给最新的按摩红晕。浸水照常清除皮肤和衣物污渍。
+- `SurfaceCanvasApi` 统一绘制脏污、血污、热痕、伤口、绷带和颜料。客户端 `skin_care.js` 已删除，客户端 `battle_damage.js` 只负责衣物切口和射线探测。
 - `tests/surface_geometry.py` 读取四份 PMX，验证所有皮肤材质的静止姿态顶点覆盖、骨骼、法线和命中。`tests/surface_care.test.cjs` 验证多实体、跨材质擦拭、存档迁移、16 槽贴花预算和按摩结算。`tests/run_cchat_checks.ps1 -SurfaceCareOnly` 用安装版 Rhino 编译相关脚本。心愿沿用原有 ID 和触发动作。
 
 ## 2026-12-06 逐玩家互动好感
@@ -124,9 +124,9 @@ ReSt 存档实测通过。玩家确认可见标记，渲染日志记录左肩、
 
 - Bridge `f4d1bbe`。服务端按当前触摸目标受理干湿海绵；已进入未询问会话的玩家可擦洗双肩、上背、小腿及雨雪层，叫停后立即停止。睡眠目标接受海绵表面命中。首个命中绑定 `itemUse` 事件的公开 CHAT 与 JEV 叫停。客户端用 ApricityUI 支持的日志方法完成覆层同步。
 
-- MmdSkin 0.7.0 的 `SurfaceOverlayApi` 按角色、模型和材质绘制静止 PMX 空间中的颜色覆盖。当前 ReSt 使用 Toon，支持适配的 Iris 材质通道。Item Drag 0.5.1 把同一拾取三角面的静止坐标传给 `client_scripts/f8_feeding.js`，`server_scripts/cchat/actions/f8_feeding.js` 将已校验的命中提供给玩法。
+- MmdSkin 0.9.25 的 `SurfaceCanvasApi` 通过通道、笔刷和统一贴花接口绘制静止 PMX 空间中的表面内容。Item Drag 把拾取三角面的静止坐标传给 `client_scripts/f8_feeding.js`，`server_scripts/cchat/actions/f8_feeding.js` 将已校验的命中提供给玩法。
 - `config/skin_care.json` 标定灵梦的双肩、上背与双小腿。`server_scripts/cchat/actions/skin_care.js` 将分区脏污强度和纹理种子写进实体存档。干地走动会缓慢积灰，泥巴、灰化土、耕地等加快累积；干湿海绵在同一区域连续擦动可清洁该处。实际浸水达到 0.75 格或站在完整水源中并随水面浮动时，每 5 tick 检查一次。连续 60 tick 后开始洗，每秒清洁各区 5.5 个百分点。
-- `client_scripts/skin_care.js` 将状态绘制到身体材质。按摩球在肩背结算后产生约 8 秒的局部红晕，脏污保持至清洗。MmdSkin `6bdd16a`，Item Drag `ab5771c`，玩法 `2ae65a1`。离屏实模测试中左肩变红，右肩、背和两条小腿基准像素保持原色。
+- 脏污、热痕、血污、伤口、绷带和颜料由 MmdSkin `SurfaceCanvasApi` 同步渲染。表面工具注册表由 F8 客户端和服务端按工具描述符路由。
 
 存档实测已确认上背按揉和快敲会显示动作提示，皮肤能留下两个同时可见的独立红晕。服务端用统一的 tick 记录落点和时长。持续滚动按摩球时，每再滚过 0.85 PMX 单位且间隔至少 8 tick，可再留一个红晕。每个角色最多保留 11 个，另 5 个材质覆盖位置留给脏污。动作结算和 urge 仍按原手势计次。对应提交 `25b7c08`、`d408507`。
 
@@ -1627,7 +1627,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - 省略目标时，优先使用 12 格内准星瞄到的已绑定战损模型的 NPC，其次选范围内最近的其他已绑定 NPC，最后使用执行实体。显式目标接受单实体选择器、玩家名或 UUID。瞄准实体后可在 `/battle_damage target ` 按 Tab 补全 UUID，`<part>` 也支持 Tab 补全。命令反馈以目标显示名开头。
 - `verify` 检查已绑定模型、服务端 `BodyMorphTransitionApi` 和战损衣料配置。它用临时完好快照在首个配置部件上模拟轻伤，验证破口写入 NBT、缝合及耐久回升，然后恢复原始状态和 NBT，再向追踪客户端同步。服务端日志使用 `[battle_damage][verify] PASS` 或 `FAIL` 前缀并附结构化详情。`SurfaceCutoutApi` 与 `SurfaceCutoutGuideApi` 的渲染由客户端验证。
 - 阶段 2 校验入口为 `kubejs/tests/run_cchat_checks.ps1 -BattleDamageOnly`，覆盖真实 PMX、ES5、安装版 Rhino、客户端／服务端行为模拟与自检命令的恢复路径。
-- 2026-12-08，`cchat/actions/battle_damage.js` 将 MmdSkin 的材质隐藏查询和写入接口作为可选能力处理。接口缺少时，`status <UUID>`、材质型衣料耐久结算和破口存档仍可用，材质部件用破口遮罩呈现损伤。客户端使用 `SurfaceOverlayApi.putStyled` 绘制分类型覆层，当前安装的 MmdSkin 0.9.23 自动回退至 `putDetailed`。
+- 2026-12-08，`cchat/actions/battle_damage.js` 将 MmdSkin 的材质隐藏查询和写入接口作为可选能力处理。接口缺少时，`status <UUID>`、材质型衣料耐久结算和破口存档仍可用，材质部件用破口遮罩呈现损伤。
 
 ## 2026-12-07 F8 裁缝针线（阶段 3）
 
@@ -1649,4 +1649,9 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 
 ## 2026-12-08 战损与脏污开发命令
 
-- `cchat/actions/battle_damage.js` 和 `cchat/actions/skin_care.js` 注册 OP 2 `/cchat_script` 调试子命令，可按目标模型动态补全部位或皮肤、衣物区域，创建或清除血污、纯伤口和分区脏污。
+- `cchat/actions/battle_damage.js` 将伤口、绷带标记与血污分别保存在 `rest:battle_damage` NBT v2。已有 v1 耐久与破口数据会在实体绑定时迁移。战斗命中根据斩击、钝击、火焰和穿刺类型生成皮肤伤口与独立血污，衣物破口仍由既有战损接口处理。绷带伤口每 1200 游戏刻减少 0.025 严重度并缩小覆盖范围，完全愈合时同步移除绷带。
+- `startup_scripts/injury_care_items.js` 注册可合成绷带和 96 耐久的伤口清洁刷。海绵不处理血污。清洁刷在每次有效擦拭时损失 1 点耐久，拖动物品在水源方块上右键会恢复耐久。瞬间治疗药水每次有 35% 概率随机移除一处伤口，独立血污会保留。
+- `cchat/actions/injury_care.js` 通过连续表面笔画包扎伤口或调用 `SurfaceCanvasApi.eraseMask` 擦除血污与颜料。擦拭命中内容后才消耗清洁刷耐久，右键水源会重置耐久。`cchat/actions/battle_damage.js` 将活动伤口和绷带提交到统一贴花 API，并将战斗血污写入 Canvas 血污通道。
+- `startup_scripts/graffiti_brush.js`、`cchat/actions/graffiti_brush.js` 和 `client_scripts/graffiti_brush.js` 注册可自由拖画的涂鸦画笔，副手染料提供绘制颜色。
+- `cchat/actions/battle_damage.js` 的 OP 2 `/cchat_script battle_damage blood|wound` 子命令可按目标模型的可伤部位创建或清除血污和伤口，开发用伤口默认不伴随血污。`cchat/actions/skin_care.js` 的 OP 2 `/cchat_script skin_care` 子命令可查看、设置或清除皮肤与衣物分区脏污；两组命令均支持目标参数和按目标模型动态补全。
+- MmdSkin `SurfaceCanvasApi` 接收血污和颜料笔迹、环境脏污、热痕及伤口与绷带贴花。`kubejs/tests/injury_care.test.cjs` 与 `battle_damage.test.cjs` 覆盖持久化、伤口类型、绷带愈合、清洁刷耐久和水源恢复。`run_cchat_checks.ps1 -BattleDamageOnly` 编译相关脚本并核对安装版统一表面 API。

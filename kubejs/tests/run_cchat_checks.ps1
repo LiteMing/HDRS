@@ -20,10 +20,15 @@ if ($BattleDamageOnly) {
         'server_scripts/cchat/actions/battle_damage.js',
         'server_scripts/cchat/actions/injury_care.js',
         'server_scripts/cchat/actions/bridge_care_tools.js',
+        'server_scripts/cchat/actions/surface_tool_bus.js',
+        'server_scripts/cchat/actions/graffiti_brush.js',
         'server_scripts/body_contact_decision.js',
         'client_scripts/battle_damage.js',
         'client_scripts/f8_feeding.js',
         'client_scripts/clothes_mending.js',
+        'client_scripts/surface_tool_bus.js',
+        'client_scripts/surface_care_tools.js',
+        'client_scripts/graffiti_brush.js',
         'startup_scripts/battle_damage_events.js',
         'startup_scripts/injury_care_items.js',
         'startup_scripts/reimu_clothes_items.js'
@@ -32,8 +37,11 @@ if ($BattleDamageOnly) {
     if (!$packLayout) { throw 'Surface care checks require the pack script layout.' }
     $files = @(foreach ($script in @(
         'server_scripts/cchat/actions/skin_care.js',
+        'server_scripts/cchat/actions/surface_tool_bus.js',
         'server_scripts/cchat/actions/massage_contact.js',
-        'client_scripts/skin_care.js',
+        'client_scripts/surface_tool_bus.js',
+        'client_scripts/surface_care_tools.js',
+        'client_scripts/graffiti_brush.js',
         'client_scripts/massage_surface.js',
         'client_scripts/massage_photon.js',
         'client_scripts/f8_feeding.js'
@@ -92,13 +100,14 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
         if ($mmdskin.Count -ne 1) { throw 'Expected exactly one installed MmdSkin jar in PackRoot/mods.' }
         $equipmentApi = & javap -classpath $mmdskin[0].FullName `
             com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry com.shiroha.mmdskin.player.render.EquipmentAttachments `
-            com.shiroha.mmdskin.api.SurfaceOverlayApi
+            com.shiroha.mmdskin.api.SurfaceCanvasApi
         if ($LASTEXITCODE -ne 0 -or !($equipmentApi -match 'findEquipment\(java\.lang\.String\)') -or
                 !($equipmentApi -match 'class com\.shiroha\.mmdskin\.player\.render\.EquipmentAttachments') -or
-                !($equipmentApi -match 'putDetailed\(')) {
-            throw 'Installed MmdSkin equipment or detailed surface overlay API check failed.'
+                !($equipmentApi -match 'stampPaint\(') -or !($equipmentApi -match 'setDecalsJson\(') -or
+                !($equipmentApi -match 'eraseMask\(')) {
+            throw 'Installed MmdSkin equipment or unified surface canvas API check failed.'
         }
-        Write-Host 'PASS installed MmdSkin equipment and detailed surface overlay APIs'
+        Write-Host 'PASS installed MmdSkin equipment and unified surface canvas APIs'
         $gameArgs = $version.arguments.game
         $mcVersion = $gameArgs[[Array]::IndexOf($gameArgs, '--fml.mcVersion') + 1]
         $mcpVersion = $gameArgs[[Array]::IndexOf($gameArgs, '--fml.mcpVersion') + 1]

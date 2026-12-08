@@ -1,6 +1,7 @@
 // requires: mmdskin
 ;(function () {
     var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
+    var Canvas = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCanvasApi')
     var Morphs = Java.loadClass('com.shiroha.mmdskin.api.BodyMorphTransitionApi')
     var UUID = Java.loadClass('java.util.UUID')
     var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
@@ -8,6 +9,7 @@
     var waterType = Java.loadClass('net.minecraftforge.common.ForgeMod').WATER_TYPE.get()
     var Blocks = Java.loadClass('net.minecraftforge.registries.ForgeRegistries')
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/skin_care.json')))
+    var mudHeight = Number(cfg.mudHeight) || 1.0
     var tracked = Object.create(null), nextScan = 0
     var nbtKey = 'rest:surface_care'
 
@@ -63,15 +65,26 @@
         if (!model) return null
         var entry = register(npc, model)
         bind(entry, model, Number(npc.level.getGameTime ? npc.level.getGameTime() : npc.level.getTime()))
+        if (!entry.skin) {
+            var coverage = Math.max(0,Math.min(1,Number(Canvas.channelCoverage(npc,model,Canvas.CHANNEL_DIRT)) || 0))
+            return {model:model,dirt:{all:coverage},maxDirt:coverage,zones:['all','feet','legs','torso','full']}
+        }
         return entry.skin ? stateSnapshot(entry) : null
     }
     function setDirt(npc, zone, amount) {
         var state = getState(npc), entry = state && tracked[String(npc.uuid)]
         if (!entry || typeof zone !== 'string' || !isFinite(Number(amount))) return null
         var value = Math.max(0, Math.min(1, Number(amount)))
+        if (!entry.skin) {
+            var bounds = {all:[0,1],feet:[0,0.18],legs:[0.18,0.55],torso:[0.55,0.9],full:[0,1]}[zone]
+            if (!bounds) return null
+            Canvas.setAmbientDirt(npc,entry.model,bounds[0],bounds[1],value,entry.seed || 0)
+            return {model:entry.model,dirt:{all:value},maxDirt:value,zones:['all']}
+        }
         if (zone === 'all') Object.keys(entry.regions).forEach(function (key) { entry.dirt[key] = value })
         else if (Object.prototype.hasOwnProperty.call(entry.regions, zone)) entry.dirt[zone] = value
         else return null
+        Canvas.setAmbientDirt(npc,entry.model,0.0,1.0,value,entry.seed)
         save(entry)
         sync(entry, Number(npc.level.getGameTime ? npc.level.getGameTime() : npc.level.getTime()))
         return stateSnapshot(entry)
@@ -79,7 +92,12 @@
     function clearDirt(npc) {
         var state = getState(npc), entry = state && tracked[String(npc.uuid)]
         if (!entry) return null
+        if (!entry.skin) {
+            Canvas.clearChannels(npc,entry.model,Canvas.CHANNEL_DIRT | Canvas.CHANNEL_PAINT)
+            return {model:entry.model,dirt:{all:0},maxDirt:0,zones:['all']}
+        }
         Object.keys(entry.regions).forEach(function (zone) { entry.dirt[zone] = 0 })
+        Canvas.clearChannels(npc,entry.model,Canvas.CHANNEL_DIRT | Canvas.CHANNEL_PAINT)
         save(entry)
         sync(entry, Number(npc.level.getGameTime ? npc.level.getGameTime() : npc.level.getTime()))
         return stateSnapshot(entry)
@@ -89,9 +107,7 @@
     }
     function currentModel(npc) {
         var binding = Models.getState(npc)
-        var model = binding && String(binding.modelId())
-        var skin = modelConfig(model)
-        return skin && (!skin.entities || skin.entities.indexOf(String(npc.type)) >= 0) ? model : null
+        return binding && String(binding.modelId()) || null
     }
     function bind(entry,model,now) {
         if (entry.model === model) return
@@ -132,6 +148,23 @@
     function contact(player,npc,drag,m,tick,gesture) {
         var sponge = drag.sponge
         if ((!sponge && !gesture) || m.phase !== 'sample') return
+        if (sponge && Array.isArray(m.rest) && m.rest.length === 3 && m.materialName && m.model) {
+            var previousPoint = drag.prevDirtStroke
+            var from = previousPoint && previousPoint.model === m.model && previousPoint.material === m.materialName ? previousPoint.rest : m.rest
+            drag.prevDirtStroke = {model:m.model,material:m.materialName,rest:m.rest.slice()}
+            var beforeCoverage = Number(Canvas.channelCoverage(npc,m.model,Canvas.CHANNEL_DIRT))
+            var dirtResult = Canvas.eraseMask(npc,m.model,m.materialName,Canvas.CHANNEL_DIRT,Canvas.BRUSH_SPONGE,
+                from[0],from[1],from[2],m.rest[0],m.rest[1],m.rest[2],0.52,0.55,(Number(drag.id)*1664525)|0)
+            var afterCoverage = dirtResult && Number(dirtResult.dirtCoverage())
+            if (dirtResult && dirtResult.hitAny() && beforeCoverage >= 0.08 && afterCoverage < 0.05) {
+                if (player === npc && global.cchatWishes) global.cchatWishes.reportNpcSelfClean(npc,'SPONGE_CLEAN')
+                if (global.bridgeFeedingFact) global.bridgeFeedingFact({npc:String(npc.uuid),player:String(player.uuid),
+                    dimension:String(npc.level.dimension),gameTick:Number(npc.level.getTime()),item:drag.item,count:0,
+                    drag:drag.id,receipt:String(UUID.randomUUID()),outcome:'SPONGE_CLEAN'})
+            }
+            drag.dirtWasHigh = !!(dirtResult && afterCoverage >= 0.08)
+            return
+        }
         var prev = drag.path.wipe
         drag.path.wipe = null
         var skin = modelConfig(m.model)
@@ -150,6 +183,8 @@
             if (!zone || !skin.regions[zone].heatRadii) return
             // Equal lifetimes make the next slot either free or the oldest live mark.
             var serial = entry.nextMark++
+            Canvas.stampHeat(npc,m.model,m.materialName,m.rest[0],m.rest[1],m.rest[2],
+                gesture.outcome === 'ITEM_TAP' ? 0.24 : 0.32,gesture.outcome === 'ITEM_TAP' ? .53 : .68)
             entry.marks[serial % cfg.heatSlots] = {serial:serial, zone:zone, center:m.rest.slice(), material:m.materialName,
                 start:tick, amount:gesture.outcome === 'ITEM_TAP' ? .53 : .68}
             sync(entry,tick)
@@ -192,7 +227,25 @@
     function update(entry,now) {
         var npc = entry.npc
         bind(entry,currentModel(npc),now)
-        if (!entry.skin) return false
+        if (!entry.model) return false
+        if (!entry.skin) {
+            var xNow = Number(npc.getX()), zNow = Number(npc.getZ()), prior = entry.lastXZ
+            var moved = prior ? Math.sqrt(Math.pow(xNow-prior[0],2)+Math.pow(zNow-prior[1],2)) : 0
+            entry.lastXZ = [xNow,zNow]
+            if (inBath(npc)) {
+                var dirtCoverage = Number(Canvas.channelCoverage(npc,entry.model,Canvas.CHANNEL_DIRT))
+                if (dirtCoverage < 0.01) Canvas.clearChannels(npc,entry.model,Canvas.CHANNEL_DIRT)
+                else Canvas.setAmbientDirt(npc,entry.model,0.0,1.0,Math.max(0,dirtCoverage-cfg.bathCleanPerSecond),entry.seed || 0)
+            } else if (now%20 === 0 && moved >= .1 && moved < 16 && npc.onGround()) {
+                var groundId = String(Blocks.BLOCKS.getKey(npc.level.getBlockState(npc.getOnPos()).getBlock()))
+                var mudAmount = Object.prototype.hasOwnProperty.call(cfg.muddyGround,groundId) ? cfg.muddyGround[groundId] : 0
+                var depositionProfiles = Object.keys(cfg.deposition).map(function (key) { return cfg.deposition[key] })
+                var dryRate = Math.max.apply(null,depositionProfiles.map(function (profile) { return Number(profile.dry) || 0 }))
+                var mudRate = Math.max.apply(null,depositionProfiles.map(function (profile) { return Number(profile.mud) || 0 }))
+                Canvas.depositAmbientDirt(npc,entry.model,0.0,mudHeight,(dryRate+mudAmount*mudRate)*Math.min(1,moved),entry.seed || 0)
+            }
+            return true
+        }
         var zones = Object.keys(entry.regions)
         var immersed = inBath(npc), changed = false, bathCleaned = false
         if (!immersed) entry.nextWash = null
@@ -233,14 +286,29 @@
                     var rate = profile.dry + mud * profile.mud
                     if (change(entry,zone,rate*Math.min(1,distance))) changed = true
                 })
+                var depositionProfiles = Object.keys(cfg.deposition).map(function (key) { return cfg.deposition[key] })
+                var dryRate = Math.max.apply(null,depositionProfiles.map(function (profile) { return Number(profile.dry) || 0 }))
+                var mudRate = Math.max.apply(null,depositionProfiles.map(function (profile) { return Number(profile.mud) || 0 }))
+                Canvas.depositAmbientDirt(npc,entry.model,0.0,mudHeight,
+                    (dryRate+mud*mudRate)*Math.min(1,distance),entry.seed)
             }
         }
         if (changed) save(entry)
+        if (immersed && changed) {
+            var ambient = Number(Canvas.channelCoverage(npc,entry.model,Canvas.CHANNEL_DIRT))-cfg.bathCleanPerSecond
+            if (ambient <= 0.01) Canvas.clearChannels(npc,entry.model,Canvas.CHANNEL_DIRT)
+            else Canvas.setAmbientDirt(npc,entry.model,0.0,1.0,ambient,entry.seed)
+        }
         if (changed || entry.pendingSync || now-entry.lastSync >= 60) sync(entry,now)
         if (global.cchatWishes && bathCleaned) global.cchatWishes.reportNpcSelfClean(npc, 'SELF_BATH_CLEAN')
         return true
     }
     global.restSkinCare = {contact:contact, getState:getState, setDirt:setDirt, clearDirt:clearDirt}
+    var toolBus = global.restSurfaceToolBus
+    if (toolBus) toolBus.register('skin_sponge',{id:'skin_sponge',sponge:true,match:function (id) { return id === 'minecraft:sponge' || id === 'minecraft:wet_sponge' },
+        allowSleeping:true,containerRefill:false,onSample:function (player,npc,drag,sample,now) {
+            return contact(player,npc,drag,sample,now,null)
+        }})
     registerCommand('skin_care', buildCommand)
     EntityEvents.spawned(function (event) { if (isNpc(event.entity)) register(event.entity) })
     ServerEvents.tick(function (event) {
@@ -263,6 +331,7 @@
     if (typeof CreatureChatEvents !== 'undefined' && typeof CreatureChatEvents.onScriptUnload === 'function') {
         CreatureChatEvents.onScriptUnload(function () {
             if (global.restSkinCare && global.restSkinCare.contact === contact) delete global.restSkinCare
+            if (toolBus) toolBus.unregister('skin_sponge')
             if (Array.isArray(global.cchatScriptSubcommandBuilders)) global.cchatScriptSubcommandBuilders =
                 global.cchatScriptSubcommandBuilders.filter(function (item) { return item && item.builder !== buildCommand })
         })

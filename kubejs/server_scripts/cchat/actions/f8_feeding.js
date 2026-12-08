@@ -196,8 +196,9 @@
     function bindItem(drag, held) {
         drag.stack = held.copyWithCount(1)
         drag.item = String(held.id)
-        drag.sponge = drag.item === 'minecraft:sponge' || drag.item === 'minecraft:wet_sponge'
-        drag.injuryCare = global.restInjuryCare && !!global.restInjuryCare.kind(drag.item)
+        drag.surfaceTool = global.restSurfaceToolBus && global.restSurfaceToolBus.resolve(drag.item)
+        drag.sponge = !!(drag.surfaceTool && drag.surfaceTool.sponge)
+        drag.injuryCare = !!(drag.surfaceTool && drag.surfaceTool.careTool)
         drag.bandagedInjuries = Object.create(null)
         drag.injuryLastClean = Object.create(null)
         drag.name = String(held.getHoverName().getString())
@@ -269,8 +270,8 @@
         }
         drag.last = now
         if (m.phase === 'block_hover') {
-            var care = global.restInjuryCare
-            var available = drag.item === 'kubejs:blood_cleaner' && care && care.canRefill(player,m.pos,m.world)
+            var tool = drag.surfaceTool
+            var available = !!(tool && tool.containerRefill && tool.canRefill && tool.canRefill(player,m.pos,m.world))
             available = !!available || (!!global.restCanFillDraggedContainer && global.restCanFillDraggedContainer(player,m.pos,m.world))
             drag.blockOffer = available ? m.pos.join(',') : null
             send(player,'block_offer',{epoch:epoch,id:drag.id,seq:m.seq,available:available})
@@ -282,9 +283,8 @@
             endPath(player, drag)
             var match = drag.blockOffer && Array.isArray(m.pos) && m.pos.join(',') === drag.blockOffer
             drag.blockOffer = null
-            if (drag.item === 'kubejs:blood_cleaner') {
-                var injuryCare = global.restInjuryCare
-                var refilled = match && injuryCare && injuryCare.refill(player,m.pos,m.world,drag)
+            if (drag.surfaceTool && drag.surfaceTool.containerRefill) {
+                var refilled = match && drag.surfaceTool.refill && drag.surfaceTool.refill(player,m.pos,m.world,drag)
                 if (refilled) {
                     bindItem(drag,player.mainHandItem)
                     send(player,'block_result',{epoch:epoch,id:drag.id,seq:m.seq,item:drag.item})
@@ -321,21 +321,19 @@
         var mouthOnly = m.phase === 'mouth'
         if (!mouthOnly && m.phase !== 'sample' && m.phase !== 'surface') return
         if (player.isUsingItem()) { leave(player,drag,now,false); endPath(player,drag); return }
-        var npc = findTarget(player, m.target, true, drag.sponge || drag.item === 'kubejs:sewing_needle' || drag.injuryCare)
+        var npc = findTarget(player, m.target, true, !!(drag.surfaceTool && drag.surfaceTool.allowSleeping))
         var world = point(m.world)
-        if (drag.item === 'kubejs:sewing_needle') {
+        var activeMassage = global.restMassage && drag.item === String(global.restMassage.ball)
+        if (drag.surfaceTool && drag.surfaceTool.exclusive && drag.surfaceTool.onSample && !drag.sponge && !activeMassage) {
+            var validToolSurface = npc && validSurface(player,npc,m,world)
+            var guided = drag.surfaceTool.guidedSamples && m.mendGuide && reachablePoint(player,npc,point(m.mendGuide.world))
             if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||
-                    !global.restClothesMending) { endPath(player, drag); return }
-            if (!validSurface(player, npc, m, world)) m.rest = m.materialName = null
-            if (m.mendGuide && !reachablePoint(player, npc, point(m.mendGuide.world))) m.mendGuide = null
-            global.restClothesMending.contact(player, npc, drag, m, now)
-            return
-        }
-        if (drag.injuryCare) {
-            if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||
-                    !global.restInjuryCare) return
-            if (!validSurface(player, npc, m, world)) return
-            global.restInjuryCare.contact(player,npc,drag,m,now)
+                    (!validToolSurface && !guided)) {
+                if (drag.surfaceTool.id === 'sewing_needle') endPath(player,drag)
+                return
+            }
+            if (!validToolSurface) m.rest = m.materialName = null
+            drag.surfaceTool.onSample(player,npc,drag,m,now)
             return
         }
         var profile = m.folder !== '$self' && m.folder !== '$default' &&

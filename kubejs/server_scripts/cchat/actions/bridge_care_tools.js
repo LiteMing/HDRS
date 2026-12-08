@@ -3,9 +3,9 @@
     var rules = JSON.parse(String(JsonIO.readString('kubejs/config/care_tool_thresholds.json')))
     var items = {'minecraft:sponge':'sponge', 'minecraft:wet_sponge':'sponge',
         'kubejs:massage_ball':'massage', 'kubejs:sewing_needle':'mending',
-        'kubejs:bandage':'bandage', 'kubejs:blood_cleaner':'cleaning'}
+        'kubejs:bandage':'bandage', 'kubejs:cleaning_brush':'cleaning', 'kubejs:blood_cleaner':'cleaning', 'kubejs:graffiti_brush':'graffiti'}
     var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按摩', mending:'用裁缝针修补衣物',
-        bandage:'包扎伤口', cleaning:'擦拭血污'}
+        bandage:'包扎伤口', cleaning:'用清洁刷擦拭污渍或血迹', graffiti:'在身上涂鸦'}
     var reviewTicks = 200
     var reviews = Object.create(null), live = true
     var npcRules = Object.create(null)
@@ -125,9 +125,10 @@
         if (visit === 'free') return true
         var state = global.bodyContactState(npc,player)
         var unaware = state.sleeping === true || state.hypnotized === true
-        if (unaware || player.isInvisible()) {
+        if (unaware || state.beaten === true || player.isInvisible()) {
             drag.careRecognized = null
-            return tool === 'sponge' || ((tool === 'mending' || tool === 'bandage' || tool === 'cleaning') && unaware)
+            return tool === 'sponge' || ((tool === 'mending' || tool === 'bandage' || tool === 'cleaning') && unaware) ||
+                (tool === 'graffiti' && (unaware || state.beaten === true))
         }
         var approved = visit === 'approved'
         var recognized = !approved && recognizes(player,npc,state)

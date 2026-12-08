@@ -34,6 +34,8 @@ function setup() {
     const global = {};
     const classes = {
         ModelStateApi: {getState: entity => entity.model ? {modelId: () => entity.model} : null},
+        SurfaceCanvasApi: {CHANNEL_DIRT:1,CHANNEL_PAINT:16,channelCoverage: () => 0.1,clearChannels() {},
+            setAmbientDirt() {},depositAmbientDirt() {},eraseMask() { return {hitAny: () => true,dirtCoverage: () => 0.1}; },stampHeat() {}},
         BodyMorphTransitionApi: {getMorphWeights: () => new Map()},
         UUID: {fromString: String},
         LivingEntity: Living,
@@ -83,7 +85,7 @@ test('skin-care developer API sets one zone, all zones, and clears persisted syn
     assert.ok(cleared.zones.every(key => cleared.dirt[key] === 0));
     assert.ok(Object.values(JSON.parse(f.values['rest:surface_care']).dirt).every(value => value === 0));
     f.npc.model = 'missing';
-    assert.equal(f.api.getState(f.npc), null);
+    assert.equal(f.api.getState(f.npc).model, 'missing');
 });
 
 test('skin-care commands resolve targets, require operator level 2, and suggest active model zones', () => {

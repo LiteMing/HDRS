@@ -208,4 +208,10 @@
         clear()
     }
     global.restClothesMendingSurface = {frame: frame, draw: draw, label: label, feedback: feedback, clear: clear, release: release}
+    var toolBus = global.restSurfaceToolBusClient
+    if (toolBus) toolBus.register('sewing_needle',{id:'sewing_needle',match:function (id) { return id === 'kubejs:sewing_needle' },
+        allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,
+        hint:function () { return label(Number(Utils.server ? Utils.server.tickCount : 0)) },
+        onFrame:function (event,session,npc,hit) { return frame(event,session,npc,hit,Number(Utils.server ? Utils.server.tickCount : 0)) },
+        onClear:clear,onRelease:release})
 })()

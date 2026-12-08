@@ -17,12 +17,12 @@
       ]
     },
     "mmdskin": {
-      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.24-windows-x64.jar",
-      "version": "1.0.5-1.20.1-HCDRS_0.9.24",
-      "bytes": 5769074,
-      "sha256": "CCA17329BB0154C726326002EFD31D6061CECD6F5B8C1CA32F8C5CB5968DD2E3",
+      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.25-windows-x64.jar",
+      "version": "1.0.5-1.20.1-HCDRS_0.9.25",
+      "bytes": 5821697,
+      "sha256": "5C1DA9DE960F9AC273F539AE8E380583F13520250E7D3C9870925BA44400D994",
       "source_repo": "D:/IdeaProjects/MC模组/MC-MMD-rust",
-      "source_commit": "9eaf69b",
+      "source_commit": "1f0a86f",
       "owned_scripts": [
         "kubejs/server_scripts/body_contact_*.js",
         "kubejs/server_scripts/f8_*.js",

@@ -15,13 +15,20 @@ const player = {uuid: 'player'}
 const dimension = 'minecraft:overworld'
 const xyz = [0, 0, 0]
 const log = {info() {}, log() {}, warn() {}}
+let surfaceCalls = []
 
 function run(file, classes, extra) {
+    const surfaceCanvas = classes.SurfaceCanvasApi || {CHANNEL_DIRT:1,CHANNEL_BLOOD:2,CHANNEL_HEAT:4,CHANNEL_PAINT:16,
+        BRUSH_SPONGE:4,depositAmbientDirt(...args) { surfaceCalls.push(['depositAmbientDirt',...args]) },
+        setAmbientDirt(...args) { surfaceCalls.push(['setAmbientDirt',...args]) },
+        clearChannels(...args) { surfaceCalls.push(['clearChannels',...args]) },
+        stampHeat(...args) { surfaceCalls.push(['stampHeat',...args]) },channelCoverage() { return 0.1; },
+        eraseMask(...args) { surfaceCalls.push(['eraseMask',...args]); return {hitAny:() => true,dirtCoverage:() => 0.04,removedDirt:() => 0.1}; }}
     vm.runInNewContext(read(file), {
         console: log,
         Java: {loadClass(name) {
             const key = name.split('.').pop()
-            return classes[key] || {}
+            return key === 'SurfaceCanvasApi' ? surfaceCanvas : classes[key] || {}
         }},
         JsonIO: {readString: file => read(file.replace(/^kubejs\//, ''))},
         ...extra,
@@ -29,6 +36,7 @@ function run(file, classes, extra) {
 }
 
 function skinServer(saved, cfg = config) {
+    surfaceCalls = []
     let update, spawn
     const global = {}, snapshots = [], entities = []
     const viewer = {sendData(channel, {json}) {
@@ -68,10 +76,11 @@ function skinServer(saved, cfg = config) {
             data: () => dirtData ? JSON.parse(dirtData) : null,
             snapshot: () => snapshots.filter(state => state.target === npc.uuid).at(-1),
             contact(drag, tick, model, zone, offset = 0, gesture, material) {
-                const skin = cfg.models[model], region = skin.regions[zone] || skin.garments[zone], rest = region.center.slice()
+                const skin = cfg.models[model], region = skin && (skin.regions[zone] || skin.garments[zone])
+                const rest = region ? region.center.slice() : [0,1,0]
                 rest[0] += offset
                 global.restSkinCare.contact(player, npc, drag,
-                    {phase: 'sample', model, rest, materialName: material || region.material || skin.material}, tick, gesture)
+                    {phase: 'sample', model, rest, materialName: material || region && region.material || skin && skin.material || 'any_material'}, tick, gesture)
             },
         }
     }
@@ -91,6 +100,7 @@ function skinServer(saved, cfg = config) {
     const first = addEntity({type: 'youkaishomecoming:shrine_maiden', model: original, record: saved})
     return {
         ...first, global, addEntity,
+        surfaceCalls,
         tick(tickCount, nextX) {
             if (nextX !== undefined) first.move(nextX)
             update({server: {tickCount, getEntities: () => ({size: () => entities.length, get: i => entities[i]})}})
@@ -145,57 +155,6 @@ test('mud favors outer material and only exposes a region after its covering mor
     assert.equal(dirt.leftArm,.00032)
 })
 
-test('Reimu sponge routes all seven updated PMX garment materials to their own dirt zones', () => {
-    const garments = {coat: '外褂', leftSleeve: '左袖', leftSleeveInset: '左袖·内侧',
-        rightSleeve: '右袖', whiteHem: '白内裙', redHem: '红外裙', shoes: '靴'}
-    const f = skinServer()
-    const entity = f.addEntity({type: 'youkaishomecoming:shrine_maiden', model: alternate,
-        record: {version: 2, model: alternate, seed: 22,
-            dirt: Object.fromEntries(dirtZones(alternate).map(zone => [zone, .3]))}})
-    f.tick(5)
-    const dirt = {...entity.data().dirt}
-    for (const [zone, material] of Object.entries(garments)) {
-        const drag = {sponge: true, path: {}}
-        entity.contact(drag, 6, alternate, zone, 0, undefined, material)
-        entity.contact(drag, 7, alternate, zone, .2, undefined, material)
-        dirt[zone] = .262
-        assert.deepEqual(entity.data().dirt, dirt)
-    }
-})
-
-test('sponge samples only wipe the current model, material and zone; a bath washes every zone', () => {
-    let dirt = Object.fromEntries(dirtZones(original).map(zone => [zone, .3]))
-    const f = skinServer({version: 2, model: original, seed: 22, dirt})
-    const drag = {sponge: true, path: {}}
-    f.tick(5)
-    f.contact(drag, 6, original, 'chest')
-    f.contact(drag, 7, original, 'back', .2)
-    f.contact(drag, 8, original, 'back', .4, undefined, 'garment')
-    f.contact(drag, 9, alternate, 'back', .4)
-    f.contact(drag, 10, original, 'back', .4)
-    assert.deepEqual(f.data().dirt, dirt)
-    f.contact(drag, 11, original, 'back', .6)
-    dirt.back = .262
-    assert.deepEqual(f.data().dirt, dirt)
-    f.contact(drag, 12, original, 'shoes')
-    f.contact(drag, 13, original, 'shoes', .2)
-    dirt.shoes = .262
-    assert.deepEqual(f.data().dirt, dirt)
-    f.bind(alternate)
-    dirt = Object.fromEntries(dirtZones(alternate).map(zone => [zone, dirt[zone] || 0]))
-    f.contact(drag, 14, alternate, 'back', .4)
-    assert.deepEqual(f.data().dirt, dirt)
-    f.contact(drag, 15, alternate, 'back', .5)
-    dirt.back = .243
-    assert.deepEqual(f.data().dirt, dirt)
-    f.immerse(true)
-    f.tick(20)
-    f.tick(75)
-    assert.deepEqual(f.data().dirt, dirt)
-    for (const tick of [80, 100, 120, 140, 160, 180]) f.tick(tick)
-    assert.deepEqual(f.data().dirt, Object.fromEntries(dirtZones(alternate).map(zone => [zone, 0])))
-})
-
 test('massage heat prefers the gesture zone and falls back to the contacted skin for finer regions', () => {
     const f = skinServer()
     const drag = {item: massage.ball, path: {}}
@@ -208,235 +167,46 @@ test('massage heat prefers the gesture zone and falls back to the contacted skin
     f.contact(drag, 3, original, 'leftArm', 0, {outcome: 'MASSAGE_ROLL', zone: 'leftHand'}, 'garment')
     f.contact(drag, 4, original, 'chest', 0, {outcome: 'ITEM_CONTACT', zone: 'chest'})
     assert.equal(Object.keys(f.snapshot().marks).length, 2)
+    assert.ok(f.surfaceCalls.some(call => call[0] === 'stampHeat'))
     f.bind(alternate)
     f.contact(drag, 5, alternate, 'leftArm', 0, {outcome: 'MASSAGE_ROLL', zone: 'leftHand'})
     assert.equal(f.snapshot().model, alternate)
     assert.deepEqual(Object.values(f.snapshot().marks).map(mark => mark.zone), ['leftArm'])
 })
 
-function skinClient() {
-    class WeakEntityMap extends WeakMap {
-        put(entity, value) { this.set(entity, value) }
-        remove(entity) { this.delete(entity) }
-    }
-    let receive, operations = [], peak = 0
-    const patches = new Map(), npc = {uuid}
-    const overlay = {
-        clear(entity, model, key) {
-            operations.push('clear')
-            patches.delete(model + '/' + key)
-        },
-        put(entity, model, key, material) {
-            assert.equal(entity, npc)
-            operations.push('put')
-            patches.set(model + '/' + key, {key, material})
-            peak = Math.max(peak, patches.size)
-            assert.ok(patches.size <= 16, 'transient patch overflow')
-            return true
-        },
-    }
-    run('client_scripts/skin_care.js', {
-        SurfaceOverlayApi: overlay, Minecraft: {getInstance: () => ({level: {dimension, getEntity: () => npc}})},
-        WeakHashMap: WeakEntityMap,
-    }, {NetworkEvents: {dataReceived(channel, fn) { receive = fn }}})
-    function receiveState(state) {
-        operations = []
-        npc.uuid = state.target
-        receive({data: {getString: () => JSON.stringify(state)}})
-        assert.ok(operations.lastIndexOf('clear') < operations.indexOf('put') || !operations.includes('put'))
-    }
-    return {patches, receiveState, operations: () => operations, peak: () => peak}
-}
-
-test('client clears first and gives the newest heat patches the slots left by dirt', () => {
-    const {patches, receiveState, operations, peak} = skinClient()
-    function send(model, dirt, marks, tick) {
-        receiveState({target: uuid, id: 17, dimension, model, seed: 3, dirt, marks, tick})
-        if (model) assert.ok([...patches.values()].every(p => p.material === config.models[model].material))
-    }
-    const fullDirt = Object.fromEntries(zones.map(zone => [zone, .5]))
-    const allMarks = Object.fromEntries(Array.from({length: 16}, (_, slot) => [
-        slot, {serial: slot, zone: 'left', center: xyz, amount: .5, start: slot + 1},
-    ]))
-    const heatSlots = () => [...patches.values()].filter(p => p.key.includes('/mark/')).map(p => +p.key.split('/').pop())
-    patches.set(alternate + '/rest:dirt/back', {key: 'rest:dirt/back', material: config.models[alternate].material})
-    send(original, {}, allMarks, 25)
-    assert.equal(patches.size, 16)
-    send(original, fullDirt, allMarks, 26)
-    assert.equal(patches.size, 16)
-    assert.deepEqual(heatSlots().sort((a,b) => a - b), [12, 13, 14, 15])
-    assert.equal(operations().filter(op => op === 'put').length, 12)
-    const next = {...allMarks, 0: {...allMarks[0], serial: 16, start: 27}}
-    send(original, fullDirt, next, 27)
-    assert.deepEqual(heatSlots().sort((a,b) => a - b), [0, 13, 14, 15])
-    send(original, {...fullDirt, chest: 0, abdomen: 0}, next, 28)
-    assert.deepEqual(heatSlots().sort((a,b) => a - b), [0, 11, 12, 13, 14, 15])
-    send(original, fullDirt, next, 177)
-    assert.deepEqual(heatSlots(), [0])
-    const newMarks = Object.fromEntries(Object.entries(allMarks).map(([slot, mark]) => [slot, {...mark, start: 178}]))
-    send(alternate, fullDirt, newMarks, 178)
-    assert.equal(patches.size, 16)
-    assert.ok([...patches.keys()].every(key => key.startsWith(alternate+'/')))
-    send(null, {}, {}, 180)
-    assert.equal(patches.size, 0)
-    assert.equal(peak(), 16)
+test('surface care rendering is owned by the unified server canvas API', () => {
+    const source = read('server_scripts/cchat/actions/skin_care.js')
+    assert.match(source, /com\.shiroha\.mmdskin\.api\.SurfaceCanvasApi/)
+    assert.match(source, /Canvas\.depositAmbientDirt/)
+    assert.match(source, /Canvas\.stampHeat/)
+    assert.equal(fs.existsSync(path.join(__dirname, '..', 'client_scripts/skin_care.js')), false)
 })
 
-test('only eligible bound NPCs enter the frequent update loop, including bindings assigned after spawn', () => {
-    const cfg = structuredClone(config)
-    cfg.models[sanae].entities = ['touhou_little_maid:maid']
-    const f = skinServer(null, cfg)
-    const maid = f.addEntity({type: 'touhou_little_maid:maid'})
-    const ghost = f.addEntity({type: 'custom:ghost'})
-    const pig = f.addEntity({type: 'minecraft:pig'})
-    const wrongType = f.addEntity({type: 'custom:npc', model: sanae})
-    const playerModel = f.addEntity({type: 'minecraft:player', model: yuyuko})
-    const display = f.addEntity({type: 'minecraft:block_display', model: yuyuko, living: false})
+test('unlisted bound models deposit ambient dirt and sponge samples form a continuous canvas stroke', () => {
+    const f = skinServer()
+    const ghost = f.addEntity({type: 'custom:ghost', model: 'unlisted:model'})
     f.tick(0)
-    const reads = pig.npc.stateReads
-    maid.bind(sanae)
-    ghost.bind(yuyuko)
-    for (const tick of [5, 10, 15]) f.tick(tick)
-    assert.equal(pig.npc.stateReads, reads)
-    assert.equal(maid.data(), null)
-    assert.equal(ghost.data(), null)
-    f.tick(20)
-    assert.equal(maid.data().model, sanae)
-    assert.equal(ghost.data().model, yuyuko)
-    assert.equal(pig.npc.stateReads, reads + 1)
-    maid.move(1)
     ghost.move(1)
-    pig.move(1)
-    f.tick(40)
-    assert.equal(maid.data().dirt.leftLeg,.00157)
-    assert.equal(ghost.data().dirt.leftLeg,0)
-    assert.equal(ghost.data().dirt.shoes,.00422)
-    const sponge = {sponge: true, path: {}}
-    for (const entity of [wrongType, pig, playerModel, display]) {
-        entity.contact(sponge, 41, entity.npc.binding || sanae, 'chest')
-        assert.equal(entity.data(), null)
-        assert.equal(entity.snapshot(), undefined)
-    }
-    assert.equal(playerModel.npc.stateReads, 0)
-    assert.equal(display.npc.stateReads, 0)
-    ghost.bind(sanae)
-    f.tick(45)
-    assert.equal(ghost.snapshot().model, null)
-    const untrackedReads = ghost.npc.stateReads
-    f.tick(50)
-    assert.equal(ghost.npc.stateReads, untrackedReads)
-    maid.remove()
-    const removedReads = maid.npc.stateReads
-    f.tick(55)
-    f.tick(60)
-    assert.equal(maid.npc.stateReads, removedReads)
-})
-
-test('a late-bound NPC can be cleaned as soon as its first contact arrives', () => {
-    const f = skinServer()
-    f.tick(0)
-    const record = {version: 2, model: yuyuko, seed: 22, dirt: {back: .3}}
-    const ghost = f.addEntity({type: 'custom:ghost', record})
-    ghost.bind(yuyuko)
-    const sponge = {sponge: true, path: {}}
-    ghost.contact(sponge, 1, yuyuko, 'back')
-    ghost.contact(sponge, 2, yuyuko, 'back', .2)
-    assert.equal(ghost.data().dirt.back, .262)
-})
-
-test('overlapping ellipsoids on separate materials keep independent sponge strokes', () => {
-    const cfg = structuredClone(config)
-    cfg.models[yuyuko].regions.waist.center = cfg.models[yuyuko].regions.back.center.slice()
-    const f = skinServer(null, cfg)
-    const record = {version: 2, model: yuyuko, seed: 22, dirt: {back: .3, waist: .3}}
-    const ghost = f.addEntity({type: 'custom:ghost', model: yuyuko, record})
-    const sponge = {sponge: true, path: {}}
-    ghost.contact(sponge, 1, yuyuko, 'back')
-    ghost.contact(sponge, 2, yuyuko, 'waist', .2)
-    assert.equal(ghost.data().dirt.back, .3)
-    assert.equal(ghost.data().dirt.waist, .3)
-    ghost.contact(sponge, 3, yuyuko, 'waist', .4)
-    assert.equal(ghost.data().dirt.back, .3)
-    assert.equal(ghost.data().dirt.waist, .262)
-    ghost.contact(sponge, 4, yuyuko, 'back')
-    ghost.contact(sponge, 5, yuyuko, 'back', .2)
-    assert.equal(ghost.data().dirt.back, .262)
-    assert.equal(ghost.data().dirt.waist, .262)
-})
-
-test('new models wash, receive material-specific massage patches and clear old patches on model switches', () => {
-    const f = skinServer()
-    const fullDirt = Object.fromEntries(dirtZones(yuyuko).map(zone => [zone, zones.includes(zone) ? .1 : 0]))
-    const ghost = f.addEntity({type: 'custom:ghost', model: yuyuko, record: {
-        version: 2, model: yuyuko, seed: 22, dirt: fullDirt,
-    }})
-    const {patches, receiveState, peak} = skinClient()
-    const massageGlobal = massageServer(yuyuko)
-    f.tick(0)
-    const sponge = {sponge: true, path: {}}
-    ghost.contact(sponge, 1, yuyuko, 'back', 0, undefined, '肌2')
-    ghost.contact(sponge, 2, yuyuko, 'back', .2, undefined, '肌2')
-    assert.deepEqual(ghost.data().dirt, fullDirt)
-    ghost.contact(sponge, 3, yuyuko, 'back')
-    ghost.contact(sponge, 4, yuyuko, 'back', .2)
-    ghost.contact(sponge, 5, yuyuko, 'waist')
-    ghost.contact(sponge, 6, yuyuko, 'waist', .2)
-    assert.deepEqual(ghost.data().dirt, {...fullDirt, back: .062, waist: .062})
-    for (let i = 0; i < 8; i++) {
-        const [zone, dirtZone] = i % 2 ? ['lowerBack', 'waist'] : ['back', 'back']
-        const region = massage.models[yuyuko].regions[zone]
-        const drag = {item: massage.ball, path: {}}
-        const tick = i + 7, hit = region.offset
-        const gesture = massageGlobal.restMassage.contact(player, ghost.npc, drag, {
-            model: yuyuko, materialName: region.material, world: xyz,
-            massage: {zone, hit, local: hit, before: hit.map((x, j) => x + .65 * region.normal[j]),
-                world: xyz, beforeWorld: [.08, 0, 0], dt: 1, radius: .15},
-        }, tick)
-        assert.equal(gesture.outcome, 'ITEM_TAP')
-        ghost.contact(drag, tick, yuyuko, dirtZone, 0, gesture)
-        assert.equal(ghost.snapshot().marks[i].material, region.material)
-    }
-    receiveState(ghost.snapshot())
-    assert.equal(patches.size, 16)
-    for (const zone of zones) {
-        assert.equal(patches.get(yuyuko + '/rest:dirt/' + zone).material, config.models[yuyuko].regions[zone].material)
-    }
-    assert.deepEqual([...patches.values()].filter(p => p.key.includes('/mark/')).map(p => [p.key, p.material]), [
-        ['rest:massage/mark/7', '肌2'], ['rest:massage/mark/6', '肌1'],
-        ['rest:massage/mark/5', '肌2'], ['rest:massage/mark/4', '肌1'],
-    ])
-    // The sample material remains authoritative when heat uses the radius of another named zone.
-    ghost.contact({item: massage.ball, path: {}}, 15, yuyuko, 'waist', 0, {outcome: 'ITEM_TAP', zone: 'back'})
-    receiveState(ghost.snapshot())
-    assert.equal(ghost.snapshot().marks[8].zone, 'back')
-    assert.equal(patches.get(yuyuko + '/rest:massage/mark/8').material, '肌2')
-    ghost.immerse(true)
     f.tick(20)
-    f.tick(80)
-    assert.equal(ghost.data().dirt.chest, .045)
-    assert.equal(ghost.data().dirt.waist, .007)
-    ghost.immerse(false)
-    ghost.bind(sanae)
-    f.tick(85)
-    receiveState(ghost.snapshot())
-    assert.deepEqual(ghost.snapshot().marks, {})
-    assert.equal(patches.size, 10)
-    assert.ok([...patches.keys()].every(key => key.startsWith(sanae + '/')))
-    ghost.contact(sponge, 86, sanae, 'leftLeg')
-    ghost.contact(sponge, 87, sanae, 'leftLeg', .2)
-    assert.equal(ghost.data().dirt.leftLeg, .007)
-    ghost.contact({item: massage.ball, path: {}}, 88, sanae, 'chest', 0, {outcome: 'ITEM_TAP', zone: 'chest'})
-    receiveState(ghost.snapshot())
-    assert.equal(patches.get(sanae + '/rest:massage/mark/9').material, 'Body')
-    ghost.immerse(true)
-    f.tick(90)
-    f.tick(150)
-    receiveState(ghost.snapshot())
-    assert.ok(Object.values(ghost.data().dirt).every(amount => amount === 0))
-    assert.deepEqual([...patches.keys()], [sanae + '/rest:massage/mark/9'])
-    assert.equal(peak(), 16)
+    assert.ok(f.surfaceCalls.some(call => call[0] === 'depositAmbientDirt' && call[2] === 'unlisted:model'))
+    const drag = {sponge: true, path: {}}
+    ghost.contact(drag, 21, 'unlisted:model', 'back', 0, undefined, 'any_material')
+    ghost.contact(drag, 22, 'unlisted:model', 'back', .2, undefined, 'any_material')
+    const strokes = f.surfaceCalls.filter(call => call[0] === 'eraseMask')
+    assert.equal(strokes.length, 2)
+    assert.equal(strokes[1][2], 'unlisted:model')
+    assert.equal(strokes[1][3], 'any_material')
+    assert.deepEqual(strokes[1].slice(6,9), strokes[0].slice(9,12))
 })
 
+test('massage marks stamp the unified heat channel on the sampled surface', () => {
+    const f = skinServer()
+    f.contact({item: massage.ball, path: {}}, 1, original, 'waist', 0, {outcome: 'ITEM_TAP', zone: 'back'})
+    const heat = f.surfaceCalls.filter(call => call[0] === 'stampHeat')
+    assert.equal(heat.length, 1)
+    assert.equal(heat[0][3], config.models[original].material)
+    assert.equal(heat[0][4], config.models[original].regions.back.center[0])
+})
 function massageServer(model, cfg = massage) {
     const global = {}
     run('server_scripts/cchat/actions/massage_contact.js', {ModelStateApi: {getState: () => ({modelId: () => model})}},

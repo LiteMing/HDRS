@@ -161,10 +161,14 @@
     }
 
     var api = global.restClothesMending = {contact: contact}
+    var toolBus = global.restSurfaceToolBus
+    if (toolBus) toolBus.register('sewing_needle',{id:'sewing_needle',exclusive:true,guidedSamples:true,match:function (id) { return id === needle },allowSleeping:true,
+        onSample:function (player,npc,drag,sample,now) { return contact(player,npc,drag,sample,now) }})
     PlayerEvents.loggedOut(function (event) { delete lastPrick[String(event.player.uuid)] })
     ServerEvents.unloaded(function () { lastPrick = Object.create(null) })
     if (typeof CreatureChatEvents !== 'undefined') CreatureChatEvents.onScriptUnload(function () {
         if (global.restClothesMending === api) delete global.restClothesMending
+        if (toolBus) toolBus.unregister('sewing_needle')
         lastPrick = Object.create(null)
     })
     // The wish runtime loads first and owns both registries for the lifetime of that script generation.
