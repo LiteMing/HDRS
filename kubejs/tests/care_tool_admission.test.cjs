@@ -237,6 +237,8 @@ test('anonymous sponge use can start without consent and stops after a spoken bo
     assert.equal(f.use({item: needle}), false)
     f.npc.body.sleeping = true
     assert.equal(f.use({item: needle}), true)
+    assert.equal(f.use({item: bandage}), true)
+    assert.equal(f.use({item: cleaner}), true)
     assert.equal(f.use({item: ball}), false)
     assert.equal(f.reads.length, 0)
     assert.equal(f.requests.length, 0)

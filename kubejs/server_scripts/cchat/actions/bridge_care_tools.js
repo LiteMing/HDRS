@@ -127,7 +127,7 @@
         var unaware = state.sleeping === true || state.hypnotized === true
         if (unaware || player.isInvisible()) {
             drag.careRecognized = null
-            return tool === 'sponge' || (tool === 'mending' && unaware)
+            return tool === 'sponge' || ((tool === 'mending' || tool === 'bandage' || tool === 'cleaning') && unaware)
         }
         var approved = visit === 'approved'
         var recognized = !approved && recognizes(player,npc,state)
