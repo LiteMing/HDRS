@@ -101,17 +101,24 @@
                     0,0,normal,solid)
             if (wasApplied) applied[patchKey] = signature
         }
-        state.injuries.forEach(function (injury) {
-            candidates.push({kind:injury.bandaged ? 'bandage' : 'wound', item:injury,
-                priority:injury.bandaged ? 100 : 60})
+        var injuryItems = state.injuries.map(function (injury) {
+            return {kind:injury.bandaged ? 'bandage' : 'wound', item:injury, priority:injury.bandaged ? 100 : 60}
         })
-        state.bloodStains.forEach(function (stain) {
-            candidates.push({kind:'blood', item:stain, priority:55})
+        var bloodItems = state.bloodStains.map(function (stain) {
+            return {kind:'blood', item:stain, priority:55}
         })
-        candidates.sort(function (a, b) {
+        function byPriorityAndId(a, b) {
             if (a.priority !== b.priority) return b.priority - a.priority
             return Number(b.item.id.slice(1)) - Number(a.item.id.slice(1))
-        })
+        }
+        injuryItems.sort(byPriorityAndId)
+        bloodItems.sort(byPriorityAndId)
+        var slotsPerItem = Math.max(1, materials.length)
+        var totalSlots = Math.floor(budget / slotsPerItem)
+        var reservedBlood = Math.min(bloodItems.length, Math.floor(totalSlots / 2))
+        var injurySlots = Math.min(injuryItems.length, totalSlots - reservedBlood)
+        var bloodSlots = Math.min(bloodItems.length, totalSlots - injurySlots)
+        candidates = injuryItems.slice(0, injurySlots).concat(bloodItems.slice(0, bloodSlots))
         candidates.forEach(function (candidate) {
             if (budget < materials.length) return
             budget -= materials.length

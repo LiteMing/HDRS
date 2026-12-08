@@ -1636,3 +1636,25 @@ test('a rejected server morph write leaves durable state and effects untouched',
     assert.ok(!f.npc.data.contains(key));
     assert.equal(f.sounds.length, 0);
 });
+
+
+test('developer blood stains use skin-reaching depth and are not starved by wounds', () => {
+    const f = setup();
+    f.watch(f.near);
+    f.advance(1);
+    for (let i = 0; i < 10; i++) f.api.addWound(f.npc, {part: 'coat', kind: 'cut', severity: 0.7, withBlood: false});
+    const after = f.api.addBlood(f.npc, {part: 'coat', amount: 0.9, count: 2});
+    assert.equal(after.bloodStains.length, 2);
+    for (const stain of after.bloodStains) {
+        assert.ok(stain.radii[2] >= 0.85, 'expected skin-reaching Z depth, got ' + stain.radii[2]);
+    }
+    f.deliver();
+    const activePatches = new Map();
+    for (const call of f.overlays) {
+        if (call[0] === 'clear') activePatches.delete(call[3]);
+        if (call[0] === 'putStyled') activePatches.set(call[3], call);
+    }
+    const bloodOverlays = [...activePatches.values()].filter(call => String(call[3]).startsWith('rest:injury/blood/'));
+    assert.equal(bloodOverlays.length, 2);
+    for (const call of bloodOverlays) assert.equal(call[20], 5);
+});

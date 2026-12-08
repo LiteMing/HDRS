@@ -772,7 +772,12 @@
         return null
     }
     function developerCenter(entry, part, index) {
-        var center = sampledSurface(entry.config.parts[part], index)
+        var spec = entry.config.parts[part]
+        var center = sampledSurface(spec, index)
+        if (Array.isArray(spec.boneRestPos) && spec.boneRestPos.length && point(spec.boneRestPos[0])) {
+            var anchor = spec.boneRestPos[index % spec.boneRestPos.length]
+            center = [center[0] + (anchor[0] - center[0]) * 0.35, center[1], center[2] + (anchor[2] - center[2]) * 0.35]
+        }
         return entry.config.skinBounds ? inside(center, entry.config.skinBounds, 0) : center
     }
     function addBlood(npc, options) {
@@ -782,11 +787,12 @@
         var part = developerPart(entry, options.part), count = finite(options.count) ? Number(options.count) : 1
         if (!part || count % 1 !== 0 || count < 1 || count > 12) return null
         var amount = finite(options.amount) ? clamp(Number(options.amount), 0.05, 1) : 0.75
-        var state = JSON.parse(JSON.stringify(entry.state)), target = entry.config.parts[part]
+        var depth = Math.max(0.85, Number(woundCfg.skinDepthRadius) || 0.7)
+        var state = JSON.parse(JSON.stringify(entry.state))
         for (var i = 0; i < count; i++) {
             if (state.bloodStains.length >= maxBloodStains) state.bloodStains.shift()
             var serial = state.nextBloodId++, center = developerCenter(entry, part, serial)
-            state.bloodStains.push({id:'b' + serial, part:part, center:center, radii:[0.36,0.28,0.22], amount:amount,
+            state.bloodStains.push({id:'b' + serial, part:part, center:center, radii:[0.46,0.52,depth], amount:amount,
                 seed:(serial * 1103515245) | 0})
         }
         return commit(entry, state, damageWeights(entry))
