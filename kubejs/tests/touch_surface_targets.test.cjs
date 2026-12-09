@@ -33,6 +33,9 @@ function setup(item, toolId, trigger) {
         Screen: {hasAltDown: () => false, hasShiftDown: () => false, hasControlDown: () => false},
         EntityBoneAttachmentApi: {findWorldTransform: (...args) => { bones.push(args); return {orElse: () => null}; }},
         NearbyMmdEntities: {}, ModelCatalogEntry: {folderNameForId: String}, Vector3d: class {},
+        // Mirrors java.util.ArrayList(Collection): only size()/get() are read from the source.
+        ArrayList: class { constructor(src) { this.items = []; for (let i = 0; i < src.size(); i++) this.items.push(src.get(i)); }
+            size() { return this.items.length; } get(i) { return this.items[i]; } },
         Stage: {AFTER_ENTITIES: 'after'}};
     const context = vm.createContext({global: {restSurfaceToolBusClient: {resolve: () => descriptor}},
         console: {error: console.error, info() {}, warn() {}},

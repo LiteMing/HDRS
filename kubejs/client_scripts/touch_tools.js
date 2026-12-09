@@ -10,6 +10,7 @@
     var Models = Java.loadClass('com.shiroha.mmdskin.entity.NearbyMmdEntities')
     var Catalog = Java.loadClass('com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry')
     var Vector = Java.loadClass('org.joml.Vector3d')
+    var ArrayList = Java.loadClass('java.util.ArrayList')
     var Stage = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
     var affect, Vad
     if (Platform.isLoaded('cchat_voicechat_bridge')) {
@@ -295,7 +296,8 @@
             drag.guideDepth = typeof event.getGuideDepth === 'function' ? Number(event.getGuideDepth()) : -1
             drag.stroke = []
             if (drag.pressed && typeof event.getStroke === 'function') {
-                var frames = event.getStroke()
+                // Rhino cannot call methods on JDK-internal immutable lists; copy into a public ArrayList first.
+                var frames = new ArrayList(event.getStroke())
                 for (var f = 0; f < frames.size(); f++) drag.stroke.push(frames.get(f))
             }
             var block = event.getBlockHit()
