@@ -10,7 +10,8 @@ const vec = (x, y, z) => ({x: () => x, y: () => y, z: () => z});
 
 // The touch screen opened on the player (no crosshair target) while the brush works on an NPC.
 function setup(item, toolId, trigger, options = {}) {
-    const sent = [], receivers = {}, frames = [], bones = [], presses = [], logs = [], errors = [];
+    const sent = [], receivers = {}, frames = [], bones = [], presses = [], logs = [], errors = [], guides = [];
+    let shift = false;
     let tick;
     const self = {uuid: uuid('self'), inventory: {selected: 0}, sendData: (_, data) => sent.push(JSON.parse(data.json))};
     const npc = {uuid: uuid('npc'), isRemoved: () => false, isSleeping: () => false};
@@ -30,9 +31,12 @@ function setup(item, toolId, trigger, options = {}) {
         onFrame(event, session, actor, hit, context) { frames.push(actor); context.command('sample', context.sample); }};
     const classes = {DragClient: {checkContainerUse() {}, configurePress: (session, reach) => presses.push([session, reach])}, Minecraft: {getInstance: () => mc}, BodyInteractionScreen: Body,
         ModelMorphPreviewApi: {releaseOwned() {}, setOwned() {}}, Player: class {},
-        Screen: {hasAltDown: () => false, hasShiftDown: () => false, hasControlDown: () => false},
+        Screen: {hasAltDown: () => false, hasShiftDown: () => shift, hasControlDown: () => false},
+        SurfaceCutoutGuideApi: {setCanvasGuide: (...args) => { guides.push(['set', ...args]); return true; },
+            clear: () => guides.push(['clear']), drawOverlay: () => guides.push(['draw'])},
+        NearbyMmdEntities: {resolveModelName: () => 'reimu'},
         EntityBoneAttachmentApi: {findWorldTransform: (...args) => { bones.push(args); return {orElse: () => null}; }},
-        NearbyMmdEntities: {}, ModelCatalogEntry: {folderNameForId: String}, Vector3d: class {},
+        ModelCatalogEntry: {folderNameForId: String}, Vector3d: class {},
         // Mirrors java.util.ArrayList(Collection): only size()/get() are read from the source.
         ArrayList: class { constructor(src) { this.items = []; for (let i = 0; i < src.size(); i++) this.items.push(src.get(i)); }
             size() { return this.items.length; } get(i) { return this.items[i]; } },
@@ -59,7 +63,8 @@ function setup(item, toolId, trigger, options = {}) {
         isPressed: () => pressed, getPressId: () => pressId, getGuideDepth: () => -1,
         getStroke: () => ({size: () => stroke.length, get: i => stroke[i]})});
     const at = x => Object.assign({}, hit, {restPosition: () => vec(x, 8, 9)});
-    return {sent, frames, bones, npc, tool, hit, event, pressTick, at, presses, logs, errors,
+    return {sent, frames, bones, npc, tool, hit, event, pressTick, at, presses, logs, errors, guides,
+        shift: value => { shift = value; },
         render: () => tool.world({getStage: () => ({equals: value => value === 'after'}),
             getCamera: () => ({getPosition: () => vec(0, 0, 0)})})};
 }
@@ -176,4 +181,25 @@ test('client reload replaces a handler left broken by the old diagnostic', () =>
     assert.equal(f.tool.failed, false);
     assert.deepEqual(f.sent.map(m => m.phase), ['begin', 'release']);
     assert.match(f.errors[0], /previous handler cleanup failed.*Cannot find function info/);
+});
+
+test('holding Shift with a cleaning tool outlines the remaining canvas marks on the touched NPC', () => {
+    for (const [toolId, channels] of [['surface_brush', 1 | 2 | 16], ['skin_sponge', 1], ['graffiti_brush', 0]]) {
+        const f = setup('kubejs:tool', toolId, 'press');
+        f.tool.contact(f.event('START', null));
+        f.tool.contact(f.pressTick(f.hit, false));
+        f.render();
+        assert.deepEqual(f.guides, [], 'no guide without Shift');
+        f.shift(true);
+        f.tool.contact(f.pressTick(f.hit, false));
+        f.render();
+        f.tool.contact(f.pressTick(null, false));
+        f.render();
+        if (!channels) { assert.deepEqual(f.guides, []); continue; }
+        assert.deepEqual(f.guides, [['set', f.npc, 'reimu', channels], ['set', f.npc, 'reimu', channels]],
+            'the last touched NPC keeps its guide while the cursor leaves it');
+        f.shift(false);
+        f.render();
+        assert.deepEqual(f.guides.at(-1), ['clear']);
+    }
 });

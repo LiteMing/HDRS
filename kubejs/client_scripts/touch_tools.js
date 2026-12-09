@@ -12,6 +12,9 @@
     var Vector = Java.loadClass('org.joml.Vector3d')
     var ArrayList = Java.loadClass('java.util.ArrayList')
     var Stage = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
+    var Guide = null
+    try { Guide = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCutoutGuideApi') } catch (missing) { Guide = null }
+    var canvasGuide = null, canvasGuideFailed = false
     var affect, Vad
     if (Platform.isLoaded('cchat_voicechat_bridge')) {
         affect = Java.loadClass('vibe.liteming.voicechat.client.ClientEmotionRuntime')
@@ -60,6 +63,7 @@
             else global.restClothesMendingSurface.clear()
         }
         if (drag && drag.surfaceTool && drag.surfaceTool.onRelease) drag.surfaceTool.onRelease()
+        clearCanvasGuide()
         if (drag && drag.surfaceTool && drag.stats) logStats(drag, phase)
         if (drag) command(phase)
         drag = null
@@ -460,8 +464,35 @@
         drag.pending = null
         if (!sendWork(event, workHits(hit), true, function (npc, surface, sample) { command('sample', sample) })) missWork(true)
     }
+    // Canvas channels a cleaning tool can still remove: 1 dirt, 2 blood, 16 paint.
+    function markChannels(session) {
+        var id = session && session.surfaceTool && session.surfaceTool.id
+        return id === 'surface_brush' ? 1 | 2 | 16 : id === 'skin_sponge' ? 1 : 0
+    }
+    function clearCanvasGuide() {
+        if (!canvasGuide) return
+        canvasGuide = null
+        try { Guide.clear() } catch (ignored) {}
+    }
+    // Holding Shift with a cleaning tool outlines the remaining marks with the mending guide's blue outline.
+    function updateCanvasGuide(hit) {
+        var channels = drag && screen && screen === mc.screen ? markChannels(drag) : 0
+        if (channels && !Screen.hasShiftDown()) channels = 0
+        var npc = channels && Guide && !canvasGuideFailed && typeof Guide.setCanvasGuide === 'function'
+            ? surfaceActor(hit, drag) : null
+        if (!npc) { clearCanvasGuide(); return }
+        try {
+            Guide.setCanvasGuide(npc, String(Models.resolveModelName(npc, npc === mc.player)), channels)
+            canvasGuide = npc
+        } catch (error) {
+            canvasGuideFailed = true
+            console.error('[Touch Tools] canvas mark guide failed: ' + error)
+            clearCanvasGuide()
+        }
+    }
     function applyContact(e) {
         var session = drag || released
+        if (e.getStage().equals(Stage.AFTER_ENTITIES)) updateCanvasGuide(drag && drag.pending)
         if (!session || !e.getStage().equals(Stage.AFTER_ENTITIES)) return
         var hit = drag && drag.pending, massageSample = null
         if (session.mending) {
@@ -557,6 +588,10 @@
         },
         draw:function(e){
             var session = drag || released
+            if (canvasGuide && screen === e.getScreen()) {
+                try { Guide.drawOverlay() }
+                catch (error) { canvasGuideFailed = true; console.error('[Touch Tools] canvas mark guide draw failed: ' + error) }
+            }
             var surface = global.restClothesMendingSurface
             if (session && session.mending && surface && screen === e.getScreen()) {
                 var graphics = e.getGuiGraphics()
@@ -571,6 +606,7 @@
             if (session && session.surfaceTool && !session.mending && !session.injuryCare &&
                     screen === e.getScreen() && session.surfaceTool.hint) {
                 var toolHint = session.surfaceTool.hint(session)
+                if (toolHint && markChannels(session)) toolHint += canvasGuide ? ' · 蓝框为残留痕迹' : ' · 按住 Shift 标出残留'
                 if (toolHint) e.getGuiGraphics().drawWordWrap(mc.font,Text.of(toolHint),12,screen.height-39,screen.width-24,-1)
             }
             if (!labelError && session && massage && session.item === String(massage.ball) && screen === e.getScreen()) {
