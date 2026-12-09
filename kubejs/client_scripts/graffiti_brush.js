@@ -12,11 +12,11 @@
         'minecraft:black_dye':'黑色'
     }
     bus.register('graffiti_brush',{match:function (id) { return id === 'kubejs:graffiti_brush' },allowSleeping:true,
-        skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,
+        skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
         hint:function () {
             var offhand = mc.player && mc.player.offHandItem
             var color = offhand && colors[String(offhand.id)] || '深墨色'
-            return '涂鸦画笔 [当前颜色：' + color + '] · 拖动绘制 · 副手换染料改色 · 清洁刷可擦除'
+            return '涂鸦画笔 [当前颜色：' + color + '] · 按住左键绘制 · 点一下点涂 · 副手换染料改色 · 清洁刷可擦除'
         },
         onFrame:function (event,session,npc,hit,context) {
             if (context && context.sample && context.command) context.command('sample',context.sample)

@@ -14,9 +14,12 @@
         if (!m || m.phase !== 'sample' || !Array.isArray(m.rest) || m.rest.length !== 3 || !m.model || !m.materialName ||
                 m.rest.some(function (n) { return typeof n !== 'number' || !isFinite(n) }) || String(npc.uuid) !== String(m.target)) return false
         if (player !== npc && (!global.restCareTools || !global.restCareTools.contact(player,npc,drag,now))) return false
+        // Item Drag 0.6 samples every rendered frame of one press and names its stroke; older clients send one point
+        // per tick and rely on the distance gap alone.
+        var stroke = typeof m.stroke === 'string' && m.stroke.length <= 40 ? m.stroke : null
         var prev = drag.prevPaint, start = prev && prev.model === m.model && prev.material === m.materialName &&
-            distance(prev.rest,m.rest) < 1.2 ? prev.rest : m.rest
-        drag.prevPaint = {model:m.model,material:m.materialName,rest:m.rest.slice()}
+            (stroke ? prev.stroke === stroke && distance(prev.rest,m.rest) < 3 : distance(prev.rest,m.rest) < 1.2) ? prev.rest : m.rest
+        drag.prevPaint = {model:m.model,material:m.materialName,rest:m.rest.slice(),stroke:stroke}
         Canvas.stampPaint(npc,m.model,m.materialName,Canvas.BRUSH_PEN,start[0],start[1],start[2],
             m.rest[0],m.rest[1],m.rest[2],0.14,0.92,rgb(player),(Number(drag.id)*1103515245)|0)
         return true

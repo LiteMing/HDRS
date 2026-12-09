@@ -45,6 +45,20 @@ test('graffiti brush stamps continuous pen strokes with every offhand dye and de
     assert.deepEqual(f.calls.at(-1).slice(4, 10), [0, 1, 0, 0.2, 1, 0]);
 });
 
+test('per-frame samples connect within one named stroke and never across strokes', () => {
+    const f = fixture(), npc = {uuid: 'npc'}, drag = {item: 'kubejs:graffiti_brush', id: 9};
+    const player = {offHandItem: {id: 'minecraft:red_dye'}, mainHandItem: {id: 'kubejs:graffiti_brush'}};
+    const paint = (rest, stroke) => f.descriptor.onSample(player, npc, drag, {phase: 'sample', target: 'npc',
+        model: 'model', materialName: 'skin', rest, stroke}, 1);
+    paint([0, 0, 0], '3/1');
+    paint([2, 0, 0], '3/1');
+    assert.deepEqual(f.calls.at(-1).slice(4, 10), [0, 0, 0, 2, 0, 0], 'a fast frame within the stroke still connects');
+    paint([2.5, 0, 0], '3/2');
+    assert.deepEqual(f.calls.at(-1).slice(4, 10), [2.5, 0, 0, 2.5, 0, 0], 'a new segment starts a dot');
+    paint([10, 0, 0], '3/2');
+    assert.deepEqual(f.calls.at(-1).slice(4, 7), [10, 0, 0], 'a jump across the model is not bridged');
+});
+
 test('client dispatch forwards the fifth-argument command context and reports live offhand dye color', () => {
     const calls = [], loggedOut = []
     const mc = {player: {offHandItem: {id: 'minecraft:red_dye'}}}
@@ -80,10 +94,10 @@ test('client surface-tool registry retains registered tools through logout and t
         ItemEvents: {tooltip(fn) { fn({add: (id, lines) => { added[id] = lines }}) }}})
     vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/surface_care_tools.js'), 'utf8'), care)
     assert.deepEqual(Array.from(added['kubejs:cleaning_brush']), [
-        '触摸模式中拖拽到角色全身任意部位，擦拭泥污、血迹与涂鸦', '右键水源方块可冲洗恢复耐久'
+        '触摸模式中按住左键在角色全身任意部位擦拭泥污、血迹与涂鸦', '右键水源方块可冲洗恢复耐久'
     ])
     assert.deepEqual(Array.from(added['kubejs:graffiti_brush']), [
-        '触摸模式中拖拽到角色表面即可自由连笔涂鸦',
+        '触摸模式中按住左键在角色表面连笔涂鸦，点一下点涂',
         '副手持任意原版染料切换颜色（默认深墨色）', '涂鸦可用清洁刷擦除'
     ])
     for (const lines of Object.values(added)) for (const line of lines) assert.doesNotMatch(line, /F8/)

@@ -9,8 +9,8 @@ const uuid = value => ({toString: () => value, equals: other => String(other) ==
 const vec = (x, y, z) => ({x: () => x, y: () => y, z: () => z});
 
 // The touch screen opened on the player (no crosshair target) while the brush works on an NPC.
-function setup(item, toolId) {
-    const sent = [], receivers = {}, frames = [], bones = [];
+function setup(item, toolId, trigger) {
+    const sent = [], receivers = {}, frames = [], bones = [], presses = [];
     let tick;
     const self = {uuid: uuid('self'), inventory: {selected: 0}, sendData: (_, data) => sent.push(JSON.parse(data.json))};
     const npc = {uuid: uuid('npc'), isRemoved: () => false, isSleeping: () => false};
@@ -25,10 +25,10 @@ function setup(item, toolId) {
         let i = 0;
         return {iterator: () => ({hasNext: () => i < list.length, next: () => list[i++]})};
     }}};
-    const descriptor = {id: toolId, needsProbe: true, skipMouthGuide: true, allowSleeping: true,
+    const descriptor = {id: toolId, needsProbe: true, skipMouthGuide: true, allowSleeping: true, trigger,
         match: id => id === item, hint: () => '', onClear() {}, onRelease() {},
         onFrame(event, session, actor, hit, context) { frames.push(actor); context.command('sample', context.sample); }};
-    const classes = {DragClient: {checkContainerUse() {}}, Minecraft: {getInstance: () => mc}, BodyInteractionScreen: Body,
+    const classes = {DragClient: {checkContainerUse() {}, configurePress: (session, reach) => presses.push([session, reach])}, Minecraft: {getInstance: () => mc}, BodyInteractionScreen: Body,
         ModelMorphPreviewApi: {releaseOwned() {}, setOwned() {}}, Player: class {},
         Screen: {hasAltDown: () => false, hasShiftDown: () => false, hasControlDown: () => false},
         EntityBoneAttachmentApi: {findWorldTransform: (...args) => { bones.push(args); return {orElse: () => null}; }},
@@ -50,7 +50,12 @@ function setup(item, toolId) {
         worldPosition: () => vec(1, 2, 3), modelPosition: () => vec(4, 5, 6), restPosition: () => vec(7, 8, 9)};
     const event = (action, surface) => ({getAction: () => action, getSession: () => 5, getStack: () => stack,
         getBlockHit: () => null, getSurface: () => surface, getTick: () => 1, getProbe: () => null});
-    return {sent, frames, bones, npc, tool, hit, event,
+    // Item Drag 0.6 TICK with press state and the rendered per-frame stroke.
+    const pressTick = (surface, pressed, stroke = [], pressId = 1) => Object.assign(event('TICK', surface), {
+        isPressed: () => pressed, getPressId: () => pressId, getGuideDepth: () => -1,
+        getStroke: () => ({size: () => stroke.length, get: i => stroke[i]})});
+    const at = x => Object.assign({}, hit, {restPosition: () => vec(x, 8, 9)});
+    return {sent, frames, bones, npc, tool, hit, event, pressTick, at, presses,
         render: () => tool.world({getStage: () => ({equals: value => value === 'after'}),
             getCamera: () => ({getPosition: () => vec(0, 0, 0)})})};
 }
@@ -78,4 +83,57 @@ test('brushes never fall back to the mouth guide on an Item Drag build without w
         setBoneReceiver: (...args) => { bone = args; }});
     assert.equal(bone, null);
     assert.equal(f.bones.length, 0);
+});
+
+for (const [item, toolId] of [['kubejs:graffiti_brush', 'graffiti_brush'], ['kubejs:cleaning_brush', 'injury_care']]) {
+    test(`${item} only works while the left button presses it on Item Drag 0.6`, () => {
+        const f = setup(item, toolId, 'press');
+        f.tool.contact(f.event('START', null));
+        assert.deepEqual(f.presses, [[5, .18]]);
+        f.tool.contact(f.pressTick(f.hit, false));
+        f.render();
+        assert.equal(f.sent.filter(m => m.phase === 'sample').length, 0, 'hovering does not use the tool');
+        f.tool.contact(f.pressTick(f.hit, true, [f.at(1), f.at(2), f.at(3)]));
+        f.render();
+        const samples = f.sent.filter(m => m.phase === 'sample');
+        assert.deepEqual(samples.map(m => m.rest[0]), [1, 2, 3], 'every rendered frame of the press is sent');
+        assert.ok(samples.every(m => m.stroke === samples[0].stroke && m.target === 'npc'));
+    });
+}
+
+test('a pressed frame off the surface or a new press starts a new stroke segment', () => {
+    const f = setup('kubejs:graffiti_brush', 'graffiti_brush', 'press');
+    f.tool.contact(f.event('START', null));
+    f.tool.contact(f.event('PRESS_START', f.hit));
+    f.tool.contact(f.pressTick(f.hit, true, [f.at(1)]));
+    f.render();
+    f.tool.contact(f.pressTick(null, true, []));
+    f.render();
+    f.tool.contact(f.pressTick(f.hit, true, [f.at(2)]));
+    f.render();
+    const strokes = f.sent.filter(m => m.phase === 'sample').map(m => m.stroke);
+    assert.equal(strokes.length, 2);
+    assert.notEqual(strokes[0], strokes[1]);
+});
+
+test('a tap paints one dot without holding the button', () => {
+    const f = setup('kubejs:graffiti_brush', 'graffiti_brush', 'press');
+    f.tool.contact(f.event('START', null));
+    f.tool.contact(f.event('TAP', f.at(4)));
+    f.tool.contact(f.pressTick(f.hit, false));
+    f.render();
+    const samples = f.sent.filter(m => m.phase === 'sample');
+    assert.deepEqual(samples.map(m => m.rest[0]), [4]);
+    f.tool.contact(f.pressTick(f.hit, false));
+    f.render();
+    assert.equal(f.sent.filter(m => m.phase === 'sample').length, 1, 'the tap is consumed once');
+});
+
+test('hover tools keep press travel at zero', () => {
+    const f = setup('kubejs:graffiti_brush', 'graffiti_brush');
+    f.tool.contact(f.event('START', null));
+    assert.deepEqual(f.presses, [[5, 0]]);
+    f.tool.contact(f.pressTick(f.hit, false));
+    f.render();
+    assert.equal(f.sent.filter(m => m.phase === 'sample').length, 1);
 });

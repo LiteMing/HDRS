@@ -107,7 +107,7 @@ test('broken tools and non-Damage tag changes cancel the drag', () => {
     assert.equal(tagged.contacts.length, 0);
 });
 
-test('brush work ends and F8 guidance align both brushes inward on the hovered surface', () => {
+test('brush work ends stay authored and brushes get no receiver that would feed back into their own pick', () => {
     const cleaningEnd = JSON.parse(fs.readFileSync(path.join(root,
         'kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json'), 'utf8'));
     const graffitiEnd = JSON.parse(fs.readFileSync(path.join(root,
@@ -121,7 +121,8 @@ test('brush work ends and F8 guidance align both brushes inward on the hovered s
             getMainCamera: () => ({getPosition: () => eye})
         }}
         const descriptor = {id: item === 'kubejs:cleaning_brush' ? 'injury_care' : 'graffiti_brush',
-            containerRefill: item === 'kubejs:cleaning_brush', needsProbe: true, match: id => id === item,
+            containerRefill: item === 'kubejs:cleaning_brush', needsProbe: true, skipMouthGuide: true, trigger: 'press',
+            match: id => id === item,
             onFrame() {}, onClear() {}}
         const classes = {DragClient: {checkContainerUse() {}}, Minecraft: {getInstance: () => mc},
             BodyInteractionScreen: class {}, ModelMorphPreviewApi: {releaseOwned() {}, setOwned() {}},
@@ -144,13 +145,5 @@ test('brush work ends and F8 guidance align both brushes inward on the hovered s
             setWorldReceiver: (...args) => guides.push(args)})
         return guides
     }
-    for (const [item, bias] of [['kubejs:cleaning_brush', 0.35], ['kubejs:graffiti_brush', 0.15]]) {
-        const calls = guideFor(item)
-        assert.equal(calls.length, 1)
-        const [x, y, z, nx, ny, nz, radius] = calls[0]
-        assert.deepEqual([x, y, z, radius], [2, 3, 4, 0.95])
-        const length = Math.sqrt(nx * nx + ny * ny + nz * nz)
-        assert.ok(Math.abs(length - 1) < 1e-9)
-        assert.ok(Math.abs(ny - (3 - bias) / Math.sqrt(4 + (3 - bias) ** 2 + 16)) < 1e-9)
-    }
+    for (const item of ['kubejs:cleaning_brush', 'kubejs:graffiti_brush']) assert.equal(guideFor(item).length, 0)
 });

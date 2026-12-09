@@ -106,6 +106,14 @@
         }
         return null
     }
+    // Item Drag 0.6 reports how far a press pushes a guided item into the mouth receiver.
+    function mouthBoost(weight) {
+        return drag && drag.pressed && drag.guideDepth >= 0 ? Math.max(weight, .35 + .35 * drag.guideDepth) : weight
+    }
+    // Press tools act only while the left button pushes the item. Item Drag 0.5 has no press, so they act on hover.
+    function pressBlocked(session) {
+        return !!(session && session.pressTool && session.pressApi && !session.pressed && !session.tap)
+    }
     function holdCore() {
         return drag.core !== null && clientTick - drag.lastCore <= mouthGrace
     }
@@ -155,7 +163,7 @@
             if (hit.workEnd() && d < 2.5) {
                 if (actor && actor !== npc) clearFace()
                 actor = npc
-                Morph.setOwned(npc, 'あ', Math.min(.7, (2.5-d)*.48), owner)
+                Morph.setOwned(npc, 'あ', mouthBoost(Math.min(.7, (2.5-d)*.48)), owner)
             } else clearFace()
         } else {
             if (d <= 1) {
@@ -176,8 +184,8 @@
             }
             if (d < 2.5) {
                 actor = npc
-                Morph.setOwned(npc, 'あ', d <= 1 ? weight(drag.core, drag.duration)
-                    : Math.min(.7, (2.5-d)*.48), owner)
+                Morph.setOwned(npc, 'あ', mouthBoost(d <= 1 ? weight(drag.core, drag.duration)
+                    : Math.min(.7, (2.5-d)*.48)), owner)
             } else clearFace()
         }
         drag.target = id
@@ -225,6 +233,14 @@
         drag.duration = Number(stack.getUseDuration())
         drag.container = !!(drag.surfaceTool && drag.surfaceTool.containerRefill) || containers.indexOf(String(stack.id)) >= 0
         DragClient.checkContainerUse(drag.session,drag.container)
+        drag.pressTool = !!(drag.surfaceTool && drag.surfaceTool.trigger === 'press') || !!(massage && drag.item === String(massage.ball))
+        if (typeof DragClient.configurePress === 'function')
+            DragClient.configurePress(drag.session, drag.pressTool ? (drag.surfaceTool && drag.surfaceTool.reach) || .18 : 0)
+        drag.pressed = drag.pressApi = false
+        drag.tap = null
+        drag.stroke = []
+        drag.strokeSegment = 0
+        drag.guideDepth = -1
         drag.target = null
         drag.core = null
         drag.armed = false
@@ -264,10 +280,29 @@
             end(phase.toLowerCase())
             return
         }
+        if (phase === 'TAP') {
+            if (drag.pressTool && event.getSurface()) drag.tap = event.getSurface()
+            return
+        }
+        if (phase === 'PRESS_START' || phase === 'PRESS_END') {
+            drag.strokeSegment++
+            return
+        }
         if (phase === 'TICK' && !drag.filling) {
+            drag.pressApi = typeof event.isPressed === 'function'
+            drag.pressed = drag.pressApi ? !!event.isPressed() : true
+            drag.pressId = drag.pressApi ? Number(event.getPressId()) : 0
+            drag.guideDepth = typeof event.getGuideDepth === 'function' ? Number(event.getGuideDepth()) : -1
+            drag.stroke = []
+            if (drag.pressed && typeof event.getStroke === 'function') {
+                var frames = event.getStroke()
+                for (var f = 0; f < frames.size(); f++) drag.stroke.push(frames.get(f))
+            }
             var block = event.getBlockHit()
             hover(block)
             drag.pending = event.getSurface()
+            // A pressed tick that left the surface breaks the stroke, so it never bridges a gap.
+            if (drag.pressApi && drag.pressed && !drag.pending) drag.strokeSegment++
             drag.probe = typeof event.getProbe === 'function' ? event.getProbe() : null
             if (drag.probe) drag.probeTick = Number(event.getTick())
             drag.sampled = clientTick
@@ -304,7 +339,6 @@
         var id = session.surfaceActor || screen.focusEntityId()
         return id ? findActor(id, session) : null
     }
-    var guideApiWarned = false
     // Use a point on the food collider toward the animated mouth center.
     function probeMouth(probe, bone, profile, model) {
         var world = probe.position(), center = bone.transformPosition(new Vector(profile.x,profile.y,profile.z))
@@ -321,6 +355,12 @@
         if (!drag.pendingSample) return
         drag.pendingSample = false
         drag.pending = null
+        if (pressBlocked(drag)) {
+            if (drag.target) command('miss')
+            drag.target = null
+            return
+        }
+        drag.tap = null
         if (!npc || clientTick - drag.sampled > 1 || (!hit && !guide)) {
             if (drag.target) command('miss')
             drag.target = null
@@ -343,29 +383,47 @@
         drag.mendTarget = drag.id + '/' + sample.target + '/' + sample.model
         command('sample', sample)
     }
+    // Surfaces to work this tick: a tap, every rendered pick while pressed (Item Drag 0.6), or the latest hit.
+    function workHits(hit) {
+        if (drag.tap) { var tapped = drag.tap; drag.tap = null; return [tapped] }
+        if (pressBlocked(drag) || clientTick - drag.sampled > 1) return []
+        if (drag.stroke && drag.stroke.length) return drag.stroke.slice(-6)
+        return hit ? [hit] : []
+    }
+    function sendWork(event, hits, traceCutout, deliver) {
+        var sent = 0, battle = global.restBattleDamageClient
+        for (var i = 0; i < hits.length; i++) {
+            var npc = surfaceActor(hits[i], drag)
+            if (!npc) continue
+            var sample = surfaceSample(hits[i], '')
+            var behind = traceCutout && battle && battle.traceBehindCutout &&
+                battle.traceBehindCutout(npc, sample, event.getCamera().getPosition())
+            if (behind) {
+                sample.material = behind.materialIndex
+                sample.materialName = behind.materialName
+                sample.rest = behind.rest
+                sample.world = behind.world
+                sample.pmx = behind.pmx
+            }
+            // A stroke never connects across presses or across a pressed frame that left the surface.
+            if (drag.pressApi) sample.stroke = drag.pressId + '/' + drag.strokeSegment
+            drag.target = sample.target
+            deliver(npc, hits[i], sample)
+            sent++
+        }
+        return sent
+    }
+    function missWork(idle) {
+        if (drag.pressed) drag.strokeSegment++
+        if (drag.target) command('miss')
+        drag.target = null
+        if (idle && clientTick % 20 === 0) command('idle')
+    }
     function applyInjuryCare(event, hit) {
-        var npc = hit ? surfaceActor(hit, drag) : null
-        if (!drag.pendingSample) return
+        if (!drag.pendingSample && !drag.tap) return
         drag.pendingSample = false
         drag.pending = null
-        if (!npc || clientTick - drag.sampled > 1 || !hit) {
-            if (drag.target) command('miss')
-            drag.target = null
-            if (clientTick % 20 === 0) command('idle')
-            return
-        }
-        var sample = surfaceSample(hit, '')
-        var battle = global.restBattleDamageClient
-        var behind = battle && battle.traceBehindCutout && battle.traceBehindCutout(npc, sample, event.getCamera().getPosition())
-        if (behind) {
-            sample.material = behind.materialIndex
-            sample.materialName = behind.materialName
-            sample.rest = behind.rest
-            sample.world = behind.world
-            sample.pmx = behind.pmx
-        }
-        drag.target = sample.target
-        command('sample',sample)
+        if (!sendWork(event, workHits(hit), true, function (npc, surface, sample) { command('sample', sample) })) missWork(true)
     }
     function applyContact(e) {
         var session = drag || released
@@ -396,6 +454,8 @@
         if (!drag || !drag.pendingSample) return
         drag.pendingSample = false
         drag.pending = null
+        if (pressBlocked(drag)) { update(null); return }
+        drag.tap = null
         if (clientTick-drag.sampled > 1 || mc.screen !== screen) { update(null); return }
         var npc = surfaceActor(hit,drag)
         if (!npc) { update(null); return }
@@ -412,21 +472,14 @@
         update(npc,folder,local,hit,massageSample,mouthPoint)
     }
     function applyBusTool(event,hit) {
-        var npc = hit ? surfaceActor(hit,drag) : null
-        if (!drag.pendingSample) return
+        if (!drag.pendingSample && !drag.tap) return
         drag.pendingSample = false
         drag.pending = null
-        if (!npc || clientTick-drag.sampled>1 || !hit) { if (drag.target) command('miss'); drag.target=null; return }
-        var sample = surfaceSample(hit,'')
-        var battle = global.restBattleDamageClient
-        var behind = drag.surfaceTool.traceBehindCutout && battle && battle.traceBehindCutout &&
-            battle.traceBehindCutout(npc,sample,event.getCamera().getPosition())
-        if (behind) {
-            sample.material = behind.materialIndex; sample.materialName = behind.materialName
-            sample.rest = behind.rest; sample.world = behind.world; sample.pmx = behind.pmx
-        }
-        drag.target = sample.target
-        drag.surfaceTool.onFrame(event,drag,npc,hit,{sample:sample,command:function (phase,data) { command(phase,data) }})
+        var tool = drag.surfaceTool, context = {command:function (phase,data) { command(phase,data) }}
+        if (!sendWork(event, workHits(hit), !!tool.traceBehindCutout, function (npc, surface, sample) {
+            context.sample = sample
+            tool.onFrame(event,drag,npc,surface,context)
+        })) missWork(false)
     }
     function seat(phase,e) {
         if (!epoch || drag || !screen || screen!==mc.screen || e.getScreen()!==screen
@@ -456,28 +509,8 @@
         press:function(e){return seat('press',e)}, contact:contact,
         isDragging:function(){return !!drag && mc.screen === screen},
         guide:function(e) {
-            if (epoch && drag && (drag.item === 'kubejs:cleaning_brush' || drag.item === 'kubejs:graffiti_brush') &&
-                    Number(e.getSession()) === drag.session && typeof e.getSurface === 'function' &&
-                    typeof e.setWorldReceiver === 'function') {
-                var surf = e.getSurface()
-                if (surf) {
-                    var pos = surf.worldPosition(), eye = mc.gameRenderer.getMainCamera().getPosition()
-                    var dx = pos.x() - eye.x()
-                    var dy = (pos.y() - eye.y()) - (drag.item === 'kubejs:cleaning_brush' ? 0.35 : 0.15)
-                    var dz = pos.z() - eye.z()
-                    var length = Math.sqrt(dx * dx + dy * dy + dz * dz)
-                    if (length > 0) e.setWorldReceiver(pos.x(), pos.y(), pos.z(), dx / length, dy / length, dz / length, 0.95)
-                }
-                return
-            }
-            if (epoch && drag && drag.surfaceTool && drag.surfaceTool.skipMouthGuide) {
-                if (!guideApiWarned && typeof e.setWorldReceiver !== 'function' &&
-                        (drag.item === 'kubejs:cleaning_brush' || drag.item === 'kubejs:graffiti_brush')) {
-                    guideApiWarned = true
-                    console.warn('[Touch Tools] Item Drag 0.5.4+ is required for brush surface guidance')
-                }
-                return
-            }
+            // Surface tools follow the cursor and press; a receiver on the hovered point fed back into its own pick.
+            if (epoch && drag && drag.surfaceTool && drag.surfaceTool.skipMouthGuide) return
             if (!epoch || !drag || drag.sponge || drag.mending || drag.injuryCare || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
             var npc = e.getEntity(), model = String(e.getModelId())
             var p = mouth(npc, String(Catalog.folderNameForId(model)))
@@ -494,7 +527,7 @@
                 if (mendingHint) graphics.drawWordWrap(mc.font, Text.of(mendingHint), 12, screen.height-39, screen.width-24, -1)
             }
             if (session && session.injuryCare && screen === e.getScreen()) {
-                var careHint = session.item === 'kubejs:bandage' ? '拖到皮肤伤处包扎' : '拖到污渍或血迹处擦拭 · 右键水源可冲洗清洁刷'
+                var careHint = session.item === 'kubejs:bandage' ? '按住左键在伤处包扎' : '按住左键擦拭污渍或血迹 · 右键水源可冲洗清洁刷'
                 e.getGuiGraphics().drawWordWrap(mc.font,Text.of(careHint),12,screen.height-39,screen.width-24,-1)
             }
             if (session && session.surfaceTool && !session.mending && !session.injuryCare &&
@@ -509,7 +542,7 @@
                     if (alpha && global.restMassageSurface) global.restMassageSurface.draw(gui)
                     var label = global.restMassageSurface && global.restMassageSurface.label()
                     var hint = clientTick < session.feedbackUntil ? session.feedback
-                        : label || (drag ? '拖近身体各部位：慢滚按揉 / 轻压敲击' : '')
+                        : label || (drag ? '按住左键贴近身体各部位：慢滚按揉 / 轻压敲击' : '')
                     if (!hint) return seat('draw',e)
                     gui.drawWordWrap(mc.font,Text.of(hint),12,screen.height-39,screen.width-24,-1)
                 } catch (error) {

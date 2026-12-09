@@ -196,7 +196,7 @@
     }
     function label(tick) {
         if (message && tick < message.until) return message.label
-        return hover || (tracked ? '把针尖移到衣物破口上，沿着破口轻轻拖动' : '')
+        return hover || (tracked ? '把针尖移到衣物破口上，按住左键沿着破口缝' : '')
     }
     function feedback(packet, tick, drag, epoch) {
         if (!drag || packet.id !== drag.id || packet.epoch !== epoch || typeof packet.label !== 'string' ||
@@ -210,7 +210,7 @@
     global.restClothesMendingSurface = {frame: frame, draw: draw, label: label, feedback: feedback, clear: clear, release: release}
     var toolBus = global.restSurfaceToolBusClient
     if (toolBus) toolBus.register('sewing_needle',{id:'sewing_needle',match:function (id) { return id === 'kubejs:sewing_needle' },
-        allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,
+        allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
         hint:function () { return label(Number(Utils.server ? Utils.server.tickCount : 0)) },
         onFrame:function (event,session,npc,hit) { return frame(event,session,npc,hit,Number(Utils.server ? Utils.server.tickCount : 0)) },
         onClear:clear,onRelease:release})
