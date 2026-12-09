@@ -11,8 +11,13 @@
     var wetTime = 240
     function matches(id) { return id === item }
     function state(stack) {
-        var root = stack.getTag()
+        var root = stack.getNbt()
         return root && root.getCompound(tagKey)
+    }
+    function saveState(stack, tag) {
+        var root = stack.getNbt() || new CompoundTag()
+        root.put(tagKey,tag)
+        stack.setNbt(root)
     }
     function saturated(stack) {
         return stack.getMaxDamage() > 0 && stack.getDamageValue() >= stack.getMaxDamage() - 1
@@ -33,7 +38,7 @@
         var tag = state(brush)
         if (saturated(brush))
             return {id:'paint', key:'bristles', rgb:tag && tag.contains('Rgb') ? tag.getInt('Rgb') : 0x22222a}
-        var now = Number(player.level.getGameTime())
+        var now = Number(player.level.getTime())
         var wet = tag && Number(tag.getLong('WetUntil')) > now
         return {id:'clean', key:wet ? 'wet' : 'dry'}
     }
@@ -41,7 +46,7 @@
         brush.setDamageValue(0)
         var tag = new CompoundTag()
         tag.putLong('WetUntil', now + wetTime)
-        brush.getOrCreateTag().put(tagKey,tag)
+        saveState(brush,tag)
     }
     function addPigment(brush, result) {
         var dirt = Number(result.removedDirt()), blood = Number(result.removedBlood()), paint = Number(result.removedPaint())
@@ -57,7 +62,7 @@
         }
         tag.putDouble('Mass', Math.min(4096, old + weight))
         tag.putInt('Rgb', mix)
-        brush.getOrCreateTag().put(tagKey,tag)
+        saveState(brush,tag)
     }
     global.restSurfaceBrush = {matches:matches, tagKey:tagKey, mode:mode, saturated:saturated, rinse:rinse, addPigment:addPigment}
     if (typeof ForgeEvents !== 'undefined' &&

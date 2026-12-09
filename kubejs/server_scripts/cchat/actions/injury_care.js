@@ -1,11 +1,9 @@
 // priority: -15
 // requires: mmdskin
 ;(function () {
-    var BlockPos = Java.loadClass('net.minecraft.core.BlockPos')
     var FluidTags = Java.loadClass('net.minecraft.tags.FluidTags')
-    var Reach = Java.loadClass('com.shiroha.mmdskin.api.BodyInteractionApi')
+    var Fluids = Java.loadClass('net.minecraftforge.registries.ForgeRegistries').FLUIDS
     var Canvas = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCanvasApi')
-    var Vec3 = Java.loadClass('net.minecraft.world.phys.Vec3')
     var ClipContext = Java.loadClass('net.minecraft.world.level.ClipContext')
     var ClipBlock = Java.loadClass('net.minecraft.world.level.ClipContext$Block')
     var ClipFluid = Java.loadClass('net.minecraft.world.level.ClipContext$Fluid')
@@ -136,47 +134,41 @@
     }
     function distance(a,b) { var x=a[0]-b[0], y=a[1]-b[1], z=a[2]-b[2]; return Math.sqrt(x*x+y*y+z*z) }
     function canRefill(player, pos, world) {
-        if (!player || !brush.matches(String(player.mainHandItem.id)) || !Array.isArray(pos) || pos.length !== 3 ||
-                !pos.every(function (n) { return Number.isInteger(n) }) || !point(world)) return false
-        var eye = player.getEyePosition(), target = new Vec3(world[0], world[1], world[2])
-        var reach = Number(Reach.entityReach(player))
-        if (!isFinite(reach) || eye.distanceToSqr(target) > reach * reach) return false
-        var fluid = player.level.getFluidState(new BlockPos(pos[0], pos[1], pos[2]))
-        return fluid.isSource() && fluid.is(FluidTags.WATER)
+        if (!player || !brush.matches(String(player.mainHandItem.id)) || !global.restResolveDraggedBlock) return false
+        var hit = global.restResolveDraggedBlock(player,pos,world)
+        return !!hit && isWaterSource(player.level,hit.getBlockPos())
+    }
+    function isWaterSource(level, pos) {
+        var fluid = level.getFluidState(pos)
+        return fluid.isSource() && Fluids.tags().getTag(FluidTags.WATER).contains(fluid.getType())
     }
     function refill(player, pos, world, drag) {
         if (!canRefill(player, pos, world)) return false
-        var held = player.mainHandItem
-        brush.rinse(held, Number(player.level.getGameTime()))
-        if (drag && !held.isEmpty()) drag.stack = held.copyWithCount(1)
-        player.inventoryMenu.broadcastChanges()
-        show(player, '表面刷已洗净并蘸水。')
+        rinse(player,drag)
         return true
     }
-    function rinseAtRightClickedBlock(event) {
-        var player = event.player, held = player && player.mainHandItem
-        if (!player || !held || !brush.matches(String(held.id)) || (event.hand && event.hand !== Hand.MAIN_HAND)) return
-        var pos = event.block && event.block.pos
-        if (!pos) return
-        var fluid = player.level.getFluidState(pos)
-        if (!fluid.isSource() || !fluid.is(FluidTags.WATER)) return
-        brush.rinse(held, Number(player.level.getGameTime()))
+    function rinse(player, drag) {
+        var held = player.mainHandItem
+        brush.rinse(held, Number(player.level.getTime()))
+        if (drag) drag.stack = held.copyWithCount(1)
         player.inventoryMenu.broadcastChanges()
-        show(player,'表面刷已洗净并蘸水。')
-        event.cancel()
+        show(player, '表面刷已洗净并蘸水。')
     }
     function rinseAtLookedAtWater(event) {
         var player = event.player
         if (!player || !brush.matches(String(player.mainHandItem.id)) || (event.hand && event.hand !== Hand.MAIN_HAND)) return
-        var eye = player.getEyePosition(), reach = Number(Reach.entityReach(player))
-        var hit = player.level.clip(new ClipContext(eye,eye.add(player.getLookAngle().scale(reach)),ClipBlock.OUTLINE,ClipFluid.SOURCE_ONLY,player))
+        var eye = player.getEyePosition(), level = player.level
+        var end = eye.add(player.getLookAngle().scale(player.getBlockReach()))
+        var hit = level.clip(new ClipContext(eye,end,ClipBlock.OUTLINE,ClipFluid.SOURCE_ONLY,player))
         if (String(hit.getType()) !== 'BLOCK') return
-        var pos = hit.getBlockPos(), at = hit.getLocation()
-        if (refill(player,[pos.getX(),pos.getY(),pos.getZ()],[at.x(),at.y(),at.z()],null)) event.cancel()
+        var pos = hit.getBlockPos()
+        if (!level.mayInteract(player,pos) || !isWaterSource(level,pos)) return
+        rinse(player,null)
+        event.cancel()
     }
 
     global.restInjuryCare = {kind: kind, contact: contact, canRefill: canRefill, refill: refill}
-    if (typeof BlockEvents !== 'undefined') BlockEvents.rightClicked(rinseAtRightClickedBlock)
+    if (typeof BlockEvents !== 'undefined') BlockEvents.rightClicked(rinseAtLookedAtWater)
     if (typeof ItemEvents !== 'undefined') ItemEvents.rightClicked('kubejs:cleaning_brush',rinseAtLookedAtWater)
     var bus = global.restSurfaceToolBus
     if (bus) {

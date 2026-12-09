@@ -143,6 +143,7 @@
             return {hit:hit,state:state,serving:block.getServingItem(state)}
         return null
     }
+    global.restResolveDraggedBlock = resolve
     global.restCanFillDraggedContainer = function(player,pos,point) { return !!source(player,pos,point) }
     global.restFillDraggedContainer = function (player, pos, point) {
         var target = source(player,pos,point)

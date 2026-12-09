@@ -90,6 +90,8 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
     & java '-Dfile.encoding=UTF-8' --class-path $classpath `
         (Join-Path $PSScriptRoot 'rhino/CChatRhinoCheck.java') --compile-only @($files.FullName)
     if ($LASTEXITCODE -ne 0) { throw "Installed Rhino compilation failed (exit $LASTEXITCODE)." }
+    & java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'rhino/SurfaceBrushRhinoCheck.java') $ScriptsRoot
+    if ($LASTEXITCODE -ne 0) { throw "Surface brush Rhino check failed (exit $LASTEXITCODE)." }
     if ($BattleDamageOnly) {
         & java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'rhino/BattleDamageRhinoCheck.java')
         if ($LASTEXITCODE -ne 0) { throw "Battle damage Rhino Java interop failed (exit $LASTEXITCODE)." }

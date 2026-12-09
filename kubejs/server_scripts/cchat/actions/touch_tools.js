@@ -238,7 +238,7 @@
         var damageable = typeof held.isDamageableItem === 'function' ? held.isDamageableItem() : Number(held.getMaxDamage()) > 0
         if (!damageable) return false
         function withoutDamage(stack) {
-            var tag = stack.getTag()
+            var tag = stack.getNbt()
             if (!tag) return null
             tag = tag.copy()
             tag.remove('Damage')
@@ -314,7 +314,7 @@
             var match = drag.blockOffer && Array.isArray(m.pos) && m.pos.join(',') === drag.blockOffer
             drag.blockOffer = null
             if (drag.surfaceTool && drag.surfaceTool.containerRefill) {
-                var refilled = match && drag.surfaceTool.refill && drag.surfaceTool.refill(player,m.pos,m.world,drag)
+                var refilled = drag.surfaceTool.refill && drag.surfaceTool.refill(player,m.pos,m.world,drag)
                 if (refilled) {
                     bindItem(drag,player.mainHandItem)
                     send(player,'block_result',{epoch:epoch,id:drag.id,seq:m.seq,item:drag.item})

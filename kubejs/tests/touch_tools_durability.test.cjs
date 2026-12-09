@@ -26,7 +26,7 @@ class Vec {
 function stack(id, values, damageable) {
     return {id, count:1, empty:false, values, isEmpty() { return this.empty; },
         isDamageableItem() { return damageable; }, getMaxDamage() { return damageable ? 100 : 0; },
-        getTag() { return Object.keys(this.values).length ? new Tag(this.values) : null; },
+        getNbt() { return Object.keys(this.values).length ? new Tag(this.values) : null; },
         copyWithCount() { return stack(this.id, {...this.values}, damageable); },
         getHoverName() { return {getString: () => id}; }, getUseDuration: () => 0,
         isEdible: () => false};
