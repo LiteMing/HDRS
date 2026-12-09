@@ -50,19 +50,31 @@
                 receipt: String(UUID.randomUUID()), outcome: outcome, region: part, itemName: itemName})
         } catch (error) { console.error('[Injury Care] perception failed: ' + error) }
     }
+    function note(message) { if (typeof console.info === 'function') console.info(message) }
+    // Logs why a care tool did nothing, once per drag and reason, so a "brush stopped working" report is traceable.
+    function declined(drag, reason) {
+        if (!drag.careDeclines) drag.careDeclines = Object.create(null)
+        if (!drag.careDeclines[reason]) note('[Injury Care] sample declined drag=' + drag.id + ' item=' + drag.item + ' reason=' + reason)
+        drag.careDeclines[reason] = true
+        return false
+    }
     function contact(player, npc, drag, sample, now) {
         var tool = kind(drag.item), battle = global.restBattleDamage
         if (!tool || !point(sample.rest) || !sample.model || !sample.materialName ||
                 String(npc.uuid) !== String(sample.target) || drag.item !== String(player.mainHandItem.id)) return false
         if (tool === 'cleaning') {
-            if (!toolAllowed(player,npc,drag,now)) return false
+            if (!toolAllowed(player,npc,drag,now)) return declined(drag, 'consent')
             var mode = brush.mode(player), touchedPoint = sample.rest
+            if (mode.key === 'bristles' && !drag.saturationLogged) {
+                drag.saturationLogged = true
+                note('[Injury Care] brush saturated drag=' + drag.id + ' paints its collected pigment until rinsed')
+            }
             var start = strokeStart(drag,sample,mode)
             var seed = (Number(drag.id)*1103515245)|0
             if (mode.id === 'paint') {
                 var painted = Canvas.stampPaint(npc,sample.model,sample.materialName,Canvas.BRUSH_PEN,
                     start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],.14,.92,mode.rgb,seed)
-                return !!painted && painted.hitAny()
+                return !!painted && painted.hitAny() || declined(drag, 'paint_missed')
             }
             var wet = mode.id === 'liquid' || mode.key === 'wet'
             if (wet && wetStroke(drag,sample,mode,now)) {
@@ -75,7 +87,7 @@
             var erased = Canvas.eraseMask(npc,sample.model,sample.materialName,channels,
                 Canvas.BRUSH_SPONGE,start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],
                 0.42,0.55,seed)
-            if (!erased || !erased.hitAny()) return wet
+            if (!erased || !erased.hitAny()) return wet || declined(drag, 'nothing_to_erase')
             var held = player.mainHandItem
             brush.addPigment(held,erased)
             if (drag.lastCleanerWear == null || now - drag.lastCleanerWear >= 10) {
