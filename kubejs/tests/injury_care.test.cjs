@@ -212,7 +212,7 @@ test('the cleaning brush is admitted as a refill container and forwards hover/us
         Java: {loadClass: name => clientClasses[name.split(/[.$]/).pop()]}, Platform: {isLoaded: () => false},
         ClientEvents: {tick() {}, loggedOut() {}},
         NetworkEvents: {dataReceived: (channel, fn) => { clientReceivers[channel] = fn; }}});
-    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/f8_feeding.js'), 'utf8'), clientContext);
+    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/touch_tools.js'), 'utf8'), clientContext);
 
     let refills = 0;
     const serverTool = {id:'injury_care',containerRefill:true,allowSleeping:true,match:id => id === 'kubejs:cleaning_brush',
@@ -226,7 +226,7 @@ test('the cleaning brush is admitted as a refill container and forwards hover/us
         BodyInteractionApi: {canReach: () => true, entityReach: () => 4}, Vec3, ClipContext: class {},
         Block: {}, Fluid: {}, ParticleTypes: {}, SoundEvents: {}, ItemParticleOption: class {},
         ItemStack: {isSameItemSameTags: (a, b) => a.id === b.id}, ForgeEventFactory: {}, InteractionHand: {MAIN_HAND: 'main'}};
-    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/server_scripts/cchat/actions/f8_feeding.js'), 'utf8'),
+    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/server_scripts/cchat/actions/touch_tools.js'), 'utf8'),
         vm.createContext({global, console: {info() {}}, JsonIO: {read: () => ({})},
             Java: {loadClass: name => serverClasses[name.split(/[.$]/).pop()]},
             PlayerEvents: {loggedIn() {}, loggedOut() {}}, ServerEvents: {tick() {}},

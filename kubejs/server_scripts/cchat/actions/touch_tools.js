@@ -1,6 +1,6 @@
 // requires: mmdskin
-// F8 gameplay policy and inventory settlement run on the server.
-// This script owns the F8 tool. Removing it and reloading withdraws the tool from connected clients.
+// Touch-mode item tool policy and inventory settlement run on the server.
+// This script owns the touch-mode item tools. Removing it and reloading withdraws the tool from connected clients.
 ;(function () {
     var UUID = Java.loadClass('java.util.UUID')
     var Living = Java.loadClass('net.minecraft.world.entity.LivingEntity')
@@ -201,11 +201,11 @@
         if (!drag.toolDrops) drag.toolDrops = Object.create(null)
         if (drag.toolDrops[reason]) return
         drag.toolDrops[reason] = true
-        console.info('[F8 Feeding] tool sample dropped drag='+drag.id+' item='+drag.item+' reason='+reason)
+        console.info('[Touch Tools] tool sample dropped drag='+drag.id+' item='+drag.item+' reason='+reason)
     }
     function logUnfinished(drag, reason) {
         if (!drag.bite) return
-        console.info('[F8 Feeding] unfinished drag='+drag.id+' item='+drag.item+' end='+reason
+        console.info('[Touch Tools] unfinished drag='+drag.id+' item='+drag.item+' end='+reason
             +' mouthSamples='+drag.bite.samples+' colliderSamples='+drag.bite.collider
             +' maxTicks='+drag.bite.max+'/'+drag.duration+' last='+drag.bite.last)
     }
@@ -456,7 +456,7 @@
                 }
             } catch (error) {
                 finishOwner(player, drag, npc)
-                console.error('[F8 Feeding] item finish failed for '+drag.item+': '+error)
+                console.error('[Touch Tools] item finish failed for '+drag.item+': '+error)
                 return
             }
             if (!player.isCreative()) {
@@ -465,7 +465,7 @@
             }
             finishOwner(player, drag, npc, available - 1)
             var remaining = held.count
-            console.info('[F8 Feeding] completed player=' + key + ' npc=' + m.target + ' drag=' + m.id
+            console.info('[Touch Tools] completed player=' + key + ' npc=' + m.target + ' drag=' + m.id
                 + ' item=' + drag.item + ' remaining=' + remaining + ' ticks=' + age)
             if (mouthOnly) endPath(player,drag)
             fact(player, npc, drag, t, 'COMPLETED')

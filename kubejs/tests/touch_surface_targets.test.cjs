@@ -39,7 +39,7 @@ function setup(item, toolId) {
         Java: {loadClass: name => classes[name.split(/[.$]/).pop()]}, Platform: {isLoaded: () => false},
         ClientEvents: {tick: fn => { tick = fn; }, loggedOut() {}},
         NetworkEvents: {dataReceived: (channel, fn) => { receivers[channel] = fn; }}});
-    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/f8_feeding.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/touch_tools.js'), 'utf8'), context);
     const mouth = {bone: '頭', x: 0, y: 1, z: 0, width: .1, height: .1, depth: .1};
     receivers['rest:feeding_offer']({data: {getString: () => JSON.stringify({epoch: 'e', containers: [],
         profiles: {$default: mouth, $self: mouth}})}});

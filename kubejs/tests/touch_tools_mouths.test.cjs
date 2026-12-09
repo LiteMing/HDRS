@@ -101,7 +101,7 @@ function client(config = profiles) {
             return {orElse: () => name === matching ? matrix : null}
         }}
     }
-    vm.runInNewContext(read('client_scripts/f8_feeding.js'), {global, console,
+    vm.runInNewContext(read('client_scripts/touch_tools.js'), {global, console,
         Java: {loadClass: name => classes[name.split(/[.$]/).pop()]},
         Platform: {isLoaded: () => false}, ClientEvents: {tick: fn => { tick = fn }, loggedOut() {}},
         NetworkEvents: {dataReceived: (channel, fn) => { receivers[channel] = fn }}
@@ -205,7 +205,7 @@ function serverDistance(config, folder, self, profile) {
     const classes = {UUID: {randomUUID: () => 'test', fromString: String}, LivingEntity: Living,
         BodyInteractionApi: {canReach: () => true, entityReach: () => 3}, Vec3: Vec, ClipContext: class {},
         Block: {}, Fluid: {}, ItemStack: {isSameItemSameTags: (a, b) => a === b}}
-    vm.runInNewContext(read('server_scripts/cchat/actions/f8_feeding.js'), {global: {},
+    vm.runInNewContext(read('server_scripts/cchat/actions/touch_tools.js'), {global: {},
         console: {info: message => logs.push(message)}, JsonIO: {read: () => config},
         Java: {loadClass: name => classes[name.split(/[.$]/).pop()]},
         PlayerEvents: {loggedIn() {}, loggedOut() {}}, ServerEvents: {tick() {}},

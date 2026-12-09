@@ -3,7 +3,7 @@
   "modpack": "归家之梦ReSt",
   "minecraft_version": "1.20.1",
   "loader": "forge",
-  "updated_at": "2026-12-09T14:51:10+08:00",
+  "updated_at": "2026-12-09T14:56:33+08:00",
   "mods": {
     "creaturechat": {
       "jar": "creaturechat-forge-1.4.0-dev+29+1.20.1.jar",
@@ -25,8 +25,8 @@
       "source_commit": "bc69b884",
       "owned_scripts": [
         "kubejs/server_scripts/body_contact_*.js",
-        "kubejs/server_scripts/f8_*.js",
-        "kubejs/server_scripts/cchat/actions/f8_feeding*.js",
+        "kubejs/server_scripts/touch_*.js",
+        "kubejs/server_scripts/cchat/actions/touch_tools*.js",
         "kubejs/server_scripts/cchat/actions/massage_contact.js",
         "kubejs/server_scripts/cchat/actions/skin_care.js",
         "kubejs/server_scripts/cchat/actions/weather_wipe.js",
@@ -35,14 +35,14 @@
         "kubejs/server_scripts/cchat/actions/clothes_mending.js",
         "kubejs/startup_scripts/injury_care_items.js",
         "kubejs/client_scripts/battle_damage.js",
-        "kubejs/client_scripts/f8_feeding.js"
+        "kubejs/client_scripts/touch_tools.js"
       ]
     },
     "itemdrag": {
       "jar": "item-drag-interaction-0.5.4.jar",
       "version": "0.5.4",
-      "bytes": 62201,
-      "sha256": "7730411756b8929226e5fb3c68318b83c1899bd68c3587572872f240ed7bb4c8",
+      "bytes": 62846,
+      "sha256": "149902c2241b93d878404880b117d981b83dd370b62f0a0b3ab03014d7ae9b2f",
       "source_repo": "D:/IdeaProjects/item-drag-interaction",
       "source_commit": "1a7f9f31",
       "owned_scripts": [

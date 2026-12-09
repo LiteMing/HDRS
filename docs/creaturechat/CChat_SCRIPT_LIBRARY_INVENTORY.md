@@ -9,7 +9,7 @@
 - `cchat/actions/bridge_feeding_relationship.js` 对互动好感采用 `0.25 + 0.005 × 信赖` 的正向倍率和 `0.25` 的负向倍率。信赖的正负倍率分别为 `0.12` 和 `0.20`。气氛按原事件值、部位递减和每 400 刻回归规则计算。食物、部位、日额度与回执在逐玩家账本结算。
 - `config/care_tool_thresholds.json` 以（好感，气氛）配置拒绝下限与直接同意线。干湿海绵分别是（0，−18）和（0，0），按摩球是（4，−8）和（12，18），裁缝针是（8，−5）和（20，22）。任一项低于下限即拒绝，两项都达到同意线即通过。
 - CChat Web Studio 的「数值管理」使用此配置文件。公共门槛适用所有有 CChat 角色的 NPC。可选的 `npcs` 按角色实体 UUID 保存各工具的独立门槛，缺省工具继承公共门槛。保存后执行 `/reload` 更新实机判定。
-- 清醒且可认出玩家的 NPC 会在持工具按中键时先收到对应工具的请求，`f8_dialogue_focus.js` 收到许可才开屏并显示「对方默许你…」。关系低于下限时直接显示门槛，达到通过线时直接同意。只在中间区间调用 `body_contact_decision.js` 的 `tool_request`，按玩家、NPC 和工具缓存 200 刻，服务失败时按两条线的中点判定。从背后请求时，先等待 NPC 看清发起者。
+- 清醒且可认出玩家的 NPC 会在持工具按中键时先收到对应工具的请求，`touch_dialogue_focus.js` 收到许可才开屏并显示「对方默许你…」。关系低于下限时直接显示门槛，达到通过线时直接同意。只在中间区间调用 `body_contact_decision.js` 的 `tool_request`，按玩家、NPC 和工具缓存 200 刻，服务失败时按两条线的中点判定。从背后请求时，先等待 NPC 看清发起者。
 - `cchat/actions/bridge_care_tools.js` 对本次获准工具继续检查拒绝下限。NPC 转身后仍可使用同一工具，跌破下限后撤销当前工具许可。界面内换用其他工具时按其门槛判定并显示结果。手指触摸通过通用申请处理，隐身海绵清洁保留免询问路径。
 - `cchat/actions/surface_tool_bus.js` 与 `client_scripts/surface_tool_bus.js` 提供服务端和客户端表面工具注册表，F8 拖动保留食物采样、按摩敲击和耐久连续性，并按描述符分发缝补、护理、海绵及涂鸦笔工具。
 - `kubejs/tests/care_tool_admission.test.cjs` 覆盖三个工具的直接通过、拒绝、边界缓存、异常降级和叫停。关系数值、擦洗与缝补的结算由 `rest_relation_display.test.cjs`、`surface_care.test.cjs` 和 `clothes_mending.test.cjs` 验证。
@@ -17,7 +17,7 @@
 
 ## 按摩与触摸的同部位奖励递减
 
-- `cchat/actions/bridge_feeding_fact.js` 传入按摩区域，实例 `server_scripts/f8_dialogue_focus.js` 在手势完成时传入 PMX 识别的部位。`cchat/actions/bridge_feeding_relationship.js` 在 `rest:feeding_state` 按 NPC、玩家和部位保存最近结算，左右肩分别计数。
+- `cchat/actions/bridge_feeding_fact.js` 传入按摩区域，实例 `server_scripts/touch_dialogue_focus.js` 在手势完成时传入 PMX 识别的部位。`cchat/actions/bridge_feeding_relationship.js` 在 `rest:feeding_state` 按 NPC、玩家和部位保存最近结算，左右肩分别计数。
 - 同一部位连续结算的正向好感、信赖和气氛按 100%、50%、25%、0% 发放，间隔满 400 游戏刻后恢复。现有每日额度仍适用。红晕续印继续按原手势处理，越界及粗暴动作仍按原判定扣分。
 - 定向 Node 回归 76 项通过，三份服务端脚本通过安装版 Rhino 编译。隔离 Forge 存档验证同肩递减、续印去重、换肩全额、400 刻恢复。已更新 ReSt 脚本，运行中的存档在服务端重载时加载。
 
@@ -62,20 +62,20 @@
 
 - CChat `8bb74929`、Bridge `3092b3c` / `e462035`、实例玩法脚本 `dc8dbae`。Forge 加载 `creaturechat-forge-1.4.0-dev+25+1.20.1.jar`，SHA-256 为 `9bc23f77ce951102be49018a72c7e1ff18a852ee8cfbee93b5a64b6b01cf0d53`。
 - `cchat/actions/bridge_feeding_relationship.js` 按 NPC 和玩家 UUID 结算 affection、trust、mood。`cchat/actions/bridge_relationship_promotion.js` 注册互动及餐食晋级条件，并同步管理员改级。下调至正等级时两项长线值回到目标基线，未加载的 NPC 按最后目标对齐。
-- 服务端 `cchat/actions/f8_feeding.js`、`cchat/actions/bridge_feeding_fact.js`、`body_contact_speech.js`、`f8_dialogue_focus.js` 和 `cchat/dialogue/cchat_pmx_touch_urge.js` 接入结算，客户端同步 `f8_dialogue_focus.js`。灵梦餐食、原地等待及特训分别更新 `cchat/roles/reimu/cchat_reimu_feed_engine.js`、`cchat/actions/creaturechat_tea_action.js`、`training/creaturechat_reimu_training.js`。
+- 服务端 `cchat/actions/touch_tools.js`、`cchat/actions/bridge_feeding_fact.js`、`body_contact_speech.js`、`touch_dialogue_focus.js` 和 `cchat/dialogue/cchat_pmx_touch_urge.js` 接入结算，客户端同步 `touch_dialogue_focus.js`。灵梦餐食、原地等待及特训分别更新 `cchat/roles/reimu/cchat_reimu_feed_engine.js`、`cchat/actions/creaturechat_tea_action.js`、`training/creaturechat_reimu_training.js`。
 - 等待、保护、冒险与特训的执行端回归用例在 `kubejs/tests/relationship_gates.test.cjs`。直接右键投喂灵梦的实机验证使用生存模式，核对手中一份食物的实际消耗。
 
 ## F8 身体接触的面板入口
 
-- `kubejs/config/body_contact_optional_models.json` 按模型目录名限制可选 PMX 的身体互动。`server_scripts/f8_dialogue_focus.js` 使用同一份玩家 UUID 名单过滤 CreatureChat 按钮、开屏、换目标和服务端接触许可。灵梦 A/B 的资源安装与绑定见 [ReSt 灵梦 A / B](../reimu-optional-model.md)。
-- 玩家隐形期间，`cchat/dialogue/cchat_pmx_touch_urge.js` 把当前手势的触觉来源记为匿名，`f8_dialogue_focus.js` 释放朝向该玩家的注视。显形时仍在持续接触并被角色看见，才生成新的认人事实。
+- `kubejs/config/body_contact_optional_models.json` 按模型目录名限制可选 PMX 的身体互动。`server_scripts/touch_dialogue_focus.js` 使用同一份玩家 UUID 名单过滤 CreatureChat 按钮、开屏、换目标和服务端接触许可。灵梦 A/B 的资源安装与绑定见 [ReSt 灵梦 A / B](../reimu-optional-model.md)。
+- 玩家隐形期间，`cchat/dialogue/cchat_pmx_touch_urge.js` 把当前手势的触觉来源记为匿名，`touch_dialogue_focus.js` 释放朝向该玩家的注视。显形时仍在持续接触并被角色看见，才生成新的认人事实。
 - PMX 触觉观察给 CHAT 提供自然部位、动作幅度、次数和松手状态。同一触摸者在 200 tick 记忆窗内对同一可辨部位连续使用同一手势时按起点计数，包括相邻发束和同侧衣袖；睡眠和来源只在实时触觉摘要说明一次，附近有可辨玩家时保留“没看清是哪位玩家”。原始坐标与权重仅在开启脚本的 traceSettlement 后进入调试日志。
 - `startup_scripts/body_contact_opening.js` 在 Forge 打开 F8 前检查当前目标的准入回执。
-- `server_scripts/f8_dialogue_focus.js` 单独授权松手后的姿态保持。站立催眠和睡眠中可依次保持两条手臂，翻身时由 MmdSkin 收回姿态。服装数据包定义穿回前置条件和 8 刻复位时间，`client_scripts/body_contact_item_wear.js` 将同款玩家 PMX 的本地目录映射到服务端模型 ID。
-- `server_scripts/f8_dialogue_focus.js` 通过 MmdSkin 0.6.8 的 `BodyInteractionApi.interrupt(playerUuid, targetUuid)` 中断视野外的普通触摸。隐形、睡眠、催眠和已获准的接触允许角色走动，失去可达性时仍会退出。
-- `server_scripts/f8_dialogue_focus.js` 在正面发起请求时取得驻足 Goal，同意后沿用，拒绝、取消、超时或失去可达性时释放。普通 F8 与 CChat 面板都在获准后开屏，叫停后关屏。匿名接触中看清玩家时，另写 `rest:touch_recognition` 视觉事实。催眠免询问进入时等概率选择静默或一次随机反馈。
+- `server_scripts/touch_dialogue_focus.js` 单独授权松手后的姿态保持。站立催眠和睡眠中可依次保持两条手臂，翻身时由 MmdSkin 收回姿态。服装数据包定义穿回前置条件和 8 刻复位时间，`client_scripts/body_contact_item_wear.js` 将同款玩家 PMX 的本地目录映射到服务端模型 ID。
+- `server_scripts/touch_dialogue_focus.js` 通过 MmdSkin 0.6.8 的 `BodyInteractionApi.interrupt(playerUuid, targetUuid)` 中断视野外的普通触摸。隐形、睡眠、催眠和已获准的接触允许角色走动，失去可达性时仍会退出。
+- `server_scripts/touch_dialogue_focus.js` 在正面发起请求时取得驻足 Goal，同意后沿用，拒绝、取消、超时或失去可达性时释放。普通 F8 与 CChat 面板都在获准后开屏，叫停后关屏。匿名接触中看清玩家时，另写 `rest:touch_recognition` 视觉事实。催眠免询问进入时等概率选择静默或一次随机反馈。
 - `server_scripts/body_contact_decision.js` 将本次已同意普通触摸的事实传给可辨认来源的部位判定。触摸判定为推理和 JSON 共预留最多 1024 个输出 token。`server_scripts/body_contact_stop_action.js` 向普通 CHAT 提供绑定当前接触的叫停动作。
-- `client_scripts/f8_dialogue_focus.js` 在世界动作栏显示请求、冷却、超时和状态变化，获准后打开实际目标的 F8。同意时显示「对方默许了你的行为」，中途叫停立即关屏并显示「对方不想让你摸下去了」。抽中嫌恶时直接向目标 PMX 请求 3 秒嫌弃表情。
+- `client_scripts/touch_dialogue_focus.js` 在世界动作栏显示请求、冷却、超时和状态变化，获准后打开实际目标的 F8。同意时显示「对方默许了你的行为」，中途叫停立即关屏并显示「对方不想让你摸下去了」。抽中嫌恶时直接向目标 PMX 请求 3 秒嫌弃表情。
 
 ## 妖归击倒动作
 
@@ -124,30 +124,30 @@ ReSt 存档实测通过。玩家确认可见标记，渲染日志记录左肩、
 
 - Bridge `f4d1bbe`。服务端按当前触摸目标受理干湿海绵；已进入未询问会话的玩家可擦洗双肩、上背、小腿及雨雪层，叫停后立即停止。睡眠目标接受海绵表面命中。首个命中绑定 `itemUse` 事件的公开 CHAT 与 JEV 叫停。客户端用 ApricityUI 支持的日志方法完成覆层同步。
 
-- MmdSkin 0.9.25 的 `SurfaceCanvasApi` 通过通道、笔刷和统一贴花接口绘制静止 PMX 空间中的表面内容。Item Drag 把拾取三角面的静止坐标传给 `client_scripts/f8_feeding.js`，`server_scripts/cchat/actions/f8_feeding.js` 将已校验的命中提供给玩法。
+- MmdSkin 0.9.25 的 `SurfaceCanvasApi` 通过通道、笔刷和统一贴花接口绘制静止 PMX 空间中的表面内容。Item Drag 把拾取三角面的静止坐标传给 `client_scripts/touch_tools.js`，`server_scripts/cchat/actions/touch_tools.js` 将已校验的命中提供给玩法。
 - `config/skin_care.json` 标定灵梦的双肩、上背与双小腿。`server_scripts/cchat/actions/skin_care.js` 将分区脏污强度和纹理种子写进实体存档。干地走动会缓慢积灰，泥巴、灰化土、耕地等加快累积；干湿海绵在同一区域连续擦动可清洁该处。实际浸水达到 0.75 格或站在完整水源中并随水面浮动时，每 5 tick 检查一次。连续 60 tick 后开始洗，每秒清洁各区 5.5 个百分点。
 - 脏污、热痕、血污、伤口、绷带和颜料由 MmdSkin `SurfaceCanvasApi` 同步渲染。表面工具注册表由 F8 客户端和服务端按工具描述符路由。
 
 存档实测已确认上背按揉和快敲会显示动作提示，皮肤能留下两个同时可见的独立红晕。服务端用统一的 tick 记录落点和时长。持续滚动按摩球时，每再滚过 0.85 PMX 单位且间隔至少 8 tick，可再留一个红晕。每个角色最多保留 11 个，另 5 个材质覆盖位置留给脏污。动作结算和 urge 仍按原手势计次。对应提交 `25b7c08`、`d408507`。
 
-拖出按摩球后，部位文字、底部提示与 Photon 定位光点在前 30 个客户端 tick 显示，接下来 10 tick 渐隐。重新拿球会重新计时。拾取、命中波纹和皮肤红晕继续按实际接触生效。计时位于 `client_scripts/f8_feeding.js`，标签和发射器分别由 `client_scripts/massage_surface.js` 和 `client_scripts/massage_photon.js` 更新；对应提交 `c337c36`。
+拖出按摩球后，部位文字、底部提示与 Photon 定位光点在前 30 个客户端 tick 显示，接下来 10 tick 渐隐。重新拿球会重新计时。拾取、命中波纹和皮肤红晕继续按实际接触生效。计时位于 `client_scripts/touch_tools.js`，标签和发射器分别由 `client_scripts/massage_surface.js` 和 `client_scripts/massage_photon.js` 更新；对应提交 `c337c36`。
 
 - 实机核对：灵梦左右小腿分别被海绵擦净；17:14:35 入水，17:14:38 开始清洁，17:14:42 五区全部归零。水源识别改用 Forge FluidType，修正 Rhino 对 FluidState.is 的重载歧义（玩法 `529198c`）。
 
 ## 雨雪局部擦拭
 
-- `server_scripts/cchat/actions/weather_wipe.js` 接收已准入的手指轻抚，`f8_feeding.js` 传入拖拽海绵的有效表面采样。服务端按同一手势、材质索引和静止 PMX 坐标连线，把线段发给正在跟踪目标的客户端。手指半径 0.24、海绵半径 0.68，单位均为 PMX。
+- `server_scripts/cchat/actions/weather_wipe.js` 接收已准入的手指轻抚，`touch_tools.js` 传入拖拽海绵的有效表面采样。服务端按同一手势、材质索引和静止 PMX 坐标连线，把线段发给正在跟踪目标的客户端。手指半径 0.24、海绵半径 0.68，单位均为 PMX。
 - `client_scripts/weather_wipe.js` 调用 MmdSkin 的 `SurfaceWeatherMaskApi.stroke`。独立控制水珠与流痕、湿膜、积雪及指尖带出的水。持续满强度降雨或降雪时，手指痕约 3 秒、海绵痕约 5 秒回填；遮蔽处沿用模型的自然消退。每个材质最多 32 段，近直线自动合并，与脏污/红晕的色层独立。临时视觉效果不写入存档。
 - 已安装 MmdSkin 0.7.1（`e37564e`）和玩法脚本（`661bbc3`）。离屏验证用 ReSt 的灵梦实际 PMX 和打包材质程序核对左右肩，Toon 及 Iris 材质编译通过。整合包内的手感及观感待玩家验收。
 
 ## F8 投喂脚本
 
-- Item Drag 0.4.0 可直接点底部九格快捷栏，左键选一件、Shift＋左键选整叠、右键选一半（向上取整）。物品工作端按玩家方块、实体触及距离拾取目标，右键支持原版使用和放置。取水和取餐时工作端发光、轻抖并播放粒子。`server_scripts/cchat/actions/f8_feeding_blocks.js` 支持农夫乐事厨锅和盛宴，也按妖怪归乡成品锅所需的容器分餐，例如用小铁锅取一份锅装奶油马铃薯浓汤。盛好后同一次拖动可直接将食物移到嘴边。
+- Item Drag 0.4.0 可直接点底部九格快捷栏，左键选一件、Shift＋左键选整叠、右键选一半（向上取整）。物品工作端按玩家方块、实体触及距离拾取目标，右键支持原版使用和放置。取水和取餐时工作端发光、轻抖并播放粒子。`server_scripts/cchat/actions/touch_tools_blocks.js` 支持农夫乐事厨锅和盛宴，也按妖怪归乡成品锅所需的容器分餐，例如用小铁锅取一份锅装奶油马铃薯浓汤。盛好后同一次拖动可直接将食物移到嘴边。
 - 取水成功后调用完整 Rhino 方法签名记录用桶统计和流体拾取事件，避免 Minecraft 的重载方法在统计阶段中断。
 - 投喂自己复用 PMX 嘴部定位和玩家进食条件，未单独标定的玩家模型使用 `feeding_mouths.json` 的 `$self` 头骨范围。每份使用独立进食回执，选取的食物有余量时接着投喂，选取份数耗尽后收起模型。进食后的停留已从触摸事实与关系结算中移除。
 - Item Drag 0.2.1 在拖动时优先绘制已绑定的主手 PMX，默认显示大小为 0.2.0 的 1.5 倍。互动界面中 Shift＋滚轮整体缩放，Shift、Ctrl、Alt 分别配合 X/Y/Z 与滚轮调单轴缩放、旋转、偏移。设置按物品和 PMX 资源保存到客户端 `config/itemdrag/display.json`。MmdSkin 0.6.13 提供装备网格和实际命中材质名。大勺工作端由 `assets/youkaishomecoming/itemdrag/work_ends/big_spoon.json` 标定。
-- `startup_scripts/f8_feeding_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/f8_feeding.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺在一次接触结束时结算物品接触，食物满足嘴部停留条件后才扣一份。
-- `server_scripts/cchat/actions/f8_feeding.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
+- `startup_scripts/touch_tools_events.js` 转发拖动、拾取和骨骼对准事件。`client_scripts/touch_tools.js` 将勺尖引向动画嘴骨，上传命中点并播放口型。角色感知在 `bridge:apple_feeding` 中按拖动、实体和模型记录物品、材质、持续 tick 和 PMX 轨迹。空勺在一次接触结束时结算物品接触，食物满足嘴部停留条件后才扣一份。
+- `server_scripts/cchat/actions/touch_tools.js` 使用服务端时钟结算投喂和扣物。将此文件移出脚本加载范围并执行 `/reload` 即可停用；恢复文件后再次重载即可启用。模型嘴部范围在 `config/feeding_mouths.json`。
 - Bridge `2934a95`。所有已标定模型及自喂后备口型的进食椭球三条半轴放大至原来的 3 倍，配置由服务端同步给客户端，勺尖对准也使用扩大后的范围。已部署，执行 `/reload` 后生效。
 - Bridge `c7d6638`。进食以拖拽物品碰撞体和当前帧的嘴部为准，碰撞体缺失时沿用 PMX 表面点；实际表面轨迹仍由拾取提供。5 tick 内短暂失去命中会保留进度，服务端只累计通过距离和遮挡检查的有效样本。同时修复倒地动画跟踪删除 Java 对象时的 Rhino tick 报错。177 项脚本测试和 3 份安装版 Rhino 编译通过。
 - Bridge `42b0149` / `5caaa4c`。按 NPC 和触摸者累计真实投喂中断，逐次按 2×N 乘角色的 itemUse 权重，CHAT 接收实际累计 N；吃完或间隔超过 400 tick 后重新计数。关系账本沿用独立的 400 tick 内三次中断与 40 tick 宽限结算。背景方块和旧轨迹过期不会打断仍然有效的嘴部探针，探针事实不附旧袖口轨迹。180 项测试及安装版 Rhino 编译通过。
@@ -1632,7 +1632,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 ## 2026-12-07 F8 裁缝针线（阶段 3）
 
 - `kubejs/startup_scripts/sewing_kit.js` 注册单件物品 `kubejs:sewing_needle`。铁粒、线和任意羊毛无序合成，Item Drag 从物品资源读取针尖和基点。首次注册需要重启客户端与服务端。
-- 服务端 `cchat/actions/f8_feeding.js` 校验拖动会话、手持物品、目标和可达性。`cchat/actions/clothes_mending.js` 允许直接修补自己、睡眠中或被催眠的 NPC。清醒的 NPC 按裁缝针的好感和气氛门槛判定。处于中间区间时交给 JEV。命中洞下皮肤或内衬时按 PMX 静止坐标搜索活跃破口。脱落部件累计走针距离后复原，并留下新的大破口。扎针速度阈值为每 tick 1.15 PMX 单位，单步位移上限为 1.85 PMX 单位。扎针提醒间隔为每玩家 16 tick。
+- 服务端 `cchat/actions/touch_tools.js` 校验拖动会话、手持物品、目标和可达性。`cchat/actions/clothes_mending.js` 允许直接修补自己、睡眠中或被催眠的 NPC。清醒的 NPC 按裁缝针的好感和气氛门槛判定。处于中间区间时交给 JEV。命中洞下皮肤或内衬时按 PMX 静止坐标搜索活跃破口。脱落部件累计走针距离后复原，并留下新的大破口。扎针速度阈值为每 tick 1.15 PMX 单位，单步位移上限为 1.85 PMX 单位。扎针提醒间隔为每玩家 16 tick。
 - `kubejs/client_scripts/clothes_mending.js` 读取战损快照，经 MmdSkin 0.9.10 的 `SurfaceCutoutGuideApi` 为破口、脱落衣料和无破口的受损衣料绘制蓝色描边与淡色半透明填充，当前目标高亮。蓝色浮动标签随骨骼移动。拾取命中已裁切的衣料时，战损客户端会补做一次穿洞取样以识别下方皮肤或内衬。缺失网格可用骨骼锚点引导走针，服务端校验位置、范围与对应战损。F8 底部通过 `rest:feeding_mend` 显示修补进度和回执。
 - PMX 引导按破口位置选取最近的部位骨骼锚点。灵梦两套模型都登记领巾实际加权骨骼，针尖引导随对应领巾段移动；骨骼矩阵不可用时，贴近破口的 PMX 表面命中也会提供缝补坐标、文字与轮廓高亮。
 - `bridge_feeding_fact.js`、`bridge_feeding_relationship.js` 处理 `CLOTHES_MENDED` 和 `SEWING_PRICK`。缝合破口、接回脱落部件和补满耐久分别记一次里程碑，关系增益沿用好感与信赖每日上限。扎针只减 4 气氛。心愿运行时以 `battle_damage` 状态提供者动态登记 `rest:npc_mend_clothes`，激活期间第一次缝补里程碑结算 22 积分和对应角色的关系奖励。

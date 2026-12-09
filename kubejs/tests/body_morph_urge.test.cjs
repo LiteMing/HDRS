@@ -705,7 +705,7 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
             onScriptUnload: fn => unload.push(fn)
         }
     })
-    vm.runInContext(read('server_scripts/f8_dialogue_focus.js'), ctx, { filename: 'f8_dialogue_focus.js' })
+    vm.runInContext(read('server_scripts/touch_dialogue_focus.js'), ctx, { filename: 'touch_dialogue_focus.js' })
 
     // Open F8 while Reimu is sleeping -> status becomes 'unasked' with entry.attempt = null
     receivers['rest:body_contact']({

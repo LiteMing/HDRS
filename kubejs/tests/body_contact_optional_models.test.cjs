@@ -4,7 +4,7 @@ const path = require('node:path')
 const test = require('node:test')
 const vm = require('node:vm')
 
-const script = fs.readFileSync(path.join(__dirname, '../server_scripts/f8_dialogue_focus.js'), 'utf8')
+const script = fs.readFileSync(path.join(__dirname, '../server_scripts/touch_dialogue_focus.js'), 'utf8')
 const id = n => '20000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const ordinaryModel = '宝改-靈夢'
 const optionalModel = '博麗霊夢 ver3.00 · 触摸与战损'

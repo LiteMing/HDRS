@@ -206,7 +206,7 @@ function game(damageConfig = config) {
         }
     });
     function load() {
-        for (const file of [action + 'battle_damage.js', action + 'f8_feeding.js',
+        for (const file of [action + 'battle_damage.js', action + 'touch_tools.js',
             action + 'bridge_feeding_relationship.js', action + 'bridge_feeding_fact.js',
             wish + 'cchat_wish_core.js', wish + 'cchat_wish_runtime.js', action + 'clothes_mending.js']) run(file, context);
         receives['rest:feeding_hello']({player});
@@ -572,7 +572,7 @@ test('F8 outlines mendable cutouts and worn materials and gives a destroyed garm
         NetworkEvents: {dataReceived: (channel, fn) => { receives[channel] = fn; }}
     });
     run('client_scripts/clothes_mending.js', context);
-    run('client_scripts/f8_feeding.js', context);
+    run('client_scripts/touch_tools.js', context);
     const tool = globals.restFeedingClient;
     const render = {getStage: () => ({equals: id => id === 'after'}), getCamera: () => ({getPosition: () => new Vec(0,0,0)}),
         getProjectionMatrix: () => ({}), getPoseStack: () => ({last: () => ({pose: () => ({})})})};

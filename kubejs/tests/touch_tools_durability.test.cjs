@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
-const script = fs.readFileSync(path.join(root, 'kubejs/server_scripts/cchat/actions/f8_feeding.js'), 'utf8');
+const script = fs.readFileSync(path.join(root, 'kubejs/server_scripts/cchat/actions/touch_tools.js'), 'utf8');
 const profileConfig = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/feeding_mouths.json'), 'utf8'));
 const npcId = '71790000-0000-4000-8000-000000000002';
 
@@ -133,7 +133,7 @@ test('brush work ends and F8 guidance align both brushes inward on the hovered s
             Java: {loadClass: name => classes[name.split(/[.$]/).pop()]}, Platform: {isLoaded: () => false},
             ClientEvents: {loggedOut() {}, tick() {}},
             NetworkEvents: {dataReceived: (channel, fn) => { receivers[channel] = fn }}})
-        vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/f8_feeding.js'), 'utf8'), context)
+        vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/touch_tools.js'), 'utf8'), context)
         receivers['rest:feeding_offer']({data: {getString: () => JSON.stringify({epoch: 'test-epoch', containers: [],
             profiles: {}, mouthGrace: 5, mouthEdge: 1.2})}})
         context.global.restFeedingClient.contact({getAction: () => 'START', getSession: () => 21,

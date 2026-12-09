@@ -24,7 +24,7 @@ if ($BattleDamageOnly) {
         'server_scripts/cchat/actions/graffiti_brush.js',
         'server_scripts/body_contact_decision.js',
         'client_scripts/battle_damage.js',
-        'client_scripts/f8_feeding.js',
+        'client_scripts/touch_tools.js',
         'client_scripts/clothes_mending.js',
         'client_scripts/surface_tool_bus.js',
         'client_scripts/surface_care_tools.js',
@@ -44,7 +44,7 @@ if ($BattleDamageOnly) {
         'client_scripts/graffiti_brush.js',
         'client_scripts/massage_surface.js',
         'client_scripts/massage_photon.js',
-        'client_scripts/f8_feeding.js'
+        'client_scripts/touch_tools.js'
     )) {
         Get-Item -LiteralPath (Join-Path $ScriptsRoot $script)
     })
@@ -64,13 +64,13 @@ if ($packLayout) {
     $mendingFiles = @(foreach ($script in @(
         'startup_scripts/sewing_kit.js'
         'server_scripts/cchat/actions/clothes_mending.js'
-        'server_scripts/cchat/actions/f8_feeding.js'
+        'server_scripts/cchat/actions/touch_tools.js'
         'server_scripts/cchat/actions/bridge_feeding_fact.js'
         'server_scripts/cchat/actions/bridge_feeding_relationship.js'
         'server_scripts/cchat/wishes/cchat_wish_core.js'
         'server_scripts/cchat/wishes/cchat_wish_runtime.js'
         'client_scripts/clothes_mending.js'
-        'client_scripts/f8_feeding.js'
+        'client_scripts/touch_tools.js'
         'client_scripts/massage_photon.js'
     )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })
     $files = @(($files + $mendingFiles) | Sort-Object -Property FullName -Unique)
@@ -117,7 +117,7 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
         })) -join [IO.Path]::PathSeparator
         & java '-Dfile.encoding=UTF-8' --class-path $mendingClasspath (Join-Path $PSScriptRoot 'rhino/ClothesMendingRhinoCheck.java') $ScriptsRoot
         if ($LASTEXITCODE -ne 0) { throw "Clothes mending Rhino/JOML check failed (exit $LASTEXITCODE)." }
-        & node --test '--test-name-pattern=^Node syntax .*(battle_damage|injury_care|clothes_mending|sewing_kit|reimu_clothes_items|f8_feeding|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)' `
+        & node --test '--test-name-pattern=^Node syntax .*(battle_damage|injury_care|clothes_mending|sewing_kit|reimu_clothes_items|touch_tools|bridge_feeding_(fact|relationship)|cchat_wish_(core|runtime)|massage_photon)' `
             (Join-Path $PSScriptRoot 'creaturechat_rhino_syntax.test.cjs')
         if ($LASTEXITCODE -ne 0) { throw "Battle damage ES5 parsing failed (exit $LASTEXITCODE)." }
         & node --test (Join-Path $PSScriptRoot 'battle_damage.test.cjs') (Join-Path $PSScriptRoot 'injury_care.test.cjs') `

@@ -474,7 +474,7 @@
                 if (!guideApiWarned && typeof e.setWorldReceiver !== 'function' &&
                         (drag.item === 'kubejs:cleaning_brush' || drag.item === 'kubejs:graffiti_brush')) {
                     guideApiWarned = true
-                    console.warn('[F8 Feeding] Item Drag 0.5.4+ is required for brush surface guidance')
+                    console.warn('[Touch Tools] Item Drag 0.5.4+ is required for brush surface guidance')
                 }
                 return
             }
@@ -523,8 +523,8 @@
         failed:false, fail:function(method,error) {
             if (tool.failed) return
             tool.failed=true
-            console.error('[F8 Feeding] '+method+' failed: '+error)
-            try { tool.clear() } catch (cleanup) { console.error('[F8 Feeding] cleanup failed: '+cleanup) }
+            console.error('[Touch Tools] '+method+' failed: '+error)
+            try { tool.clear() } catch (cleanup) { console.error('[Touch Tools] cleanup failed: '+cleanup) }
         }
     }
     NetworkEvents.dataReceived(channel+'offer', function (event) {

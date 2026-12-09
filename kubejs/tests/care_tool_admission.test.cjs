@@ -69,7 +69,7 @@ function game(item, config = JSON.parse(read('config/care_tool_thresholds.json')
             onScriptUnload: fn => unload.push(fn)
         }
     })
-    for (const script of ['cchat/actions/bridge_care_tools.js', 'f8_dialogue_focus.js']) {
+    for (const script of ['cchat/actions/bridge_care_tools.js', 'touch_dialogue_focus.js']) {
         vm.runInContext(read('server_scripts/' + script), context, {filename: script})
     }
     function send(op, target = npc) {
@@ -344,7 +344,7 @@ test('opening permission reaches the real drag and upper-back massage settlement
     f.server.players = [f.player]
     f.context.JsonIO.read = file => file.endsWith('feeding_mouths.json') ? {} : null
     f.global.bridgeFeedingFact = event => facts.push(event)
-    for (const script of ['massage_contact.js', 'f8_feeding.js'])
+    for (const script of ['massage_contact.js', 'touch_tools.js'])
         vm.runInContext(read('server_scripts/cchat/actions/' + script), f.context, {filename: script})
     f.advance(1)
     const {epoch} = sent.find(p => p.channel === 'rest:feeding_offer').value
@@ -396,7 +396,7 @@ test('the client shows the tool request, rejection and in-screen permission text
         isWindowActive: () => true, gui: {setOverlayMessage: text => notices.push(text)}}
     const classes = {Minecraft: {getInstance: () => mc}, Screen: {hasShiftDown: () => false},
         BodyInteractionScreen: Screen, UUID: {randomUUID: () => id(7), fromString: value => value}}
-    vm.runInNewContext(read('client_scripts/f8_dialogue_focus.js'), {global, Text: {of: String},
+    vm.runInNewContext(read('client_scripts/touch_dialogue_focus.js'), {global, Text: {of: String},
         Java: {loadClass: name => classes[name.split('.').pop()]},
         CreatureChatClient: {registerButtonPress: () => ({isSuccess: () => true})},
         ClientEvents: {tick() {}, loggedOut() {}, paintScreen: fn => { hooks.paint = fn }},
