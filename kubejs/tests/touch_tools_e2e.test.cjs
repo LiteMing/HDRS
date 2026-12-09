@@ -51,9 +51,11 @@ function permissive(name) {
 
 /** KubeJS event groups whose registrations these tests do not drive. */
 const noEvents = new Proxy({}, {get: () => () => {}});
+const withTick = ticks => new Proxy({}, {get: (_, key) => key === 'tick' ? fn => ticks.push(fn) : () => {}});
 
 function world({sleeping = false, raining = false} = {}) {
-    const events = {client: {}, server: {}}, effects = [], logs = [], overlay = [];
+    const events = {client: {}, server: {}}, effects = [], logs = [], overlay = [], serverTicks = [];
+    const tracking = {player: true};
     let serverTick = 100;
     const on = (side, channel, fn) => { events[side][channel] = fn; };
     // Server entities: a villager-sized box, or the 0.2 block box Minecraft uses while sleeping.
@@ -73,7 +75,8 @@ function world({sleeping = false, raining = false} = {}) {
     // Object.assign copies getter values, so define the live main hand separately.
     Object.defineProperty(player, 'mainHandItem', {get: () => held.stack});
     const level = {dimension: 'minecraft:overworld', isClientSide: () => false, getTime: () => serverTick,
-        isRainingAt: () => raining, getChunkSource: () => ({chunkMap: {getPlayers: () => ({size: () => 1, get: () => player})}}),
+        isRainingAt: () => raining, getChunkSource: () => ({chunkMap: {getPlayers: () => tracking.player
+            ? {size: () => 1, get: () => player} : {size: () => 0, get: () => null}}}),
         getEntity: id => String(id) === npcId ? npc : String(id) === playerId ? player : null,
         clip: () => ({getType: () => 'MISS'}), playSound() {}, sendParticles() {}};
     npc.level = player.level = level;
@@ -89,7 +92,7 @@ function world({sleeping = false, raining = false} = {}) {
     let state = {version: 2, model: modelName, parts, holes: [hole], injuries: [], bloodStains: []};
     const Canvas = {CHANNEL_DIRT: 1, CHANNEL_BLOOD: 2, CHANNEL_PAINT: 16, BRUSH_SPONGE: 4, BRUSH_PEN: 3,
         stampPaint: (...args) => { effects.push(['paint', args[2]]); return {hitAny: () => true}; },
-        eraseMask: (...args) => { effects.push(['erase', args[2]]); return {hitAny: () => true, removedDirt: () => .1,
+        eraseMask: (...args) => { effects.push(['erase', args[2], args[12]]); return {hitAny: () => true, removedDirt: () => .1,
             removedBlood: () => 0, removedPaint: () => 0, removedPaintRgb: () => 0, dirtCoverage: () => 0}; },
         stampFluid() {}, fluidPigment: () => 0};
     const serverGlobal = {
@@ -109,7 +112,7 @@ function world({sleeping = false, raining = false} = {}) {
         Java: {loadClass: name => serverClasses[name.split(/[.$]/).pop()] || permissive(name)},
         JsonIO: {read: file => JSON.parse(read(file.slice('kubejs/'.length))), readString: file => read(file.slice('kubejs/'.length))},
         NetworkEvents: {dataReceived: (channel, fn) => on('server', channel, fn)},
-        PlayerEvents: noEvents, ServerEvents: noEvents, BlockEvents: noEvents, ItemEvents: noEvents, EntityEvents: noEvents});
+        PlayerEvents: noEvents, ServerEvents: withTick(serverTicks), BlockEvents: noEvents, ItemEvents: noEvents, EntityEvents: noEvents});
     for (const file of ['startup_scripts/surface_brush_state.js', 'server_scripts/cchat/actions/surface_tool_bus.js',
         'server_scripts/cchat/actions/touch_tools.js', 'server_scripts/cchat/actions/injury_care.js',
         'server_scripts/cchat/actions/clothes_mending.js', 'server_scripts/cchat/actions/weather_wipe.js']) vm.runInContext(read(file), serverContext, {filename: file});
@@ -147,6 +150,7 @@ function world({sleeping = false, raining = false} = {}) {
         Fluids: {EMPTY: 'minecraft:empty'},
         // The client render API that rain wipes and doused water land in.
         SurfaceWeatherMaskApi: {douse: (...args) => { overlay.push(['douse', ...args]); return true; },
+            clearWater: () => overlay.push(['clearWater']),
             stroke: (...args) => { overlay.push(['wipe', ...args]); return true; }}};
     const clientContext = vm.createContext({global: clientGlobal, Text: {of: String}, Utils: {server},
         console: {info: m => logs.push(String(m)), log: m => logs.push(String(m)), warn: m => logs.push(String(m)), error: m => logs.push('ERROR ' + m)},
@@ -187,7 +191,9 @@ function world({sleeping = false, raining = false} = {}) {
             render();
         }
     }
-    return {pick, stroke, hitAt, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, release: () => tool.contact({getAction: () => 'RELEASE',
+    const runServer = (ticks = 1) => { for (let i = 0; i < ticks; i++) { serverTick++; serverTicks.forEach(fn => fn({server})); } };
+    return {pick, stroke, hitAt, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, runServer, tracking,
+        water: serverGlobal.restSurfaceWater, npc, release: () => tool.contact({getAction: () => 'RELEASE',
         getSession: () => 7, getStack: () => held.stack, getSurface: () => null})};
 }
 
@@ -228,11 +234,13 @@ test('an offhand water bucket soaks the touched material through to the client r
     w.player.offHandItem.getItem = () => new BucketItem('minecraft:water');
     w.pick('kubejs:cleaning_brush');
     w.stroke([w.hitAt(0), w.hitAt(.3)]);
+    w.runServer();
     const douses = w.overlay.filter(e => e[0] === 'douse');
     assert.ok(douses.length >= 1, w.logs.join('\n'));
     assert.equal(douses[0][2], modelName);
     assert.equal(douses[0][3], model.materialNames.indexOf(sleeve.materials[0]));
-    assert.equal(douses[0].at(-1), 1, 'a bucket soaks fully');
+    assert.equal(douses[0][12], 1, 'a bucket soaks fully');
+    assert.ok(w.overlay.some(e => e[0] === 'clearWater'), 'the client replaces its state with the snapshot');
     assert.ok(w.effects.some(e => e[0] === 'erase'), 'and still cleans');
     assert.ok(!w.effects.some(e => e[0] === 'paint'), 'no blue water film is painted');
 });
@@ -244,4 +252,38 @@ test('a dry brush wipes rain off an NPC on the client and soaks up water on the 
     assert.ok(w.overlay.some(e => e[0] === 'wipe'), w.logs.join('\n'));
     assert.ok(w.brush.wetness(w.held.stack, w.level.getTime()) > 0, 'the brush got wetter');
     assert.ok(!w.overlay.some(e => e[0] === 'douse'));
+});
+
+test('doused water lives on the server: late viewers get it with its age, and it dries on schedule', () => {
+    const w = world();
+    w.player.offHandItem.id = 'minecraft:water_bucket';
+    w.player.offHandItem.getItem = () => new BucketItem('minecraft:water');
+    w.tracking.player = false;
+    w.pick('kubejs:cleaning_brush');
+    w.stroke([w.hitAt(0), w.hitAt(.3)]);
+    w.runServer(60);
+    assert.equal(w.overlay.filter(e => e[0] === 'douse').length, 0, 'nobody tracks the NPC yet');
+    assert.ok(w.water.wetness(w.npc, w.level.getTime()) > .99);
+    w.tracking.player = true;
+    w.runServer(20);
+    const late = w.overlay.filter(e => e[0] === 'douse');
+    assert.ok(late.length >= 1, 'a player who starts tracking the NPC receives the water');
+    assert.ok(late.at(-1)[13] > 1, 'with the age it already has');
+    w.runServer(1700);
+    assert.ok(w.water.wetness(w.npc, w.level.getTime()) < .01, 'dried after 80 s');
+});
+
+test('a dry brush gains wetness only on wet spots, and wet spots clean more strongly', () => {
+    const w = world();
+    w.pick('kubejs:cleaning_brush');
+    w.stroke([w.hitAt(0), w.hitAt(.3), w.hitAt(.6)]);
+    assert.equal(w.brush.wetness(w.held.stack, w.level.getTime()), 0, 'wiping a dry NPC leaves the brush dry');
+    const before = w.effects.length, dry = w.effects.filter(e => e[0] === 'erase').at(-1)[2];
+    w.water.douse(w.npc, {model: modelName, material: model.materialNames.indexOf(sleeve.materials[0])},
+        sleeve.fallbackCenter, sleeve.fallbackCenter.map((v, i) => i === 0 ? v + .9 : v), .6, 1, 'test', w.level.getTime());
+    w.stroke([w.hitAt(0), w.hitAt(.3), w.hitAt(.6)]);
+    assert.ok(w.brush.wetness(w.held.stack, w.level.getTime()) > 0, 'soaking up the doused water wets the brush');
+    // The dry brush soaks the water up as it goes, so the first pass over it is the strongest.
+    const wet = Math.max(...w.effects.slice(before).filter(e => e[0] === 'erase').map(e => e[2]));
+    assert.ok(wet > dry + .2, `wet ${wet} vs dry ${dry}`);
 });

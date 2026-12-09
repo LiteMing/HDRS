@@ -130,9 +130,10 @@ function setup(options = {}) {
         restCareTools: {contact: () => true},
         bridgeFeedingFact: fact => facts.push(fact),
         // Doused water and water wiping reach the client through weather_wipe.js; record what the brush asks for.
-        restSurfaceWater: {douses: [], wipes: 0, wipeLength: 0, wet: false,
+        restSurfaceWater: {douses: [], wipes: 0, wipeLength: 0, wet: false, absorbed: 0, here: 0,
             douse(...args) { this.douses.push(args); return true; },
-            wipe() { this.wipes++; return this.wipeLength; },
+            wipe() { this.wipes++; return this.wipeLength ? {length: this.wipeLength, absorbed: this.absorbed} : null; },
+            rainWetness() { return this.wet ? 1 : 0; }, waterAt() { return this.here; },
             isWet() { return this.wet; }}
     };
     const canvas = {CHANNEL_DIRT:1,CHANNEL_BLOOD:2,CHANNEL_PAINT:16,BRUSH_SPONGE:4,BRUSH_PEN:3,
@@ -473,4 +474,24 @@ test('a dry brush wipes water off a wet NPC and grows wetter until it starts wet
     dry.water.wipeLength = 2;
     dry.api.contact(dry.player, dry.npc, {item: dryHeld.id, id: 7}, {...sample(dry.npc), material: 4}, 10);
     assert.equal(dry.brush.wetness(dryHeld, dry.level.time), 0, 'wiping a dry NPC does not wet the brush');
+});
+
+test('only real water wets a dry brush, and wet grime erases more strongly', () => {
+    const f = setup(), held = f.player.mainHandItem = brushStack(0);
+    const drag = {item: held.id, id: 8};
+    f.canvas.hit = false;
+    f.water.wipeLength = 2;
+    f.water.absorbed = .5;
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4}, 10);
+    assert.ok(Math.abs(f.brush.wetness(held, f.level.time) - .06) < 1e-9, 'soaked-up doused water wets the brush');
+    f.canvas.hit = true;
+    f.water.absorbed = 0;
+    f.water.here = 0;
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4}, 20);
+    const dryStrength = f.canvas.eraseCalls.at(-1)[12];
+    f.water.here = 1;
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4}, 30);
+    const wetStrength = f.canvas.eraseCalls.at(-1)[12];
+    assert.equal(dryStrength, .55);
+    assert.ok(Math.abs(wetStrength - .9) < 1e-9);
 });

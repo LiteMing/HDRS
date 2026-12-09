@@ -153,8 +153,12 @@
             var from = previousPoint && previousPoint.model === m.model && previousPoint.material === m.materialName ? previousPoint.rest : m.rest
             drag.prevDirtStroke = {model:m.model,material:m.materialName,rest:m.rest.slice()}
             var beforeCoverage = Number(Canvas.channelCoverage(npc,m.model,Canvas.CHANNEL_DIRT))
+            // Wet dirt wipes off more easily, rain-soaked or doused.
+            var water = global.restSurfaceWater, soaked = water ? Math.max(water.waterAt(npc,m.model,m.material,m.rest,tick),
+                water.rainWetness(npc,tick)) : 0
             var dirtResult = Canvas.eraseMask(npc,m.model,m.materialName,Canvas.CHANNEL_DIRT,Canvas.BRUSH_SPONGE,
-                from[0],from[1],from[2],m.rest[0],m.rest[1],m.rest[2],0.52,0.55,(Number(drag.id)*1664525)|0)
+                from[0],from[1],from[2],m.rest[0],m.rest[1],m.rest[2],0.52,0.55 + 0.35 * Math.max(0, Math.min(1, soaked)),
+                (Number(drag.id)*1664525)|0)
             var afterCoverage = dirtResult && Number(dirtResult.dirtCoverage())
             if (dirtResult && dirtResult.hitAny() && beforeCoverage >= 0.08 && afterCoverage < 0.05) {
                 if (player === npc && global.cchatWishes) global.cchatWishes.reportNpcSelfClean(npc,'SPONGE_CLEAN')

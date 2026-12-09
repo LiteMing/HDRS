@@ -17,6 +17,8 @@
     // Brush wetness gained per PMX unit of water wiped off a wet NPC: about two body-length strokes reach the
     // wet threshold, after which the brush wets instead of drying.
     var absorbPerUnit = .03
+    // Brush wetness gained per unit of doused water it soaks up (a fully wet capsule gives up half per pass).
+    var absorbPerWater = .12
 
     function kind(item) {
         if (item === bandage) return 'bandage'
@@ -94,17 +96,23 @@
                     water.douse(npc,sample,start,touchedPoint,.42,mode.key === 'soaked' ? 1 : .35 + .55 * mode.wet,
                         'brush/' + drag.id + '/' + (sample.stroke || ''),now)
             } else if (water) {
-                wiped = water.wipe(player,npc,drag,sample,now)
-                if (wiped > 0 && water.isWet(npc,now)) {
-                    brush.absorb(player.mainHandItem,wiped * absorbPerUnit,Number(player.level.getTime()))
+                // Only water that is really there wets the brush: rain on this NPC, or doused water it soaks up.
+                var wipe = water.wipe(player,npc,drag,sample,now)
+                wiped = wipe ? wipe.length : 0
+                var gained = wipe ? wipe.length * absorbPerUnit * water.rainWetness(npc,now) + wipe.absorbed * absorbPerWater : 0
+                if (gained > 0) {
+                    brush.absorb(player.mainHandItem,gained,Number(player.level.getTime()))
                     drag.stack = player.mainHandItem.copyWithCount(1)
                     player.inventoryMenu.broadcastChanges()
                 }
             }
+            // Wet grime comes off more easily: up to 0.9 strength where the surface is soaked.
+            var soaked = water ? Math.max(water.waterAt(npc,sample.model,sample.material,touchedPoint,now),
+                water.rainWetness(npc,now)) : 0
             var channels = Canvas.CHANNEL_DIRT | Canvas.CHANNEL_BLOOD | Canvas.CHANNEL_PAINT
             var erased = Canvas.eraseMask(npc,sample.model,sample.materialName,channels,
                 Canvas.BRUSH_SPONGE,start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],
-                0.42,0.55,seed)
+                0.42,0.55 + 0.35 * Math.max(0, Math.min(1, soaked)),seed)
             if (!erased || !erased.hitAny()) return wet || wiped > 0 || declined(drag, 'nothing_to_erase')
             var held = player.mainHandItem
             brush.addPigment(held,erased)
