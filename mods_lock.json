@@ -3,7 +3,7 @@
   "modpack": "归家之梦ReSt",
   "minecraft_version": "1.20.1",
   "loader": "forge",
-  "updated_at": "2026-12-09T11:51:34+08:00",
+  "updated_at": "2026-12-09T13:33:04+08:00",
   "mods": {
     "creaturechat": {
       "jar": "creaturechat-forge-1.4.0-dev+29+1.20.1.jar",
@@ -17,12 +17,12 @@
       ]
     },
     "mmdskin": {
-      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.25-windows-x64.jar",
-      "version": "1.0.5-1.20.1-HCDRS_0.9.25",
-      "bytes": 5822471,
-      "sha256": "0E60D68FBB870DC0018296FB8CB33A70FF58B36D0B7ECC8E44F6F7C26E028B58",
+      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.26-windows-x64.jar",
+      "version": "1.0.5-1.20.1-HCDRS_0.9.26",
+      "bytes": 5823003,
+      "sha256": "2b9cd6e14942dda11e53afd2b0bd677837d58c989d45e260cd5807297853a78c",
       "source_repo": "D:/IdeaProjects/MC模组/MC-MMD-rust",
-      "source_commit": "494ee33",
+      "source_commit": "bc69b884",
       "owned_scripts": [
         "kubejs/server_scripts/body_contact_*.js",
         "kubejs/server_scripts/f8_*.js",
