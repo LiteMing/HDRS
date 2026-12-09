@@ -29,7 +29,8 @@ function readPmx(file) {
     for (let i = 0; i < 4; i++) str();
     const vertices = Array.from({length: i32()}, () => {
         const position = vec();
-        at += 20 + 16 * uv;
+        const normal = vec();
+        at += 8 + 16 * uv;
         const kind = u8();
         const count = [1, 2, 4, 2, 4][kind];
         if (!count) throw new Error('Unsupported PMX skin weight ' + kind);
@@ -39,7 +40,7 @@ function readPmx(file) {
         if (count === 4) weights = [f32(), f32(), f32(), f32()];
         if (kind === 3) at += 36;
         at += 4;
-        return {position, indices, weights};
+        return {position, normal, indices, weights};
     });
     const faces = Array.from({length: i32()}, () => index(vertex, false));
     for (let i = i32(); i > 0; i--) str();
@@ -76,7 +77,7 @@ function readPmx(file) {
         }
         return {name, position};
     });
-    const morphMaterials = new Map();
+    const morphMaterials = new Map(), uvMorphVertexIds = new Map();
     const morphs = Array.from({length: i32()}, () => {
         const name = str(); str();
         u8();
@@ -85,7 +86,13 @@ function readPmx(file) {
         const size = [morph + 4, vertex + 12, bone + 28, vertex + 16, vertex + 16, vertex + 16,
             vertex + 16, vertex + 16, material + 113, morph + 4, rigidBody + 25][kind];
         if (!size) throw new Error('Unsupported PMX morph type ' + kind);
-        if (kind === 8) {
+        if (kind === 3) {
+            uvMorphVertexIds.set(name, Array.from({length: count}, () => {
+                const id = index(vertex, false);
+                at += 16;
+                return id;
+            }));
+        } else if (kind === 8) {
             morphMaterials.set(name, Array.from({length: count}, () => {
                 const id = index(material);
                 at += 113;
@@ -96,7 +103,7 @@ function readPmx(file) {
         }
         return name;
     });
-    return {vertices, materials, bones, morphs, morphMaterials};
+    return {vertices, materials, bones, morphs, morphMaterials, uvMorphVertexIds};
 }
 
 function renderPosition(vertex) {

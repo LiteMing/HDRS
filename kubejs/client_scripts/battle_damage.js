@@ -3,6 +3,7 @@
     var Cutout = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCutoutApi')
     var Raycast = Java.loadClass('com.shiroha.mmdskin.api.ModelRaycastApi')
     var Stage = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
+    var ArrayList = Java.loadClass('java.util.ArrayList')
     var mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance()
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var channel = 'rest:battle_damage_', entries = Object.create(null), queue = [], level = null, frameTick = 0
@@ -40,12 +41,44 @@
             hole.edgeWidth <= 0.5 && number(hole.edgeRgb) && number(hole.seed)
     }
     // Format 2 rows: [id, part, cx, cy, cz, rx, ry, rz, strength, jagged, edgeWidth, edgeRgb, seed, wear].
+    // Format 3 appends [nx, ny, nz, half]: the cloth normal and the half-thickness of the cut (0 = whole ellipsoid).
     function unpackHole(model,row) {
         if (!Array.isArray(row)) return row
         var part = typeof row[1] === 'string' ? own(model.parts,row[1]) : null
-        if (!part || row.length !== 14) return null
-        return {id:row[0],part:row[1],materials:part.materials.slice(),center:row.slice(2,5),radii:row.slice(5,8),
+        if (!part || (row.length !== 14 && row.length !== 18)) return null
+        var hole = {id:row[0],part:row[1],materials:part.materials.slice(),center:row.slice(2,5),radii:row.slice(5,8),
             strength:row[8],jagged:row[9],edgeWidth:row[10],edgeRgb:row[11],seed:row[12],wear:row[13]}
+        if (row.length === 18 && vector(row.slice(14,17),3) && number(row[17]) && row[17] > 0 && row[17] <= 2) {
+            hole.normal = row.slice(14,17)
+            hole.half = row[17]
+        }
+        return hole
+    }
+    // MmdSkin 0.9.40 cuts only the cloth layer around the hit; older builds cut the whole ellipsoid.
+    var planeCutouts = true
+    function putHole(entity,model,hole) {
+        var c = hole.center, r = hole.radii, n = hole.normal, key = 'rest:battle_damage/'+hole.id
+        if (planeCutouts && n) {
+            try {
+                return Cutout.putMaterials(entity,model,key,hole.materials,c[0],c[1],c[2],r[0],r[1],r[2],hole.strength,
+                    hole.jagged,hole.edgeWidth,hole.edgeRgb,hole.seed,n[0],n[1],n[2],hole.half)
+            } catch (error) {
+                planeCutouts = false
+                console.warn('[battle_damage] MmdSkin without layer cutouts (needs 0.9.40), holes cut through: ' + error)
+            }
+        }
+        return Cutout.putMaterials(entity,model,key,hole.materials,c[0],c[1],c[2],r[0],r[1],r[2],hole.strength,
+            hole.jagged,hole.edgeWidth,hole.edgeRgb,hole.seed)
+    }
+    function clearManagedCutouts(entity, model) {
+        var patches = new ArrayList(), keys = [], prefix = 'rest:battle_damage/'
+        patches.addAll(Cutout.forDraw(entity))
+        for (var i = 0; i < patches.size(); i++) {
+            var patch = patches.get(i), key = String(patch.key())
+            if (String(patch.model()) === model && key.indexOf(prefix) === 0) keys.push(key)
+        }
+        keys.forEach(function (key) { Cutout.clear(entity,model,key) })
+        return keys.length
     }
     function receiveSync(event) {
         var packet = read(event,65535)
@@ -63,18 +96,14 @@
         }
         var holes = state.holes.map(function (row) { return unpackHole(model,row) })
             .filter(function (hole) { return validHole(model,hole) })
-        var applied = Object.create(null)
-        if (old) Object.keys(old.applied).forEach(function (holeId) {
-            if (!holes.some(function (hole) { return hole.id === holeId })) Cutout.clear(entity,packet.model,'rest:battle_damage/'+holeId)
-        })
+        var removed = clearManagedCutouts(entity,packet.model), applied = Object.create(null)
         holes.forEach(function (hole) {
-            var signature = JSON.stringify(hole), c = hole.center, r = hole.radii
-            if (old && old.applied[hole.id] === signature || Cutout.putMaterials(entity,packet.model,'rest:battle_damage/'+hole.id,
-                    hole.materials,c[0],c[1],c[2],r[0],r[1],r[2],hole.strength,hole.jagged,hole.edgeWidth,hole.edgeRgb,hole.seed))
-                applied[hole.id] = signature
+            if (putHole(entity,packet.model,hole)) applied[hole.id] = JSON.stringify(hole)
         })
         state.holes = holes
         entries[id] = {entity:entity,model:packet.model,tick:packet.tick,state:state,applied:applied}
+        if (packet.resetCutouts === true) console.info('[battle_damage][client_sync] model=' + packet.model +
+            ' removed=' + removed + ' incoming=' + holes.length + ' applied=' + Object.keys(applied).length)
     }
     function receiveProbe(event) {
         var probe = read(event,2400)

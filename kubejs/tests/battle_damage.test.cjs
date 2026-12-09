@@ -58,6 +58,13 @@ for (const [name, expected] of Object.entries(calibration)) {
                 white_skirt: 'white_skirt', bow: 'bow', shoes: 'shoes', drawers: 'bloomers', sarashi: 'chest_wrap'});
             assert.equal(data.parts.drawers.wearRuleId, 'rest:reimu_wear_bloomers');
             assert.equal(data.parts.sarashi.wearRuleId, 'rest:reimu_wear_chest_wrap');
+            const coatVertices = new Set(pmx.materials.filter(material => data.parts.coat.materials.includes(material.name))
+                .flatMap(material => Array.from(material.ids)));
+            for (const morph of data.damageStageMorphs) {
+                const affected = new Set(pmx.uvMorphVertexIds.get(morph) || []);
+                assert.ok(Array.from(coatVertices).every(vertex => !affected.has(vertex)),
+                    `${morph} must leave the standalone coat material unchanged`);
+            }
         } else {
             assert.equal(data.garmentVariantParts, undefined);
         }
@@ -102,10 +109,19 @@ for (const [name, expected] of Object.entries(calibration)) {
 
 // Sync packets carry holes as positional rows (format 2); materials come from the client's part config.
 function wire(state) {
-    const value = plain(state);
+    const value = plain(state), q = v => Math.round(v * 1000) / 1000;
     value.holes = value.holes.map(h => [h.id, h.part, ...h.center, ...h.radii, h.strength, h.jagged, h.edgeWidth,
-        h.edgeRgb, h.seed, h.wear]);
+        h.edgeRgb, h.seed, h.wear, ...(h.normal || [0, 0, 0]).map(q), h.normal ? q(h.half) : 0]);
     return value;
+}
+// Most cases use hand-placed points and run the bounding-box path without cloth samples; a config may pass
+// __surface: true for the real file from tools/build_damage_surface.cjs, or an object.
+let realSurface;
+function surfaceFile(override) {
+    if (!override) return '';
+    if (override !== true) return JSON.stringify(override);
+    if (realSurface === undefined) realSurface = script('config/battle_damage_surface.json');
+    return realSurface;
 }
 
 test('migrated Reimu skirt and underlayer hide morphs affect the expected PMX indices', () => {
@@ -233,6 +249,15 @@ class HashMap extends Map {
     containsKey(k) { return this.has(k); }
     isEmpty() { return this.size === 0; }
 }
+class ArrayListJava extends Array {
+    addAll(values) {
+        if (values && typeof values.size === 'function' && typeof values.get === 'function') {
+            for (let index = 0; index < values.size(); index++) this.push(values.get(index));
+        } else this.push(...values);
+    }
+    size() { return this.length; }
+    get(index) { return this[index]; }
+}
 class HashSet extends Set {
     remove(v) { this.delete(v); }
     isEmpty() { return this.size === 0; }
@@ -288,7 +313,7 @@ class ThrownPotion extends Projectile {
 function setup(configOverride = config, clientConfig = configOverride, modelName = model, materialApi = true,
         styledOverlayApiAvailable = true) {
     let serial = 0;
-    const morphWrites = [], cutouts = [], overlays = [], canvasCalls = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
+    const morphWrites = [], cutouts = [], cutoutPatches = new Map(), overlays = [], canvasCalls = [], rayCalls = [], rayHits = [], sounds = [], particles = [];
     const verifyLogs = [];
     const transitionListeners = new Map();
     const mobs = [];
@@ -358,7 +383,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     const classes = new Map(Object.entries({
         KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
         Projectile, AbstractArrow: Arrow, ThrownPotion,
-        HashMap, HashSet, WeakHashMap: WeakMapJava, Float: {valueOf: Number}, Boolean: {TRUE: true, FALSE: false},
+        HashMap, HashSet, ArrayList: ArrayListJava, WeakHashMap: WeakMapJava, Float: {valueOf: Number}, Boolean: {TRUE: true, FALSE: false},
         ThrownPotion,
         CompoundTag: Compound, ListTag, DoubleTag: {valueOf: Number}, StringTag: {valueOf: String},
         UUID: {randomUUID: () => 'token-' + ++serial, fromString: String},
@@ -373,10 +398,22 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         SoundEvents: {WOOL_BREAK: 'wool'}, ParticleTypes: {CLOUD: 'cloud'},
         Minecraft: {getInstance: () => ({level, player: clientPlayer})}, Stage: {AFTER_ENTITIES: 'after'},
         SurfaceCutoutApi: {
-            clearModel: (e, selected) => cutouts.push(['clearModel', e.id, selected]),
-            clear: (e, selected, id) => cutouts.push(['clear', e.id, selected, id]),
+            forDraw(e) {
+                const patches = Array.from(cutoutPatches.values()).filter(patch => patch.entity === e);
+                return {size: () => patches.length, get: index => patches[index]};
+            },
+            clearModel(e, selected) {
+                cutouts.push(['clearModel', e.id, selected]);
+                for (const [key, patch] of cutoutPatches) if (patch.entity === e && patch.modelName === selected) cutoutPatches.delete(key);
+            },
+            clear(e, selected, id) {
+                cutouts.push(['clear', e.id, selected, id]);
+                cutoutPatches.delete(String(e.uuid) + '|' + selected + '|' + id);
+            },
             putMaterials(e, selected, id, materials, ...args) {
                 cutouts.push(['put', e.id, selected, id, Array.from(materials), ...args]);
+                cutoutPatches.set(String(e.uuid) + '|' + selected + '|' + id, {entity:e,modelName:selected,keyName:id,
+                    model() { return this.modelName; },key() { return this.keyName; }});
                 return true;
             }
         },
@@ -408,7 +445,9 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
             JsonIO: {readString: file => String(file).includes('battle_damage_regions')
                 ? JSON.stringify((client ? clientConfig : configOverride).__regions || {})
-                : JSON.stringify(client ? clientConfig : configOverride)},
+                : String(file).includes('battle_damage_surface')
+                    ? surfaceFile((client ? clientConfig : configOverride).__surface)
+                    : JSON.stringify(client ? clientConfig : configOverride)},
             Platform: {isClientEnvironment: () => client},
             ForgeEvents: {onEvent: on}, NetworkEvents: {dataReceived: on},
             Utils: {server}, CreatureChatEvents: {onScriptUnload(fn) {
@@ -460,7 +499,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         for (const listener of transitionListeners.values()) listener(fact);
     }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
-        wear, transitionListeners, morphWrites, weights, cutouts, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
+        wear, transitionListeners, morphWrites, weights, cutouts, cutoutPatches, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
         overlays, canvasCalls, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
@@ -949,23 +988,27 @@ test('wear-back closes all four loosen morphs and exposes the same mendable hole
     const f = setup(), weights = f.weights(f.npc, model);
     const loosen = {scarf: '衣装·领巾松开', obi: '衣装·腰带松开',
         left_sleeve: '衣装·左袖放宽', right_sleeve: '衣装·右袖放宽'};
+    const compareHoles = holes => plain(holes.map(({id, center, ...hole}) => ({
+        ...hole, center: center.map(value => Number(value.toFixed(5)))
+    })));
     f.watch(f.near);
     for (const [part, morph] of Object.entries(loosen)) {
         const before = f.api.applyDamage(f.npc, {part, damage: 3});
-        const saved = f.npc.data.getCompound(key);
+        const carriedDamage = f.api.exportGarmentDamage(f.npc, part);
+        assert.ok(carriedDamage);
         const holes = before.holes.filter(h => h.part === part);
         assert.ok(holes.length);
         weights.set(morph, part === 'scarf' ? 0.4 : 1);
         weights.set(parts[part].hideMorph, 1);
         assert.equal(f.state().holes.filter(h => h.part === part).length, 0);
-        f.wear(part);
+        f.wear(part, f.npc, 'rest:reimu_clothes', carriedDamage);
         assert.equal(weights.get(morph), 0);
-        assert.equal(f.npc.data.getCompound(key), saved);
         assert.equal(f.state().parts[part].durability, before.parts[part].durability);
-        assert.deepEqual(f.state().holes.filter(h => h.part === part), holes);
+        assert.deepEqual(compareHoles(f.state().holes.filter(h => h.part === part)), compareHoles(holes));
         assert.ok(f.api.findHoles(f.npc, holes[0].center, 0.1, part).length);
         f.deliver();
-        assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc).holes.filter(h => h.part === part)), plain(holes));
+        assert.deepEqual(compareHoles(f.c.global.restBattleDamageClient.getState(f.npc).holes.filter(h => h.part === part)),
+            compareHoles(holes));
     }
     assert.deepEqual(f.morphWrites.filter(op => op[0] === 'single'),
         Object.values(loosen).map(morph => ['single', model, morph, 0]));
@@ -1003,6 +1046,67 @@ test('garment items preserve per-part durability and holes across removal and we
     assert.deepEqual(plain(restored.holes.filter(hole => hole.part === 'coat')),
         plain(otherDamage.holes.filter(hole => hole.part === 'coat')));
     assert.equal(f.weights(target, model).get(parts.red_skirt.hideMorph), 0);
+});
+
+test('an intact garment clears stale worn holes with and without a full NBT damage snapshot', () => {
+    const fullDamageSnapshot = '{"version":1.0,"variant":"coat","maxDurability":100.0,"durability":100.0,"holes":[]}';
+    for (const carriedDamage of [null, fullDamageSnapshot]) {
+        const f = setup();
+        f.watch(f.near);
+        f.advance(1);
+        const damaged = f.api.applyDamage(f.npc, {part: 'coat', damage: 5});
+        const coatHole = damaged.holes.find(hole => hole.part === 'coat');
+        assert.ok(coatHole);
+        f.deliver();
+        assert.ok(f.c.global.restBattleDamageClient.getState(f.npc).holes.some(hole => hole.part === 'coat'));
+        assert.ok(f.cutouts.some(operation => operation[0] === 'put' && operation[3] === 'rest:battle_damage/' + coatHole.id));
+        f.unwatch(f.near);
+
+        f.weights(f.npc, model).set(parts.coat.hideMorph, 1);
+        f.wear('coat', f.npc, 'rest:reimu_clothes', carriedDamage);
+
+        const restored = f.state();
+        assert.equal(restored.parts.coat.durability, parts.coat.maxDurability);
+        assert.equal(restored.parts.coat.hiddenByDamage, false);
+        assert.ok(!restored.holes.some(hole => hole.part === 'coat'));
+        assert.equal(f.weights(f.npc, model).get(parts.coat.hideMorph), 0);
+        f.deliver();
+        assert.ok(!f.c.global.restBattleDamageClient.getState(f.npc).holes.some(hole => hole.part === 'coat'));
+        assert.ok(f.cutouts.some(operation => operation[0] === 'clear' && operation[3] === 'rest:battle_damage/' + coatHole.id));
+        const expectedSnapshotHoles = carriedDamage ? 'snapshotHoles=0' : 'snapshotHoles=none';
+        assert.ok(f.verifyLogs.some(line => new RegExp('\\[battle_damage\\]\\[wear\\] rule=rest:reimu_wear_coat part=coat ' +
+            expectedSnapshotHoles + ' stateHoles=0 restored=true').test(line)));
+    }
+});
+
+test('wear-back resets orphaned client cutouts and redraws other parts from current state', () => {
+    const f = setup();
+    f.watch(f.near);
+    const coatDamage = f.api.applyDamage(f.npc, {part: 'coat', damage: 5});
+    const scarfDamage = f.api.applyDamage(f.npc, {part: 'scarf', damage: 5});
+    const coatHole = coatDamage.holes.find(hole => hole.part === 'coat');
+    const scarfHole = scarfDamage.holes.find(hole => hole.part === 'scarf');
+    assert.ok(coatHole && scarfHole);
+    f.deliver();
+
+    // Model an orphaned API cutout that is no longer represented in the client's applied-key map.
+    const orphanKey = 'rest:battle_damage/orphaned';
+    f.cutoutPatches.set(f.npc.uuid + '|' + model + '|' + orphanKey, {entity:f.npc,modelName:model,keyName:orphanKey,
+        model() { return this.modelName; },key() { return this.keyName; }});
+    const fullDamageSnapshot = '{"version":1.0,"variant":"coat","maxDurability":100.0,"durability":100.0,"holes":[]}';
+    f.weights(f.npc, model).set(parts.coat.hideMorph, 1);
+    f.wear('coat', f.npc, 'rest:reimu_clothes', fullDamageSnapshot);
+    f.deliver();
+
+    const orphanClearAt = f.cutouts.findLastIndex(operation => operation[0] === 'clear' && operation[3] === orphanKey);
+    assert.notEqual(orphanClearAt, -1);
+    assert.ok(f.cutouts.slice(orphanClearAt + 1).some(operation =>
+        operation[0] === 'put' && operation[3] === 'rest:battle_damage/' + scarfHole.id));
+    assert.ok(!f.cutoutPatches.has(f.npc.uuid + '|' + model + '|' + orphanKey));
+    assert.ok(!f.c.global.restBattleDamageClient.getState(f.npc).holes.some(hole => hole.id === coatHole.id));
+    assert.ok(f.c.global.restBattleDamageClient.getState(f.npc).holes.some(hole => hole.id === scarfHole.id));
+    assert.ok(f.verifyLogs.some(line => /\[battle_damage\]\[wear\].*snapshotHoles=0 stateHoles=0 restored=true/.test(line)));
+    assert.ok(f.verifyLogs.some(line => /\[battle_damage\]\[client_sync\].*incoming=1 applied=1/.test(line)));
 });
 
 test('legacy underlayer wear rules restore carried garment damage through explicit part mappings', () => {
@@ -1229,8 +1333,9 @@ test('full hole budget evicts oldest key before writing a replacement and model 
     hit('coat'); hit('left_sleeve'); f.deliver();
     f.cutouts.length = 0;
     hit('right_sleeve'); f.deliver();
-    assert.deepEqual(f.cutouts.map(op => op[0]), ['clear', 'put']);
-    assert.equal(f.cutouts[0][3], 'rest:battle_damage/h1');
+    assert.deepEqual(f.cutouts.map(op => op[0]), ['clear', 'clear', 'put', 'put']);
+    assert.deepEqual(f.cutouts.slice(0, 2).map(op => op[3]), ['rest:battle_damage/h1', 'rest:battle_damage/h2']);
+    assert.deepEqual(f.cutouts.slice(2).map(op => op[3]), ['rest:battle_damage/h2', 'rest:battle_damage/h3']);
     f.npc.model = alternate; f.advance(1); f.deliver();
     assert.ok(f.cutouts.some(op => op[0] === 'clearModel' && op[2] === model));
     hit('scarf'); f.deliver();
@@ -1751,8 +1856,8 @@ test('hundreds of holes sync as compact rows within one NBT string and decode on
     f.advance(config.syncIntervalTicks + 1);
     const packet = f.near.outbox.filter(row => row.channel === channels('sync')).at(-1);
     assert.ok(packet, 'periodic sync sent');
-    assert.equal(packet.value.holeFormat, 2);
-    assert.ok(packet.value.state.holes.every(row => Array.isArray(row) && row.length === 14));
+    assert.equal(packet.value.holeFormat, 3);
+    assert.ok(packet.value.state.holes.every(row => Array.isArray(row) && row.length === 18));
     assert.ok(Buffer.byteLength(JSON.stringify(packet.value), 'utf8') <= 60000);
     f.near.outbox.length = 0;
     f.near.outbox.push(packet);
@@ -1762,4 +1867,224 @@ test('hundreds of holes sync as compact rows within one NBT string and decode on
     assert.deepEqual(plain(client.holes.at(-1)), plain(holes.at(-1)));
     const puts = new Set(f.cutouts.filter(op => op[0] === 'put').map(op => op[3]));
     assert.ok(puts.has('rest:battle_damage/' + holes.at(-1).id));
+});
+
+// ---- Holes on the real cloth surface (kubejs/config/battle_damage_surface.json) ----
+const surfaceData = JSON.parse(script('config/battle_damage_surface.json'));
+const withSurface = {...config, __surface: true};
+function clothMesh(modelName, partId) {
+    const data = config.models[modelName], pmx = readPmx(path.join(root, data.pmx));
+    const materials = data.parts[partId].materials, tris = [], vertices = new Map();
+    const rest = v => [v[0], v[1], -v[2]];
+    for (const m of pmx.materials) {
+        if (!materials.includes(m.name)) continue;
+        for (let i = 0; i + 2 < m.triangles.length; i += 3) tris.push([0, 1, 2].map(k => rest(pmx.vertices[m.triangles[i + k]].position)));
+        for (const id of m.ids) vertices.set(id, {p: rest(pmx.vertices[id].position), n: rest(pmx.vertices[id].normal)});
+    }
+    return {tris, vertices: Array.from(vertices.values())};
+}
+const v3 = {
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+};
+function triangleDistance(q, [a, b, c]) {
+    const {sub, dot} = v3, ab = sub(b, a), ac = sub(c, a), ap = sub(q, a);
+    const at = (p) => Math.hypot(...sub(q, p));
+    const d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) return at(a);
+    const bp = sub(q, b), d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) return at(b);
+    const vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v = d1 / (d1 - d3); return at(a.map((x, i) => x + ab[i] * v)); }
+    const cp = sub(q, c), d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) return at(c);
+    const vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6); return at(a.map((x, i) => x + ac[i] * w)); }
+    const va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+        const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return at(b.map((x, i) => x + (c[i] - x) * w));
+    }
+    const denom = 1 / (va + vb + vc), v = vb * denom, w = vc * denom;
+    return at(a.map((x, i) => x + ab[i] * v + ac[i] * w));
+}
+// Degenerate triangles give NaN and are skipped.
+const meshDistance = (q, tris) => tris.reduce((best, t) => { const d = triangleDistance(q, t); return d < best ? d : best; }, Infinity);
+// Vertices a hole removes, conservatively (the jagged edge can reach 0.475 * jagged further), and those of them
+// on another layer: facing against the hole's cloth and 0.45 or more off its plane, well past any cloth thickness
+// (the generator treats surfaces within 0.15 of each other as one piece of cloth).
+function cutVertices(hole, vertices, normal = hole.normal, half = hole.half) {
+    let cut = 0, far = 0;
+    for (const {p, n} of vertices) {
+        const d = v3.sub(p, hole.center);
+        const e = d.reduce((sum, v, i) => sum + (v / hole.radii[i]) ** 2, 0);
+        if (e >= hole.strength + 0.475 * hole.jagged) continue;
+        const off = v3.dot(d, normal);
+        if (half > 0 && Math.abs(off) >= half) continue;
+        cut++;
+        if (v3.dot(n, normal) < -0.3 && Math.abs(off) >= 0.45) far++;
+    }
+    return {cut, far};
+}
+function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function boxGuesses(f, count, seed, repeat = 1, damage = 0.6) {
+    // The off-mesh points the old placement produced: anywhere in a part's rest box, every style, repeated so
+    // nearby rips merge and grow.
+    const random = seeded(seed), styles = ['explosion', 'slash', 'arrow', 'fire', 'melee'], parts = config.models[model].parts;
+    for (let i = 0; i < count; i++) {
+        for (const [id, part] of Object.entries(parts)) {
+            const b = part.restBounds, rest = [0, 1, 2].map(a => b.min[a] + random() * (b.max[a] - b.min[a]));
+            const style = styles[(i + id.length) % styles.length];
+            for (let r = 0; r < repeat; r++) {
+                const jitter = rest.map(v => v + (random() - 0.5) * 0.3);
+                f.api.applyDamage(f.npc, {part: id, damage, rest: jitter, style});
+            }
+        }
+    }
+}
+
+test('cloth samples cover every configured part and lie on its mesh with a unit normal', () => {
+    for (const [name, data] of Object.entries(config.models)) {
+        const sampled = surfaceData.models[name];
+        assert.ok(sampled, name);
+        for (const id of Object.keys(data.parts)) {
+            const flat = sampled.parts[id];
+            assert.ok(Array.isArray(flat) && flat.length >= 7 * 40 && flat.length % 7 === 0, name + '/' + id);
+            const {tris} = clothMesh(name, id), step = Math.max(1, Math.floor(flat.length / 7 / 48));
+            for (let i = 0; i < flat.length / 7; i += step) {
+                const s = flat.slice(i * 7, i * 7 + 7);
+                assert.ok(meshDistance(s.slice(0, 3), tris) < 0.012, `${name}/${id} sample ${i} off the mesh`);
+                assert.ok(Math.abs(Math.hypot(s[3], s[4], s[5]) - 1) < 0.02, `${name}/${id} sample ${i} normal`);
+                assert.ok(s[6] >= 0.04 && s[6] <= 0.5, `${name}/${id} sample ${i} half ${s[6]}`);
+            }
+        }
+    }
+});
+
+test('box-guess hits land on the real cloth and never cut the far wall of a sleeve or skirt', () => {
+    const meshes = Object.fromEntries(Object.keys(config.models[model].parts).map(id => [id, clothMesh(model, id)]));
+    const measure = (f, legacy) => {
+        let holes = 0, cut = 0, far = 0, off = 0;
+        for (const hole of f.state().holes) {
+            const mesh = meshes[hole.part];
+            holes++;
+            off = Math.max(off, meshDistance(hole.center, mesh.tris));
+            let normal = hole.normal, half = hole.half;
+            if (legacy) {
+                // Judge an old ellipsoid against the cloth plane nearest its center.
+                const flat = surfaceData.models[model].parts[hole.part];
+                let best = 0, least = Infinity;
+                for (let k = 0; k < flat.length; k += 7) {
+                    const dd = (flat[k] - hole.center[0]) ** 2 + (flat[k + 1] - hole.center[1]) ** 2 + (flat[k + 2] - hole.center[2]) ** 2;
+                    if (dd < least) { least = dd; best = k; }
+                }
+                normal = flat.slice(best + 3, best + 6); half = 0;
+            }
+            const r = cutVertices(hole, mesh.vertices, normal, half);
+            cut += r.cut; far += r.far;
+        }
+        return {holes, cut, far, off};
+    };
+    const fresh = setup(withSurface), old = setup();
+    boxGuesses(fresh, 4, 7, 8);
+    boxGuesses(old, 4, 7, 8);
+    const now = measure(fresh, false), before = measure(old, true);
+    console.log('surface', JSON.stringify(now), 'legacy', JSON.stringify(before));
+    // Real hits repeated on the sleeves and skirts until the rip has merged to its largest.
+    const heavy = setup(withSurface), heavyOld = setup();
+    for (const id of ['left_sleeve', 'right_sleeve', 'red_skirt', 'white_skirt']) {
+        const flat = surfaceData.models[model].parts[id];
+        for (let k = 0; k < 3; k++) {
+            const at = Math.floor((k + 0.5) / 3 * flat.length / 7) * 7, rest = flat.slice(at, at + 3);
+            for (let r = 0; r < 12; r++) for (const f of [heavy, heavyOld])
+                f.api.applyDamage(f.npc, {part: id, damage: 0.35, rest, style: 'melee'});
+        }
+    }
+    const big = measure(heavy, false), bigOld = measure(heavyOld, true);
+    console.log('heavy surface', JSON.stringify(big), 'legacy', JSON.stringify(bigOld));
+    assert.ok(now.holes >= 30 && big.holes >= 10, 'hits still make holes');
+    assert.ok(now.off < 0.08, `box guesses land on the cloth (worst ${now.off})`);
+    assert.ok(before.off > 1, 'the old box placement floated off the cloth');
+    assert.equal(now.far, 0);
+    assert.equal(big.far, 0, 'merged rips stay in their own layer');
+    assert.ok(bigOld.far > 100, 'without the cloth plane the same rips cut through to the far wall');
+    for (const f of [fresh, heavy]) for (const hole of f.state().holes) {
+        assert.ok(hole.normal && hole.half > 0 && hole.half <= 0.5, hole.id);
+        assert.ok(hole.radii.every(r => r <= (config.mergeMaxRadius || 1.6) + 1e-9), hole.id);
+    }
+});
+
+test('a hit with no cloth of that garment nearby only wears it', () => {
+    const f = setup(withSurface), part = config.models[model].parts.scarf, flat = surfaceData.models[model].parts.scarf;
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [0, 1, 2].map(a => (i >> a & 1 ? part.restBounds.max : part.restBounds.min)[a]));
+    const away = q => Math.sqrt(Math.min(...Array.from({length: flat.length / 7}, (_, k) =>
+        (flat[k * 7] - q[0]) ** 2 + (flat[k * 7 + 1] - q[1]) ** 2 + (flat[k * 7 + 2] - q[2]) ** 2)));
+    const corner = corners.reduce((best, q) => away(q) > away(best) ? q : best);
+    assert.ok(away(corner) > (config.surfaceSnapReach || 0.8), 'a box corner far from the scarf');
+    assert.ok(f.api.applyDamage(f.npc, {part: 'scarf', damage: 3, rest: corner, style: 'arrow'}));
+    assert.equal(f.state().holes.filter(h => h.part === 'scarf').length, 0);
+    assert.ok(f.state().parts.scarf.durability < part.maxDurability);
+});
+
+test('rips on opposite walls stay separate holes even when close together', () => {
+    const f = setup(withSurface), flat = surfaceData.models[model].parts.left_sleeve, n = flat.length / 7;
+    let pair = null;
+    for (let i = 0; i < n && !pair; i++) for (let j = i + 1; j < n; j++) {
+        const a = flat.slice(i * 7, i * 7 + 7), b = flat.slice(j * 7, j * 7 + 7);
+        if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.4 && a[3] * b[3] + a[4] * b[4] + a[5] * b[5] < -0.5) { pair = [a, b]; break; }
+    }
+    assert.ok(pair, 'facing samples on the sleeve');
+    for (const s of pair) f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 0.3, rest: s.slice(0, 3), style: 'arrow'});
+    const holes = f.state().holes.filter(h => h.part === 'left_sleeve');
+    assert.equal(holes.length, 2);
+    assert.ok(v3.dot(holes[0].normal, holes[1].normal) < 0);
+});
+
+test('saved and carried holes keep their cloth plane, older ones move onto the cloth, and the client cuts the layer', () => {
+    const f = setup(withSurface), flat = surfaceData.models[model].parts.red_skirt;
+    f.watch(f.near);
+    const sample = flat.slice(700, 707);
+    assert.ok(f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 0.5, rest: sample.slice(0, 3), style: 'arrow'}));
+    const made = plain(f.state().holes[0]);
+    assert.deepEqual(made.normal, sample.slice(3, 6));
+    assert.equal(made.half, sample[6]);
+    // The wire row carries the plane and the client passes it to MmdSkin.
+    f.deliver();
+    const put = f.cutouts.filter(op => op[0] === 'put' && op[3] === 'rest:battle_damage/' + made.id).at(-1);
+    assert.equal(put.length, 5 + 15);
+    assert.deepEqual(put.slice(-4), [...made.normal, made.half]);
+    // A garment taken off carries the plane.
+    const carried = JSON.parse(f.api.exportGarmentDamage(f.npc, 'red_skirt'));
+    assert.deepEqual(carried.holes[0].normal, made.normal);
+    // A save from before planes: the hole floated 0.4 off the cloth along its normal.
+    const row = f.npc.data.getCompound(key).getList('holes')[0];
+    row.remove('normal'); row.remove('half');
+    const center = row.get('center');
+    for (let a = 0; a < 3; a++) center[a] = made.center[a] + made.normal[a] * 0.4;
+    f.s.handlers.scriptUnload();
+    f.s.reload();
+    const loaded = f.state().holes[0];
+    assert.ok(loaded.normal && loaded.half > 0);
+    const {tris} = clothMesh(model, 'red_skirt');
+    assert.ok(meshDistance(loaded.center, tris) < 0.08, 'moved back onto the skirt');
+});
+
+test('probe timeouts and unobserved hits take the first real cloth along the shot', () => {
+    const f = setup(withSurface);
+    f.watch(f.near);
+    f.hurt({direct: new Arrow([0, 64.68, .3], [0, 0, -1])});
+    const probe = f.near.outbox.find(p => p.channel === channels('probe')).value;
+    f.advance(6);
+    const first = f.state().holes[0];
+    assert.ok(first, 'the timed-out probe made a hole');
+    assert.equal(first.part, probe.fallbackPart);
+    assert.ok(meshDistance(first.center, clothMesh(model, first.part).tris) < 0.08, 'on the cloth');
+    f.unwatch(f.near);
+    f.npc.yBodyRot = 90;
+    f.hurt({direct: new Arrow([-0.3, 65.49, 0], [1, 0, 0])});
+    f.advance(1);
+    const second = f.state().holes.at(-1);
+    assert.notEqual(second, first);
+    assert.ok(second.normal && second.half > 0);
+    assert.ok(meshDistance(second.center, clothMesh(model, second.part).tris) < 0.08, 'on the cloth');
 });

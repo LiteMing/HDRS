@@ -32,9 +32,12 @@
     var wireBudget = 60000, garmentBudget = 60000, wireWarned = false
     function utf8Length(text) { return unescape(encodeURIComponent(text)).length }
     // Positional hole row for the wire; the client restores materials from its own part config.
+    // Format 3 appends the cloth normal and the cut half-thickness (0 for a whole-ellipsoid hole).
     function packHole(hole) {
+        var n = hole.normal || [0, 0, 0], q = function (v) { return Math.round(v * 1000) / 1000 }
         return [hole.id, hole.part, hole.center[0], hole.center[1], hole.center[2], hole.radii[0], hole.radii[1],
-            hole.radii[2], hole.strength, hole.jagged, hole.edgeWidth, hole.edgeRgb, hole.seed, hole.wear]
+            hole.radii[2], hole.strength, hole.jagged, hole.edgeWidth, hole.edgeRgb, hole.seed, hole.wear,
+            q(n[0]), q(n[1]), q(n[2]), hole.normal ? q(hole.half) : 0]
     }
     var stageHysteresis = finite(cfg.stageHysteresis) ? clamp(cfg.stageHysteresis, 0, 0.3) : 0.06
     var woundCfg = cfg.wounds || {}
@@ -90,6 +93,20 @@
     }
     // Per-part stage morphs and their rest-space cut cells, written by tools/split_damage_stages.py.
     var stageRegions = readRegions()
+    function readSurface() {
+        try {
+            var raw = JsonIO.readString('kubejs/config/battle_damage_surface.json')
+            var value = raw ? JSON.parse(String(raw)) : null
+            return value && value.version === 1 && value.models && typeof value.models === 'object' ? value : null
+        } catch (error) { return null }
+    }
+    // Samples of the real cloth surface per part, flat [x, y, z, nx, ny, nz, half, ...] in rest space,
+    // written by tools/build_damage_surface.cjs. Holes land on these and cut only their own cloth layer.
+    var surfaceData = readSurface()
+    var surfaceSpacing = surfaceData && finite(surfaceData.spacing) ? surfaceData.spacing : 0.3
+    // A hit farther than this from a part's real cloth makes no hole there (it only wears the part).
+    var snapReach = finite(cfg.surfaceSnapReach) ? cfg.surfaceSnapReach : 0.8
+    var mergeMaxRadius = finite(cfg.mergeMaxRadius) ? clamp(cfg.mergeMaxRadius, 0.3, 6) : 1.6
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
     Object.keys(cfg.models).forEach(function (name) {
         var model = cfg.models[name], materialPart = Object.create(null), skinMaterials = model.skinMaterials
@@ -138,6 +155,12 @@
                     throw new Error('[battle_damage] Unsafe or duplicate clothing material ' + name + '/' + material)
                 materialPart[material] = id
             })
+        })
+        var surface = surfaceData && own(surfaceData.models, name)
+        Object.keys(model.parts).forEach(function (id) {
+            var flat = surface && surface.parts && own(surface.parts, id)
+            if (Array.isArray(flat) && flat.length >= 7 && flat.length % 7 === 0 && flat.every(finite))
+                model.parts[id].surface = flat
         })
         var regions = own(stageRegions, name)
         model.partStages = false
@@ -290,10 +313,12 @@
                 !point(c) || !point(r) || !r.every(function (n) { return n > 0 && n <= 6 }) || !(strength > 0 && strength <= 1)) continue
             used[id] = true
             state.nextId = Math.max(state.nextId, Number(id.slice(1)) + 1)
-            state.holes.push({id: id, part: partId, materials: part.materials, center: inside(c, part.restBounds, 0), radii: r,
+            var loaded = {id: id, part: partId, materials: part.materials, center: inside(c, part.restBounds, 0), radii: r,
                 strength: strength, jagged: clamp(Number(hole.getDouble('jagged')) || 0, 0, 1),
                 edgeWidth: clamp(Number(hole.getDouble('edgeWidth')) || 0, 0, 0.5), edgeRgb: Number(hole.getInt('edgeRgb')) & 0xffffff,
-                seed: Number(hole.getInt('seed')), wear: clamp(Number(hole.getDouble('wear')) || 0, 0, part.maxDurability)})
+                seed: Number(hole.getInt('seed')), wear: clamp(Number(hole.getDouble('wear')) || 0, 0, part.maxDurability)}
+            onSurface(part, loaded, readPoint(hole, 'normal'), Number(hole.getDouble('half')))
+            state.holes.push(loaded)
         }
         var savedInjuries = tag.getList('injuries', 10), usedInjuries = Object.create(null)
         for (var j = 0; j < savedInjuries.size() && state.injuries.length < maxInjuries; j++) {
@@ -358,6 +383,7 @@
             putPoint(row, 'center', hole.center)
             putPoint(row, 'radii', hole.radii)
             ;['strength', 'jagged', 'edgeWidth', 'wear'].forEach(function (key) { row.putDouble(key, hole[key]) })
+            if (hole.normal) { putPoint(row, 'normal', hole.normal); row.putDouble('half', hole.half) }
             row.putInt('edgeRgb', hole.edgeRgb)
             row.putInt('seed', hole.seed)
             holes.add(row)
@@ -501,14 +527,15 @@
         return value
     }
     function readOnly(value) { return immutable(JSON.parse(JSON.stringify(value))) }
-    function sync(entry, recipients) {
+    function sync(entry, recipients, resetCutouts) {
         var target = entry.npc, now = tick(target)
         if (!recipients) { recipients = viewers(target); entry.lastSync = now }
         if (!recipients.length) return
         var state = snapshot(entry), holes = state ? state.holes : []
         if (state) state.holes = holes.map(packHole)
         var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
-            model: entry.model, tick: now, holeFormat: 2, state: state}
+            model: entry.model, tick: now, holeFormat: 3, state: state}
+        if (resetCutouts === true) packet.resetCutouts = true
         var json = JSON.stringify(packet), size = utf8Length(json)
         if (size > wireBudget && state) {
             // Over the NBT string limit: send the newest holes that fit. Rows are about equal in size.
@@ -527,6 +554,11 @@
             }
         }
         recipients.forEach(function (player) { player.sendData(channel + 'sync', {json: json}) })
+    }
+    function syncAfterWear(entry, player) {
+        var recipients = viewers(entry.npc).slice()
+        if (player && recipients.indexOf(player) < 0) recipients.push(player)
+        sync(entry, recipients, true)
     }
     function refresh(npc) {
         if (!(npc instanceof Living) || npc.isRemoved() || npc.level.isClientSide()) return null
@@ -633,7 +665,67 @@
     function partSections(part) {
         return part.fallbackSections || [part.restBounds.min.concat(part.restBounds.max)]
     }
+    function surfaceSample(part, index) {
+        var s = part.surface, k = index * 7
+        return {rest: [s[k], s[k + 1], s[k + 2]], normal: [s[k + 3], s[k + 4], s[k + 5]], half: s[k + 6]}
+    }
+    // Nearest real cloth sample. With an attacker side, cloth facing away from it counts as 0.6 farther, so a
+    // hit from the front lands on the front wall, not on the lining behind it.
+    function nearestSample(part, rest, side) {
+        var s = part.surface, best = 0, least = Infinity
+        for (var k = 0; k < s.length; k += 7) {
+            var dx = s[k] - rest[0], dy = s[k + 1] - rest[1], dz = s[k + 2] - rest[2], d = dx * dx + dy * dy + dz * dz
+            if (side && s[k + 3] * side[0] + s[k + 4] * side[1] + s[k + 5] * side[2] < 0) d += 0.36
+            if (d < least) { least = d; best = k / 7 }
+        }
+        var hit = surfaceSample(part, best)
+        hit.distance2 = distance2(hit.rest, rest)
+        return hit
+    }
+    // A point near a sample keeps its place but moves onto that sample's tangent plane; a farther one takes the
+    // sample itself. Either way the hole's slab is centred on the cloth.
+    function placeOn(cloth, rest) {
+        if (cloth.distance2 > surfaceSpacing * surfaceSpacing) return cloth.rest.slice()
+        var n = cloth.normal, off = (rest[0] - cloth.rest[0]) * n[0] + (rest[1] - cloth.rest[1]) * n[1] + (rest[2] - cloth.rest[2]) * n[2]
+        return [rest[0] - n[0] * off, rest[1] - n[1] * off, rest[2] - n[2] * off]
+    }
+    function unitNormal(n) {
+        if (!point(n)) return null
+        var length = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+        return length > 0.5 && length < 1.5 ? n.map(function (v) { return v / length }) : null
+    }
+    // Gives a hole its cloth plane: a valid saved normal is kept, otherwise (older saves and items) the center
+    // moves onto the nearest real cloth and takes its normal. Parts without samples cut whole ellipsoids.
+    function onSurface(part, hole, normal, half) {
+        delete hole.normal
+        delete hole.half
+        if (!part.surface) return hole
+        normal = unitNormal(normal)
+        if (normal && finite(half) && half > 0 && half <= 2) { hole.normal = normal; hole.half = half; return hole }
+        var hit = nearestSample(part, hole.center)
+        hole.center = placeOn(hit, hole.center)
+        hole.normal = hit.normal
+        hole.half = hit.half
+        return hole
+    }
+    // First real cloth sample within half a sample spacing plus 0.15 of the segment, as a ray through the cloud.
+    function raySurface(part, start, end) {
+        var s = part.surface, d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]]
+        var length2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], width = surfaceSpacing * 0.5 + 0.15, best = null
+        if (!(length2 > 1e-9)) return null
+        for (var k = 0; k < s.length; k += 7) {
+            var px = s[k] - start[0], py = s[k + 1] - start[1], pz = s[k + 2] - start[2]
+            var t = clamp((px * d[0] + py * d[1] + pz * d[2]) / length2, 0, 1)
+            var ex = px - d[0] * t, ey = py - d[1] * t, ez = pz - d[2] * t
+            if (ex * ex + ey * ey + ez * ez < width * width && (!best || t < best.t)) best = {t: t, index: k / 7}
+        }
+        if (!best) return null
+        var hit = surfaceSample(part, best.index)
+        hit.t = best.t
+        return hit
+    }
     function nearestSurface(part, rest, side) {
+        if (part.surface) return nearestSample(part, rest, side)
         var best = null
         partSections(part).forEach(function (b) {
             var p = rest.map(function (v, i) { return clamp(v, b[i], b[i + 3]) })
@@ -658,7 +750,10 @@
         return result
     }
     function sampledSurface(part, index) {
-        var sections = partSections(part), sequence = Math.max(1, index)
+        var sequence = Math.max(1, index)
+        if (part.surface) return surfaceSample(part, Math.min(part.surface.length / 7 - 1,
+            Math.floor(radicalInverse(sequence, 2) * part.surface.length / 7))).rest
+        var sections = partSections(part)
         var section = sections[Math.floor(radicalInverse(sequence, 5) * sections.length)]
         var x = section[0] + (0.15 + 0.7 * radicalInverse(sequence, 2)) * (section[3] - section[0])
         var y = section[1] + (0.15 + 0.7 * radicalInverse(sequence, 3)) * (section[4] - section[1])
@@ -758,15 +853,32 @@
         var strengthBase = finite(style.strengthBase) ? style.strengthBase : 0.28
         var strengthPerSeverity = finite(style.strengthPerSeverity) ? style.strengthPerSeverity : 0.64
         var strength = clamp(strengthBase + strengthPerSeverity * severity, 0.1, 0.98)
+        var cloth = null
+        if (part.surface) {
+            // Fallback points (skin hits, probe timeouts, burst fragments, the second slash) are box guesses:
+            // put them on the real cloth, or make no hole when this garment is not there.
+            cloth = nearestSample(part, rest)
+            if (cloth.distance2 > snapReach * snapReach) return null
+            rest = placeOn(cloth, rest)
+        }
         var nearest = null, least = Infinity
         if (!separate) state.holes.forEach(function (hole) {
             if (hole.part !== id) return
+            // Opposite walls of a sleeve or skirt are separate cloth even when close.
+            if (cloth && hole.normal && hole.normal[0] * cloth.normal[0] + hole.normal[1] * cloth.normal[1] +
+                    hole.normal[2] * cloth.normal[2] < 0.5) return
             var d = distance2(hole.center, rest), reach = finite(cfg.mergeRadius) ? cfg.mergeRadius : 0.45
             if (d <= reach * reach && d < least) { nearest = hole; least = d }
         })
         if (nearest) {
-            nearest.radii = nearest.radii.map(function (r, i) { return Math.min(3.2, Math.max(r, radii[i]) + 0.18 * radii[i]) })
+            nearest.radii = nearest.radii.map(function (r, i) { return Math.min(mergeMaxRadius, Math.max(r, radii[i]) + 0.18 * radii[i]) })
             nearest.center = lerp(nearest.center, rest, 0.25)
+            if (part.surface) {
+                var moved = nearestSample(part, nearest.center)
+                nearest.center = placeOn(moved, nearest.center)
+                nearest.normal = moved.normal
+                nearest.half = moved.half
+            }
             nearest.strength = Math.min(0.92, Math.max(nearest.strength, strength) + strength * 0.17)
             nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
             return nearest
@@ -776,6 +888,7 @@
         var hole = {id: 'h' + serial, part: id, materials: part.materials, center: rest.slice(), radii: radii,
             strength: strength, jagged: style.jagged, edgeWidth: style.edgeWidth, edgeRgb: style.edgeRgb,
             seed: (serial * 2654435761) | 0, wear: wear}
+        if (cloth) { hole.normal = cloth.normal; hole.half = cloth.half }
         state.holes.push(hole)
         return hole
     }
@@ -1059,9 +1172,11 @@
         if (!id || entry.state.parts[id].hiddenByDamage) return null
         var part = entry.config.parts[id], row = entry.state.parts[id]
         var holes = entry.state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) {
-            return {center: hole.center.slice(), radii: hole.radii.slice(), strength: hole.strength,
+            var carried = {center: hole.center.slice(), radii: hole.radii.slice(), strength: hole.strength,
                 jagged: hole.jagged, edgeWidth: hole.edgeWidth, edgeRgb: hole.edgeRgb,
                 seed: hole.seed, wear: hole.wear}
+            if (hole.normal) { carried.normal = hole.normal.slice(); carried.half = hole.half }
+            return carried
         })
         var item = {version: 1, variant: variant, maxDurability: part.maxDurability, durability: row.durability, holes: holes}
         var json = JSON.stringify(item)
@@ -1091,9 +1206,9 @@
                     || !finite(hole.edgeRgb) || hole.edgeRgb % 1 !== 0 || hole.edgeRgb < 0 || hole.edgeRgb > 0xffffff
                     || !finite(hole.seed) || hole.seed % 1 !== 0
                     || !finite(hole.wear) || hole.wear < 0 || hole.wear > part.maxDurability) return null
-            holes.push({center: inside(hole.center, part.restBounds, 0), radii: hole.radii.slice(),
+            holes.push(onSurface(part, {center: inside(hole.center, part.restBounds, 0), radii: hole.radii.slice(),
                 strength: hole.strength, jagged: hole.jagged, edgeWidth: hole.edgeWidth,
-                edgeRgb: hole.edgeRgb, seed: hole.seed | 0, wear: hole.wear})
+                edgeRgb: hole.edgeRgb, seed: hole.seed | 0, wear: hole.wear}, hole.normal, hole.half))
         }
         return {durability: saved.durability, holes: holes}
     }
@@ -1106,9 +1221,11 @@
         saved.holes.forEach(function (hole) {
             if (state.holes.length >= maxHoles) state.holes.shift()
             var serial = state.nextId++
-            state.holes.push({id: 'h' + serial, part: id, materials: part.materials, center: hole.center,
+            var restored = {id: 'h' + serial, part: id, materials: part.materials, center: hole.center,
                 radii: hole.radii, strength: hole.strength, jagged: hole.jagged, edgeWidth: hole.edgeWidth,
-                edgeRgb: hole.edgeRgb, seed: hole.seed, wear: hole.wear})
+                edgeRgb: hole.edgeRgb, seed: hole.seed, wear: hole.wear}
+            if (hole.normal) { restored.normal = hole.normal; restored.half = hole.half }
+            state.holes.push(restored)
         })
         return !!commit(entry, state, weights)
     }
@@ -1341,17 +1458,29 @@
         var itemTag = fact.get('itemTag')
         var damageTag = String(cfg.garmentDamageTag || 'rest_garment_damage')
         var garmentDamage = itemTag && typeof itemTag.getString === 'function' ? String(itemTag.getString(damageTag) || '') : ''
-        if (garmentDamage && applyGarmentDamage(entry, id, garmentDamage, weights)) return
+        if (garmentDamage && applyGarmentDamage(entry, id, garmentDamage, weights)) {
+            var restoredSnapshot = JSON.parse(garmentDamage)
+            syncAfterWear(entry, player)
+            console.info('[battle_damage][wear] rule=' + rule + ' part=' + id + ' snapshotHoles=' + restoredSnapshot.holes.length +
+                ' stateHoles=' + entry.state.holes.filter(function (hole) { return hole.part === id }).length + ' restored=true')
+            return
+        }
 
-        if (!entry.state.parts[id].hiddenByDamage) {
-            sync(entry)
+        var current = entry.state.parts[id]
+        var hasPartHoles = entry.state.holes.some(function (hole) { return hole.part === id })
+        if (!current.hiddenByDamage && current.durability >= part.maxDurability && !hasPartHoles) {
+            syncAfterWear(entry, player)
+            console.info('[battle_damage][wear] rule=' + rule + ' part=' + id + ' snapshotHoles=none stateHoles=0 restored=true')
             return
         }
         var state = JSON.parse(JSON.stringify(entry.state))
         state.parts[id] = {durability: part.maxDurability, hiddenByDamage: false}
         state.holes = state.holes.filter(function (hole) { return hole.part !== id })
         // The item-use transition already wrote the hide morph to zero.
-        commit(entry, state, weights)
+        var restored = commit(entry, state, weights)
+        if (restored) syncAfterWear(entry, player)
+        console.info('[battle_damage][wear] rule=' + rule + ' part=' + id + ' snapshotHoles=none stateHoles=' +
+            entry.state.holes.filter(function (hole) { return hole.part === id }).length + ' restored=' + !!restored)
     }
 
     function registerWear() { Morphs.register(wearListener, onWear) }
@@ -1463,7 +1592,10 @@
             var part = entry.config.parts[id], scale = part.fallbackScale || [1, 1, 1], offset = part.fallbackOffset || [0, 0, 0]
             var start = a.map(function (v, i) { return (v - offset[i]) / scale[i] })
             var end = b.map(function (v, i) { return (v - offset[i]) / scale[i] })
-            partSections(part).forEach(function (box) {
+            if (part.surface) {
+                var through = raySurface(part, start, end)
+                if (through && (!best || through.t < best.t)) best = {part: id, rest: through.rest, t: through.t, side: side}
+            } else partSections(part).forEach(function (box) {
                 var t = entryFraction(start, end, box)
                 if (t !== null && (!best || t < best.t)) best = {part: id, rest: lerp(start, end, t), t: t, side: side}
             })
