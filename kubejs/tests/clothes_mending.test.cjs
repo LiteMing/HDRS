@@ -155,6 +155,7 @@ function game(damageConfig = config) {
         inventory: {selected: 0}, mainHandItem: stack, isUsingItem: () => false, displayClientMessage() {}
     });
     const classes = {
+        KubeJS: {getStartupScriptManager: () => ({firstLoad: false})},
         UUID: {randomUUID: () => 'id-' + ++serial, fromString: id => id},
         LivingEntity: Living, ServerPlayer: Player, Vec3: Vec, ClipContext: class {}, Block: {}, Fluid: {},
         ChatDataManager: {getServerInstance: () => ({entityChatDataMap: new Map()})},
@@ -211,6 +212,7 @@ function game(damageConfig = config) {
             }
         }
     });
+    run('startup_scripts/battle_damage_events.js', context);
     function load() {
         for (const file of [action + 'battle_damage.js', action + 'touch_tools.js',
             action + 'bridge_feeding_relationship.js', action + 'bridge_feeding_fact.js',

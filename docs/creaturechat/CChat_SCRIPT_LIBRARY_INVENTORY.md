@@ -1649,6 +1649,9 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - `kubejs/startup_scripts/reimu_clothes_items.js` 注册一个通用衣物物品。`kubejs/config/reimu_clothing_items.json` 将 `rest_garment` NBT 和 `CustomModelData` 映射到十种衣物名称与贴图，头饰仍使用 `youkaishomecoming:reimu_hairband`。MmdSkin 0.9.20 按衣物 NBT 选择 `3d-skin/Equipment/defaults.json` 中对应的 PMX 绑定，供第一人称、第三人称和 F8 拖动物品使用。
 - `kubejs/data/rest/mmd_body_profiles/reimu_clothes.json` 按 3.0.0 灵梦配置九件衣物的拆卸和穿回，通用物品穿戴规则校验对应 `rest_garment` NBT。领巾、腰带和两只袖子需要先松开，红外裙需要先解下腰带，白内裙需要先脱下红外裙。只有旧迁移模型具备的胸前裹布和灯笼裤规则保留在 `reimu_underlayers.json`。`body_morph_rewards.json` 发放对应 NBT 变体，`body_morph_item_drag.json` 启用 F8 拖回穿戴区域。各穿戴区域使用 PMX 静止坐标，Z 轴按 MmdSkin 的取样坐标翻转。
 - `cchat/actions/battle_damage.js` 在穿回时收紧领巾、腰带或袖子。穿回因战损脱落的衣物会补满其耐久并更新战损档位和客户端状态。手动拆卸的衣物穿回后仍可缝补原有破口。木屐通过 PMX 形态键穿回。
+
+- r18 追踪客户端收到命中通知后，用当前 PMX 姿态计算临时破口。`client_scripts/battle_damage.js` 在同一世界帧应用破口并调用 MmdSkin `ClothFragmentApi` 发射原尺寸、原 UV 飞片。服务端结算耐久和存档，正式同步校正切口并扣除已飞出的布面。袖子双面共用一批，断布按连通区域脱落，归零按剩余布面出片。配置见 `docs/battle-damage-v2-design.md`。
+
 - 2026-12-08，拆下衣物时将部件耐久和破口快照写入物品的 `rest_garment_damage` NBT。穿回时校验变体与耐久上限，恢复对应部件的耐久和破口并重算战损档位。蝴蝶结继续发放独立发带物品，只额外携带同一格式的战损快照。
 - `kubejs/tests/reimu_clothes_items.test.cjs` 直接验证运行目录中的装备绑定、独立 PMX、真实穿戴区域及九组物品映射。`run_cchat_checks.ps1 -BattleDamageOnly` 另用安装版 Rhino 编译登记脚本，并检查安装版 MmdSkin 的装备 API。
 

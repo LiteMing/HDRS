@@ -24,6 +24,7 @@
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var channel = 'rest:battle_damage_', nbtKey = 'rest:battle_damage'
     var PI = Math.acos(-1)
+    var perf = cfg.fragments && cfg.fragments.debug === true
     var wearListener = 'rest:battle_damage_wear'
     var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
     // MmdSkin 0.9.30 draws every patch through a rest-space grid in all passes, so this only bounds the data:
@@ -170,7 +171,10 @@
         })
         for (var k = 0; k < s.length; k += stride) {
             read++
-            if (cut && cut.mask[k / 7]) { open++; continue }
+            if (cut) {
+                if (cut.mask[k / 7] || cut.open[k / 7]) open++
+                continue
+            }
             if (part.stageCells && inStageCut(model, part, stage, [s[k], s[k + 1], s[k + 2]])) { open++; continue }
             for (var i = 0; i < holes.length; i++) {
                 var h = holes[i].hole, dx = s[k] - h.center[0], dy = s[k + 1] - h.center[1], dz = s[k + 2] - h.center[2]
@@ -253,8 +257,9 @@
         if (!detachCfg || !part.surface || !row || row.hiddenByDamage) return null
         var holes = state.holes.filter(function (hole) { return hole.part === id }), stage = row.stage || 0
         if (!holes.length) return null
-        var key = stage + '|' + JSON.stringify(holes.map(function (h) { return [h.id, h.center, h.radii, h.strength, h.half || 0] }))
-        if (part.detachKey === key) return part.detachValue
+        var key = stage + '|' + JSON.stringify(holes.map(function (h) { return [h.id, h.center, h.radii, h.strength, h.normal, h.half || 0] }))
+        var cached = part.detachCache || (part.detachCache = [])
+        for (var index = 0; index < cached.length; index++) if (cached[index].key === key) return cached[index].value
         var s = part.surface, n = s.length / 7, net = clothLinks(part), open = new Array(n), kept = new Array(n)
         var bounds = holes.map(function (hole) {
             var r = Math.max(hole.radii[0], hole.radii[1], hole.radii[2])
@@ -274,8 +279,11 @@
         for (k = 0; k < n; k++) if (!open[k] && part.anchorMask && part.anchorMask[k]) { kept[k] = true; queue.push(k) }
         function flood(list, mark) {
             while (list.length) {
-                var at = list.pop()
-                net.links[at].forEach(function (j) { if (!open[j] && !mark[j]) { mark[j] = true; list.push(j) } })
+                var links = net.links[list.pop()]
+                for (var m = 0; m < links.length; m++) {
+                    var adjacent = links[m]
+                    if (!open[adjacent] && !mark[adjacent]) { mark[adjacent] = true; list.push(adjacent) }
+                }
             }
         }
         flood(queue, kept)
@@ -284,23 +292,30 @@
             if (open[k] || kept[k] || label[k] || net.seeded[net.piece[k]]) continue
             var members = [k], list = [k]
             label[k] = true
-            while (list.length) net.links[list.pop()].forEach(function (j) {
-                if (!open[j] && !label[j]) { label[j] = true; members.push(j); list.push(j) }
-            })
+            while (list.length) {
+                var neighbors = net.links[list.pop()]
+                for (var j = 0; j < neighbors.length; j++) {
+                    var adjacent = neighbors[j]
+                    if (!open[adjacent] && !label[adjacent]) {
+                        label[adjacent] = true; members.push(adjacent); list.push(adjacent)
+                    }
+                }
+            }
             var current = best[net.piece[k]]
             if (!current || members.length > current.length) best[net.piece[k]] = members
         }
         Object.keys(best).forEach(function (piece) { best[piece].forEach(function (j) { kept[j] = true }) })
         var cut = []
         for (k = 0; k < n; k++) if (!open[k] && !kept[k]) cut.push(k)
-        var value = null
+        var value = {open:open, mask:[], patches:[]}
         if (cut.length) {
             var mask = new Array(n)
             cut.forEach(function (j) { mask[j] = true })
-            value = {mask: mask, patches: fillPatches(part, holes, cut, kept, open)}
+            value.mask = mask
+            value.patches = fillPatches(part, holes, cut, kept, open)
         }
-        part.detachKey = key
-        part.detachValue = value
+        cached.unshift({key:key,value:value})
+        if (cached.length > 3) cached.pop()
         return value
     }
     // Cover the cut-off samples with plain cutout patches on their own cloth layer, each as large as it can be
@@ -421,6 +436,10 @@
                 anchors.forEach(function (k) { if (k % 1 === 0 && k >= 0 && k < count) mask[k] = true })
                 model.parts[id].anchorMask = mask
             }
+            var graph = surface && surfaceData.linkReach === linkReach && surface.connectivity ? own(surface.connectivity,id) : null
+            if (graph && model.parts[id].surface && Array.isArray(graph.links) && Array.isArray(graph.piece) &&
+                    Array.isArray(graph.seeded) && graph.links.length === flat.length / 7 && graph.piece.length === graph.links.length)
+                model.parts[id].links = graph
             model.parts[id].wearCloth = partCloth(model.parts[id], id)
             if (model.parts[id].areaCurve !== undefined && !validCurve(model.parts[id].areaCurve))
                 throw new Error('[battle_damage] Invalid areaCurve for ' + name + '/' + id)
@@ -791,16 +810,19 @@
         return value
     }
     function readOnly(value) { return immutable(JSON.parse(JSON.stringify(value))) }
-    function sync(entry, recipients, resetCutouts) {
+    function sync(entry, recipients, resetCutouts, view, fragments, impactId) {
         var target = entry.npc, now = tick(target)
         if (!recipients) { recipients = viewers(target); entry.lastSync = now }
         if (!recipients.length) return
-        var state = snapshot(entry), holes = state ? state.holes : []
+        var state = view === undefined ? snapshot(entry) : view
+        if (state) state = Object.assign({},state)
+        var holes = state ? state.holes : []
         if (state) state.holes = holes.map(packHole)
         if (state) state.fills = state.fills.map(packHole)
         var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
             model: entry.model, tick: now, holeFormat: 3, state: state}
         if (resetCutouts === true) packet.resetCutouts = true
+        if (impactId) packet.impactId = impactId
         var json = JSON.stringify(packet), size = utf8Length(json)
         if (size > wireBudget && state) {
             // Over the NBT string limit: send the newest holes that fit. Rows are about equal in size.
@@ -817,6 +839,11 @@
                 console.warn('[battle_damage] sync of ' + holes.length + ' holes exceeds ' + wireBudget +
                     ' bytes; sending the newest ' + state.holes.length)
             }
+        }
+        if (fragments) {
+            packet.fragments = fragments
+            var withFragments = JSON.stringify(packet)
+            if (utf8Length(withFragments) <= wireBudget) json = withFragments
         }
         recipients.forEach(function (player) { player.sendData(channel + 'sync', {json: json}) })
     }
@@ -1113,22 +1140,16 @@
         addBloodStain(state, partId, center, radii)
         return injury
     }
-    function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale, budget) {
-        var strengthBase = finite(style.strengthBase) ? style.strengthBase : 0.28
-        var strengthPerSeverity = finite(style.strengthPerSeverity) ? style.strengthPerSeverity : 0.64
-        var strength = clamp(strengthBase + strengthPerSeverity * severity, 0.1, 0.98)
-        var scale = (0.9 + 1.35 * severity) * radiusScale
+    function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale, budget, visualSeed) {
+        var sizing = null
         if (budget !== undefined) {
-            // Size from the area the garment should lose, within this damage type's range of hole sizes.
-            var name = styleName(style), base = holeArea(style.radii, strength)
-            var low = (finite(wearCfg.minHoleScale) ? wearCfg.minHoleScale : 0.6) * radiusScale
-            var high = wearCfg.styleMaxScale && finite(own(wearCfg.styleMaxScale, name)) ? own(wearCfg.styleMaxScale, name) : 2.2
-            high = Math.min(high * radiusScale, ripCap / Math.max(style.radii[0], style.radii[1], style.radii[2]))
-            // Already as open as its wear calls for: the hit only wears the garment.
-            if (budget < base * low * low * 0.5) return null
-            scale = clamp(Math.sqrt(budget / base), low, Math.max(low, high))
+            var name = styleName(style)
+            sizing = {area:budget,maxRadius:ripCap,minScale:finite(wearCfg.minHoleScale) ? wearCfg.minHoleScale : 0.6,
+                maxScale:wearCfg.styleMaxScale && finite(own(wearCfg.styleMaxScale,name)) ? own(wearCfg.styleMaxScale,name) : 2.2}
         }
-        var radii = style.radii.map(function (r) { return r * scale })
+        var shape = global.restBattleDamageHoleShape(style,severity,radiusScale,sizing)
+        if (!shape) return null
+        var radii = shape.radii, strength = shape.strength
         var cloth = null
         if (part.surface) {
             // Fallback points (skin hits, probe timeouts, burst fragments, the second slash) are box guesses:
@@ -1149,18 +1170,13 @@
         if (nearest) {
             var before = holeArea(nearest.radii, nearest.strength)
             // Under the wear model a merge never shrinks a rip already widened past mergeMaxRadius.
-            nearest.radii = nearest.radii.map(function (r, i) {
-                var cap = budget !== undefined ? Math.max(mergeMaxRadius, r) : mergeMaxRadius
-                return Math.min(cap, Math.max(r, radii[i]) + 0.18 * radii[i])
-            })
-            nearest.center = lerp(nearest.center, rest, 0.25)
+            Object.assign(nearest,global.restBattleDamageMergedHole(nearest,rest,shape,mergeMaxRadius,budget !== undefined))
             if (part.surface) {
                 var moved = nearestSample(part, nearest.center)
                 nearest.center = placeOn(moved, nearest.center)
                 nearest.normal = moved.normal
                 nearest.half = moved.half
             }
-            nearest.strength = Math.min(0.92, Math.max(nearest.strength, strength) + strength * 0.17)
             nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
             return {addedArea: Math.max(0, holeArea(nearest.radii, nearest.strength) - before), hole: nearest}
         }
@@ -1168,12 +1184,12 @@
         var serial = state.nextId++
         var hole = {id: 'h' + serial, part: id, materials: part.materials, center: rest.slice(), radii: radii,
             strength: strength, jagged: style.jagged, edgeWidth: style.edgeWidth, edgeRgb: style.edgeRgb,
-            seed: (serial * 2654435761) | 0, wear: wear}
+            seed: visualSeed === undefined ? (serial * 2654435761) | 0 : visualSeed, wear: wear}
         if (cloth) { hole.normal = cloth.normal; hole.half = cloth.half }
         state.holes.push(hole)
         return {addedArea: holeArea(radii, strength), hole: hole}
     }
-    function damagePart(entry, state, id, placements, amount, ratio, style, weights, through) {
+    function damagePart(entry, state, id, placements, amount, ratio, style, weights, through, singleHole, visualSeed) {
         var part = entry.config.parts[id], row = state.parts[id]
         var hiddenMats = damageHiddenMaterials(entry)
         if (hidden(entry, state, id, weights, hiddenMats) || (!through && !canDestroy(part) && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
@@ -1189,7 +1205,7 @@
         // With area sizing, the open share of the garment follows its durability loss: this hit opens the
         // missing area, split over its placements, and leftover widens the nearest existing rips.
         var deficit = null, weightSum = 0, targetNow = 0
-        if (!destroyed && areaSizing(part)) {
+        if (!destroyed && !(singleHole && through) && areaSizing(part)) {
             var lossNow = 1 - row.durability / part.maxDurability
             row.stage = entry.config.partStages && part.stageMorphs && !row.hiddenByDamage ? partStage(entry.config, part, row) : row.stage
             targetNow = targetCoverage(part, lossNow)
@@ -1202,11 +1218,11 @@
         var leftover = 0, credited = 0, gained = []
         placements.forEach(function (placement) {
             // A hit inside an already cut stage region, or on cloth already cut off, only wears the part.
-            if (!destroyed && !inStageCut(entry.config, part, row.stage, placement.rest) &&
+            if (!(singleHole && through) && !destroyed && !inStageCut(entry.config, part, row.stage, placement.rest) &&
                     !detached(entry.config, state, id, placement.rest)) {
                 var budget = deficit === null ? undefined : deficit * placement.radiusScale * placement.radiusScale / weightSum
                 var made = addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1,
-                    placement.radiusScale, budget)
+                    placement.radiusScale, budget, visualSeed)
                 if (made) credited += wear
                 if (budget !== undefined) leftover += Math.max(0, budget - (made ? made.addedArea || 0 : 0))
             }
@@ -1220,14 +1236,15 @@
             }
             addInjury(state, id, woundCenter, style, severity, placement.radiusScale, gameTime(entry.npc))
         })
-        if (deficit !== null) leftover = shortfall()
-        if (leftover > 0) {
+        var grow = wearCfg && wearCfg.growNearest !== 0, tearNext = wearCfg && wearCfg.extraTear !== false
+        if (deficit !== null && !singleHole && (grow || tearNext)) leftover = shortfall()
+        if (!singleHole && grow && leftover > 0) {
             widenRips(state, part, id, placements[0].rest, leftover, gained)
-            leftover = shortfall()
+            if (tearNext) leftover = shortfall()
         }
         // Still short of the wear: the weakened garment gives way beside the hit too (one tear per hit, no wound),
         // or anywhere on it once the cloth around the hit is used up.
-        if (leftover > 0 && wearCfg.extraTear !== false) {
+        if (!singleHole && leftover > 0 && tearNext) {
             var spot = tearSpot(entry.config, state, part, id, row.stage, placements[0].rest)
             if (!spot) {
                 var others = state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) { return hole.center })
@@ -1315,12 +1332,39 @@
         }
         return best
     }
-    function tear(npc, world) {
+    function tear(npc, world, fragments) {
         var p = world || [Number(npc.getX()), Number(npc.getY()) + Number(npc.getBbHeight()) * 0.65, Number(npc.getZ())]
         npc.level.playSound(null, p[0], p[1], p[2], Sounds.WOOL_BREAK, npc.getSoundSource(), 0.8, 0.75)
-        npc.level.sendParticles(Particles.CLOUD, p[0], p[1], p[2], 8, 0.16, 0.13, 0.16, 0.035)
+        if (!fragments) npc.level.sendParticles(Particles.CLOUD, p[0], p[1], p[2], 8, 0.16, 0.13, 0.16, 0.035)
     }
-    function commit(entry, state, weights, world) {
+    function fragmentMask(model, state, id) {
+        var row = state.parts[id]
+        if (row.hiddenByDamage) return {all:true, stage:0, patches:[]}
+        var cut = detachment(model, state, id)
+        function pack(hole) {
+            var packed = packHole(hole)
+            return packed.slice(2,10).concat([packed[12]],packed.slice(14))
+        }
+        var patches = state.holes.filter(function (hole) { return hole.part === id }).map(pack)
+        var detachedPatches = cut ? cut.patches.slice(0, maxFills).map(pack) : []
+        return {all:false, stage:row.stage || 0, patches:patches, detached:detachedPatches}
+    }
+    function fragmentEffect(entry, before, after, effect) {
+        var slotsByPart = own(cfg.fragments.models, entry.model)
+        if (!slotsByPart) return
+        var npc = entry.npc, batches = []
+        Object.keys(slotsByPart).forEach(function (id) {
+            var old = before.parts[id], next = after.parts[id]
+            if (!old || !next || old.hiddenByDamage || next.durability >= old.durability) return
+            var prior = fragmentMask(entry.config,before,id), now = fragmentMask(entry.config,after,id)
+            if (JSON.stringify(prior) === JSON.stringify(now)) return
+            batches.push({slots:slotsByPart[id], part:id, before:prior, after:now,
+                seed:(after.nextId * 2654435761 + tick(npc)) | 0})
+        })
+        return batches.length ? {motion:point(effect.motion) ? effect.motion : [0,0,0],batches:batches,
+            started:perf ? effect.started : undefined} : null
+    }
+    function commit(entry, state, weights, world, effect) {
         var previous = entry.state, model = entry.config, changes = new HashMap(), materialChanges = new HashMap(), released = [], torn = []
         var canSetMaterialsHidden = supportsMorphApi('setMaterialsHidden')
         state.stage = calculateStage(model, state)
@@ -1373,15 +1417,20 @@
         }
         entry.state = state
         save(entry)
-        sync(entry)
+        var view = snapshot(entry), debris = null
+        if (effect && cfg.fragments && cfg.fragments.models) {
+            try { debris = fragmentEffect(entry, previous, state, effect) }
+            catch (error) { console.warn('[battle_damage] Cloth fragments: ' + error) }
+        }
+        sync(entry, null, false, view, debris, effect && effect.impactId)
         syncDecals(entry)
         var previousBlood = Object.create(null)
         previous.bloodStains.forEach(function (stain) { previousBlood[stain.id] = stain.amount })
         state.bloodStains.forEach(function (stain) {
             if (previousBlood[stain.id] === undefined || previousBlood[stain.id] !== stain.amount) stampBlood(entry,stain)
         })
-        if (torn.length || raised.length) tear(entry.npc, world)
-        return readOnly(snapshot(entry))
+        if (torn.length || raised.length) tear(entry.npc, world, debris)
+        return effect && effect.combat ? null : readOnly(view)
     }
     // A part rising a stage absorbs its holes inside the new cut; their wear is already in durability.
     function recycleStageHoles(model, previous, state) {
@@ -1443,13 +1492,14 @@
         var state = JSON.parse(JSON.stringify(entry.state)), weights = damageWeights(entry)
         var side = point(options.side) ? options.side : null
         var style = styleFor(options.style, side), explicitCount = options.count !== undefined
+        var singleHole = cfg.singleCombatHole === true && !explicitCount
         var ratio = options.damage / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
         var amount = ratio * perReference, placements
         var previous = state.parts[id].durability
         var projected = Math.max(0, previous - amount * wearFactor(part, style))
         var severity = clamp(0.62 * ratio + 0.38 * (1 - projected / part.maxDurability), 0, 1)
-        var count = explicitCount ? options.count : Math.max(1, Math.min(12, Math.floor(Number(style.fragments) || 1)))
-        if (!explicitCount && finite(style.extraSegmentSeverity) && severity >= style.extraSegmentSeverity)
+        var count = singleHole ? 1 : explicitCount ? options.count : Math.max(1, Math.min(12, Math.floor(Number(style.fragments) || 1)))
+        if (!singleHole && !explicitCount && finite(style.extraSegmentSeverity) && severity >= style.extraSegmentSeverity)
             count = Math.max(count, 2)
         if (options.rest) {
             var rest = inside(options.rest, part.restBounds, 0)
@@ -1470,17 +1520,17 @@
                 return {rest: point, radiusScale: 1}
             })
         }
-        if (!damagePart(entry, state, id, placements, amount, ratio, style, weights, false)) return null
+        if (!damagePart(entry, state, id, placements, amount, ratio, style, weights, false, singleHole, options.visualSeed)) return null
         if (part.penetrateTo && ratio >= cfg.penetrationThreshold) {
             var inner = own(entry.config.parts, part.penetrateTo), factor = cfg.penetrationDamageFactor
             if (inner) {
                 var innerPlacements = placements.map(function (placement) {
                     return {rest: nearestSurface(inner, placement.rest, side).rest, radiusScale: placement.radiusScale}
                 })
-                damagePart(entry, state, part.penetrateTo, innerPlacements, amount * factor, ratio * factor, style, weights, true)
+                damagePart(entry, state, part.penetrateTo, innerPlacements, amount * factor, ratio * factor, style, weights, true, singleHole)
             }
         }
-        return commit(entry, state, weights, options.world)
+        return commit(entry, state, weights, options.world, options)
     }
     function getState(npc) {
         var entry = active(npc)
@@ -2058,6 +2108,7 @@
         if (--pendingByTarget[probe.targetUuid] === 0) delete pendingByTarget[probe.targetUuid]
     }
     function settle(probe, report) {
+        var started = perf ? Date.now() : 0
         var entry = active(probe.entry.npc)
         if (entry !== probe.entry || entry.generation !== probe.generation || probe.event.isCanceled()) return
         var damage = Number(probe.event.getAmount())
@@ -2069,11 +2120,23 @@
                 {part: probe.fallbackPart, rest: probe.fallbackRest, side: probe.fallbackSide} :
                 fallback(entry, probe.geometry, weights)
         }
-        if (target) apply(entry, {part: target.part, rest: target.rest, damage: damage * (target.edge ? 0.45 : 1),
-            style: probe.style, world: report && !report.miss ? report.world : probe.contact, side: target.side || probe.fallbackSide})
+        if (target) {
+            var npc = entry.npc, now = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
+            var motion = now.map(function (v,i) { return v - probe.start[i] })
+            if (distance2(motion,[0,0,0]) < 0.0001 && typeof npc.getDeltaMovement === 'function') motion = vec(npc.getDeltaMovement())
+            if (!point(motion) || distance2(motion,[0,0,0]) < 0.0001)
+                motion = probe.ray.slice(3).map(function (v,i) { return v - probe.ray[i] })
+            apply(entry, {part: target.part, rest: target.rest, damage: damage * (target.edge ? 0.45 : 1), motion:motion, combat:true, started:probe.started,
+                impactId:probe.visual ? probe.token : undefined, visualSeed:probe.visual ? probe.seed : undefined,
+                style: probe.style, world: report && !report.miss ? report.world : probe.contact, side: target.side || probe.fallbackSide})
+            if (perf) console.info('[battle_damage] timing part=' + target.part + ' probe=' +
+                (report && !report.miss ? 'mesh' : 'fallback') + ' waitMs=' + (started - probe.started) +
+                ' settleMs=' + (Date.now() - started))
+        }
     }
     function damage(event) {
         if (!(Number(event.getAmount()) > 0)) return
+        var started = perf ? Date.now() : 0
         var npc = event.getEntity(), entry = active(npc)
         if (!entry) return
         var source = event.getSource(), direct = sourceDirect(source)
@@ -2083,23 +2146,39 @@
         if (!style) return
         var ray = impact(npc, direct, style, source)
         var geometry = {from: localPoint(entry, ray.from), to: localPoint(entry, ray.to), contact: localPoint(entry, ray.contact)}
-        var hint = fallback(entry, geometry, Morphs.getMorphWeights(npc, entry.model))
-        var observer = null, least = Infinity
-        viewers(npc).forEach(function (player) {
+        var observer = null, least = Infinity, recipients = viewers(npc)
+        recipients.forEach(function (player) {
             var d = entityDistanceSq(player, npc)
             if (d < least) { observer = player; least = d }
         })
+        var hint = cfg.singleCombatHole === true && observer ? null : fallback(entry, geometry, Morphs.getMorphWeights(npc, entry.model))
         var probe = {token: String(UUID.randomUUID()), entityId: Number(npc.getId()), targetUuid: String(npc.uuid),
             model: entry.model, dimension: entry.dimension, ray: ray.from.concat(ray.to), damage: Number(event.getAmount()),
             style: style, fallbackPart: hint && hint.part, fallbackRest: hint && hint.rest, tick: tick(npc)}
         var full = occupied >= 256 || (pendingByTarget[probe.targetUuid] || 0) >= 8
-        if (observer && !full) send(observer, 'probe', probe)
+        if (cfg.singleCombatHole === true && cfg.fragments && cfg.fragments.immediate === true && own(cfg.fragments.models,entry.model)) {
+            probe.visual = true
+            probe.seed = parseInt(probe.token.slice(0,8),16) | 0
+            probe.position = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
+            probe.side = geometry.from.map(function (v,i) { return v - geometry.to[i] })
+            if (perf) probe.started = started
+            // Spectators trace their own pose. Only the chosen observer returns a hit for wear and persistence.
+            recipients.forEach(function (player) {
+                send(player,'probe',Object.assign({},probe,{observe:!full && player === observer}))
+            })
+        } else if (observer && !full) send(observer, 'probe', probe)
         probe.entry = entry; probe.generation = entry.generation; probe.event = event; probe.contact = ray.contact
+        probe.started = started
+        probe.start = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
         probe.geometry = geometry
-        probe.fallbackSide = hint && hint.side
+        probe.fallbackSide = hint ? hint.side : geometry.from.map(function (v,i) { return v - geometry.to[i] })
         if (full) { settle(probe, null); return }
         probe.observer = observer
-        probe.deadline = probe.tick + (observer ? cfg.probeTimeoutTicks : 0)
+        var server = npc.level.server
+        var local = observer && typeof server.isSingleplayerOwner === 'function' &&
+            typeof observer.getGameProfile === 'function' && server.isSingleplayerOwner(observer.getGameProfile())
+        var timeout = local && finite(cfg.localProbeTimeoutTicks) ? cfg.localProbeTimeoutTicks : cfg.probeTimeoutTicks
+        probe.deadline = probe.tick + (observer ? timeout : 0)
         pending[probe.token] = probe
         occupied++
         pendingByTarget[probe.targetUuid] = (pendingByTarget[probe.targetUuid] || 0) + 1
@@ -2326,6 +2405,7 @@
                 return run(function (npc, ctx) {
                     var options = {part: String(Word.getString(ctx, 'part')),
                         damage: Number(Amount.getDouble(ctx, 'amount'))}
+                    if (typeof npc.getDeltaMovement === 'function') options.motion = vec(npc.getDeltaMovement())
                     if (hasStyle) options.style = String(Word.getString(ctx, 'style'))
                     if (hasCount) options.count = Number(Count.getInteger(ctx, 'count'))
                     return global.restBattleDamage.applyDamage(npc, options)

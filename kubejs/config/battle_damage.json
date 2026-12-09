@@ -6,6 +6,8 @@
   "surfaceSnapReach": 0.8,
   "scatterSpacing": 0.85,
   "probeTimeoutTicks": 6,
+  "singleCombatHole": true,
+  "localProbeTimeoutTicks": 2,
   "syncIntervalTicks": 60,
   "damageReference": 20,
   "durabilityPerReference": 100,
@@ -38,6 +40,17 @@
   },
   "penetrationThreshold": 0.4,
   "detach": {"linkReach": 0.45, "maxPatchRadius": 1.2, "margin": 0.12, "maxPatches": 384},
+  "fragments": {
+    "immediate": true,
+    "models": {
+      "博麗霊夢r18·衣装迁移": {
+        "scarf": [36],
+        "left_sleeve": [40, 41],
+        "right_sleeve": [44, 45],
+        "red_skirt": [39]
+      }
+    }
+  },
   "penetrationDamageFactor": 0.38,
   "innerMinimumDamage": 0.25,
   "edgeReach": 0.65,

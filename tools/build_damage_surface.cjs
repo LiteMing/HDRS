@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Samples the real cloth surface of every battle-damage part for placing holes.
 //
-//   node tools/build_damage_surface.cjs [--spacing 0.2]
+//   node tools/build_damage_surface.cjs [--spacing 0.2] [--links-only]
 //
 // Writes kubejs/config/battle_damage_surface.json:
 //   {version, spacing, models: {<model>: {parts: {<part>: [x, y, z, nx, ny, nz, half, ...]}, areas: {<part>: area}}}}
@@ -136,8 +136,65 @@ function physicsShare(pmx, {t, w}) {
         s + (pmx.physicsBones.has(bone) ? vertex.weights[i] : 0), 0), 0);
 }
 
+function buildLinks(surface, anchors, reach) {
+    const cells = new Map(), count = surface.length / 7;
+    const links = Array.from({length: count}, () => []);
+    const cell = i => [0, 1, 2].map(axis => Math.floor(surface[i * 7 + axis] / reach));
+    const reach2 = reach * reach;
+    for (let i = 0; i < count; i++) {
+        const a = i * 7, [x, y, z] = cell(i);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+            for (const j of cells.get(`${x+dx},${y+dy},${z+dz}`) || []) {
+                const b = j * 7;
+                const delta = [surface[b] - surface[a], surface[b+1] - surface[a+1], surface[b+2] - surface[a+2]];
+                if (dot(delta, delta) >= reach2 || Math.abs(dot(delta, surface.slice(a+3,a+6))) >= surface[a+6] ||
+                        Math.abs(dot(delta, surface.slice(b+3,b+6))) >= surface[b+6]) continue;
+                links[i].push(j);
+                links[j].push(i);
+            }
+        }
+        const key = `${x},${y},${z}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(i);
+    }
+    const piece = new Array(count), seeded = [], anchored = new Set(anchors);
+    for (let i = 0; i < count; i++) {
+        if (piece[i] !== undefined) continue;
+        const component = seeded.length, queue = [i];
+        piece[i] = component;
+        let hasAnchor = false;
+        while (queue.length) {
+            const vertex = queue.pop();
+            if (anchored.has(vertex)) hasAnchor = true;
+            for (const other of links[vertex]) {
+                if (piece[other] !== undefined) continue;
+                piece[other] = component;
+                queue.push(other);
+            }
+        }
+        seeded.push(hasAnchor);
+    }
+    return {links, piece, seeded};
+}
+
+function addConnectivity(data, cfg) {
+    const reach = Math.max(0.2, Math.min(1.2, cfg.detach?.linkReach ?? 0.45));
+    data.linkReach = reach;
+    for (const model of Object.values(data.models)) {
+        model.connectivity = Object.fromEntries(Object.entries(model.parts).map(([id, surface]) =>
+            [id, buildLinks(surface, model.anchors?.[id], reach)]));
+    }
+}
+
 function main() {
     const cfg = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/battle_damage.json'), 'utf8'));
+    const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
+    if (args.includes('--links-only')) {
+        const data = JSON.parse(fs.readFileSync(target, 'utf8'));
+        addConnectivity(data, cfg);
+        fs.writeFileSync(target, JSON.stringify(data));
+        return;
+    }
     const out = {version: 1, spacing: SPACING, models: {}};
     for (const [name, model] of Object.entries(cfg.models)) {
         const file = path.join(root, model.pmx);
@@ -176,7 +233,7 @@ function main() {
         }
         out.models[name] = {parts, areas, anchors};
     }
-    const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
+    addConnectivity(out, cfg);
     fs.writeFileSync(target, JSON.stringify(out));
     console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
 }

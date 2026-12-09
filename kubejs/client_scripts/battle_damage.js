@@ -7,8 +7,24 @@
     var mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance()
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var channel = 'rest:battle_damage_', entries = Object.create(null), queue = [], level = null, frameTick = 0
+    var FragmentApi = null, fragmentQueue = [], pendingViews = [], fragmentRegions = {}, renderFrame = 0
+    var surfaces = null, MorphPreview = null, nextCuts = [], previews = Object.create(null)
+    if (cfg.fragments) {
+        try { FragmentApi = Java.loadClass('com.shiroha.mmdskin.api.ClothFragmentApi') }
+        catch (unavailable) {}
+        if (FragmentApi) {
+            try { fragmentRegions = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_regions.json'))) || {} }
+            catch (unavailable) {}
+            if (cfg.fragments.immediate === true) {
+                try { MorphPreview = Java.loadClass('com.shiroha.mmdskin.api.ModelMorphPreviewApi') }
+                catch (unavailable) {}
+                try { surfaces = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
+                catch (unavailable) {}
+            }
+        }
+    }
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
-    function own(obj,key) { return Object.prototype.hasOwnProperty.call(obj,key) ? obj[key] : null }
+    function own(obj,key) { return obj && Object.prototype.hasOwnProperty.call(obj,key) ? obj[key] : null }
     function number(n) { return typeof n === 'number' && isFinite(n) }
     function vector(v,n) { return Array.isArray(v) && v.length === n && v.every(number) }
     function vec(p) { return [Number(p.x()),Number(p.y()),Number(p.z())] }
@@ -22,8 +38,10 @@
         return level
     }
     function reset() {
+        Object.keys(previews).forEach(function (id) { clearPreview(id,false) })
         Object.keys(entries).forEach(function (id) { if (entries[id].model) Cutout.clearModel(entries[id].entity,entries[id].model) })
-        entries = Object.create(null); queue = []
+        entries = Object.create(null); queue = []; fragmentQueue = []; pendingViews = []
+        nextCuts = []; previews = Object.create(null)
     }
     function matches(packet) { return packet && world() && packet.dimension === String(level.dimension) }
     function entityFor(packet) {
@@ -57,8 +75,9 @@
     }
     // MmdSkin 0.9.40 cuts only the cloth layer around the hit; older builds cut the whole ellipsoid.
     var planeCutouts = true
-    function putHole(entity,model,hole) {
-        var c = hole.center, r = hole.radii, n = hole.normal, key = 'rest:battle_damage/'+hole.id
+    function putHole(entity,model,hole,key) {
+        var c = hole.center, r = hole.radii, n = hole.normal
+        key = key || 'rest:battle_damage/'+hole.id
         if (planeCutouts && n) {
             try {
                 return Cutout.putMaterials(entity,model,key,hole.materials,c[0],c[1],c[2],r[0],r[1],r[2],hole.strength,
@@ -84,10 +103,48 @@
     function receiveSync(event) {
         var packet = read(event,65535)
         if (!matches(packet)) return
+        if (FragmentApi && own(cfg.fragments.models,packet.model)) {
+            packet.receivedAt = Date.now()
+            if (pendingViews.length >= 64) applySync(pendingViews.shift(),false)
+            pendingViews.push(packet)
+            return
+        }
+        applySync(packet,false)
+    }
+    function clearPreview(id, restore) {
+        var preview = previews[id]
+        if (preview) {
+            if (preview.morphs) MorphPreview.releaseOwned(preview.entity,preview.owner)
+            if (preview.key) {
+                if (restore && preview.previous) putHole(preview.entity,preview.model,preview.previous)
+                else Cutout.clear(preview.entity,preview.model,preview.key)
+            }
+            delete previews[id]
+        }
+        return preview
+    }
+    function applySync(packet, animate) {
+        if (!matches(packet)) return
         var entity = entityFor(packet), model = own(cfg.models,packet.model), state = packet.state
-        if (!entity) return
         var id = packet.targetUuid, old = entries[id]
+        if (!entity) { clearPreview(id,false); return }
         if (old && old.entity === entity && packet.tick < old.tick) return
+        var preview = previews[id], matched = preview && preview.token === packet.impactId
+        if (preview && (matched || packet.resetCutouts === true || !state ||
+                preview.model !== packet.model || preview.entity !== entity ||
+                (packet.impactId && packet.tick > preview.tick))) clearPreview(id,true)
+        if (matched && preview.emitted && packet.fragments && Array.isArray(packet.fragments.batches)) {
+            packet.fragments.batches.forEach(function (batch) {
+                if (!batch || batch.part !== preview.part || !batch.before) return
+                // Reconciliation emits only cloth that is still present in this observer's view.
+                if (preview.after.all) batch.before.all = true
+                if (preview.mask && Array.isArray(batch.before.patches)) batch.before.patches.push(preview.mask)
+                var regionModel = own(fragmentRegions,packet.model)
+                var region = regionModel && own(regionModel.parts,batch.part)
+                if (region && preview.after.stage > batch.before.stage)
+                    batch.previewCells = region.cells[preview.after.stage-1]
+            })
+        }
         if (!model || !state || state.model !== packet.model || !Array.isArray(state.holes)) {
             if (old) { Cutout.clearModel(old.entity,old.model); delete entries[id] }
             return
@@ -99,32 +156,50 @@
             .filter(function (hole) { return validHole(model,hole) })
         var fills = (Array.isArray(state.fills) ? state.fills : []).map(function (row) { return unpackHole(model,row) })
             .filter(function (fill) { return validHole(model,fill) && fill.id.charAt(0) === 'f' })
-        var removed = clearManagedCutouts(entity,packet.model), applied = Object.create(null)
-        holes.concat(fills).forEach(function (hole) {
-            if (putHole(entity,packet.model,hole)) applied[hole.id] = JSON.stringify(hole)
+        var resetCutouts = !old || packet.resetCutouts === true
+        var removed = resetCutouts ? clearManagedCutouts(entity,packet.model) : 0, applied = Object.create(null)
+        var nextCutouts = holes.concat(fills)
+        if (!resetCutouts) {
+            var present = Object.create(null)
+            nextCutouts.forEach(function (hole) { present[hole.id] = true })
+            Object.keys(old.applied).forEach(function (key) {
+                if (!present[key]) { Cutout.clear(entity,packet.model,'rest:battle_damage/' + key); removed++ }
+            })
+        }
+        nextCutouts.forEach(function (hole) {
+            var serialized = JSON.stringify(hole)
+            if ((!resetCutouts && old.applied[hole.id] === serialized) || putHole(entity,packet.model,hole))
+                applied[hole.id] = serialized
         })
         state.holes = holes
         state.fills = fills
         entries[id] = {entity:entity,model:packet.model,tick:packet.tick,state:state,applied:applied}
+        if (animate && packet.fragments) queueFragments(packet)
         if (packet.resetCutouts === true) console.info('[battle_damage][client_sync] model=' + packet.model +
             ' removed=' + removed + ' incoming=' + holes.length + ' applied=' + Object.keys(applied).length)
     }
     function receiveProbe(event) {
         var probe = read(event,2400)
         if (!matches(probe) || !own(cfg.models,probe.model) || !vector(probe.ray,6) || queue.length >= 32) return
+        probe.receivedAt = Date.now()
         probe.expires = frameTick + cfg.probeTimeoutTicks
         queue.push(probe)
     }
-    function cutOut(hole,rest) {
-        var extent = hole.strength - 0.475 * hole.jagged
+    function cutOut(hole,rest,area) {
+        var extent = hole.strength - (area ? 0 : 0.475 * hole.jagged)
         if (extent <= 0) return false
+        if (hole.normal && Math.abs((rest[0]-hole.center[0])*hole.normal[0] + (rest[1]-hole.center[1])*hole.normal[1] +
+                (rest[2]-hole.center[2])*hole.normal[2]) >= hole.half) return false
         var d = 0
         for (var i=0;i<3;i++) d += Math.pow((rest[i]-hole.center[i])/hole.radii[i],2)
         return d < extent
     }
     function through(entry,sample) {
-        return entry.state.holes.concat(entry.state.fills || []).some(function (hole) {
-            return entry.applied[hole.id] && hole.materials.indexOf(sample.materialName) >= 0 && cutOut(hole,sample.rest)
+        var preview = previews[String(entry.entity.uuid)]
+        if (preview && (preview.model !== entry.model || preview.entity !== entry.entity)) preview = null
+        return (preview && preview.hole && preview.hole.materials.indexOf(sample.materialName) >= 0 && cutOut(preview.hole,sample.rest)) ||
+            entry.state.holes.concat(entry.state.fills || []).some(function (hole) {
+            return (!preview || hole !== preview.previous) && entry.applied[hole.id] && hole.materials.indexOf(sample.materialName) >= 0 && cutOut(hole,sample.rest)
         })
     }
     function trace(entity,probe,behind) {
@@ -153,11 +228,219 @@
         var to = sample.world.map(function (n,i) { return n+delta[i]*0.8/length })
         return trace(entity,{ray:from.concat(to),model:sample.model,targetUuid:sample.target},true)
     }
+    function patchRow(hole) {
+        var row = hole.center.concat(hole.radii,[hole.strength,hole.jagged,hole.seed])
+        return hole.normal ? row.concat(hole.normal,[hole.half]) : row.concat([0,0,0,0])
+    }
+    function partMask(stage,holes,fills) {
+        return {all:false,stage:stage,patches:holes.map(patchRow),detached:fills.map(patchRow)}
+    }
+    function lengthSquared(v) { return v[0]*v[0] + v[1]*v[1] + v[2]*v[2] }
+    function cutPosition(samples, rest, spacing) {
+        var best = 0, distance = Infinity
+        for (var i=0;i<samples.length;i+=7) {
+            var x = rest[0]-samples[i], y = rest[1]-samples[i+1], z = rest[2]-samples[i+2]
+            var squared = x*x+y*y+z*z
+            if (squared < distance) { best = i; distance = squared }
+        }
+        var p = samples.slice(best,best+3), n = samples.slice(best+3,best+6)
+        if (distance <= spacing*spacing) {
+            var off = (rest[0]-p[0])*n[0]+(rest[1]-p[1])*n[1]+(rest[2]-p[2])*n[2]
+            p = rest.map(function (v,i) { return v-off*n[i] })
+        }
+        return {center:p,normal:n,half:samples[best+6],distance:distance}
+    }
+    function openArea(samples, cells, cell, holes) {
+        var stride = Math.max(1,Math.ceil(samples.length/7/1200))*7, open = 0, count = 0
+        for (var i=0;i<samples.length;i+=stride) {
+            var x = samples[i], y = samples[i+1], z = samples[i+2], rest = [x,y,z]
+            if ((cells && cells[Math.floor(x/cell)+','+Math.floor(y/cell)+','+Math.floor(z/cell)]) ||
+                holes.some(function (hole) { return cutOut(hole,rest,true) })) open++
+            count++
+        }
+        return open/count
+    }
+    var cellSets = Object.create(null)
+    function stageCells(modelId, part, stage) {
+        var model = own(fragmentRegions,modelId), region = model && own(model.parts,part)
+        var key = modelId + '/' + part + '/' + stage
+        if (!(stage > 0) || !region || !region.cells[stage-1]) return null
+        if (!cellSets[key]) {
+            var flat = region.cells[stage-1], cells = Object.create(null)
+            for (var i=0;i<flat.length;i+=3) cells[flat[i]+','+flat[i+1]+','+flat[i+2]] = true
+            cellSets[key] = cells
+        }
+        return cellSets[key]
+    }
+    function targetShare(curve,loss) {
+        if (loss <= curve[0][0]) return curve[0][1]
+        for (var i=1;i<curve.length;i++) {
+            var a = curve[i-1], b = curve[i]
+            if (loss <= b[0]) return a[1] + (b[1]-a[1])*(loss-a[0])/(b[0]-a[0])
+        }
+        return curve[curve.length-1][1]
+    }
+    function previewHole(probe, part, def, hit, samples, cells, cell, holes, fills, style, sizing, severity) {
+        var rest = hit.rest.map(function (v,i) { return Math.min(def.restBounds.max[i],Math.max(def.restBounds.min[i],v)) })
+        if ((cells && cells[rest.map(function (v) { return Math.floor(v/cell) }).join(',')]) ||
+                fills.some(function (fill) { return cutOut(fill,rest,true) })) return null
+        var shape = global.restBattleDamageHoleShape(style,severity,1,sizing)
+        if (!shape) return null
+        var spacing = surfaces.spacing || 0.3, cut = cutPosition(samples,rest,spacing)
+        var reach = number(cfg.surfaceSnapReach) ? cfg.surfaceSnapReach : 0.8
+        if (cut.distance > reach*reach) return null
+        var nearest = null, merge = number(cfg.mergeRadius) ? cfg.mergeRadius : 0.45, distance = merge*merge
+        holes.forEach(function (hole) {
+            var n = hole.normal, m = cut.normal
+            if (n && n[0]*m[0]+n[1]*m[1]+n[2]*m[2] < 0.5) return
+            var d = lengthSquared(hole.center.map(function (v,i) { return v-cut.center[i] }))
+            if (d <= distance && (!nearest || d < distance)) { nearest = hole; distance = d }
+        })
+        if (nearest) {
+            var merged = global.restBattleDamageMergedHole(nearest,cut.center,shape,cfg.mergeMaxRadius || 1.6,!!sizing)
+            var moved = cutPosition(samples,merged.center,spacing)
+            return {previous:nearest,hole:Object.assign({},nearest,merged,moved)}
+        }
+        return {previous:null,hole:Object.assign(cut,shape,{part:part,materials:def.materials,seed:probe.seed,
+            jagged:style.jagged,edgeWidth:style.edgeWidth,edgeRgb:style.edgeRgb})}
+    }
+    function paintImpact(probe, hit) {
+        var id = probe.targetUuid, entry = entries[id], model = own(cfg.models,probe.model)
+        if (!entry || entry.model !== probe.model || entry.entity !== entityFor(probe) || previews[id] || !hit ||
+            !surfaces || !number(probe.damage) || !number(probe.seed)) return
+        var modelSlots = own(cfg.fragments.models,probe.model), surface = own(surfaces.models,probe.model)
+        if (!modelSlots || !surface) return
+        var part = Object.keys(modelSlots).filter(function (name) {
+            var def = own(model.parts,name)
+            return def && def.materials.indexOf(hit.materialName) >= 0
+        })[0]
+        var row = part && own(entry.state.parts,part), def = row && model.parts[part]
+        var samples = part && own(surface.parts,part)
+        if (!row || row.hidden || !Array.isArray(samples) || !samples.length) return
+        var styleId = probe.style, style = own(cfg.styles,styleId)
+        if (typeof style === 'string') { styleId = style; style = own(cfg.styles,styleId) }
+        if (!style) { styleId = 'projectile'; style = cfg.styles.projectile }
+        var wear = cfg.wear, cloth = wear && own(wear.cloths,def.cloth || own(wear.partCloth,part))
+        var factor = own(cloth,wear && own(wear.styleKinds,style.styleId || styleId))
+        var ratio = probe.damage / (cfg.damageReference || Math.max(1,Number(entry.entity.getMaxHealth())))
+        var baseWear = wear && number(wear.perReference) && wear.perReference > 0 ? wear.perReference : cfg.durabilityPerReference
+        var durability = Math.max(0,row.durability-ratio*baseWear*(number(factor) ? Math.max(0,Math.min(4,factor)) : 1))
+        if (durability >= row.durability) return
+        var loss = 1-durability/row.maxDurability, stage = row.stage || 0, nextStage = stage
+        var region = own(fragmentRegions,probe.model), stagePart = region && own(region.parts,part)
+        var thresholds = def.stageThresholds || model.damageStageThresholds || []
+        var entity = entry.entity, owner = 'rest:battle_damage/preview/' + probe.token, morphs = []
+        var holes = entry.state.holes.filter(function (hole) { return hole.part === part && entry.applied[hole.id] })
+        var fills = entry.state.fills.filter(function (fill) { return fill.part === part && entry.applied[fill.id] })
+        var before = partMask(stage,holes,fills), after, patch, mask, key
+        if (durability === 0) {
+            if (!MorphPreview || !def.hideMorph || !MorphPreview.setOwned(entity,def.hideMorph,1,owner)) return
+            morphs.push(def.hideMorph)
+            after = {all:true,stage:0,patches:[]}
+        } else {
+            if (stagePart) thresholds.forEach(function (threshold,i) {
+                if (loss >= threshold) nextStage = Math.max(nextStage,i+1)
+            })
+            if (nextStage !== stage) {
+                if (!MorphPreview) return
+                stagePart.morphs.forEach(function (name,i) {
+                    if (MorphPreview.setOwned(entity,name,i+1 === nextStage ? 1 : 0,owner)) morphs.push(name)
+                })
+                if (morphs.length !== stagePart.morphs.length) { MorphPreview.releaseOwned(entity,owner); return }
+            }
+            var cells = stageCells(probe.model,part,nextStage), cell = region && region.cell
+            var curve = wear && (def.areaCurve || wear.areaCurve), sizing = null
+            if (curve && curve.length >= 2 && surface.areas && number(surface.areas[part])) {
+                var target = targetShare(curve,loss), present = openArea(samples,cells,cell,holes.concat(fills))
+                var styleLimit = own(wear.styleMaxScale,style.styleId || styleId)
+                sizing = {area:Math.max(0,target-present)*surface.areas[part],
+                    minScale:number(wear.minHoleScale) ? wear.minHoleScale : 0.6,
+                    maxScale:number(styleLimit) ? styleLimit : 2.2,
+                    maxRadius:number(wear.ripMaxRadius) ? Math.max(cfg.mergeMaxRadius || 1.6,Math.min(6,wear.ripMaxRadius)) : 3}
+            }
+            if (style.surfaceSlash && vector(probe.side,3) && Math.abs(probe.side[0]) > Math.abs(probe.side[2]))
+                style = Object.assign({},style,{radii:[style.radii[2],style.radii[1],style.radii[0]]})
+            patch = previewHole(probe,part,def,hit,samples,cells,cell,holes,fills,style,sizing,Math.min(1,0.62*ratio+0.38*loss))
+            if (patch) {
+                key = patch.previous ? 'rest:battle_damage/' + patch.previous.id : owner
+                if (!putHole(entity,probe.model,patch.hole,key)) { patch = null; key = null }
+            }
+            if (!patch && nextStage === stage) return
+            after = partMask(nextStage,holes.filter(function (hole) { return !patch || hole !== patch.previous }),fills)
+            if (patch) { mask = patchRow(patch.hole); after.patches.push(mask) }
+        }
+        var motion = vector(probe.position,3) ? [Number(entity.getX()),Number(entity.getY()),Number(entity.getZ())].map(function (v,i) {
+            return v-probe.position[i]
+        }) : [0,0,0]
+        if (lengthSquared(motion)<0.0001 && typeof entity.getDeltaMovement === 'function') motion = vec(entity.getDeltaMovement())
+        var trackMotion = lengthSquared(motion)<0.0001
+        if (trackMotion) motion = probe.ray.slice(3).map(function (v,i) { return v-probe.ray[i] })
+        var preview = {entity:entity,model:probe.model,key:key,token:probe.token,part:part,hole:patch && patch.hole,
+            previous:patch && patch.previous,mask:mask,after:after,morphs:morphs.length > 0,owner:owner,tick:probe.tick,trackMotion:trackMotion,
+            expires:frameTick+cfg.probeTimeoutTicks+2}
+        previews[id] = preview
+        queueFragments({entityId:probe.entityId,targetUuid:id,dimension:probe.dimension,model:probe.model,
+            receivedAt:probe.receivedAt,preview:preview,fragments:{motion:motion,started:probe.started,
+                batches:[{slots:modelSlots[part],part:part,before:before,after:after,seed:probe.seed}]}})
+    }
     function render(event) {
-        if (!event.getStage().equals(Stage.AFTER_ENTITIES) || !world() || !mc.player) return
+        var stage = event.getStage()
+        if (!world() || !mc.player) return
+        if (FragmentApi && (stage.equals(Stage.AFTER_SKY) || (pendingViews.length || nextCuts.length) && stage.equals(Stage.AFTER_SOLID_BLOCKS))) {
+            renderFrame++
+            var settled = Object.create(null)
+            pendingViews.splice(0).forEach(function (view) {
+                if (view.impactId) settled[view.impactId] = true
+                applySync(view,true)
+            })
+            nextCuts.splice(0).forEach(function (cut) {
+                if (!settled[cut.probe.token] && cut.probe.expires > frameTick) paintImpact(cut.probe,cut.hit)
+            })
+            return
+        }
+        if (!stage.equals(Stage.AFTER_ENTITIES)) return
+        if (FragmentApi) {
+            var debug = cfg.fragments.debug === true, completed = []
+            fragmentQueue = fragmentQueue.filter(function (packet) {
+                if (packet.expires <= frameTick || !matches(packet)) return false
+                var entity = entityFor(packet)
+                if (!entity) return false
+                try {
+                    var started = debug ? Date.now() : 0
+                    var motion = packet.motion, partial = event.getPartialTick()
+                    var tracking = packet.preview && packet.preview.trackMotion
+                    var emitted = tracking ?
+                        FragmentApi.emit(entity,packet.model,packet.payload,motion[0],motion[1],motion[2],partial,true) :
+                        FragmentApi.emit(entity,packet.model,packet.payload,motion[0],motion[1],motion[2],partial)
+                    if (emitted > 0 && packet.preview) packet.preview.emitted = true
+                    if (emitted >= 0 && started)
+                        completed.push({packet:packet,line:'[battle_damage] Cloth fragments emitted=' + emitted + ' motion=' + JSON.stringify(packet.motion) +
+                            ' renderQueueMs=' + (started - packet.receivedAt) + ' geometryMs=' + (Date.now() - started) +
+                            ' cutFrame=' + packet.cutFrame + ' fragmentFrame=' + renderFrame + ' predicted=' + !!packet.preview +
+                            ' regions=' + JSON.stringify(packet.batches.map(function (b) { return [b.part,b.after.all] }))})
+                    return false
+                }
+                catch (error) { console.warn('[battle_damage] Cloth fragment render: ' + error); return false }
+            })
+            var eye = vec(event.getCamera().getPosition())
+            var drawStart = completed.length ? Date.now() : 0
+            FragmentApi.render(event.getPoseStack().last().pose(),eye[0],eye[1],eye[2],event.getPartialTick())
+            if (drawStart) {
+                var painted = Date.now()
+                completed.forEach(function (row) {
+                    console.info(row.line + ' drawMs=' + (painted - drawStart) +
+                        (row.packet.started ? ' clockDeltaMs=' + (painted - row.packet.started) : ''))
+                })
+            }
+        }
         queue.splice(0,4).forEach(function (probe) {
             if (probe.expires<=frameTick || !matches(probe)) return
+            var started = cfg.fragments && cfg.fragments.debug === true ? Date.now() : 0
             var entity = entityFor(probe), result = entity ? trace(entity,probe) : null
+            if (started) console.info('[battle_damage] timing raycastMs=' + (Date.now() - started))
+            if (result && FragmentApi && probe.visual === true && cfg.fragments.immediate === true)
+                nextCuts.push({probe:probe,hit:result})
+            if (probe.observe === false) return
             if (!result) result = {miss:true}
             result.token=probe.token; result.entityId=probe.entityId; result.targetUuid=probe.targetUuid
             result.dimension=probe.dimension; result.model=probe.model; result.tick=probe.tick
@@ -172,10 +455,39 @@
     global.restBattleDamageClient = {getState:getState,traceBehindCutout:traceBehindCutout,render:render,dispose:reset}
     NetworkEvents.dataReceived(channel+'sync',receiveSync)
     NetworkEvents.dataReceived(channel+'probe',receiveProbe)
+    function queueFragments(packet) {
+        var effect = packet.fragments
+        if (!vector(effect.motion,3) || !Array.isArray(effect.batches) || effect.batches.length > 12) return
+        var model = own(fragmentRegions,packet.model)
+        var batches = effect.batches.filter(function (batch) {
+            return batch && batch.before && batch.after && !batch.before.all
+        })
+        batches.forEach(function (batch) {
+            var part = model && model.parts && own(model.parts,batch.part)
+            if (part && part.cells) {
+                batch.cell = model.cell
+                var cells = part.cells[batch.before.stage - 1]
+                batch.before.cells = batch.previewCells ? (cells || []).concat(batch.previewCells) : cells
+                delete batch.previewCells
+                batch.after.cells = part.cells[batch.after.stage - 1]
+            }
+        })
+        if (!batches.length) return
+        if (fragmentQueue.length >= 16) fragmentQueue.shift()
+        fragmentQueue.push({entityId:packet.entityId, targetUuid:packet.targetUuid, dimension:packet.dimension,
+            model:packet.model, batches:batches, payload:JSON.stringify(batches), motion:effect.motion,
+            started:effect.started, receivedAt:packet.receivedAt, preview:packet.preview,
+            cutFrame:renderFrame, expires:frameTick+1})
+    }
     ClientEvents.tick(function () {
         frameTick++
         if (!world()) return
         queue=queue.filter(function (probe) { return probe.expires>frameTick })
+        Object.keys(previews).forEach(function (id) {
+            var preview = previews[id]
+            if (preview.entity.isRemoved() || level.getEntity(preview.entity.getId()) !== preview.entity) clearPreview(id,false)
+            else if (preview.expires<=frameTick) clearPreview(id,true)
+        })
         Object.keys(entries).forEach(function (id) {
             var row=entries[id]
             if (row.entity.isRemoved() || level.getEntity(row.entity.getId())!==row.entity) {

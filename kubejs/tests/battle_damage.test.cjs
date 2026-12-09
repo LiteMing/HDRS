@@ -12,6 +12,7 @@ const script = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
 const realConfig = JSON.parse(script('config/battle_damage.json'));
 const config = JSON.parse(JSON.stringify(realConfig));
 delete config.wear;
+delete config.singleCombatHole;
 const [model] = Object.keys(config.models);
 const baseModel = config.models[model];
 const migrated = '博麗霊夢r18·衣装迁移';
@@ -341,7 +342,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     const far = new Player(level, 2, null, 2, 0);
     const near = new Player(level, 3, null, 1, 0);
     mobs.push(npc, far, near);
-    const clientOutbound = [];
+    const clientOutbound = [], fragmentDraws = [];
     const clientPlayer = {sendData: (channel, {json}) => clientOutbound.push({channel, value: JSON.parse(json)})};
     function weights(entity, selected) {
         if (!entity.weights.has(selected)) entity.weights.set(selected, new HashMap());
@@ -411,7 +412,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         BodyMorphTransitionApi: morphApiForRuntime,
         DamageTypeTags: {IS_PROJECTILE: 'projectile', IS_FIRE: 'fire', IS_EXPLOSION: 'explosion'},
         SoundEvents: {WOOL_BREAK: 'wool'}, ParticleTypes: {CLOUD: 'cloud'},
-        Minecraft: {getInstance: () => ({level, player: clientPlayer})}, Stage: {AFTER_ENTITIES: 'after'},
+        Minecraft: {getInstance: () => ({level, player: clientPlayer})}, Stage: {AFTER_SKY:'sky', AFTER_ENTITIES:'after'},
         SurfaceCutoutApi: {
             forDraw(e) {
                 const patches = Array.from(cutoutPatches.values()).filter(patch => patch.entity === e);
@@ -450,6 +451,18 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
                 fraction: () => t})};
         }}
     }));
+    if (clientConfig.__renderFragments) classes.set('ClothFragmentApi',{
+        emit(entity, model, payload, dx, dy, dz, partial) {
+            fragmentDraws.push({entity, model, batches:JSON.parse(payload), motion:[dx,dy,dz], partial,
+                installedCutouts:cutoutPatches.size});
+            return 1;
+        },
+        render() {}
+    });
+    if (clientConfig.__renderFragments) classes.set('ModelMorphPreviewApi',{
+        setOwned(e, morph, weight, owner) { morphWrites.push(['preview',e,morph,weight,owner]); return true; },
+        releaseOwned(e, owner) { morphWrites.push(['releasePreview',e,owner]); return true; }
+    });
     function context(client) {
         const handlers = {}, global = {};
         const on = (name, fn) => { handlers[name] = fn; };
@@ -496,7 +509,12 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     }
     function watch(player, entity = npc) { s.handlers[startEvent]({getTarget: () => entity, getEntity: () => player}); }
     function unwatch(player, entity = npc) { s.handlers[stopEvent]({getTarget: () => entity, getEntity: () => player}); }
-    function render(after = true) { c.handlers[renderEvent]({getStage: () => ({equals: stage => after && stage === 'after'})}); }
+    function render(after = true) {
+        const event = stage => ({getStage: () => ({equals: value => value === stage}), getPartialTick: () => 0.6,
+            getCamera: () => ({getPosition: () => vector(0,0,0)}), getPoseStack: () => ({last: () => ({pose: () => ({})})})});
+        if (after === 'sky') { c.handlers[renderEvent](event('sky')); return; }
+        if (after) c.handlers[renderEvent](event('after'));
+    }
     function deliver(player = near) {
         for (const packet of player.outbox.splice(0)) {
             if (c.handlers[packet.channel]) c.handlers[packet.channel](nbtPacket(packet.value));
@@ -515,7 +533,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
         wear, transitionListeners, morphWrites, weights, cutouts, cutoutPatches, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
-        overlays, canvasCalls, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
+        overlays, canvasCalls, fragmentDraws, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
 test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest anchor and grouped material array', () => {
@@ -1348,9 +1366,9 @@ test('full hole budget evicts oldest key before writing a replacement and model 
     hit('coat'); hit('left_sleeve'); f.deliver();
     f.cutouts.length = 0;
     hit('right_sleeve'); f.deliver();
-    assert.deepEqual(f.cutouts.map(op => op[0]), ['clear', 'clear', 'put', 'put']);
-    assert.deepEqual(f.cutouts.slice(0, 2).map(op => op[3]), ['rest:battle_damage/h1', 'rest:battle_damage/h2']);
-    assert.deepEqual(f.cutouts.slice(2).map(op => op[3]), ['rest:battle_damage/h2', 'rest:battle_damage/h3']);
+    assert.deepEqual(f.cutouts.map(op => op[0]), ['clear', 'put']);
+    assert.deepEqual(f.cutouts.map(op => op[3]), ['rest:battle_damage/h1', 'rest:battle_damage/h3']);
+    assert.ok(f.cutoutPatches.has(f.npc.uuid + '|' + model + '|rest:battle_damage/h2'));
     f.npc.model = alternate; f.advance(1); f.deliver();
     assert.ok(f.cutouts.some(op => op[0] === 'clearModel' && op[2] === model));
     hit('scarf'); f.deliver();
@@ -2118,7 +2136,7 @@ function openShare(f, id, modelName = model) {
     }
     return open / (flat.length / 7);
 }
-const localHitConfig = {...wearConfig, wear: {...wearConfig.wear, growNearest: 0, extraTear: false}};
+const catchUpConfig = {...wearConfig, singleCombatHole: false, wear: {...wearConfig.wear, growNearest: 3, extraTear: true}};
 function wearRun(id, style, damage, limit = 60, modelName = model, cfg = wearConfig) {
     const f = setup(cfg), flat = surfaceData.models[modelName].parts[id], random = seeded(id.length * 31 + damage);
     const max = realConfig.models[modelName].parts[id].maxDurability, curve = [];
@@ -2150,7 +2168,7 @@ test('the open share of a garment follows its wear on every cloth, size and dama
     for (const [id, style, dmg] of [['coat', 'arrow', 4], ['coat', 'melee', 6], ['coat', 'slash', 6], ['white_skirt', 'fire', 1],
         ['shoes', 'melee', 6], ['red_skirt', 'arrow', 4], ['scarf', 'slash', 6]]) {
         // Very large garments catch up over more hits; the scarf has only ~50 samples.
-        const area = surfaceData.models[model].areas[id], run = wearRun(id, style, dmg), loose = area > 150 || area < 5;
+        const area = surfaceData.models[model].areas[id], run = wearRun(id, style, dmg, 60, model, catchUpConfig), loose = area > 150 || area < 5;
         for (const [loss, open] of run.curve) {
             if (loss >= 1) continue;
             assert.ok(open <= target(loss) + 0.1, `${id}/${style}: ${(open * 100).toFixed(1)}% open at ${(loss * 100).toFixed(0)}% wear`);
@@ -2217,7 +2235,7 @@ test('plants snag a garment far slower than a blade cuts it', () => {
 // ---- Area fixes: hole size cap, wear carried by rips, tears beside the hit ----
 test('a wear-sized slash can open past the merge radius, up to ripMaxRadius', () => {
     // Widening and extra tears off: only the hit's own hole is measured.
-    const f = setup(localHitConfig), flat = surfaceData.models[model].parts.red_skirt;
+    const f = setup(wearConfig), flat = surfaceData.models[model].parts.red_skirt;
     f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 20, rest: flat.slice(0, 3), style: 'slash'});
     const longest = Math.max(...f.state().holes.filter(h => h.part === 'red_skirt').flatMap(h => h.radii));
     assert.ok(longest > realConfig.mergeMaxRadius, `longest radius ${longest.toFixed(2)}`);
@@ -2252,7 +2270,7 @@ test('the garment gives way beside the hit, not across the garment', () => {
     // Default tearReach is 3; a tear placed anywhere on the skirt lands 2-8 away.
     const flat = surfaceData.models[model].parts.red_skirt, reach = 3;
     for (const k of [0, 300, 700, 1100, 1400, 1800, 2100, 2600]) {
-        const f = setup(wearConfig), rest = flat.slice(k * 7, k * 7 + 3);
+        const f = setup(catchUpConfig), rest = flat.slice(k * 7, k * 7 + 3);
         f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 20, rest, style: 'arrow'});
         const holes = f.state().holes.filter(h => h.part === 'red_skirt');
         assert.ok(holes.length >= 2, 'the heavy hit tears a second rip');
@@ -2260,9 +2278,10 @@ test('the garment gives way beside the hit, not across the garment', () => {
             assert.ok(Math.hypot(...hole.center.map((v, i) => v - rest[i])) < reach, `rip ${hole.id} far from the hit`);
     }
 });
-test('with catch-up disabled a single-hole hit opens or widens only the hole where it lands', () => {
-    for (const [id, style, dmg] of [['coat', 'arrow', 4], ['coat', 'melee', 6], ['red_skirt', 'melee', 6], ['white_skirt', 'fire', 1]]) {
-        const f = setup(localHitConfig), flat = surfaceData.models[model].parts[id], random = seeded(7 + dmg);
+test('the live config changes at most one hole per hit even for strong slashes and explosions', () => {
+    for (const [id, style, dmg] of [['coat', 'arrow', 4], ['coat', 'melee', 6], ['red_skirt', 'explosion', 9],
+        ['red_skirt', 'slash', 11], ['white_skirt', 'fire', 1]]) {
+        const f = setup(wearConfig), flat = surfaceData.models[model].parts[id], random = seeded(7 + dmg);
         const max = realConfig.models[model].parts[id].maxDurability, reach = realConfig.mergeRadius + 1e-6;
         while (1 - f.state().parts[id].durability / max < 0.9) {
             const before = new Map(f.state().holes.map(h => [h.id, JSON.stringify([h.center, h.radii, h.strength])]));
@@ -2299,6 +2318,152 @@ function wornRing(cfg = wearConfig) {
 }
 const cuts = (h, p) => { const d = p.map((v, i) => v - h.center[i]);
     return d.reduce((s, v, i) => s + (v / h.radii[i]) ** 2, 0) < h.strength && (!h.normal || Math.abs(v3.dot(d, h.normal)) < h.half); };
+
+test('r18 fragments come from newly removed physical cloth and a burst excludes previous damage', () => {
+    const settings = {...wearConfig, __regions: regions};
+    for (const [id, slots] of [['scarf',[36]], ['left_sleeve',[40,41]], ['right_sleeve',[44,45]], ['red_skirt',[39]]]) {
+        const f = setup(settings, settings, migrated);
+        f.watch(f.near);
+        function hit(damage, k) {
+            f.near.outbox.length = 0;
+            const flat = surfaceData.models[migrated].parts[id];
+            const state = f.api.applyDamage(f.npc,{part:id,damage,rest:flat.slice(k,k+3),style:'slash',motion:[0.26,0.04,0.10]});
+            const packet = f.near.outbox.find(p => p.channel === channels('sync') && p.value.fragments)?.value.fragments;
+            return {state, packet, batch:packet?.batches.find(b => b.part === id)};
+        }
+        const flat = surfaceData.models[migrated].parts[id];
+        let first;
+        for (let i = 0; i < 6 && !first?.batch; i++) first = hit(6,Math.floor((i+.5)*flat.length/42)*7);
+        assert.ok(first.batch && !first.batch.after.all, id);
+        assert.deepEqual(first.batch.slots,slots);
+        assert.deepEqual(first.packet.motion,[0.26,0.04,0.10]);
+        const destroyed = hit(300,0);
+        assert.ok(destroyed.state.parts[id].hidden && destroyed.batch?.after.all);
+        assert.ok(first.batch.after.patches.length || first.batch.after.stage);
+        assert.deepEqual(destroyed.batch.before,first.batch.after);
+        f.near.outbox.length = 0;
+        f.api.repairAll(f.npc);
+        assert.ok(!f.near.outbox.some(p => p.value.fragments));
+    }
+});
+
+test('a combat fragment event follows displacement after the damage event', () => {
+    const settings = {...wearConfig, __regions: regions};
+    const f = setup(settings,settings,migrated);
+    f.watch(f.near);
+    const rest = surfaceData.models[migrated].parts.red_skirt.slice(0,3);
+    f.hurt({damage:6});
+    f.npc.x = 0.5;
+    f.npc.z = 0.25;
+    f.rayHits.push({material:'红外裙',rest});
+    f.deliver(); f.render(); f.report(f.clientOutbound.pop());
+    const packet = f.near.outbox.find(p => p.channel === channels('sync') && p.value.fragments)?.value.fragments;
+    assert.deepEqual(packet?.motion,[0.5,0,0.25]);
+});
+
+test('a combined r18 update installs its cut before entities and emits its cloth in the same pass', () => {
+    const server = {...wearConfig, __regions:regions};
+    const client = {...server, __renderFragments:true};
+    const f = setup(server,client,migrated);
+    f.watch(f.near);
+    f.api.applyDamage(f.npc,{part:'red_skirt',damage:6,style:'slash',motion:[0.4,0,0.2],
+        rest:surfaceData.models[migrated].parts.red_skirt.slice(0,3)});
+    f.deliver();
+    assert.equal(f.cutoutPatches.size,0);
+    f.render('sky');
+    assert.ok(f.cutoutPatches.size > 0);
+    assert.equal(f.fragmentDraws.length,0);
+    f.render();
+    assert.equal(f.fragmentDraws.length,1);
+    assert.ok(f.fragmentDraws[0].installedCutouts > 0);
+    assert.equal(f.fragmentDraws[0].partial,0.6);
+    assert.deepEqual(f.fragmentDraws[0].motion,[0.4,0,0.2]);
+    f.render();
+    assert.equal(f.fragmentDraws.length,1);
+});
+
+test('r18 observers cut and emit locally before the server accepts a combat hit', () => {
+    const settings = {...wearConfig, __regions:regions, __renderFragments:true};
+    for (const [part,sample,damage] of [['scarf',6,6],['left_sleeve',70,6],['right_sleeve',70,6],['red_skirt',200,10]]) {
+        const f = setup(settings,settings,migrated);
+        f.watch(f.near);
+        f.watch(f.far);
+        const surface = surfaceData.models[migrated].parts[part];
+        const material = settings.models[migrated].parts[part].materials[0];
+        const rest = surface.slice(sample*7,sample*7+3);
+        f.deliver();
+        f.render('sky');
+        f.hurt({damage,type:'stalagmite'});
+        assert.equal(f.far.outbox.find(p => p.channel === channels('probe')).value.observe,false);
+        f.npc.x += 0.3;
+        f.npc.z += 0.1;
+        f.rayHits.push({material,rest});
+        f.deliver();
+        f.render();
+        f.render('sky');
+        assert.equal(f.cutoutPatches.size,1,part);
+        f.render();
+        const batch = f.fragmentDraws[0].batches[0];
+        const patch = batch.after.patches[0];
+        assert.equal(batch.part,part);
+        assert.equal(patch.length,13);
+        assert.deepEqual(f.fragmentDraws[0].motion,[0.3,0,0.1]);
+        assert.equal(f.state().holes.length,0);
+        f.report(f.clientOutbound.pop());
+        f.deliver();
+        f.render('sky');
+        f.render();
+        const confirmed = f.fragmentDraws.at(-1).batches[0];
+        assert.deepEqual(confirmed.after.patches,[patch],part);
+        if (f.fragmentDraws.length > 1) assert.ok(confirmed.before.patches.some(row => JSON.stringify(row) === JSON.stringify(patch)));
+        assert.equal(f.state().holes.length,1);
+        assert.ok([...f.cutoutPatches.values()].every(p => !p.keyName.includes('/preview/')));
+    }
+});
+
+test('a merge uses the existing cutout key and an unconfirmed merge restores it', () => {
+    const settings = {...wearConfig, __regions:regions, __renderFragments:true};
+    const f = setup(settings,settings,migrated);
+    const flat = surfaceData.models[migrated].parts.red_skirt;
+    const rest = flat.slice(1400,1403);
+    f.watch(f.near);
+    f.api.applyDamage(f.npc,{part:'red_skirt',damage:6,style:'slash',rest});
+    f.deliver(); f.render('sky'); f.render();
+    const key = [...f.cutoutPatches.keys()][0];
+    f.hurt({type:'stalagmite',damage:4});
+    f.rayHits.push({material:'红外裙',rest});
+    f.deliver(); f.render(); f.render('sky'); f.render();
+    assert.deepEqual([...f.cutoutPatches.keys()],[key]);
+    const delta = f.fragmentDraws.at(-1).batches[0];
+    assert.equal(delta.before.patches.length,1);
+    assert.equal(delta.after.patches.length,1);
+    assert.notDeepEqual(delta.before.patches,delta.after.patches);
+    for (let i = 0; i <= settings.probeTimeoutTicks+2; i++) f.c.handlers.clientTick();
+    assert.deepEqual([...f.cutoutPatches.keys()],[key]);
+    assert.deepEqual(f.cutouts.at(-1).slice(5,8),plain(f.state().holes[0].center));
+});
+
+test('an r18 destruction preview hides locally and emits only remaining cloth', () => {
+    const settings = {...wearConfig, __regions:regions, __renderFragments:true};
+    const f = setup(settings,settings,migrated);
+    const flat = surfaceData.models[migrated].parts.scarf;
+    const rest = flat.slice(42,45);
+    f.watch(f.near);
+    f.api.applyDamage(f.npc,{part:'scarf',damage:6,style:'slash',rest});
+    f.deliver(); f.render('sky'); f.render();
+    const firstCut = f.fragmentDraws.at(-1).batches[0].after.patches;
+    f.hurt({type:'stalagmite',damage:100});
+    f.rayHits.push({material:'领巾',rest});
+    f.deliver(); f.render(); f.render('sky'); f.render();
+    const delta = f.fragmentDraws.at(-1).batches[0];
+    assert.ok(delta.after.all);
+    assert.deepEqual(delta.before.patches,firstCut);
+    assert.ok(f.morphWrites.some(op => op[0] === 'preview' && op[2] === '隐藏·领巾' && op[3] === 1));
+    assert.ok(!f.state().parts.scarf.hidden);
+    f.report(f.clientOutbound.pop());
+    f.deliver(); f.render('sky'); f.render();
+    assert.ok(f.state().parts.scarf.hidden && f.morphWrites.some(op => op[0] === 'releasePreview'));
+});
 
 test('a ring of holes around the skirt cuts away all the cloth below it and none above', () => {
     const {flat, n, y0, f} = wornRing(), state = f.state();
