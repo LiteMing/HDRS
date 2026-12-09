@@ -1,0 +1,214 @@
+// End-to-end touch tool regressions: the real client scripts talk to the real server scripts through one fake
+// network, so a stroke only passes when it actually reaches its server effect (mend a hole, erase, paint).
+// Unit tests mock the other side; these catch wiring breaks between them, like a server gate the client never sees.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {test} = require('node:test');
+
+const root = path.resolve(__dirname, '../..');
+const read = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
+const damageConfig = JSON.parse(read('config/battle_damage.json'));
+const modelName = '博麗霊夢r18·衣装迁移';
+const model = damageConfig.models[modelName];
+const sleeve = model.parts.left_sleeve;
+const npcId = '3a2c6cf8-8433-4638-bca9-f63028d8bb67', playerId = '01c022e1-4ed4-435e-ab10-44e1238d2578';
+
+class Vec3 {
+    constructor(x, y, z) { this.px = x; this.py = y; this.pz = z; }
+    x() { return this.px; } y() { return this.py; } z() { return this.pz; }
+    get xValue() { return this.px; }
+    distanceToSqr(o) { return (this.px - o.px) ** 2 + (this.py - o.py) ** 2 + (this.pz - o.pz) ** 2; }
+}
+class AABB {
+    constructor(x0, y0, z0, x1, y1, z1) { Object.assign(this, {x0, y0, z0, x1, y1, z1}); }
+    inflate(x, y = x, z = x) { return new AABB(this.x0 - x, this.y0 - y, this.z0 - z, this.x1 + x, this.y1 + y, this.z1 + z); }
+    expandTowards(x, y, z) {
+        return new AABB(Math.min(this.x0, this.x0 + x), Math.min(this.y0, this.y0 + y), Math.min(this.z0, this.z0 + z),
+            Math.max(this.x1, this.x1 + x), Math.max(this.y1, this.y1 + y), Math.max(this.z1, this.z1 + z));
+    }
+    contains(p) { return p.px >= this.x0 && p.px < this.x1 && p.py >= this.y0 && p.py < this.y1 && p.pz >= this.z0 && p.pz < this.z1; }
+}
+class Living {}
+class CompoundTag extends Map {
+    put(k, v) { this.set(k, v); } getCompound(k) { return this.get(k) || new CompoundTag(); } contains(k) { return this.has(k); }
+    putDouble(k, v) { this.set(k, v); } getDouble(k) { return this.get(k) || 0; } putInt(k, v) { this.set(k, v); }
+    getInt(k) { return this.get(k) || 0; } putLong(k, v) { this.set(k, v); } getLong(k) { return this.get(k) || 0; }
+}
+class DyeItem { getDyeColor() { return {getFireworkColor: () => 0xb02e26}; } }
+class BucketItem {}
+
+/** Any Java class the test does not model: callable, constructible and readable without throwing. */
+function permissive(name) {
+    const target = function () {};
+    return new Proxy(target, {
+        get: (_, key) => key === Symbol.toPrimitive ? () => name : key === 'prototype' ? Object.prototype
+            : key === Symbol.hasInstance ? () => false : permissive(name + '.' + String(key)),
+        apply: () => permissive(name + '()'), construct: () => permissive('new ' + name)
+    });
+}
+
+/** KubeJS event groups whose registrations these tests do not drive. */
+const noEvents = new Proxy({}, {get: () => () => {}});
+
+function world({sleeping = false} = {}) {
+    const events = {client: {}, server: {}}, effects = [], logs = [];
+    let serverTick = 100;
+    const on = (side, channel, fn) => { events[side][channel] = fn; };
+    // Server entities: a villager-sized box, or the 0.2 block box Minecraft uses while sleeping.
+    const npcPos = sleeping ? [0.5, 64.56, 0.5] : [0.5, 64, 0.5];
+    const npc = Object.assign(Object.create(Living.prototype), {uuid: npcId, type: 'youkaishomecoming:shrine_maiden',
+        isSleeping: () => sleeping, isRemoved: () => false, isAlive: () => true, getX: () => npcPos[0], getY: () => npcPos[1],
+        getZ: () => npcPos[2], getDimensions: () => ({width: .6, height: 1.95}),
+        getBoundingBox: () => sleeping ? new AABB(.4, 64.56, .4, .6, 64.76, .6) : new AABB(.2, 64, .2, .8, 65.95, .8),
+        getSoundSource: () => 'neutral', getPersistentData: () => permissive('data')});
+    const held = {stack: null};
+    const player = Object.assign(Object.create(Living.prototype), {uuid: playerId, type: 'minecraft:player',
+        username: 'Little_Ming', inventory: {selected: 0, removeItem() {}}, inventoryMenu: {broadcastChanges() {}},
+        offHandItem: {id: 'minecraft:air', getItem: () => null},
+        isAlive: () => true, isSpectator: () => false, isUsingItem: () => false, isSleeping: () => false,
+        getEyePosition: () => new Vec3(.5, 65.62, 2.2), displayClientMessage() {},
+        sendData: (channel, data) => events.client[channel] && events.client[channel]({data: {getString: () => data.json}})});
+    // Object.assign copies getter values, so define the live main hand separately.
+    Object.defineProperty(player, 'mainHandItem', {get: () => held.stack});
+    const level = {dimension: 'minecraft:overworld', isClientSide: () => false, getTime: () => serverTick,
+        getEntity: id => String(id) === npcId ? npc : String(id) === playerId ? player : null,
+        clip: () => ({getType: () => 'MISS'}), playSound() {}, sendParticles() {}};
+    npc.level = player.level = level;
+    const server = {get tickCount() { return serverTick; }, players: [player]};
+
+    // Server-side downstream effects. A hole on the left sleeve at the part's fallback center.
+    const hole = {id: 'h1', part: 'left_sleeve', materials: sleeve.materials, center: sleeve.fallbackCenter.slice(),
+        radii: [.5, .5, .5], strength: .8, jagged: .2, edgeWidth: .05, edgeRgb: 0, seed: 1, wear: 4};
+    const parts = Object.fromEntries(Object.entries(model.parts).map(([id, part]) => [id,
+        {label: part.label, durability: part.maxDurability - (id === 'left_sleeve' ? 4 : 0), maxDurability: part.maxDurability,
+            hiddenByDamage: false, hidden: false}]));
+    let state = {version: 2, model: modelName, parts, holes: [hole], injuries: [], bloodStains: []};
+    const Canvas = {CHANNEL_DIRT: 1, CHANNEL_BLOOD: 2, CHANNEL_PAINT: 16, BRUSH_SPONGE: 4, BRUSH_PEN: 3,
+        stampPaint: (...args) => { effects.push(['paint', args[2]]); return {hitAny: () => true}; },
+        eraseMask: (...args) => { effects.push(['erase', args[2]]); return {hitAny: () => true, removedDirt: () => .1,
+            removedBlood: () => 0, removedPaint: () => 0, removedPaintRgb: () => 0, dirtCoverage: () => 0}; },
+        stampFluid() {}, fluidPigment: () => 0};
+    const serverGlobal = {
+        restBattleDamage: {getState: entity => entity === npc ? state : null,
+            mendHole(entity, id, amount) { effects.push(['mendHole', id, amount]); return state; },
+            mendPart(entity, id, amount) { effects.push(['mendPart', id, amount]); return state; },
+            getInjuries: () => [], bandageInjury: () => null},
+        restCareTools: {contact: () => true}, restBattleDamageViewers: () => [player]
+    };
+    const serverClasses = {UUID: {randomUUID: () => 'epoch-1', fromString: String}, LivingEntity: Living,
+        BodyInteractionApi: {canReach: () => true, entityReach: () => 4}, Vec3, ItemStack: {isSameItemSameTags: (a, b) => a === b},
+        SurfaceCanvasApi: Canvas, DyeItem, BucketItem, CompoundTag, Component: {literal: String}};
+    const serverContext = vm.createContext({global: serverGlobal, Utils: {server},
+        console: {info: m => logs.push(String(m)), log: m => logs.push(String(m)), warn: m => logs.push(String(m)), error: m => logs.push('ERROR ' + m)},
+        Java: {loadClass: name => serverClasses[name.split(/[.$]/).pop()] || permissive(name)},
+        JsonIO: {read: file => JSON.parse(read(file.slice('kubejs/'.length))), readString: file => read(file.slice('kubejs/'.length))},
+        NetworkEvents: {dataReceived: (channel, fn) => on('server', channel, fn)},
+        PlayerEvents: noEvents, ServerEvents: noEvents, BlockEvents: noEvents, ItemEvents: noEvents, EntityEvents: noEvents});
+    for (const file of ['startup_scripts/surface_brush_state.js', 'server_scripts/cchat/actions/surface_tool_bus.js',
+        'server_scripts/cchat/actions/touch_tools.js', 'server_scripts/cchat/actions/injury_care.js',
+        'server_scripts/cchat/actions/clothes_mending.js']) vm.runInContext(read(file), serverContext, {filename: file});
+
+    // Client: the touch screen, the NPC as the client sees it, and the real tool registrations.
+    const uuid = value => ({toString: () => value, equals: other => String(other) === value});
+    const clientNpc = {uuid: uuid(npcId), isRemoved: () => false, isSleeping: () => sleeping};
+    const clientPlayer = {uuid: uuid(playerId), inventory: {selected: 0}, offHandItem: player.offHandItem,
+        get mainHandItem() { return held.stack; },
+        sendData: (channel, data) => events.server[channel] && events.server[channel]({player, server,
+            data: {getString: () => data.json}})};
+    class Body {
+        width = 320; height = 240;
+        focusEntityId() { return clientPlayer.uuid; }
+        cursorOnly() { return false; }
+    }
+    const mc = {player: clientPlayer, screen: new Body(), level: {entitiesForRendering: () => {
+        const list = [clientPlayer, clientNpc];
+        let i = 0;
+        return {iterator: () => ({hasNext: () => i < list.length, next: () => list[i++]})};
+    }}};
+    let clientTick = () => {};
+    const clientGlobal = {restSurfaceBrush: serverGlobal.restSurfaceBrush,
+        restBattleDamageClient: {getState: () => JSON.parse(JSON.stringify(state)), traceBehindCutout: () => null}};
+    const clientClasses = {DragClient: {checkContainerUse() {}, configurePress() {}}, Minecraft: {getInstance: () => mc},
+        BodyInteractionScreen: Body, ModelMorphPreviewApi: {releaseOwned() {}, setOwned() {}}, Player: class {},
+        Screen: {hasAltDown: () => false, hasShiftDown: () => false, hasControlDown: () => false},
+        EntityBoneAttachmentApi: {findWorldTransform: () => ({orElse: () => null})},
+        NearbyMmdEntities: {resolveModelName: () => modelName}, ModelCatalogEntry: {folderNameForId: String},
+        SurfaceCutoutGuideApi: {setGuide() {}, setCanvasGuide() { return true; }, clear() {}, drawOverlay() {}},
+        ArrayList: class { constructor(src) { this.items = []; for (let i = 0; i < src.size(); i++) this.items.push(src.get(i)); }
+            size() { return this.items.length; } get(i) { return this.items[i]; } },
+        Stage: {AFTER_ENTITIES: 'after'}, DyeItem, BucketItem};
+    const clientContext = vm.createContext({global: clientGlobal, Text: {of: String}, Utils: {server},
+        console: {info: m => logs.push(String(m)), log: m => logs.push(String(m)), warn: m => logs.push(String(m)), error: m => logs.push('ERROR ' + m)},
+        Java: {loadClass: name => clientClasses[name.split(/[.$]/).pop()] || permissive(name)}, Platform: {isLoaded: () => false},
+        JsonIO: {readString: file => read(file.slice('kubejs/'.length))},
+        ClientEvents: {tick: fn => { clientTick = fn; }, loggedOut() {}},
+        NetworkEvents: {dataReceived: (channel, fn) => on('client', channel, fn)}, ItemEvents: noEvents});
+    for (const file of ['client_scripts/surface_tool_bus.js', 'client_scripts/clothes_mending.js',
+        'client_scripts/surface_care_tools.js', 'client_scripts/touch_tools.js'])
+        vm.runInContext(read(file), clientContext, {filename: file});
+    clientTick(); // hello -> offer
+    const tool = clientGlobal.restFeedingClient;
+    assert.ok(tool && !tool.failed, 'client touch tools loaded');
+
+    // A rendered pick on the left sleeve. The PMX surface point sits where the sleeve renders in the world.
+    const sleeveWorld = sleeping ? [1.55, 64.66, .5] : [.95, 65.2, .5];
+    const hitAt = (offset = 0) => ({entityId: () => clientNpc.uuid, modelId: () => modelName,
+        material: () => model.materialNames.indexOf(sleeve.materials[0]), materialName: () => sleeve.materials[0],
+        restPosition: () => new Vec3(sleeve.fallbackCenter[0] + offset, sleeve.fallbackCenter[1], sleeve.fallbackCenter[2]),
+        modelPosition: () => new Vec3(...sleeve.fallbackCenter), worldPosition: () => new Vec3(sleeveWorld[0], sleeveWorld[1], sleeveWorld[2])});
+    const render = () => tool.world({getStage: () => ({equals: v => v === 'after'}),
+        getCamera: () => ({getPosition: () => new Vec3(.5, 65.62, 2.2)}),
+        getProjectionMatrix: () => ({}), getPoseStack: () => ({last: () => ({pose: () => ({})})})});
+    function pick(item, extra = {}) {
+        held.stack = {id: item, count: 1, isEmpty: () => false, isEdible: () => false, getUseDuration: () => 0,
+            copyWithCount() { return this; }, getHoverName: () => ({getString: () => item}),
+            nbt: null, getNbt() { return this.nbt; }, setNbt(tag) { this.nbt = tag; },
+            getMaxDamage: () => 96, getDamageValue: () => 0, setDamageValue() {}, isDamageableItem: () => true, ...extra};
+        tool.contact({getAction: () => 'START', getSession: () => 7, getStack: () => held.stack});
+    }
+    function stroke(hits) {
+        for (const hit of hits) {
+            serverTick++;
+            tool.contact({getAction: () => 'TICK', getSession: () => 7, getStack: () => held.stack, getBlockHit: () => null,
+                getSurface: () => hit, getTick: () => serverTick, getProbe: () => null,
+                isPressed: () => true, getPressId: () => 1, getGuideDepth: () => -1,
+                getStroke: () => ({size: () => 1, get: () => hit})});
+            render();
+        }
+    }
+    return {pick, stroke, hitAt, effects, logs, player, release: () => tool.contact({getAction: () => 'RELEASE',
+        getSession: () => 7, getStack: () => held.stack, getSurface: () => null})};
+}
+
+for (const sleeping of [false, true]) {
+    test(`the needle stitches a sleeve hole through client and server${sleeping ? ' on a sleeping NPC' : ''}`, () => {
+        const w = world({sleeping});
+        w.pick('kubejs:sewing_needle');
+        w.stroke([w.hitAt(0), w.hitAt(.3), w.hitAt(0), w.hitAt(.3)]);
+        w.release();
+        const mended = w.effects.filter(e => e[0] === 'mendHole');
+        assert.ok(mended.length >= 1, 'server mended the hole; log:\n' + w.logs.join('\n'));
+        assert.equal(mended[0][1], 'h1');
+        assert.ok(!w.logs.some(line => /dropped/.test(line)), w.logs.join('\n'));
+    });
+
+    test(`the cleaning brush erases through client and server${sleeping ? ' on a sleeping NPC' : ''}`, () => {
+        const w = world({sleeping});
+        w.pick('kubejs:cleaning_brush');
+        w.stroke([w.hitAt(0), w.hitAt(.2)]);
+        assert.ok(w.effects.some(e => e[0] === 'erase'), w.logs.join('\n'));
+        assert.ok(!w.logs.some(line => /dropped|ERROR/.test(line)), w.logs.join('\n'));
+    });
+}
+
+test('a dye in the offhand turns the brush stroke into paint on the server', () => {
+    const w = world();
+    w.player.offHandItem.id = 'minecraft:red_dye';
+    w.player.offHandItem.getItem = () => new DyeItem();
+    w.pick('kubejs:cleaning_brush');
+    w.stroke([w.hitAt(0), w.hitAt(.2)]);
+    assert.ok(w.effects.some(e => e[0] === 'paint'), w.logs.join('\n'));
+    assert.ok(!w.effects.some(e => e[0] === 'erase'));
+});

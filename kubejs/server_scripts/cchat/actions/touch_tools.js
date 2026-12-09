@@ -15,6 +15,8 @@
     var Stacks = Java.loadClass('net.minecraft.world.item.ItemStack')
     var Forge = Java.loadClass('net.minecraftforge.event.ForgeEventFactory')
     var Hand = Java.loadClass('net.minecraft.world.InteractionHand')
+    var Pose = null
+    try { Pose = Java.loadClass('net.minecraft.world.entity.Pose') } catch (missing) { Pose = null }
     var channel = 'rest:feeding_'
     var profiles = JsonIO.read('kubejs/config/feeding_mouths.json')
     var mouthGrace = 5, mouthEdge = 1.2
@@ -177,8 +179,24 @@
         else { clearTrace(t); t.rubQualified = false }
         drag.target = null
     }
+    // The PMX surface can extend past the vanilla box. A sleeping entity's box shrinks to 0.2 blocks while the
+    // model lies at full length beside its bed position, so widen it by the standing height.
+    function standingHeight(npc) {
+        try {
+            var size = Pose && npc.getDimensions(Pose.STANDING)
+            var height = size && Number(size.height)
+            if (height > 0 && isFinite(height)) return height
+        } catch (ignored) {}
+        return 1.95
+    }
+    function contactBox(npc) {
+        var box = npc.getBoundingBox().inflate(.55)
+        if (!npc.isSleeping()) return box
+        var length = standingHeight(npc)
+        return box.inflate(length, 0, length).expandTowards(0, .45, 0)
+    }
     function reachablePoint(player,npc,world) {
-        if (!world || !npc.getBoundingBox().inflate(.55).contains(world)) return false
+        if (!world || !contactBox(npc).contains(world)) return false
         var eye = player.getEyePosition(), reach = Reach.entityReach(player)
         return eye.distanceToSqr(world) <= reach*reach
             && String(player.level.clip(new Clip(eye,world,Block.COLLIDER,Fluid.NONE,player)).getType()) === 'MISS'
@@ -191,24 +209,31 @@
         if (!Number.isInteger(m.material) || m.material < 0) return 'material'
         if (!point(m.pmx) || m.pmx.some(function (n) { return Math.abs(n) > 100000 })) return 'pmx'
         if (!world) return 'world'
-        if (!npc.getBoundingBox().inflate(.55).contains(world)) return 'outside_hitbox'
+        if (!contactBox(npc).contains(world)) return 'outside_hitbox'
         var reach = Reach.entityReach(player)
         if (player.getEyePosition().distanceToSqr(world) > reach*reach) return 'reach'
         return 'blocked'
     }
     // Logs each tool rejection reason once per drag so an in-game miss can be explained.
-    function toolDrop(drag, reason) {
+    // Counts every rejection; logs each reason once per drag, with the numbers that explain it.
+    function toolDrop(drag, reason, detail) {
         if (!drag.toolDrops) drag.toolDrops = Object.create(null)
-        if (drag.toolDrops[reason]) return
-        drag.toolDrops[reason] = true
-        console.info('[Touch Tools] tool sample dropped drag='+drag.id+' item='+drag.item+' reason='+reason)
+        drag.toolDrops[reason] = (drag.toolDrops[reason] || 0) + 1
+        if (drag.toolDrops[reason] > 1) return
+        console.info('[Touch Tools] tool sample dropped drag='+drag.id+' item='+drag.item+' reason='+reason+(detail ? ' '+detail : ''))
+    }
+    function rejectionDetail(npc, world) {
+        if (!npc || !world) return ''
+        var f = function (n) { return Number(n).toFixed(2) }
+        return 'point='+f(world.x())+','+f(world.y())+','+f(world.z())+' entity='+f(npc.getX())+','+f(npc.getY())+','+f(npc.getZ())+
+            ' sleeping='+!!npc.isSleeping()
     }
     function logToolSummary(drag, reason) {
         if (!drag.surfaceTool || drag.toolSummaryLogged) return
         drag.toolSummaryLogged = true
         console.info('[Touch Tools] tool drag summary drag=' + drag.id + ' item=' + drag.item + ' end=' + reason +
             ' samples=' + (drag.toolSamples || 0) + ' accepted=' + (drag.toolAccepted || 0) +
-            ' drops=' + Object.keys(drag.toolDrops || {}).join(','))
+            ' drops=' + Object.keys(drag.toolDrops || {}).map(function (k) { return k + ':' + drag.toolDrops[k] }).join(','))
     }
     function logUnfinished(drag, reason) {
         if (!drag.bite) return
@@ -363,9 +388,15 @@
             var guided = drag.surfaceTool.guidedSamples && m.mendGuide && reachablePoint(player,npc,point(m.mendGuide.world))
             if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||
                     (!validToolSurface && !guided)) {
-                if (m.phase === 'sample') toolDrop(drag, !npc ? 'no_target' :
-                    typeof m.model !== 'string' || !m.model || m.model.length > 200 ? 'model' :
-                    surfaceRejection(player,npc,m,world))
+                if (m.phase === 'sample') {
+                    // A guide-only needle sample has no mesh fields; report why its guide point was refused.
+                    var guideOnly = drag.surfaceTool.guidedSamples && m.mendGuide && !Number.isInteger(m.material)
+                    var rejectedAt = guideOnly ? point(m.mendGuide.world) : world
+                    toolDrop(drag, !npc ? 'no_target' :
+                        typeof m.model !== 'string' || !m.model || m.model.length > 200 ? 'model' :
+                        guideOnly ? 'guide_' + (!rejectedAt ? 'world' : !contactBox(npc).contains(rejectedAt) ? 'outside_hitbox' : 'reach_or_blocked') :
+                        surfaceRejection(player,npc,m,world), rejectionDetail(npc, rejectedAt))
+                }
                 if (drag.surfaceTool.id === 'sewing_needle') endPath(player,drag)
                 return
             }

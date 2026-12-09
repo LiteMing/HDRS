@@ -107,6 +107,8 @@ class ListTag extends Array {
     getCompound(i) { return this[i]; }
 }
 class Living {}
+// Server tools gate on the entity box, widened for sleeping NPCs; these fixtures accept every point.
+const anyBox = {inflate: () => anyBox, expandTowards: () => anyBox, contains: () => true};
 class Player extends Living {}
 
 function game(damageConfig = config) {
@@ -141,7 +143,7 @@ function game(damageConfig = config) {
             persistentData, weights: new Map(), getId: () => id, getUUID: () => entity.uuid, getPersistentData: () => persistentData,
             isRemoved: () => false, isAlive: () => true, isLiving: () => true, isSleeping: () => false, isSpectator: () => false,
             getX: () => 0, getY: () => 64, getZ: () => 0, getBbHeight: () => 1.8, distanceToSqr: () => 1,
-            getEyePosition: () => new Vec(0, 65, 1), getBoundingBox: () => ({inflate: () => ({contains: () => true})}),
+            getEyePosition: () => new Vec(0, 65, 1), getBoundingBox: () => anyBox,
             getSoundSource: () => 'player', sendData: (channel, {json}) => outbox.push({channel, value: JSON.parse(json)})});
     }
     const npc = living(new Living(), 1, 'youkaishomecoming:shrine_maiden', model);
