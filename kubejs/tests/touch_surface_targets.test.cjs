@@ -9,8 +9,8 @@ const uuid = value => ({toString: () => value, equals: other => String(other) ==
 const vec = (x, y, z) => ({x: () => x, y: () => y, z: () => z});
 
 // The touch screen opened on the player (no crosshair target) while the brush works on an NPC.
-function setup(item, toolId, trigger) {
-    const sent = [], receivers = {}, frames = [], bones = [], presses = [];
+function setup(item, toolId, trigger, options = {}) {
+    const sent = [], receivers = {}, frames = [], bones = [], presses = [], logs = [], errors = [];
     let tick;
     const self = {uuid: uuid('self'), inventory: {selected: 0}, sendData: (_, data) => sent.push(JSON.parse(data.json))};
     const npc = {uuid: uuid('npc'), isRemoved: () => false, isSleeping: () => false};
@@ -37,8 +37,9 @@ function setup(item, toolId, trigger) {
         ArrayList: class { constructor(src) { this.items = []; for (let i = 0; i < src.size(); i++) this.items.push(src.get(i)); }
             size() { return this.items.length; } get(i) { return this.items[i]; } },
         Stage: {AFTER_ENTITIES: 'after'}};
-    const context = vm.createContext({global: {restSurfaceToolBusClient: {resolve: () => descriptor}},
-        console: {error: console.error, info() {}, warn() {}},
+    const context = vm.createContext({global: {restSurfaceToolBusClient: {resolve: () => descriptor},
+        restFeedingClient: options.previous},
+        console: {error: message => errors.push(message), log: options.log || (message => logs.push(message))},
         Java: {loadClass: name => classes[name.split(/[.$]/).pop()]}, Platform: {isLoaded: () => false},
         ClientEvents: {tick: fn => { tick = fn; }, loggedOut() {}},
         NetworkEvents: {dataReceived: (channel, fn) => { receivers[channel] = fn; }}});
@@ -58,7 +59,7 @@ function setup(item, toolId, trigger) {
         isPressed: () => pressed, getPressId: () => pressId, getGuideDepth: () => -1,
         getStroke: () => ({size: () => stroke.length, get: i => stroke[i]})});
     const at = x => Object.assign({}, hit, {restPosition: () => vec(x, 8, 9)});
-    return {sent, frames, bones, npc, tool, hit, event, pressTick, at, presses,
+    return {sent, frames, bones, npc, tool, hit, event, pressTick, at, presses, logs, errors,
         render: () => tool.world({getStage: () => ({equals: value => value === 'after'}),
             getCamera: () => ({getPosition: () => vec(0, 0, 0)})})};
 }
@@ -139,4 +140,40 @@ test('hover tools keep press travel at zero', () => {
     f.tool.contact(f.pressTick(f.hit, false));
     f.render();
     assert.equal(f.sent.filter(m => m.phase === 'sample').length, 1);
+});
+
+test('release completes with the ApricityUI console', () => {
+    const f = setup('kubejs:graffiti_brush', 'graffiti_brush', 'press');
+    f.tool.contact(f.event('START', null));
+    f.tool.contact(f.event('TAP', f.hit));
+    f.tool.contact(f.pressTick(f.hit, false));
+    f.render();
+    f.tool.contact(f.event('RELEASE', f.hit));
+    assert.deepEqual(f.sent.map(m => m.phase), ['begin', 'sample', 'release']);
+    assert.equal(f.tool.isDragging(), false);
+    assert.match(f.logs[0], /item=kubejs:graffiti_brush end=release.*taps=1.*sent=1/);
+});
+
+test('a broken diagnostic logger cannot interrupt release or cancel', () => {
+    const f = setup('kubejs:sewing_needle', 'sewing_needle', 'press', {
+        log() { throw new Error('logger failed'); }
+    });
+    f.tool.contact(f.event('START', null));
+    f.tool.contact(f.event('RELEASE', null));
+    assert.equal(f.tool.isDragging(), false);
+    f.tool.contact(f.event('START', null));
+    f.tool.contact(f.event('CANCEL', null));
+    assert.equal(f.tool.isDragging(), false);
+    assert.deepEqual(f.sent.map(m => m.phase), ['begin', 'release', 'begin', 'cancel']);
+});
+
+test('client reload replaces a handler left broken by the old diagnostic', () => {
+    const f = setup('kubejs:graffiti_brush', 'graffiti_brush', 'press', {
+        previous: {failed: true, clear() { throw new TypeError('Cannot find function info'); }}
+    });
+    f.tool.contact(f.event('START', null));
+    f.tool.contact(f.event('RELEASE', null));
+    assert.equal(f.tool.failed, false);
+    assert.deepEqual(f.sent.map(m => m.phase), ['begin', 'release']);
+    assert.match(f.errors[0], /previous handler cleanup failed.*Cannot find function info/);
 });

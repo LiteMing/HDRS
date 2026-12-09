@@ -67,11 +67,15 @@
     }
     // One line per surface-tool drag so an in-game "nothing happens" can be traced to a stage.
     function logStats(session, phase) {
-        var s = session.stats, why = Object.keys(s.why).map(function (k) { return k + ':' + s.why[k] }).join(',')
-        console.info('[Touch Tools] drag summary id=' + session.id + ' item=' + session.item + ' end=' + phase +
-            ' tool=' + (session.surfaceTool.id || '?') + ' pressApi=' + !!session.pressApi + ' ticks=' + s.ticks +
-            ' pressed=' + s.pressed + ' surface=' + s.surface + ' strokeFrames=' + s.stroke + ' taps=' + s.taps +
-            ' probe=' + s.probe + ' worked=' + s.worked + ' sent=' + s.sent + (why ? ' skipped=' + why : ''))
+        try {
+            var s = session.stats, why = Object.keys(s.why).map(function (k) { return k + ':' + s.why[k] }).join(',')
+            console.log('[Touch Tools] drag summary id=' + session.id + ' item=' + session.item + ' end=' + phase +
+                ' tool=' + (session.surfaceTool.id || '?') + ' pressApi=' + !!session.pressApi + ' ticks=' + s.ticks +
+                ' pressed=' + s.pressed + ' surface=' + s.surface + ' strokeFrames=' + s.stroke + ' taps=' + s.taps +
+                ' probe=' + s.probe + ' worked=' + s.worked + ' sent=' + s.sent + (why ? ' skipped=' + why : ''))
+        } catch (ignored) {
+            // ApricityUI can replace the console. Diagnostics must never block drag cleanup.
+        }
     }
     function skip(reason) {
         if (drag && drag.stats) drag.stats.why[reason] = (drag.stats.why[reason] || 0) + 1
@@ -529,7 +533,10 @@
         })
         return true
     }
-    if (global.restFeedingClient) global.restFeedingClient.clear()
+    if (global.restFeedingClient) {
+        try { global.restFeedingClient.clear() }
+        catch (error) { console.error('[Touch Tools] previous handler cleanup failed: ' + error) }
+    }
     var tool = global.restFeedingClient = {
         press:function(e){return seat('press',e)}, contact:contact,
         isDragging:function(){return !!drag && mc.screen === screen},
