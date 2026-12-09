@@ -26,8 +26,16 @@
     var PI = Math.acos(-1)
     var wearListener = 'rest:battle_damage_wear'
     var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
-    // MmdSkin 0.9.29 draws every patch through a rest-space grid; older clients draw the first 24.
-    var maxHoles = Math.floor(Math.max(1, Math.min(64, cfg.maxHoles)))
+    // MmdSkin 0.9.30 draws every patch through a rest-space grid in all passes, so this only bounds the data:
+    // sync packets and garment item NBT are single NBT strings (65535 UTF-8 bytes).
+    var maxHoles = Math.floor(Math.max(1, Math.min(256, cfg.maxHoles)))
+    var wireBudget = 60000, garmentBudget = 60000, wireWarned = false
+    function utf8Length(text) { return unescape(encodeURIComponent(text)).length }
+    // Positional hole row for the wire; the client restores materials from its own part config.
+    function packHole(hole) {
+        return [hole.id, hole.part, hole.center[0], hole.center[1], hole.center[2], hole.radii[0], hole.radii[1],
+            hole.radii[2], hole.strength, hole.jagged, hole.edgeWidth, hole.edgeRgb, hole.seed, hole.wear]
+    }
     var stageHysteresis = finite(cfg.stageHysteresis) ? clamp(cfg.stageHysteresis, 0, 0.3) : 0.06
     var woundCfg = cfg.wounds || {}
     var maxInjuries = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxInjuries) || 24)))
@@ -497,9 +505,28 @@
         var target = entry.npc, now = tick(target)
         if (!recipients) { recipients = viewers(target); entry.lastSync = now }
         if (!recipients.length) return
+        var state = snapshot(entry), holes = state ? state.holes : []
+        if (state) state.holes = holes.map(packHole)
         var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
-            model: entry.model, tick: now, state: snapshot(entry)}
-        recipients.forEach(function (player) { send(player, 'sync', packet) })
+            model: entry.model, tick: now, holeFormat: 2, state: state}
+        var json = JSON.stringify(packet), size = utf8Length(json)
+        if (size > wireBudget && state) {
+            // Over the NBT string limit: send the newest holes that fit. Rows are about equal in size.
+            var keep = Math.max(0, Math.floor(holes.length * wireBudget / size) - 1)
+            while (keep > 0) {
+                state.holes = holes.slice(holes.length - keep).map(packHole)
+                json = JSON.stringify(packet)
+                if (utf8Length(json) <= wireBudget) break
+                keep = Math.floor(keep * 0.9)
+            }
+            if (keep <= 0) { state.holes = []; json = JSON.stringify(packet) }
+            if (!wireWarned) {
+                wireWarned = true
+                console.warn('[battle_damage] sync of ' + holes.length + ' holes exceeds ' + wireBudget +
+                    ' bytes; sending the newest ' + state.holes.length)
+            }
+        }
+        recipients.forEach(function (player) { player.sendData(channel + 'sync', {json: json}) })
     }
     function refresh(npc) {
         if (!(npc instanceof Living) || npc.isRemoved() || npc.level.isClientSide()) return null
@@ -1036,12 +1063,18 @@
                 jagged: hole.jagged, edgeWidth: hole.edgeWidth, edgeRgb: hole.edgeRgb,
                 seed: hole.seed, wear: hole.wear}
         })
-        return JSON.stringify({version: 1, variant: variant, maxDurability: part.maxDurability,
-            durability: row.durability, holes: holes})
+        var item = {version: 1, variant: variant, maxDurability: part.maxDurability, durability: row.durability, holes: holes}
+        var json = JSON.stringify(item)
+        // Item NBT strings are capped at 65535 bytes; keep the newest holes that fit.
+        while (holes.length && utf8Length(json) > garmentBudget) {
+            holes.splice(0, Math.max(1, Math.ceil(holes.length * 0.1)))
+            json = JSON.stringify(item)
+        }
+        return json
     }
     function decodeGarmentDamage(entry, id, raw) {
         var part = entry.config.parts[id], saved
-        if (!part.garmentVariant || typeof raw !== 'string' || raw.length > 16384) return null
+        if (!part.garmentVariant || typeof raw !== 'string' || raw.length > garmentBudget) return null
         try { saved = JSON.parse(raw) } catch (invalid) { return null }
         if (!saved || saved.version !== 1 || saved.variant !== part.garmentVariant
                 || Number(saved.maxDurability) !== part.maxDurability

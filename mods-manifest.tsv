@@ -2,7 +2,7 @@
 #
 # jar 不入库,此清单记录整合包在本次提交时的模组组成。
 # mods/.connector/ 为 Connector 自动生成的重映射产物,不记录。
-# 共 232 个文件 / 960.1 MiB
+# 共 233 个文件 / 960.2 MiB
 #
 # sha256<TAB>字节数<TAB>路径
 d328e177da6383aa1076cbf06e52d22ebb8481fc85140eae159983c3a5f4066d	238741	mods/.backup/cchat_voicechat_bridge-forge-1.20.1-1.0.4.jar.0442aaf53c8b43029d9e7ea29f12e78c.jar
@@ -115,6 +115,7 @@ cb8bc88b58d53017dc31ccf443e0a9f9d137af655175d4fcf33316d8316c25d0	58594	mods/back
 40238c5efd5f6634c643a1df44fe24ba22fd0cd0853b5657bb967a15a8f378df	60169	mods/backup/item-drag-interaction-0.5.1.jar
 00d1278b4651f56228df80c935b1c921a3b85c7d0a471a43b77ab143ba8abb38	62433	mods/backup/item-drag-interaction-0.5.3.jar
 149902c2241b93d878404880b117d981b83dd370b62f0a0b3ab03014d7ae9b2f	62846	mods/backup/item-drag-interaction-0.5.4.jar
+06972a34d3b295ba203c58905c543f12c5116dfa5fb3000b4b8e7ca4a3d543b4	70762	mods/backup/item-drag-interaction-0.6.0.jar
 fbe3644b45629866d9df0ee036a14ed155d9816919bf0daef974e797c40678be	5384068	mods/backup/itemdrag-20261205-113420/mmdskin-forge-1.0.5-1.20.1-HCDRS_0.6.3-windows-x64.jar
 3875a9495fc1a9d11c6dd19b409cd8b62fbb7f6ae23afd208b2dc4e5d483f4a8	14013	mods/backup/itemdrag-resource-20261205114208/item-drag-interaction-0.1.0.jar
 659b3e915a32c1630a656eb7ec333f3dd626adb91425a227a5d829a1d003a8f3	5119191	mods/backup/mmdskin-before-QOL-20261203.jar
@@ -208,7 +209,7 @@ ecf1d7d5946c648ad1d6d1c612f4b00eb1eaa817bf2a6286497bf0aee4014b25	41328	mods/ftb-
 d39cd5d6b23b86468937e306776dc70faba900072c7e359ce9348d8a3c26982e	2374667	mods/fzzy_config-0.7.6+1.20.1+forge.jar
 c04abba4fd354dd8c0e8a732f1f05f4dca893d2e1d962b2ab128bbd411478747	1038209	mods/geckolib-forge-1.20.1-4.8.4.jar
 044788259c0a7985749719e3c955052ffb35083e5c23900dae561e4b97d1f21c	1069985	mods/immersive_furniture-forge-0.5.0+1.20.1.jar
-06972a34d3b295ba203c58905c543f12c5116dfa5fb3000b4b8e7ca4a3d543b4	70762	mods/item-drag-interaction-0.6.0.jar
+3547a053cee55d4c0e0478b7084bf674d67ed27321ff2ba378de456d020f48b7	70815	mods/item-drag-interaction-0.6.1.jar
 8460ceeb01c08a5d62d7a5c7d6b9c76e99af11f08c9674916eb8a932d34f19da	213157	mods/keymap-0.9.0-beta.1+1.20.1-forge.jar
 6a66c6a68ec09f8717cdbf06883394f0ee24d7cd826b7134a0f81839e8e720ae	7442998	mods/kotlinforforge-4.12.0-all.jar
 1769312192fbf9d72f45054ba61130523bfb471b5f480a4bff8c210ec09400bb	1658792	mods/kubejs-forge-2001.6.5-build.26.jar

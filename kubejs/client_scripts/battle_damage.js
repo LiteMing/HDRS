@@ -39,8 +39,16 @@
             hole.jagged >= 0 && hole.jagged <= 1 && number(hole.edgeWidth) && hole.edgeWidth >= 0 &&
             hole.edgeWidth <= 0.5 && number(hole.edgeRgb) && number(hole.seed)
     }
+    // Format 2 rows: [id, part, cx, cy, cz, rx, ry, rz, strength, jagged, edgeWidth, edgeRgb, seed, wear].
+    function unpackHole(model,row) {
+        if (!Array.isArray(row)) return row
+        var part = typeof row[1] === 'string' ? own(model.parts,row[1]) : null
+        if (!part || row.length !== 14) return null
+        return {id:row[0],part:row[1],materials:part.materials.slice(),center:row.slice(2,5),radii:row.slice(5,8),
+            strength:row[8],jagged:row[9],edgeWidth:row[10],edgeRgb:row[11],seed:row[12],wear:row[13]}
+    }
     function receiveSync(event) {
-        var packet = read(event,45000)
+        var packet = read(event,65535)
         if (!matches(packet)) return
         var entity = entityFor(packet), model = own(cfg.models,packet.model), state = packet.state
         if (!entity) return
@@ -53,7 +61,8 @@
         if (old && (old.entity !== entity || old.model !== packet.model)) {
             Cutout.clearModel(old.entity,old.model); delete entries[id]; old = null
         }
-        var holes = state.holes.filter(function (hole) { return validHole(model,hole) })
+        var holes = state.holes.map(function (row) { return unpackHole(model,row) })
+            .filter(function (hole) { return validHole(model,hole) })
         var applied = Object.create(null)
         if (old) Object.keys(old.applied).forEach(function (holeId) {
             if (!holes.some(function (hole) { return hole.id === holeId })) Cutout.clear(entity,packet.model,'rest:battle_damage/'+holeId)

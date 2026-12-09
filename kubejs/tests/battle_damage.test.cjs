@@ -95,8 +95,17 @@ for (const [name, expected] of Object.entries(calibration)) {
         for (const morph of [...data.damageStageMorphs, ...Object.values(data.loosenMorphs || {})])
             assert.ok(pmx.morphs.includes(morph), morph);
         for (const material of data.skinMaterials) assert.ok(data.materialNames.includes(material), material);
-        assert.ok(config.maxHoles <= 64);
+        assert.ok(config.maxHoles <= 256);
     });
+}
+
+
+// Sync packets carry holes as positional rows (format 2); materials come from the client's part config.
+function wire(state) {
+    const value = plain(state);
+    value.holes = value.holes.map(h => [h.id, h.part, ...h.center, ...h.radii, h.strength, h.jagged, h.edgeWidth,
+        h.edgeRgb, h.seed, h.wear]);
+    return value;
 }
 
 test('migrated Reimu skirt and underlayer hide morphs affect the expected PMX indices', () => {
@@ -1502,7 +1511,7 @@ test('all verify routes restore prior battle damage, raw NBT and morphs and only
         assert.deepEqual([f.morphWrites.length, f.sounds.length, f.particles.length], counts);
         assert.equal(f.near.outbox.length, 1);
         assert.equal(f.near.outbox[0].channel, channels('sync'));
-        assert.deepEqual(f.near.outbox[0].value.state, plain(before));
+        assert.deepEqual(f.near.outbox[0].value.state, wire(before));
         const log = f.verifyLogs.at(-1), prefix = '[battle_damage][verify] PASS ';
         assert.ok(log.startsWith(prefix));
         const report = JSON.parse(log.slice(prefix.length));
@@ -1537,7 +1546,7 @@ test('verify reports failure and restores state and absent NBT even if the synth
     assert.match(f.verifyLogs.at(-1), /^\[battle_damage\]\[verify\] FAIL /);
     assert.equal(f.npc.data.contains(key), false);
     assert.deepEqual(f.state(), before);
-    assert.deepEqual(f.near.outbox.at(-1).value.state, plain(before));
+    assert.deepEqual(f.near.outbox.at(-1).value.state, wire(before));
     assert.equal(run('verify target', {target: f.far}), 0);
     assert.match(failures.at(-1), /未绑定/);
 });
@@ -1727,4 +1736,30 @@ test('the split PMX keeps the whole-body stage names as group morphs over the pe
         row.cells.forEach((flat, i) => assert.ok(flat.length > 0 && flat.length % 3 === 0, id + ' stage ' + (i + 1)));
     }
     for (const name of config.models[migrated].damageStageMorphs) assert.ok(!pmx.uvMorphVertexIds.has(name), name);
+});
+
+test('hundreds of holes sync as compact rows within one NBT string and decode on the client', () => {
+    const f = setup({...config, maxHoles: 256, mergeRadius: 1e-4});
+    f.watch(f.near);
+    for (let i = 0; i < 300; i++) {
+        const x = -1.9 + (i % 20) * .2, y = 12.9 + Math.floor(i / 20) * .24;
+        f.api.applyDamage(f.npc, {part: 'coat', damage: .001, rest: [x, y, 1.5], style: 'arrow'});
+    }
+    const holes = f.state().holes;
+    assert.equal(holes.length, 256);
+    f.near.outbox.length = 0;
+    f.advance(config.syncIntervalTicks + 1);
+    const packet = f.near.outbox.filter(row => row.channel === channels('sync')).at(-1);
+    assert.ok(packet, 'periodic sync sent');
+    assert.equal(packet.value.holeFormat, 2);
+    assert.ok(packet.value.state.holes.every(row => Array.isArray(row) && row.length === 14));
+    assert.ok(Buffer.byteLength(JSON.stringify(packet.value), 'utf8') <= 60000);
+    f.near.outbox.length = 0;
+    f.near.outbox.push(packet);
+    f.deliver();
+    const client = f.c.global.restBattleDamageClient.getState(f.npc);
+    assert.equal(client.holes.length, packet.value.state.holes.length);
+    assert.deepEqual(plain(client.holes.at(-1)), plain(holes.at(-1)));
+    const puts = new Set(f.cutouts.filter(op => op[0] === 'put').map(op => op[3]));
+    assert.ok(puts.has('rest:battle_damage/' + holes.at(-1).id));
 });
