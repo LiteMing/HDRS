@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [" WW", " SI", " S "],
+  "key": {
+    "W": {"tag": "minecraft:wool"},
+    "S": {"item": "minecraft:stick"},
+    "I": {"item": "minecraft:iron_nugget"}
+  },
+  "result": {"item": "kubejs:cleaning_brush"}
+}

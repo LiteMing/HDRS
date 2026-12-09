@@ -8,7 +8,6 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const id = n => '71790000-0000-4000-8000-' + String(n).padStart(12, '0')
 const sponge = 'minecraft:sponge', ball = 'kubejs:massage_ball', needle = 'kubejs:sewing_needle'
 const bandage = 'kubejs:bandage', cleaner = 'kubejs:cleaning_brush'
-const graffiti = 'kubejs:graffiti_brush'
 const accept = {allow: true, classification: 'APPROPRIATE', stop: false}
 
 function game(item, config = JSON.parse(read('config/care_tool_thresholds.json'))) {
@@ -34,6 +33,7 @@ function game(item, config = JSON.parse(read('config/care_tool_thresholds.json')
     const server = {tickCount: 100, playerList: {getPlayer: () => player}}
     server.getPlayerList = () => server.playerList
     const global = {
+        restSurfaceBrush: {matches: id => id === cleaner, mode: player => ({id: player.brushMode || 'clean'})},
         restBodyContactBeaten: mob => !!mob.beaten, bodyContactState: mob => mob.body,
         restRelationship: {read(mob, playerId, tick, persist) {
             assert.equal(playerId, player.uuid)
@@ -186,11 +186,25 @@ test('graffiti uses its own consent threshold and remains admitted while the NPC
         refuseBelow: {affection: 0, mood: -28},
         allowAt: {affection: 0, mood: -8}
     })
-    const f = game(graffiti, config)
+    const f = game(cleaner, config)
+    f.player.brushMode = 'paint'
     f.npc.body.beaten = true
     f.global.restCareToolVisit = () => 'approved'
-    assert.equal(f.use({item: graffiti}), true)
+    assert.equal(f.use(), true)
     assert.equal(f.requests.length, 0)
+})
+
+test('changing a surface brush from cleaning to paint rechecks the graffiti permission', () => {
+    const f = game(cleaner)
+    f.npc.stats.mood = -12
+    f.open()
+    assert.equal(f.requests[0].tool, 'cleaning')
+    f.requests[0].complete(accept)
+    f.advance(4)
+    assert.equal(f.use(), true)
+    f.player.brushMode = 'paint'
+    assert.equal(f.use(), false)
+    assert.equal(f.requests[1].tool, 'graffiti')
 })
 
 test('ordinary touch still asks in front and behind with no care tool equipped', () => {

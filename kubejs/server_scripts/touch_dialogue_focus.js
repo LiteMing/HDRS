@@ -245,7 +245,7 @@
             reply(s,entry,'unavailable','对方现在无法回应这次请求。')
             return
         }
-        if (care.kind(String(s.player.mainHandItem.id)) !== request.tool) {
+        if (care.kind(String(s.player.mainHandItem.id),s.player) !== request.tool) {
             reply(s,entry,'unavailable','你换了工具，请重新请求。')
             return
         }
@@ -314,7 +314,7 @@
         if (!state) { reply(s,entry,fromPanel ? 'unavailable' : 'free'); return }
         if (!askForTouch && !fromPanel && !s.stealth && !state.sleeping && !state.hypnotized &&
                 entry.status !== 'allowed' && entry.status !== 'pending' && global.restCareTools) {
-            var tool = global.restCareTools.kind(String(s.player.mainHandItem.id))
+            var tool = global.restCareTools.kind(String(s.player.mainHandItem.id),s.player)
             if (tool) {
                 if (!s.player.isInvisible()) askCare(s,entry,tool)
                 else if (tool === 'sponge') reply(s,entry,'tools','可以用海绵擦拭。')

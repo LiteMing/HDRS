@@ -126,6 +126,8 @@ ReSt 存档实测通过。玩家确认可见标记，渲染日志记录左肩、
 
 - MmdSkin 0.9.25 的 `SurfaceCanvasApi` 通过通道、笔刷和统一贴花接口绘制静止 PMX 空间中的表面内容。Item Drag 把拾取三角面的静止坐标传给 `client_scripts/touch_tools.js`，`server_scripts/cchat/actions/touch_tools.js` 将已校验的命中提供给玩法。
 - `client_scripts/touch_tools.js` 用 ApricityUI 兼容的 `console.log()` 记录触摸模式拖拽汇总。日志异常时照常提交松手或取消，客户端重载可替换清理失败的旧处理器。
+- 表面刷沿用 `kubejs:cleaning_brush`。`startup_scripts/surface_brush_state.js` 保存刷毛颜色和蘸水状态，`cchat/actions/injury_care.js` 按副手和耐久切换清洁、上色及液体涂刷，并按当前用途检查接触许可。旧涂鸦笔的注册和配方已移除。
+- MmdSkin 0.9.32 的画布擦除结果提供颜料颜色和擦除量。刷毛饱和后用累计混色上色。右键水源洗净，刷毛保持湿润 12 秒。湿痕最长约 4 秒，副手桶的液体使用对应贴图，淡色保存在画布上。Item Drag 0.6.2 支持拖动时更新刷毛 NBT 和拾取水源。
 - `config/skin_care.json` 标定灵梦的双肩、上背与双小腿。`server_scripts/cchat/actions/skin_care.js` 将分区脏污强度和纹理种子写进实体存档。干地走动会缓慢积灰，泥巴、灰化土、耕地等加快累积；干湿海绵在同一区域连续擦动可清洁该处。实际浸水达到 0.75 格或站在完整水源中并随水面浮动时，每 5 tick 检查一次。连续 60 tick 后开始洗，每秒清洁各区 5.5 个百分点。
 - 脏污、热痕、血污、伤口、绷带和颜料由 MmdSkin `SurfaceCanvasApi` 同步渲染。表面工具注册表由 F8 客户端和服务端按工具描述符路由。
 

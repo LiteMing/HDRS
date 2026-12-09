@@ -21,16 +21,15 @@ if ($BattleDamageOnly) {
         'server_scripts/cchat/actions/injury_care.js',
         'server_scripts/cchat/actions/bridge_care_tools.js',
         'server_scripts/cchat/actions/surface_tool_bus.js',
-        'server_scripts/cchat/actions/graffiti_brush.js',
         'server_scripts/body_contact_decision.js',
         'client_scripts/battle_damage.js',
         'client_scripts/touch_tools.js',
         'client_scripts/clothes_mending.js',
         'client_scripts/surface_tool_bus.js',
         'client_scripts/surface_care_tools.js',
-        'client_scripts/graffiti_brush.js',
         'startup_scripts/battle_damage_events.js',
         'startup_scripts/injury_care_items.js',
+        'startup_scripts/surface_brush_state.js',
         'startup_scripts/reimu_clothes_items.js'
     )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })
 } elseif ($SurfaceCareOnly) {
@@ -41,7 +40,7 @@ if ($BattleDamageOnly) {
         'server_scripts/cchat/actions/massage_contact.js',
         'client_scripts/surface_tool_bus.js',
         'client_scripts/surface_care_tools.js',
-        'client_scripts/graffiti_brush.js',
+        'startup_scripts/surface_brush_state.js',
         'client_scripts/massage_surface.js',
         'client_scripts/massage_photon.js',
         'client_scripts/touch_tools.js'
@@ -103,7 +102,7 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
             com.shiroha.mmdskin.api.SurfaceCanvasApi
         if ($LASTEXITCODE -ne 0 -or !($equipmentApi -match 'findEquipment\(java\.lang\.String\)') -or
                 !($equipmentApi -match 'class com\.shiroha\.mmdskin\.player\.render\.EquipmentAttachments') -or
-                !($equipmentApi -match 'stampPaint\(') -or !($equipmentApi -match 'setDecalsJson\(') -or
+                !($equipmentApi -match 'stampPaint\(') -or !($equipmentApi -match 'stampFluid\(') -or !($equipmentApi -match 'setDecalsJson\(') -or
                 !($equipmentApi -match 'eraseMask\(')) {
             throw 'Installed MmdSkin equipment or unified surface canvas API check failed.'
         }

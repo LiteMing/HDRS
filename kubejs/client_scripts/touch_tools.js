@@ -254,6 +254,12 @@
         drag.pressTool = !!(drag.surfaceTool && drag.surfaceTool.trigger === 'press') || !!(massage && drag.item === String(massage.ball))
         if (typeof DragClient.configurePress === 'function')
             DragClient.configurePress(drag.session, drag.pressTool ? (drag.surfaceTool && drag.surfaceTool.reach) || .18 : 0)
+        try {
+            DragClient.configureMutableTag(drag.session, drag.surfaceTool && drag.surfaceTool.mutableTag || null)
+            DragClient.configureFluidSources(drag.session, !!(drag.surfaceTool && drag.surfaceTool.pickFluidSources))
+        } catch (ignored) {
+            // Rhino throws on missing Java methods when client scripts reload before the JAR is updated.
+        }
         drag.pressed = drag.pressApi = false
         drag.tap = null
         drag.stroke = []

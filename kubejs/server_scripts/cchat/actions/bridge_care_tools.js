@@ -3,7 +3,7 @@
     var rules = JSON.parse(String(JsonIO.readString('kubejs/config/care_tool_thresholds.json')))
     var items = {'minecraft:sponge':'sponge', 'minecraft:wet_sponge':'sponge',
         'kubejs:massage_ball':'massage', 'kubejs:sewing_needle':'mending',
-        'kubejs:bandage':'bandage', 'kubejs:cleaning_brush':'cleaning', 'kubejs:graffiti_brush':'graffiti'}
+        'kubejs:bandage':'bandage'}
     var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按摩', mending:'用裁缝针修补衣物',
         bandage:'包扎伤口', cleaning:'用清洁刷擦拭污渍或血迹', graffiti:'在身上涂鸦'}
     var reviewTicks = 200
@@ -34,7 +34,9 @@
         npcRules[npcId] = settings
     })
 
-    function kind(item) {
+    function kind(item, player) {
+        var brush = global.restSurfaceBrush
+        if (player && brush && brush.matches(item)) return brush.mode(player).id === 'clean' ? 'cleaning' : 'graffiti'
         if (global.restMassage && item === String(global.restMassage.ball)) return 'massage'
         return Object.prototype.hasOwnProperty.call(items,item) ? items[item] : ''
     }
@@ -117,7 +119,7 @@
     }
 
     function contact(player, npc, drag, now) {
-        var tool = kind(drag.item)
+        var tool = kind(drag.item, player)
         if (!live || !tool) return false
         if (player === npc) return true
         var visit = global.restCareToolVisit && global.restCareToolVisit(player,npc,tool)

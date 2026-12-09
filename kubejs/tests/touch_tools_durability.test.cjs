@@ -110,17 +110,14 @@ test('broken tools and non-Damage tag changes cancel the drag', () => {
 test('brush work ends stay authored and brushes get no receiver that would feed back into their own pick', () => {
     const cleaningEnd = JSON.parse(fs.readFileSync(path.join(root,
         'kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json'), 'utf8'));
-    const graffitiEnd = JSON.parse(fs.readFileSync(path.join(root,
-        'kubejs/assets/kubejs/itemdrag/work_ends/graffiti_brush.json'), 'utf8'));
     assert.deepEqual(cleaningEnd, {tip: [8, 1, 8], base: [8, 14, 8]});
-    assert.deepEqual(graffitiEnd, {tip: [8, 16, 8], base: [8, 1, 8]});
 
     function guideFor(item) {
         const receivers = {}, guides = [], eye = new Vec(0, 0, 0)
         const mc = {player: {inventory: {selected: 0}, sendData() {}}, gameRenderer: {
             getMainCamera: () => ({getPosition: () => eye})
         }}
-        const descriptor = {id: item === 'kubejs:cleaning_brush' ? 'injury_care' : 'graffiti_brush',
+        const descriptor = {id: 'surface_brush',
             containerRefill: item === 'kubejs:cleaning_brush', needsProbe: true, skipMouthGuide: true, trigger: 'press',
             match: id => id === item,
             onFrame() {}, onClear() {}}
@@ -145,5 +142,5 @@ test('brush work ends stay authored and brushes get no receiver that would feed 
             setWorldReceiver: (...args) => guides.push(args)})
         return guides
     }
-    for (const item of ['kubejs:cleaning_brush', 'kubejs:graffiti_brush']) assert.equal(guideFor(item).length, 0)
+    assert.equal(guideFor('kubejs:cleaning_brush').length, 0)
 });

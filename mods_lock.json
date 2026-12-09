@@ -3,7 +3,7 @@
   "modpack": "归家之梦ReSt",
   "minecraft_version": "1.20.1",
   "loader": "forge",
-  "updated_at": "2026-12-09T18:43:34+08:00",
+  "updated_at": "2026-12-09T19:40:42+08:00",
   "mods": {
     "creaturechat": {
       "jar": "creaturechat-forge-1.4.0-dev+29+1.20.1.jar",
@@ -17,12 +17,12 @@
       ]
     },
     "mmdskin": {
-      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.31-windows-x64.jar",
-      "version": "1.0.5-1.20.1-HCDRS_0.9.31",
-      "bytes": 5845723,
-      "sha256": "4aadcbafd476744ad360ffa2338f5c64ed792020ba29789cf72127baaa70fe66",
+      "jar": "mmdskin-forge-1.0.5-1.20.1-HCDRS_0.9.32-windows-x64.jar",
+      "version": "1.0.5-1.20.1-HCDRS_0.9.32",
+      "bytes": 5851826,
+      "sha256": "fbe6d406659924b0354aef0f165b5ace56ff72cbfb0084b815ff4fe8f786b498",
       "source_repo": "D:/IdeaProjects/MC模组/MC-MMD-rust",
-      "source_commit": "87382e41",
+      "source_commit": "70ea0c86",
       "owned_scripts": [
         "kubejs/server_scripts/body_contact_*.js",
         "kubejs/server_scripts/touch_*.js",
@@ -39,12 +39,12 @@
       ]
     },
     "itemdrag": {
-      "jar": "item-drag-interaction-0.6.1.jar",
-      "version": "0.6.1",
-      "bytes": 70815,
-      "sha256": "3547a053cee55d4c0e0478b7084bf674d67ed27321ff2ba378de456d020f48b7",
+      "jar": "item-drag-interaction-0.6.2.jar",
+      "version": "0.6.2",
+      "bytes": 71297,
+      "sha256": "2d912e804667684540aee3d445ee49e3f7e08594a0cb1c4a8aca3d5191b362da",
       "source_repo": "D:/IdeaProjects/item-drag-interaction",
-      "source_commit": "bca5d9e5",
+      "source_commit": "30334d6",
       "owned_scripts": [
         "kubejs/startup_scripts/body_contact_item_wear_events.js",
         "kubejs/client_scripts/body_contact_item_wear.js"

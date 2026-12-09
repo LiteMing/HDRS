@@ -15,7 +15,7 @@ StartupEvents.registry('item', function (event) {
                 piece([7,7,4], [9,9,12], 'cloth')
             ],
             display: {gui: {rotation: [25,35,0], scale: [1.05,1.05,1.05]}}})
-    event.create('cleaning_brush').displayName('清洁刷').maxStackSize(1).maxDamage(96)
+    event.create('cleaning_brush').displayName('表面刷').maxStackSize(1).maxDamage(96)
         .modelJson({parent: 'minecraft:block/block',
             textures: {handle: 'minecraft:block/spruce_planks', bristles: 'minecraft:block/yellow_wool', band: 'minecraft:block/light_blue_wool', particle: 'minecraft:block/yellow_wool'},
             elements: [
