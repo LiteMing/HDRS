@@ -35,6 +35,7 @@
         m.id = drag.id
         m.slot = drag.slot
         m.seq = ++drag.seq
+        if (drag.stats && phase === 'sample') drag.stats.sent++
         send(m)
         return m.seq
     }
@@ -59,9 +60,21 @@
             else global.restClothesMendingSurface.clear()
         }
         if (drag && drag.surfaceTool && drag.surfaceTool.onRelease) drag.surfaceTool.onRelease()
+        if (drag && drag.surfaceTool && drag.stats) logStats(drag, phase)
         if (drag) command(phase)
         drag = null
         clearFace()
+    }
+    // One line per surface-tool drag so an in-game "nothing happens" can be traced to a stage.
+    function logStats(session, phase) {
+        var s = session.stats, why = Object.keys(s.why).map(function (k) { return k + ':' + s.why[k] }).join(',')
+        console.info('[Touch Tools] drag summary id=' + session.id + ' item=' + session.item + ' end=' + phase +
+            ' tool=' + (session.surfaceTool.id || '?') + ' pressApi=' + !!session.pressApi + ' ticks=' + s.ticks +
+            ' pressed=' + s.pressed + ' surface=' + s.surface + ' strokeFrames=' + s.stroke + ' taps=' + s.taps +
+            ' probe=' + s.probe + ' worked=' + s.worked + ' sent=' + s.sent + (why ? ' skipped=' + why : ''))
+    }
+    function skip(reason) {
+        if (drag && drag.stats) drag.stats.why[reason] = (drag.stats.why[reason] || 0) + 1
     }
     function detach() {
         end('cancel')
@@ -259,7 +272,8 @@
             if (!epoch || event.getStack().isEmpty()) return
             end('cancel')
             drag = {session:session, id:++nextId, seq:-1, slot:Number(mc.player.inventory.selected),
-                sampled:-1}
+                sampled:-1, stats:{ticks:0, pressed:0, surface:0, stroke:0, taps:0, probe:0, worked:0, sent:0,
+                    why:Object.create(null)}}
             setItem(event.getStack())
             command('begin',{count:Number(event.getStack().count)})
             return
@@ -282,6 +296,7 @@
             return
         }
         if (phase === 'TAP') {
+            drag.stats.taps++
             if (drag.pressTool && event.getSurface()) drag.tap = event.getSurface()
             return
         }
@@ -303,10 +318,14 @@
             var block = event.getBlockHit()
             hover(block)
             drag.pending = event.getSurface()
+            drag.stats.ticks++
+            if (drag.pressed) drag.stats.pressed++
+            if (drag.pending) drag.stats.surface++
+            drag.stats.stroke += drag.stroke.length
             // A pressed tick that left the surface breaks the stroke, so it never bridges a gap.
             if (drag.pressApi && drag.pressed && !drag.pending) drag.strokeSegment++
             drag.probe = typeof event.getProbe === 'function' ? event.getProbe() : null
-            if (drag.probe) drag.probeTick = Number(event.getTick())
+            if (drag.probe) { drag.probeTick = Number(event.getTick()); drag.stats.probe++ }
             drag.sampled = clientTick
             // The probe is already suppressed by Item Drag when the pickup ray is obstructed.
             drag.pendingSample = !!drag.pending || !!((drag.edible || (drag.surfaceTool && drag.surfaceTool.needsProbe)) && drag.probe)
@@ -358,12 +377,14 @@
         drag.pendingSample = false
         drag.pending = null
         if (pressBlocked(drag)) {
+            skip('not_pressed')
             if (drag.target) command('miss')
             drag.target = null
             return
         }
         drag.tap = null
         if (!npc || clientTick - drag.sampled > 1 || (!hit && !guide)) {
+            skip(!npc ? 'no_actor' : clientTick - drag.sampled > 1 ? 'stale' : 'no_guide')
             if (drag.target) command('miss')
             drag.target = null
             if (clientTick % 20 === 0) command('idle')
@@ -394,9 +415,11 @@
     }
     function sendWork(event, hits, traceCutout, deliver) {
         var sent = 0, battle = global.restBattleDamageClient
+        if (!hits.length) skip(pressBlocked(drag) ? 'not_pressed' : clientTick - drag.sampled > 1 ? 'stale' : 'no_hit')
         for (var i = 0; i < hits.length; i++) {
             var npc = surfaceActor(hits[i], drag)
-            if (!npc) continue
+            if (!npc) { skip('no_actor'); continue }
+            drag.stats.worked++
             var sample = surfaceSample(hits[i], '')
             var behind = traceCutout && battle && battle.traceBehindCutout &&
                 battle.traceBehindCutout(npc, sample, event.getCamera().getPosition())

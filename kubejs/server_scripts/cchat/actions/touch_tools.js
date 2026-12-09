@@ -203,6 +203,13 @@
         drag.toolDrops[reason] = true
         console.info('[Touch Tools] tool sample dropped drag='+drag.id+' item='+drag.item+' reason='+reason)
     }
+    function logToolSummary(drag, reason) {
+        if (!drag.surfaceTool || drag.toolSummaryLogged) return
+        drag.toolSummaryLogged = true
+        console.info('[Touch Tools] tool drag summary drag=' + drag.id + ' item=' + drag.item + ' end=' + reason +
+            ' samples=' + (drag.toolSamples || 0) + ' accepted=' + (drag.toolAccepted || 0) +
+            ' drops=' + Object.keys(drag.toolDrops || {}).join(','))
+    }
     function logUnfinished(drag, reason) {
         if (!drag.bite) return
         console.info('[Touch Tools] unfinished drag='+drag.id+' item='+drag.item+' end='+reason
@@ -274,12 +281,19 @@
             return
         }
         var drag = user && user.drag
-        if (!drag || m.id !== drag.id || m.seq <= drag.seq) return
+        if (!drag || m.id !== drag.id || m.seq <= drag.seq) {
+            if (m.phase === 'sample' && drag && drag.surfaceTool)
+                toolDrop(drag, m.id !== drag.id ? 'stale_drag' : 'out_of_order')
+            return
+        }
         drag.seq = m.seq
         var sameStack = sameDraggedStack(held, drag.stack)
         if (sameStack && !Stacks.isSameItemSameTags(held, drag.stack)) drag.stack = held.copyWithCount(1)
         if (drag.level !== player.level || drag.slot !== slot || !sameStack
                 || m.phase === 'cancel') {
+            if (drag.surfaceTool && m.phase !== 'cancel') console.info('[Touch Tools] tool drag ended drag=' + drag.id +
+                ' item=' + drag.item + ' reason=' + (drag.level !== player.level ? 'level' : drag.slot !== slot ? 'slot' : 'stack_changed'))
+            logToolSummary(drag, m.phase)
             if (drag.level === player.level) endPath(player, drag)
             user.drag = null
             return
@@ -330,13 +344,17 @@
             endPath(player, drag)
             if (m.phase === 'release') {
                 logUnfinished(drag,'release')
+                logToolSummary(drag,'release')
                 user.drag = null
             }
             return
         }
         var mouthOnly = m.phase === 'mouth'
         if (!mouthOnly && m.phase !== 'sample' && m.phase !== 'surface') return
-        if (player.isUsingItem()) { leave(player,drag,now,false); endPath(player,drag); return }
+        if (player.isUsingItem()) {
+            if (m.phase === 'sample' && drag.surfaceTool) toolDrop(drag,'using_item')
+            leave(player,drag,now,false); endPath(player,drag); return
+        }
         var npc = findTarget(player, m.target, true, !!(drag.surfaceTool && drag.surfaceTool.allowSleeping))
         var world = point(m.world)
         var activeMassage = global.restMassage && drag.item === String(global.restMassage.ball)
@@ -352,7 +370,9 @@
                 return
             }
             if (!validToolSurface) m.rest = m.materialName = null
+            drag.toolSamples = (drag.toolSamples || 0) + 1
             if (drag.surfaceTool.onSample(player,npc,drag,m,now) === false) toolDrop(drag,'tool_declined')
+            else drag.toolAccepted = (drag.toolAccepted || 0) + 1
             return
         }
         var profile = m.folder !== '$self' && m.folder !== '$default' &&

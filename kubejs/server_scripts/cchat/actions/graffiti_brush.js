@@ -20,8 +20,12 @@
         var prev = drag.prevPaint, start = prev && prev.model === m.model && prev.material === m.materialName &&
             (stroke ? prev.stroke === stroke && distance(prev.rest,m.rest) < 3 : distance(prev.rest,m.rest) < 1.2) ? prev.rest : m.rest
         drag.prevPaint = {model:m.model,material:m.materialName,rest:m.rest.slice(),stroke:stroke}
-        Canvas.stampPaint(npc,m.model,m.materialName,Canvas.BRUSH_PEN,start[0],start[1],start[2],
+        var result = Canvas.stampPaint(npc,m.model,m.materialName,Canvas.BRUSH_PEN,start[0],start[1],start[2],
             m.rest[0],m.rest[1],m.rest[2],0.14,0.92,rgb(player),(Number(drag.id)*1103515245)|0)
+        if (result && typeof result.hitAny === 'function' && !result.hitAny() && !drag.paintMissLogged) {
+            drag.paintMissLogged = true
+            console.info('[Graffiti] stamp hit no canvas cell drag=' + drag.id + ' model=' + m.model + ' material=' + m.materialName)
+        }
         return true
     }
     var bus = global.restSurfaceToolBus

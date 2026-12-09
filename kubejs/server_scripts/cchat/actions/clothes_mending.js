@@ -95,17 +95,31 @@
             catch (error) { console.error('[Clothes Mending] wish action failed: ' + error) }
         }
     }
+    // Logs each silent miss once per drag so an in-game "the needle does nothing" can be traced.
+    function miss(drag, reason) {
+        if (!drag.mendMisses) drag.mendMisses = Object.create(null)
+        if (drag.mendMisses[reason]) return
+        drag.mendMisses[reason] = true
+        console.info('[Clothes Mending] sample ignored drag=' + drag.id + ' reason=' + reason)
+    }
     function contact(player, npc, drag, m, now) {
         var target = String(npc.uuid), actor = String(player.uuid)
         if (drag.item !== needle || m.target !== target) {
+            miss(drag, 'target')
             drag.path = null
             return
         }
         var battle = global.restBattleDamage, state = battle && battle.getState(npc)
         var model = state && state.model === m.model && config.models[state.model]
         var selected = model && pick(state, model, m)
-        if (!selected) { drag.path = null; return }
+        if (!selected) {
+            miss(drag, !state ? 'no_damage_state' : !model ? 'model ' + m.model + ' vs ' + state.model :
+                !mendable(state) ? 'nothing_to_mend' : 'no_hole_or_part_near')
+            drag.path = null
+            return
+        }
         if (actor !== target && (!global.restCareTools || !global.restCareTools.contact(player,npc,drag,now))) {
+            miss(drag, 'consent')
             drag.path = null
             return
         }
@@ -131,7 +145,10 @@
             }
             return
         }
-        if (!same || step < 0.025 || step > 1.85) return
+        if (!same || step < 0.025 || step > 1.85) {
+            miss(drag, !same ? 'switched_target' : step < 0.025 ? 'not_moving' : 'jumped')
+            return
+        }
         var next = hole ? battle.mendHole(npc, id, step * settings.holeMendPerPmxUnit) :
             battle.mendPart(npc, part, step * settings.partMendPerPmxUnit)
         if (!next) return
