@@ -1,5 +1,5 @@
 {
-  "maxHoles": 24,
+  "maxHoles": 64,
   "garmentDamageTag": "rest_garment_damage",
   "mergeRadius": 0.45,
   "scatterSpacing": 0.85,

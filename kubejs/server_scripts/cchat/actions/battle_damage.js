@@ -26,7 +26,9 @@
     var PI = Math.acos(-1)
     var wearListener = 'rest:battle_damage_wear'
     var entries = Object.create(null), pending = Object.create(null), arrivals = Object.create(null), nextScan = 0
-    var maxHoles = Math.floor(Math.max(1, Math.min(24, cfg.maxHoles)))
+    // MmdSkin 0.9.29 draws every patch through a rest-space grid; older clients draw the first 24.
+    var maxHoles = Math.floor(Math.max(1, Math.min(64, cfg.maxHoles)))
+    var stageHysteresis = finite(cfg.stageHysteresis) ? clamp(cfg.stageHysteresis, 0, 0.3) : 0.06
     var woundCfg = cfg.wounds || {}
     var maxInjuries = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxInjuries) || 24)))
     var maxBloodStains = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxBloodStains) || 24)))
@@ -71,6 +73,15 @@
     }
     function send(player, type, value) { player.sendData(channel + type, {json: JSON.stringify(value)}) }
 
+    function readRegions() {
+        try {
+            var raw = JsonIO.readString('kubejs/config/battle_damage_regions.json')
+            var value = raw ? JSON.parse(String(raw)) : null
+            return value && typeof value === 'object' ? value : {}
+        } catch (error) { return {} }
+    }
+    // Per-part stage morphs and their rest-space cut cells, written by tools/split_damage_stages.py.
+    var stageRegions = readRegions()
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
     Object.keys(cfg.models).forEach(function (name) {
         var model = cfg.models[name], materialPart = Object.create(null), skinMaterials = model.skinMaterials
@@ -120,6 +131,25 @@
                 materialPart[material] = id
             })
         })
+        var regions = own(stageRegions, name)
+        model.partStages = false
+        model.stageCell = regions && finite(regions.cell) && regions.cell > 0 ? regions.cell : 0.25
+        if (regions && regions.parts && typeof regions.parts === 'object') Object.keys(regions.parts).forEach(function (id) {
+            var part = own(model.parts, id), row = regions.parts[id], stages = model.damageStageThresholds.length
+            if (!part || !row || !Array.isArray(row.morphs) || row.morphs.length !== stages || !row.morphs.every(nonEmptyString) ||
+                    !Array.isArray(row.cells) || row.cells.length !== stages)
+                throw new Error('[battle_damage] Invalid stage region for ' + name + '/' + id)
+            if (part.stageThresholds !== undefined && (!Array.isArray(part.stageThresholds) || part.stageThresholds.length !== stages ||
+                    !part.stageThresholds.every(function (t, i) { return finite(t) && t > 0 && t <= 1 && (!i || t > part.stageThresholds[i - 1]) })))
+                throw new Error('[battle_damage] Invalid stageThresholds for ' + name + '/' + id)
+            part.stageMorphs = row.morphs
+            part.stageCells = row.cells.map(function (flat) {
+                var cells = Object.create(null)
+                for (var i = 0; i + 2 < flat.length; i += 3) cells[flat[i] + ',' + flat[i + 1] + ',' + flat[i + 2]] = true
+                return cells
+            })
+            model.partStages = true
+        })
     })
 
     function boundModel(npc) {
@@ -147,7 +177,8 @@
     function fresh(model) {
         var state = {version: 2, model: model, parts: {}, stage: 0, holes: [], injuries: [], bloodStains: [], nextId: 1, nextInjuryId: 1, nextBloodId: 1}
         Object.keys(cfg.models[model].parts).forEach(function (id) {
-            state.parts[id] = {durability: cfg.models[model].parts[id].maxDurability, hiddenByDamage: false}
+            state.parts[id] = {durability: cfg.models[model].parts[id].maxDurability, hiddenByDamage: false,
+                stage: 0, forced: 0, forceLock: false, forcedAt: 0}
         })
         return state
     }
@@ -160,7 +191,39 @@
         values.forEach(function (value) { list.add(DoubleTag.valueOf(value)) })
         tag.put(name, list)
     }
+    function stageCount(model) { return model.damageStageThresholds.length }
+    function inStageCut(model, part, stage, rest) {
+        if (!part.stageCells || !(stage > 0) || !point(rest)) return false
+        var c = model.stageCell
+        return !!part.stageCells[stage - 1][Math.floor(rest[0] / c) + ',' + Math.floor(rest[1] / c) + ',' + Math.floor(rest[2] / c)]
+    }
+    // Durability stage with hysteresis: rise at a threshold, fall only once loss drops a margin below it.
+    function partStage(model, part, row) {
+        var thresholds = part.stageThresholds || model.damageStageThresholds
+        var loss = 1 - row.durability / part.maxDurability, up = 0, previous = Math.floor(row.stage) || 0
+        thresholds.forEach(function (threshold, i) { if (loss >= threshold) up = i + 1 })
+        var stage = up
+        if (up < previous) {
+            stage = Math.min(previous, thresholds.length)
+            while (stage > up && loss < thresholds[stage - 1] - stageHysteresis) stage--
+        }
+        if (row.forced && !row.forceLock) {
+            // An unlocked story floor lasts until the part is mended above its lowest durability since forcing.
+            if (row.durability > row.forcedAt + 1e-6) row.forced = 0
+            else row.forcedAt = Math.min(row.forcedAt, row.durability)
+        }
+        return Math.max(stage, row.forced || 0)
+    }
     function calculateStage(model, state) {
+        if (model.partStages) {
+            var top = 0
+            Object.keys(model.parts).forEach(function (id) {
+                var part = model.parts[id], row = state.parts[id]
+                row.stage = part.stageMorphs && !row.hiddenByDamage ? partStage(model, part, row) : 0
+                top = Math.max(top, row.stage)
+            })
+            return top
+        }
         var loss = 0, count = 0, stage = 0
         Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id]
@@ -189,7 +252,27 @@
             var d = Number(saved.getDouble('durability'))
             if (finite(d)) row.durability = durability(d, part.maxDurability)
             row.hiddenByDamage = canHidePart(part) && row.durability === 0 && saved.getBoolean('hiddenByDamage')
+            if (part.stageMorphs) {
+                var stages = stageCount(model)
+                row.stage = clamp(Math.floor(Number(saved.getInt('stage')) || 0), 0, stages)
+                row.forced = clamp(Math.floor(Number(saved.getInt('forced')) || 0), 0, stages)
+                row.forceLock = row.forced > 0 && saved.getBoolean('forceLock')
+                var at = Number(saved.getDouble('forcedAt'))
+                row.forcedAt = finite(at) ? durability(at, part.maxDurability) : row.durability
+            }
         })
+        if (model.partStages) {
+            // Saves from before the per-part split own the whole-body stage morphs, now group morphs.
+            var retired = []
+            try {
+                var legacy = tag.getList('ownedMorphs', 8)
+                for (var r = 0; r < legacy.size(); r++) {
+                    var owned = String(legacy.getString(r))
+                    if (model.damageStageMorphs.indexOf(owned) >= 0) retired.push(owned)
+                }
+            } catch (error) {}
+            if (retired.length) state.retiredMorphs = retired
+        }
         var holes = tag.getList('holes', 10)
         for (var i = 0; i < holes.size() && state.holes.length < maxHoles; i++) {
             var hole = holes.getCompound(i), partId = String(hole.getString('part')), part = own(model.parts, partId)
@@ -250,6 +333,12 @@
             var row = state.parts[id], part = new Compound()
             part.putDouble('durability', row.durability)
             part.putBoolean('hiddenByDamage', row.hiddenByDamage)
+            if (entry.config.parts[id].stageMorphs) {
+                part.putInt('stage', row.stage || 0)
+                part.putInt('forced', row.forced || 0)
+                part.putBoolean('forceLock', !!row.forceLock)
+                part.putDouble('forcedAt', finite(row.forcedAt) ? row.forcedAt : row.durability)
+            }
             parts.put(id, part)
         })
         state.holes.forEach(function (hole) {
@@ -311,7 +400,12 @@
         Object.keys(state.parts).forEach(function (id) {
             if (state.parts[id].hiddenByDamage && entry.config.parts[id].hideMorph) result.push(entry.config.parts[id].hideMorph)
         })
-        if (state.stage) result.push(entry.config.damageStageMorphs[state.stage - 1])
+        if (entry.config.partStages) {
+            Object.keys(state.parts).forEach(function (id) {
+                var part = entry.config.parts[id], stage = state.parts[id].stage
+                if (part.stageMorphs && stage > 0) result.push(part.stageMorphs[stage - 1])
+            })
+        } else if (state.stage) result.push(entry.config.damageStageMorphs[state.stage - 1])
         return result
     }
     function ownedHiddenMaterials(entry, state) {
@@ -381,6 +475,11 @@
             var part = model.parts[id], row = state.parts[id], isHidden = hidden(entry, state, id, weights, hiddenMats)
             parts[id] = {label: part.label, layer: part.layer, durability: row.durability, maxDurability: part.maxDurability,
                 hiddenByDamage: row.hiddenByDamage, hidden: isHidden, fallbackCenter: part.fallbackCenter}
+            if (part.stageMorphs) {
+                parts[id].stage = row.stage || 0
+                parts[id].forced = row.forced || 0
+                parts[id].forceLock = !!row.forceLock
+            }
             if (isHidden) hiddenParts.push(id)
         })
         return {version: 2, model: entry.model, parts: parts, stage: state.stage, hiddenParts: hiddenParts,
@@ -477,7 +576,17 @@
                 if (!hasHiddenMaterial(hiddenMats, material)) materialUpdates.put(material, JBoolean.TRUE)
             })
         })
-        if (state.stage) model.damageStageMorphs.forEach(function (name, i) {
+        if (model.partStages) {
+            ;(state.retiredMorphs || []).forEach(function (name) { if (weight(weights, name) !== 0) updates.put(name, Float.valueOf('0')) })
+            delete state.retiredMorphs
+            Object.keys(model.parts).forEach(function (id) {
+                var part = model.parts[id], stage = state.parts[id].stage
+                if (part.stageMorphs && stage > 0) part.stageMorphs.forEach(function (name, i) {
+                    var expected = stage === i + 1 ? 1 : 0
+                    if (weight(weights, name) !== expected) updates.put(name, Float.valueOf(String(expected)))
+                })
+            })
+        } else if (state.stage) model.damageStageMorphs.forEach(function (name, i) {
             var expected = state.stage === i + 1 ? 1 : 0
             if (weight(weights, name) !== expected) updates.put(name, Float.valueOf(String(expected)))
         })
@@ -657,7 +766,9 @@
         var severity = clamp(0.62 * ratio + 0.38 * (1 - row.durability / part.maxDurability), 0, 1)
         var wear = (previous - row.durability) / placements.length
         placements.forEach(function (placement) {
-            if (!destroyed) addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1, placement.radiusScale)
+            // A hit inside an already cut stage region only wears the part.
+            if (!destroyed && !inStageCut(entry.config, part, row.stage, placement.rest))
+                addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1, placement.radiusScale)
             if (part.canInjure === false) return
             var woundCenter = placement.rest
             if (entry.config.skinBounds) {
@@ -679,6 +790,7 @@
         var previous = entry.state, model = entry.config, changes = new HashMap(), materialChanges = new HashMap(), released = [], torn = []
         var canSetMaterialsHidden = supportsMorphApi('setMaterialsHidden')
         state.stage = calculateStage(model, state)
+        var raised = recycleStageHoles(model, previous, state)
         if (entry.verifying) {
             entry.state = state
             save(entry)
@@ -698,7 +810,13 @@
                     part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.FALSE) })
             }
         })
-        if (state.stage !== previous.stage) {
+        if (model.partStages) {
+            Object.keys(model.parts).forEach(function (id) {
+                var part = model.parts[id], stage = state.parts[id].stage || 0
+                if (part.stageMorphs && stage !== (previous.parts[id].stage || 0))
+                    part.stageMorphs.forEach(function (name, i) { changes.put(name, Float.valueOf(stage === i + 1 ? '1' : '0')) })
+            })
+        } else if (state.stage !== previous.stage) {
             model.damageStageMorphs.forEach(function (name, i) { changes.put(name, Float.valueOf(state.stage === i + 1 ? '1' : '0')) })
         }
         if (!changes.isEmpty() && !Morphs.setMorphWeights(entry.npc, entry.model, changes)) return null
@@ -728,9 +846,40 @@
         state.bloodStains.forEach(function (stain) {
             if (previousBlood[stain.id] === undefined || previousBlood[stain.id] !== stain.amount) stampBlood(entry,stain)
         })
-        if (torn.length) tear(entry.npc, world)
+        if (torn.length || raised.length) tear(entry.npc, world)
         return readOnly(snapshot(entry))
     }
+    // A part rising a stage absorbs its holes inside the new cut; their wear is already in durability.
+    function recycleStageHoles(model, previous, state) {
+        var raised = []
+        if (!model.partStages) return raised
+        Object.keys(model.parts).forEach(function (id) {
+            var part = model.parts[id], stage = state.parts[id].stage || 0
+            if (!part.stageCells || stage <= (previous.parts[id].stage || 0)) return
+            raised.push(id)
+            state.holes = state.holes.filter(function (hole) {
+                return hole.part !== id || !inStageCut(model, part, stage, hole.center)
+            })
+        })
+        return raised
+    }
+    function forceStage(npc, partId, stage, options) {
+        var entry = active(npc)
+        if (!entry || !entry.config.partStages || !finite(stage) || stage % 1 !== 0 ||
+                stage < 0 || stage > stageCount(entry.config)) return null
+        var ids = partId === '*' ? Object.keys(entry.config.parts).filter(function (id) { return !!entry.config.parts[id].stageMorphs }) :
+            own(entry.config.parts, partId) && entry.config.parts[partId].stageMorphs ? [partId] : []
+        if (!ids.length) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), lock = !!(options && options.lock) && stage > 0
+        ids.forEach(function (id) {
+            var row = state.parts[id]
+            row.forced = stage
+            row.forceLock = lock
+            row.forcedAt = row.durability
+        })
+        return commit(entry, state, damageWeights(entry))
+    }
+    function clearForcedStage(npc, partId) { return forceStage(npc, partId, 0) }
     function rollbackMorphs(entry, changes, weights) {
         var keys = changes.keySet(), morph, oldWeight
         if (typeof keys.iterator === 'function') {
@@ -1389,7 +1538,9 @@
         applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
         mendHole: mendHole, mendPart: mendPart, bandageInjury: bandageInjury, cleanBlood: cleanBlood,
         potionTreat: potionTreat, repairDamaged: repairDamaged, repairAll: repairAll,
-        addBlood: addBlood, clearBlood: clearBlood, addWound: addWound, clearWounds: clearWounds
+        addBlood: addBlood, clearBlood: clearBlood, addWound: addWound, clearWounds: clearWounds,
+        // Story floor for per-part stages: stage = max(durability stage, floor). lock keeps it through mending.
+        forceStage: forceStage, clearForcedStage: clearForcedStage
     }
     function arrival(npc) {
         if (npc instanceof Living) arrivals[String(npc.uuid)] = npc
@@ -1535,7 +1686,8 @@
                 }
                 var summary = Object.keys(result.parts).map(function (id) {
                     var part = result.parts[id]
-                    return id + '=' + Math.round(part.durability) + '/' + part.maxDurability + (part.hidden ? ' 隐藏' : '')
+                    return id + '=' + Math.round(part.durability) + '/' + part.maxDurability + (part.hidden ? ' 隐藏' : '') +
+                        (part.stage ? ' 档' + part.stage : '') + (part.forced ? (part.forceLock ? ' 锁≥' : ' 剧情≥') + part.forced : '')
                 }).join('，')
                 if (action === repairDamaged) {
                     var destroyed = Object.keys(result.parts).filter(function (id) { return result.parts[id].hiddenByDamage })
@@ -1585,6 +1737,28 @@
                 .then(C.argument('count', Count.integer(1, 12)).executes(applyHit(true, true)))
             return C.literal('hit').then(C.argument('part', Word.word()).suggests(suggestPresentParts(explicitTarget))
                 .then(C.argument('amount', Amount.doubleArg(0.01)).executes(applyHit(false, false)).then(style)))
+        }
+        function stageCommand(explicitTarget) {
+            function apply(lock) {
+                return run(function (npc, ctx) {
+                    var part = String(Word.getString(ctx, 'part'))
+                    return forceStage(npc, part === 'all' ? '*' : part, Number(Count.getInteger(ctx, 'stage')), {lock: lock})
+                }, explicitTarget)
+            }
+            function suggestStageParts(ctx, builder) {
+                try {
+                    var npc = resolveTarget(ctx, explicitTarget), entry = npc && active(npc)
+                    var prefix = String(builder.getRemainingLowerCase())
+                    if ('all'.indexOf(prefix) === 0) builder.suggest('all')
+                    if (entry) Object.keys(entry.config.parts).forEach(function (id) {
+                        if (entry.config.parts[id].stageMorphs && id.toLowerCase().indexOf(prefix) === 0) builder.suggest(id)
+                    })
+                } catch (error) {}
+                return builder.buildFuture()
+            }
+            return C.literal('stage').then(C.argument('part', Word.word()).suggests(suggestStageParts)
+                .then(C.argument('stage', Count.integer(0, 3)).executes(apply(false))
+                    .then(C.literal('lock').executes(apply(true)))))
         }
         function suggestDamageParts(explicitTarget) {
             return function (ctx, builder) {
@@ -1650,11 +1824,12 @@
         rootNode.then(C.literal('battle_damage').requires(function (source) { return source.hasPermission(2) })
             .executes(function (ctx) {
                 commandSource(ctx).sendSuccess(Component.literal('/cchat_script battle_damage ' +
-                    'status|repair|reset|verify [target selector/player name/UUID] · hit <part> <amount> [style] [count] · blood add|clear · wound add|clear · target <target selector/player name/UUID> <action>'), false)
+                    'status|repair|reset|verify [target selector/player name/UUID] · hit <part> <amount> [style] [count] · stage <part|all> <0-3> [lock] · blood add|clear · wound add|clear · target <target selector/player name/UUID> <action>'), false)
                 return 1
             })
             .then(C.literal('status').executes(run(getState)).then(targetArgument().executes(run(getState, true))))
             .then(hit(false))
+            .then(stageCommand(false))
             .then(C.literal('repair').executes(run(repairDamaged)).then(targetArgument().executes(run(repairDamaged, true))))
             .then(C.literal('reset').executes(run(repairAll)).then(targetArgument().executes(run(repairAll, true))))
             .then(C.literal('verify').executes(runVerify(false)).then(targetArgument().executes(runVerify(true))))
@@ -1664,6 +1839,7 @@
             .then(C.literal('target').then(targetArgument()
                 .then(C.literal('status').executes(run(getState, true)))
                 .then(hit(true))
+                .then(stageCommand(true))
                 .then(C.literal('verify').executes(runVerify(true)))
                 .then(C.literal('repair').executes(run(repairDamaged, true)))
                 .then(C.literal('reset').executes(run(repairAll, true)))

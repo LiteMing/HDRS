@@ -95,7 +95,7 @@ for (const [name, expected] of Object.entries(calibration)) {
         for (const morph of [...data.damageStageMorphs, ...Object.values(data.loosenMorphs || {})])
             assert.ok(pmx.morphs.includes(morph), morph);
         for (const material of data.skinMaterials) assert.ok(data.materialNames.includes(material), material);
-        assert.ok(config.maxHoles <= 24);
+        assert.ok(config.maxHoles <= 64);
     });
 }
 
@@ -397,7 +397,9 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         Object.defineProperty(rhinoMath, 'PI', {value: undefined});
         const ctx = vm.createContext({global, console: logger, Math: rhinoMath,
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
-            JsonIO: {readString: () => JSON.stringify(client ? clientConfig : configOverride)},
+            JsonIO: {readString: file => String(file).includes('battle_damage_regions')
+                ? JSON.stringify((client ? clientConfig : configOverride).__regions || {})
+                : JSON.stringify(client ? clientConfig : configOverride)},
             Platform: {isClientEnvironment: () => client},
             ForgeEvents: {onEvent: on}, NetworkEvents: {dataReceived: on},
             Utils: {server}, CreatureChatEvents: {onScriptUnload(fn) {
@@ -1624,4 +1626,105 @@ test('developer blood stains use skin-reaching depth and are not starved by woun
     f.deliver();
     const bloodStamps = f.canvasCalls.filter(call => call[0] === 'stampMask' && call[4] === 2);
     assert.ok(bloodStamps.length >= 2);
+});
+
+// Per-part stages on the split migrated model (tools/split_damage_stages.py).
+const regions = JSON.parse(script('config/battle_damage_regions.json'));
+const staged = () => setup({...config, __regions: regions}, config, migrated);
+const cellCenter = (partId, stage, index = 0) => {
+    const flat = regions[migrated].parts[partId].cells[stage - 1], cell = regions[migrated].cell;
+    return [0, 1, 2].map(axis => (flat[index * 3 + axis] + .5) * cell);
+};
+const inBounds = (partId, p) => config.models[migrated].parts[partId].restBounds.min.every((v, i) => p[i] >= v) &&
+    config.models[migrated].parts[partId].restBounds.max.every((v, i) => p[i] <= v);
+const stageMorph = (partId, stage) => regions[migrated].parts[partId].morphs[stage - 1];
+
+test('split model drives each part through its own stage morphs and never the whole-body group morphs', () => {
+    const f = staged();
+    assert.deepEqual(Object.keys(regions[migrated].parts).sort(),
+        ['bow', 'left_sleeve', 'obi', 'red_skirt', 'right_sleeve', 'scarf', 'white_skirt']);
+    f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 4});
+    const state = f.state();
+    assert.equal(state.parts.left_sleeve.stage, 1);
+    assert.equal(state.parts.red_skirt.stage, 0);
+    assert.equal(state.parts.coat.stage, undefined, 'the coat has no painted stages');
+    assert.equal(state.stage, 1);
+    assert.equal(f.weights(f.npc, migrated).get(stageMorph('left_sleeve', 1)), 1);
+    assert.equal(f.weights(f.npc, migrated).get(stageMorph('red_skirt', 1)) || 0, 0);
+    for (const name of config.models[migrated].damageStageMorphs)
+        assert.ok(!f.morphWrites.some(op => op[0] === 'set' && Object.hasOwn(op[2], name)), name);
+});
+
+test('stages fall only after mending past the hysteresis margin', () => {
+    const f = staged();
+    f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 4});
+    assert.equal(f.api.mendPart(f.npc, 'left_sleeve', 2).parts.left_sleeve.stage, 1, 'loss .225 stays above .19');
+    const mended = f.api.mendPart(f.npc, 'left_sleeve', 4);
+    assert.equal(mended.parts.left_sleeve.stage, 0);
+    assert.equal(f.weights(f.npc, migrated).get(stageMorph('left_sleeve', 1)), 0);
+});
+
+test('raising a stage absorbs holes inside the new cut, keeps others, and later hits inside it only wear', () => {
+    const f = staged();
+    const inside = cellCenter('red_skirt', 1, 3);
+    const cells = new Set(regions[migrated].parts.red_skirt.cells[0].reduce((rows, v, i, all) =>
+        i % 3 ? rows : rows.concat(all.slice(i, i + 3).join(',')), []));
+    const third = regions[migrated].parts.red_skirt.cells[2];
+    let outside;
+    for (let i = 0; i < third.length / 3 && !outside; i++) {
+        const p = cellCenter('red_skirt', 3, i), key = p.map(v => Math.floor(v / .25)).join(',');
+        if (!cells.has(key) && inBounds('red_skirt', p) && Math.hypot(...p.map((v, k) => v - inside[k])) > 2) outside = p;
+    }
+    assert.ok(inBounds('red_skirt', inside) && outside);
+    f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 1, rest: outside});
+    f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 1, rest: inside});
+    assert.equal(f.state().holes.length, 2);
+    const sounds = f.sounds.length;
+    const raised = f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 4, rest: outside});
+    assert.equal(raised.parts.red_skirt.stage, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(raised.holes.map(h => plain(h.center).map(v => Math.round(v * 1e4))))),
+        [outside.map(v => Math.round(v * 1e4))], 'only the hole outside the cut remains');
+    assert.ok(f.sounds.length > sounds, 'the stage rise tears audibly');
+    const worn = f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 1, rest: inside});
+    assert.equal(worn.holes.length, 1);
+    assert.ok(worn.parts.red_skirt.durability < raised.parts.red_skirt.durability);
+});
+
+test('a locked story floor survives mending and reload, and clearing it returns to the durability stage', () => {
+    const f = staged();
+    f.api.applyDamage(f.npc, {part: 'obi', damage: 1});
+    const forced = f.api.forceStage(f.npc, '*', 2, {lock: true});
+    for (const id of Object.keys(regions[migrated].parts)) assert.equal(forced.parts[id].stage, 2, id);
+    assert.equal(forced.parts.coat.stage, undefined);
+    assert.equal(f.api.mendPart(f.npc, 'obi', 99).parts.obi.stage, 2);
+    f.s.handlers.scriptUnload();
+    f.s.reload();
+    const reloaded = f.s.global.restBattleDamage.getState(f.npc);
+    assert.equal(reloaded.parts.obi.forced, 2);
+    assert.equal(reloaded.parts.obi.forceLock, true);
+    assert.equal(reloaded.parts.white_skirt.stage, 2);
+    const cleared = f.s.global.restBattleDamage.clearForcedStage(f.npc, '*');
+    assert.equal(cleared.parts.obi.stage, 0);
+    assert.equal(cleared.parts.obi.forced, 0);
+    assert.equal(f.s.global.restBattleDamage.forceStage(f.npc, 'coat', 2), null, 'a part without painted stages refuses');
+});
+
+test('an unlocked story floor holds through further damage and lifts on the first mend', () => {
+    const f = staged();
+    f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 1});
+    assert.equal(f.api.forceStage(f.npc, 'red_skirt', 3).parts.red_skirt.stage, 3);
+    assert.equal(f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 1}).parts.red_skirt.stage, 3);
+    const mended = f.api.mendPart(f.npc, 'red_skirt', 1);
+    assert.equal(mended.parts.red_skirt.forced, 0);
+    assert.equal(mended.parts.red_skirt.stage, 0);
+    assert.equal(f.weights(f.npc, migrated).get(stageMorph('red_skirt', 3)), 0);
+});
+
+test('the split PMX keeps the whole-body stage names as group morphs over the per-part morphs', () => {
+    const pmx = readPmx(path.join(root, config.models[migrated].pmx));
+    for (const [id, row] of Object.entries(regions[migrated].parts)) {
+        row.morphs.forEach(name => assert.ok(pmx.uvMorphVertexIds.has(name), name));
+        row.cells.forEach((flat, i) => assert.ok(flat.length > 0 && flat.length % 3 === 0, id + ' stage ' + (i + 1)));
+    }
+    for (const name of config.models[migrated].damageStageMorphs) assert.ok(!pmx.uvMorphVertexIds.has(name), name);
 });
