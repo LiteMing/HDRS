@@ -107,6 +107,78 @@
     // A hit farther than this from a part's real cloth makes no hole there (it only wears the part).
     var snapReach = finite(cfg.surfaceSnapReach) ? cfg.surfaceSnapReach : 0.8
     var mergeMaxRadius = finite(cfg.mergeMaxRadius) ? clamp(cfg.mergeMaxRadius, 0.3, 6) : 1.6
+    // Optional wear model (battle damage 2.0, P1). Without cfg.wear every hit wears durabilityPerReference per
+    // reference damage and hole size follows severity only, as before.
+    var wearCfg = cfg.wear && typeof cfg.wear === 'object' ? cfg.wear : null
+    var perReference = wearCfg && finite(wearCfg.perReference) && wearCfg.perReference > 0 ? wearCfg.perReference :
+        cfg.durabilityPerReference
+    var areaCurve = wearCfg && Array.isArray(wearCfg.areaCurve) && wearCfg.areaCurve.length >= 2 &&
+        wearCfg.areaCurve.every(function (row, i, rows) {
+            return Array.isArray(row) && row.length === 2 && finite(row[0]) && finite(row[1]) && row[1] >= 0 && row[1] <= 1 &&
+                (!i || row[0] > rows[i - 1][0])
+        }) ? wearCfg.areaCurve : null
+    function partCloth(part, id) {
+        if (!wearCfg) return null
+        var name = nonEmptyString(part.cloth) ? part.cloth : wearCfg.partCloth ? own(wearCfg.partCloth, id) : null
+        return name && wearCfg.cloths ? own(wearCfg.cloths, name) : null
+    }
+    // Styles carry their key, so the oriented slash copy made by styleFor still resolves.
+    Object.keys(cfg.styles).forEach(function (key) {
+        if (cfg.styles[key] && typeof cfg.styles[key] === 'object' && !cfg.styles[key].styleId) cfg.styles[key].styleId = key
+    })
+    function styleName(style) { return style && nonEmptyString(style.styleId) ? style.styleId : null }
+    // Durability lost per unit of base wear: the cloth's resistance to this kind of damage.
+    function wearFactor(part, style) {
+        if (!wearCfg || !part.wearCloth) return 1
+        var name = styleName(style), kind = name && wearCfg.styleKinds ? own(wearCfg.styleKinds, name) : null
+        var factor = kind ? own(part.wearCloth, kind) : null
+        return finite(factor) ? clamp(factor, 0, 4) : 1
+    }
+    // Target share of the garment that is open at this durability loss, per areaCurve (or the part's own).
+    function targetCoverage(part, loss) {
+        var curve = Array.isArray(part.areaCurve) ? part.areaCurve : areaCurve
+        if (!curve) return null
+        if (loss <= curve[0][0]) return curve[0][1]
+        for (var i = 1; i < curve.length; i++) {
+            if (loss <= curve[i][0]) {
+                var a = curve[i - 1], b = curve[i]
+                return a[1] + (b[1] - a[1]) * (loss - a[0]) / (b[0] - a[0])
+            }
+        }
+        return curve[curve.length - 1][1]
+    }
+    function insideHole(hole, x, y, z) {
+        var dx = x - hole.center[0], dy = y - hole.center[1], dz = z - hole.center[2]
+        var ex = dx / hole.radii[0], ey = dy / hole.radii[1], ez = dz / hole.radii[2]
+        if (ex * ex + ey * ey + ez * ez >= hole.strength) return false
+        return !hole.normal || Math.abs(dx * hole.normal[0] + dy * hole.normal[1] + dz * hole.normal[2]) < hole.half
+    }
+    // Share of the part's cloth samples (area-uniform) that a stage cut or a hole removes. Runs once per hit, so
+    // it reads at most about 1200 evenly strided samples and skips holes whose bounding sphere misses.
+    function coverage(model, state, id) {
+        var part = model.parts[id], s = part.surface, stage = state.parts[id].stage || 0, open = 0, read = 0
+        var stride = Math.max(1, Math.ceil(s.length / 7 / 1200)) * 7
+        var holes = state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) {
+            var r = Math.max(hole.radii[0], hole.radii[1], hole.radii[2])
+            return {hole: hole, reach2: r * r * hole.strength}
+        })
+        for (var k = 0; k < s.length; k += stride) {
+            read++
+            if (part.stageCells && inStageCut(model, part, stage, [s[k], s[k + 1], s[k + 2]])) { open++; continue }
+            for (var i = 0; i < holes.length; i++) {
+                var h = holes[i].hole, dx = s[k] - h.center[0], dy = s[k + 1] - h.center[1], dz = s[k + 2] - h.center[2]
+                if (dx * dx + dy * dy + dz * dz >= holes[i].reach2) continue
+                if (insideHole(h, s[k], s[k + 1], s[k + 2])) { open++; break }
+            }
+        }
+        return read ? open / read : 0
+    }
+    // Area a hole removes on a surface facing its two largest radii: the ellipse at e = strength.
+    function holeArea(radii, strength) {
+        var r = radii.slice().sort(function (a, b) { return b - a })
+        return PI * r[0] * r[1] * strength
+    }
+    function areaSizing(part) { return !!(areaCurve && part.surface && part.clothArea > 0) }
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
     Object.keys(cfg.models).forEach(function (name) {
         var model = cfg.models[name], materialPart = Object.create(null), skinMaterials = model.skinMaterials
@@ -161,6 +233,9 @@
             var flat = surface && surface.parts && own(surface.parts, id)
             if (Array.isArray(flat) && flat.length >= 7 && flat.length % 7 === 0 && flat.every(finite))
                 model.parts[id].surface = flat
+            var area = surface && surface.areas ? own(surface.areas, id) : null
+            if (finite(area) && area > 0) model.parts[id].clothArea = area
+            model.parts[id].wearCloth = partCloth(model.parts[id], id)
         })
         var regions = own(stageRegions, name)
         model.partStages = false
@@ -847,12 +922,22 @@
         addBloodStain(state, partId, center, radii)
         return injury
     }
-    function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale) {
-        var scale = (0.9 + 1.35 * severity) * radiusScale
-        var radii = style.radii.map(function (r) { return r * scale })
+    function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale, budget) {
         var strengthBase = finite(style.strengthBase) ? style.strengthBase : 0.28
         var strengthPerSeverity = finite(style.strengthPerSeverity) ? style.strengthPerSeverity : 0.64
         var strength = clamp(strengthBase + strengthPerSeverity * severity, 0.1, 0.98)
+        var scale = (0.9 + 1.35 * severity) * radiusScale
+        if (budget !== undefined) {
+            // Size from the area the garment should lose, within this damage type's range of hole sizes.
+            var name = styleName(style), base = holeArea(style.radii, strength)
+            var low = (finite(wearCfg.minHoleScale) ? wearCfg.minHoleScale : 0.6) * radiusScale
+            var high = wearCfg.styleMaxScale && finite(own(wearCfg.styleMaxScale, name)) ? own(wearCfg.styleMaxScale, name) : 2.2
+            high = Math.min(high * radiusScale, mergeMaxRadius / Math.max(style.radii[0], style.radii[1], style.radii[2]))
+            // Already as open as its wear calls for: the hit only wears the garment.
+            if (budget < base * low * low * 0.5) return null
+            scale = clamp(Math.sqrt(budget / base), low, Math.max(low, high))
+        }
+        var radii = style.radii.map(function (r) { return r * scale })
         var cloth = null
         if (part.surface) {
             // Fallback points (skin hits, probe timeouts, burst fragments, the second slash) are box guesses:
@@ -871,6 +956,7 @@
             if (d <= reach * reach && d < least) { nearest = hole; least = d }
         })
         if (nearest) {
+            var before = holeArea(nearest.radii, nearest.strength)
             nearest.radii = nearest.radii.map(function (r, i) { return Math.min(mergeMaxRadius, Math.max(r, radii[i]) + 0.18 * radii[i]) })
             nearest.center = lerp(nearest.center, rest, 0.25)
             if (part.surface) {
@@ -881,7 +967,7 @@
             }
             nearest.strength = Math.min(0.92, Math.max(nearest.strength, strength) + strength * 0.17)
             nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
-            return nearest
+            return {addedArea: Math.max(0, holeArea(nearest.radii, nearest.strength) - before)}
         }
         if (state.holes.length >= maxHoles) state.holes.shift()
         var serial = state.nextId++
@@ -890,14 +976,14 @@
             seed: (serial * 2654435761) | 0, wear: wear}
         if (cloth) { hole.normal = cloth.normal; hole.half = cloth.half }
         state.holes.push(hole)
-        return hole
+        return {addedArea: holeArea(radii, strength)}
     }
     function damagePart(entry, state, id, placements, amount, ratio, style, weights, through) {
         var part = entry.config.parts[id], row = state.parts[id]
         var hiddenMats = damageHiddenMaterials(entry)
         if (hidden(entry, state, id, weights, hiddenMats) || (!through && !canDestroy(part) && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
         var previous = row.durability
-        row.durability = Math.max(0, previous - amount)
+        row.durability = Math.max(0, previous - amount * wearFactor(part, style))
         var destroyed = row.durability === 0 && canHidePart(part) && !hidden(entry, state, id, weights, hiddenMats)
         if (destroyed) {
             row.hiddenByDamage = true
@@ -905,10 +991,24 @@
         }
         var severity = clamp(0.62 * ratio + 0.38 * (1 - row.durability / part.maxDurability), 0, 1)
         var wear = (previous - row.durability) / placements.length
+        // With area sizing, the open share of the garment follows its durability loss: this hit opens the
+        // missing area, split over its placements, and leftover widens the nearest existing rips.
+        var deficit = null, weightSum = 0
+        if (!destroyed && areaSizing(part)) {
+            var lossNow = 1 - row.durability / part.maxDurability
+            row.stage = entry.config.partStages && part.stageMorphs && !row.hiddenByDamage ? partStage(entry.config, part, row) : row.stage
+            deficit = Math.max(0, targetCoverage(part, lossNow) - coverage(entry.config, state, id)) * part.clothArea
+            placements.forEach(function (placement) { weightSum += placement.radiusScale * placement.radiusScale })
+        }
+        var leftover = 0
         placements.forEach(function (placement) {
             // A hit inside an already cut stage region only wears the part.
-            if (!destroyed && !inStageCut(entry.config, part, row.stage, placement.rest))
-                addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1, placement.radiusScale)
+            if (!destroyed && !inStageCut(entry.config, part, row.stage, placement.rest)) {
+                var budget = deficit === null ? undefined : deficit * placement.radiusScale * placement.radiusScale / weightSum
+                var made = addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1,
+                    placement.radiusScale, budget)
+                if (budget !== undefined) leftover += Math.max(0, budget - (made ? made.addedArea || 0 : 0))
+            }
             if (part.canInjure === false) return
             var woundCenter = placement.rest
             if (entry.config.skinBounds) {
@@ -919,7 +1019,37 @@
             }
             addInjury(state, id, woundCenter, style, severity, placement.radiusScale, gameTime(entry.npc))
         })
+        if (leftover > 0) leftover = widenRips(state, part, id, placements[0].rest, leftover)
+        // Still short of the wear: the weakened garment gives way somewhere else too (one tear per hit, no wound).
+        if (leftover > 0 && wearCfg.extraTear !== false) {
+            var others = state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) { return hole.center })
+            var spot = spreadPoints(part, 1, state.nextId, others)[0]
+            // A tear, not another bullet hole: it takes the tear style's shape (melee by default).
+            var tearStyle = nonEmptyString(wearCfg.tearStyle) && own(cfg.styles, wearCfg.tearStyle) ? styleFor(wearCfg.tearStyle, null) : style
+            if (spot && !inStageCut(entry.config, part, row.stage, spot))
+                addHole(state, part, id, spot, tearStyle, severity, 0, true, 1, leftover)
+        }
         return true
+    }
+    // Weakened cloth tears further: grow the nearest rips of this part by the area this hit could not open.
+    // Each axis stops at ripMaxRadius on its own, so a long slash keeps widening into a gash. The cut stays in
+    // its cloth layer (thin-shell slab), and a curved garment leaves the slab before the far wall.
+    function widenRips(state, part, id, rest, area) {
+        var count = finite(wearCfg.growNearest) ? Math.floor(clamp(wearCfg.growNearest, 0, 8)) : 3
+        var step = finite(wearCfg.growPerHit) ? clamp(wearCfg.growPerHit, 1, 2) : 1.35
+        var cap = finite(wearCfg.ripMaxRadius) ? clamp(wearCfg.ripMaxRadius, mergeMaxRadius, 6) : 3
+        var near = state.holes.filter(function (hole) {
+            return hole.part === id && Math.min(hole.radii[0], hole.radii[1], hole.radii[2]) < cap - 1e-6
+        }).sort(function (a, b) { return distance2(a.center, rest) - distance2(b.center, rest) }).slice(0, count)
+        near.forEach(function (hole, i) {
+            if (area <= 0) return
+            var now = holeArea(hole.radii, hole.strength)
+            var scale = Math.min(step, Math.sqrt((now + area / (near.length - i)) / now))
+            if (!(scale > 1)) return
+            hole.radii = hole.radii.map(function (r) { return Math.min(cap, Math.max(r, r * scale)) })
+            area -= holeArea(hole.radii, hole.strength) - now
+        })
+        return Math.max(0, area)
     }
     function tear(npc, world) {
         var p = world || [Number(npc.getX()), Number(npc.getY()) + Number(npc.getBbHeight()) * 0.65, Number(npc.getZ())]
@@ -1050,9 +1180,9 @@
         var side = point(options.side) ? options.side : null
         var style = styleFor(options.style, side), explicitCount = options.count !== undefined
         var ratio = options.damage / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
-        var amount = ratio * cfg.durabilityPerReference, placements
+        var amount = ratio * perReference, placements
         var previous = state.parts[id].durability
-        var projected = Math.max(0, previous - amount)
+        var projected = Math.max(0, previous - amount * wearFactor(part, style))
         var severity = clamp(0.62 * ratio + 0.38 * (1 - projected / part.maxDurability), 0, 1)
         var count = explicitCount ? options.count : Math.max(1, Math.min(12, Math.floor(Number(style.fragments) || 1)))
         if (!explicitCount && finite(style.extraSegmentSeverity) && severity >= style.extraSegmentSeverity)
@@ -1370,7 +1500,7 @@
         var reference = cfg.damageReference || Math.max(1, Number(npc.getMaxHealth()))
         // Keep the probe below detachment and penetration thresholds.
         var damage = Math.min(20, reference * cfg.penetrationThreshold / 2,
-            reference * part.maxDurability * 0.2 / cfg.durabilityPerReference)
+            reference * part.maxDurability * 0.2 / (perReference * Math.max(1, wearFactor(part, styleFor(undefined, null)))))
         report.part = id
         report.damage = damage
         try {

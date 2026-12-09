@@ -4,7 +4,8 @@
 //   node tools/build_damage_surface.cjs [--spacing 0.2]
 //
 // Writes kubejs/config/battle_damage_surface.json:
-//   {version, spacing, models: {<model>: {parts: {<part>: [x, y, z, nx, ny, nz, half, ...]}}}}
+//   {version, spacing, models: {<model>: {parts: {<part>: [x, y, z, nx, ny, nz, half, ...]}, areas: {<part>: area}}}}
+// "areas" is the one-sided mesh area of each part in rest units², for sizing holes against the garment.
 // Positions are in rest space (PMX with z negated, as the shaders see them). The normal is the interpolated
 // vertex normal. "half" is the half-thickness a hole there cuts. Along the normal both ways, surfaces closer than
 // CLOTH to the previous one belong to the same piece of cloth (a modelled thickness, a lining); the hole must cut
@@ -132,7 +133,7 @@ function main() {
     for (const [name, model] of Object.entries(cfg.models)) {
         const file = path.join(root, model.pmx);
         if (!fs.existsSync(file)) { console.warn(`skip ${name}: ${model.pmx} not found`); continue; }
-        const pmx = readPmx(file), parts = {};
+        const pmx = readPmx(file), parts = {}, areas = {};
         for (const [id, part] of Object.entries(model.parts)) {
             const tris = partTriangles(pmx, part.materials || []);
             if (!tris.length) { console.warn(`  ${name}/${id}: no triangles`); continue; }
@@ -157,8 +158,9 @@ function main() {
             const q = f => halves[Math.min(halves.length - 1, Math.floor(f * halves.length))].toFixed(3);
             console.log(`  ${name}/${id}: ${tris.length} tris, ${samples.length} samples, half p10 ${q(.1)} p50 ${q(.5)} p90 ${q(.9)}, cloth wider than the gap at ${tight}`);
             parts[id] = flat;
+            areas[id] = Math.round(tris.reduce((sum, t) => sum + t.area, 0) * 100) / 100;
         }
-        out.models[name] = {parts};
+        out.models[name] = {parts, areas};
     }
     const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
     fs.writeFileSync(target, JSON.stringify(out));

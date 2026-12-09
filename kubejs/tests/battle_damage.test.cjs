@@ -7,7 +7,11 @@ const {readPmx, measure} = require('./battle_damage_pmx.cjs');
 
 const root = path.resolve(__dirname, '../..');
 const script = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
-const config = JSON.parse(script('config/battle_damage.json'));
+// Cases written against the original wear rule (durabilityPerReference per reference damage, hole size from
+// severity) pin it by dropping the optional wear block; realConfig keeps the shipped wear model.
+const realConfig = JSON.parse(script('config/battle_damage.json'));
+const config = JSON.parse(JSON.stringify(realConfig));
+delete config.wear;
 const [model] = Object.keys(config.models);
 const baseModel = config.models[model];
 const migrated = '博麗霊夢r18·衣装迁移';
@@ -2087,4 +2091,76 @@ test('probe timeouts and unobserved hits take the first real cloth along the sho
     assert.notEqual(second, first);
     assert.ok(second.normal && second.half > 0);
     assert.ok(meshDistance(second.center, clothMesh(model, second.part).tris) < 0.08, 'on the cloth');
+});
+
+// ---- Wear model 2.0 (P1): cloth × damage kind, and the open share of a garment following its wear ----
+const wearConfig = {...realConfig, __surface: true};
+function openShare(f, id, modelName = model) {
+    const flat = surfaceData.models[modelName].parts[id], holes = f.state().holes.filter(h => h.part === id);
+    let open = 0;
+    for (let k = 0; k < flat.length; k += 7) {
+        const p = flat.slice(k, k + 3);
+        if (holes.some(h => {
+            const d = v3.sub(p, h.center), e = d.reduce((s, v, i) => s + (v / h.radii[i]) ** 2, 0);
+            return e < h.strength && (!h.normal || Math.abs(v3.dot(d, h.normal)) < h.half);
+        })) open++;
+    }
+    return open / (flat.length / 7);
+}
+function wearRun(id, style, damage, limit = 60, modelName = model) {
+    const f = setup(wearConfig), flat = surfaceData.models[modelName].parts[id], random = seeded(id.length * 31 + damage);
+    const max = realConfig.models[modelName].parts[id].maxDurability, curve = [];
+    let hits = 0;
+    while (hits < limit && f.state().parts[id].durability > 0) {
+        const k = Math.floor(random() * flat.length / 7) * 7;
+        f.api.applyDamage(f.npc, {part: id, damage, rest: flat.slice(k, k + 3), style});
+        hits++;
+        curve.push([1 - f.state().parts[id].durability / max, openShare(f, id, modelName)]);
+    }
+    return {f, hits, curve};
+}
+const at = (run, loss) => (run.curve.find(c => c[0] >= loss) || run.curve.at(-1));
+
+test('cloth and damage kind set how many hits a garment takes, and the legacy rule is unchanged without wear', () => {
+    const arrows = wearRun('coat', 'arrow', 4).hits, blows = wearRun('coat', 'melee', 6).hits, cuts = wearRun('coat', 'slash', 6).hits;
+    assert.ok(arrows >= 10 && arrows <= 20, `coat takes ${arrows} arrows`);
+    assert.ok(blows > arrows, 'blunt blows wear cotton slower than arrows');
+    assert.ok(cuts < arrows && cuts >= 5, `blades cut cotton fastest (${cuts})`);
+    assert.ok(wearRun('shoes', 'arrow', 4, 120).hits > 2 * arrows, 'wooden clogs shrug off arrows');
+    const legacy = setup();
+    legacy.api.applyDamage(legacy.npc, {part: 'coat', damage: 1, rest: [0.19, 14.8, 1.1], style: 'arrow'});
+    assert.equal(legacy.state().parts.coat.durability, 95);
+});
+
+test('the open share of a garment follows its wear on every cloth, size and damage kind', () => {
+    const target = loss => loss <= .25 ? loss / .25 * .08 : loss <= .55 ? .08 + (loss - .25) / .3 * .12 :
+        loss <= .82 ? .2 + (loss - .55) / .27 * .15 : .35 + (loss - .82) / .18 * .1;
+    for (const [id, style, dmg] of [['coat', 'arrow', 4], ['coat', 'melee', 6], ['coat', 'slash', 6], ['white_skirt', 'fire', 1],
+        ['shoes', 'melee', 6], ['red_skirt', 'arrow', 4], ['scarf', 'slash', 6]]) {
+        // Very large garments catch up over more hits; the scarf has only ~50 samples.
+        const area = surfaceData.models[model].areas[id], run = wearRun(id, style, dmg), loose = area > 150 || area < 5;
+        for (const [loss, open] of run.curve) {
+            if (loss >= 1) continue;
+            assert.ok(open <= target(loss) + 0.1, `${id}/${style}: ${(open * 100).toFixed(1)}% open at ${(loss * 100).toFixed(0)}% wear`);
+        }
+        const late = at(run, .8);
+        if (late[0] < 1) assert.ok(late[1] >= target(late[0]) * (loose ? 0.6 : 0.7),
+            `${id}/${style}: only ${(late[1] * 100).toFixed(1)}% open at ${(late[0] * 100).toFixed(0)}% wear`);
+    }
+});
+
+test('a hit on a garment already as open as its wear only wears it', () => {
+    // A story stage cuts 16% of the fresh skirt, already past what a light hit's wear calls for.
+    const regions = JSON.parse(script('config/battle_damage_regions.json'));
+    const f = setup({...wearConfig, __regions: regions}, {...wearConfig, __regions: regions}, migrated);
+    assert.ok(f.api.forceStage(f.npc, 'red_skirt', 3));
+    const row = regions[migrated].parts.red_skirt, cell = regions[migrated].cell, cut = new Set();
+    for (let i = 0; i + 2 < row.cells[2].length; i += 3) cut.add(row.cells[2].slice(i, i + 3).join(','));
+    const flat = surfaceData.models[migrated].parts.red_skirt;
+    let rest = null;
+    for (let k = 0; k < flat.length && !rest; k += 7)
+        if (!cut.has([0, 1, 2].map(a => Math.floor(flat[k + a] / cell)).join(','))) rest = flat.slice(k, k + 3);
+    f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 2, rest, style: 'arrow'});
+    assert.equal(f.state().holes.filter(h => h.part === 'red_skirt').length, 0);
+    assert.ok(f.state().parts.red_skirt.durability < 120);
 });

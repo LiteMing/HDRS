@@ -9,6 +9,30 @@
   "syncIntervalTicks": 60,
   "damageReference": 20,
   "durabilityPerReference": 100,
+  "wear": {
+    "perReference": 60,
+    "styleKinds": {"projectile": "puncture", "arrow": "puncture", "danmaku": "puncture", "fire": "fire",
+      "explosion": "explosion", "magic": "magic", "slash": "slash", "melee": "blunt"},
+    "cloths": {
+      "cotton": {"slash": 0.8, "puncture": 0.6, "blunt": 0.25, "fire": 1.4, "explosion": 1.0, "magic": 0.8},
+      "silk":   {"slash": 1.1, "puncture": 0.8, "blunt": 0.2,  "fire": 1.8, "explosion": 1.2, "magic": 0.8},
+      "ribbon": {"slash": 1.0, "puncture": 0.7, "blunt": 0.2,  "fire": 1.6, "explosion": 1.1, "magic": 0.8},
+      "wool":   {"slash": 0.8, "puncture": 0.5, "blunt": 0.2,  "fire": 1.0, "explosion": 0.9, "magic": 0.7},
+      "leather":{"slash": 0.5, "puncture": 0.4, "blunt": 0.2,  "fire": 0.6, "explosion": 0.7, "magic": 0.6},
+      "wood":   {"slash": 0.3, "puncture": 0.2, "blunt": 0.6,  "fire": 1.0, "explosion": 0.8, "magic": 0.4}
+    },
+    "partCloth": {"coat": "cotton", "scarf": "ribbon", "obi": "cotton", "left_sleeve": "cotton", "right_sleeve": "cotton",
+      "red_skirt": "cotton", "white_skirt": "silk", "bow": "ribbon", "shoes": "wood", "drawers": "cotton", "sarashi": "cotton",
+      "kimono": "silk", "skirt": "silk", "hat": "cotton"},
+    "areaCurve": [[0, 0], [0.25, 0.08], [0.55, 0.2], [0.82, 0.35], [1, 0.45]],
+    "minHoleScale": 0.6,
+    "styleMaxScale": {"projectile": 1.8, "arrow": 1.6, "danmaku": 1.5, "fire": 2.8, "explosion": 2.8, "magic": 2.4,
+      "slash": 2.5, "melee": 2.2},
+    "growNearest": 3,
+    "growPerHit": 1.35,
+    "ripMaxRadius": 3.0,
+    "tearStyle": "melee"
+  },
   "penetrationThreshold": 0.4,
   "penetrationDamageFactor": 0.38,
   "innerMinimumDamage": 0.25,
@@ -614,6 +638,7 @@
           ]
         },
         "obi": {
+          "cloth": "silk",
           "label": "腰带",
           "bone": ["上半身", "下半身"],
           "maxDurability": 90,
