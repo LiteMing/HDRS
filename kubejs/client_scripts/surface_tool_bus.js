@@ -16,5 +16,4 @@
         return null
     }
     var api = global.restSurfaceToolBusClient = {register: register, unregister: unregister, resolve: resolve}
-    ClientEvents.loggedOut(function () { tools = Object.create(null) })
 })()

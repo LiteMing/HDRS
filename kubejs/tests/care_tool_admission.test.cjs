@@ -7,7 +7,7 @@ const vm = require('node:vm')
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const id = n => '71790000-0000-4000-8000-' + String(n).padStart(12, '0')
 const sponge = 'minecraft:sponge', ball = 'kubejs:massage_ball', needle = 'kubejs:sewing_needle'
-const bandage = 'kubejs:bandage', cleaner = 'kubejs:cleaning_brush', legacyCleaner = 'kubejs:blood_cleaner'
+const bandage = 'kubejs:bandage', cleaner = 'kubejs:cleaning_brush'
 const graffiti = 'kubejs:graffiti_brush'
 const accept = {allow: true, classification: 'APPROPRIATE', stop: false}
 
@@ -166,8 +166,8 @@ test('a borderline massage waits before opening and approval lasts through the s
     assert.equal(f.use({item: ball}), true)
 })
 
-test('bandage and both cleaning-brush IDs use dedicated tool-request permissions', () => {
-    for (const [item, expectedTool] of [[bandage, 'bandage'], [cleaner, 'cleaning'], [legacyCleaner, 'cleaning']]) {
+test('bandage and cleaning brush use dedicated tool-request permissions', () => {
+    for (const [item, expectedTool] of [[bandage, 'bandage'], [cleaner, 'cleaning']]) {
         const f = game(item)
         f.npc.stats = {affection: 0, trust: 0, mood: -12}
         f.open()

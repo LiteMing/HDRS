@@ -11,15 +11,14 @@
     var config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var bandage = 'kubejs:bandage'
     var cleaner = 'kubejs:cleaning_brush'
-    var legacyCleaner = 'kubejs:blood_cleaner'
     var careRadius = Number(config.wounds && config.wounds.contactRadius) || 0.72
 
     function kind(item) {
         if (item === bandage) return 'bandage'
-        if (isCleaner(item)) return 'cleaning'
+        if (item === cleaner) return 'cleaning'
         return ''
     }
-    function isCleaner(item) { return item === cleaner || item === legacyCleaner }
+    function isCleaner(item) { return item === cleaner }
     function point(value) {
         return Array.isArray(value) && value.length === 3 && value.every(function (n) {
             return typeof n === 'number' && isFinite(n)
@@ -65,8 +64,7 @@
             var start = previous && previous.model === sample.model && previous.material === sample.materialName &&
                 distance(previous.rest,touchedPoint) < 1.2 ? previous.rest : touchedPoint
             drag.prevStroke = {model:sample.model,material:sample.materialName,rest:touchedPoint.slice()}
-            var channels = drag.item === legacyCleaner ? Canvas.CHANNEL_BLOOD | Canvas.CHANNEL_PAINT :
-                Canvas.CHANNEL_DIRT | Canvas.CHANNEL_BLOOD | Canvas.CHANNEL_PAINT
+            var channels = Canvas.CHANNEL_DIRT | Canvas.CHANNEL_BLOOD | Canvas.CHANNEL_PAINT
             var erased = Canvas.eraseMask(npc,sample.model,sample.materialName,channels,
                 Canvas.BRUSH_SPONGE,start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],
                 0.42,0.55,(Number(drag.id)*1103515245)|0)
@@ -151,6 +149,6 @@
     }
     if (typeof CreatureChatEvents !== 'undefined') CreatureChatEvents.onScriptUnload(function () {
         if (global.restInjuryCare && global.restInjuryCare.contact === contact) delete global.restInjuryCare
-        if (bus) { bus.unregister('bandage'); bus.unregister('cleaning_brush'); bus.unregister('blood_cleaner') }
+        if (bus) { bus.unregister('bandage'); bus.unregister('cleaning_brush') }
     })
 })()

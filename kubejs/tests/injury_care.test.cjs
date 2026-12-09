@@ -144,58 +144,40 @@ test('the cleaning brush removes dirt, blood and paint, consumes durability, and
     assert.equal(drag.stack, f.player.mainHandItem);
 });
 
-test('legacy blood-cleaner stacks remain usable and refillable as cleaning brushes', () => {
+test('right-clicking a source-water block rinses the cleaning brush outside item dragging', () => {
     const f = setup();
-    f.player.mainHandItem = {id: 'kubejs:blood_cleaner', count: 1, damage: 3,
-        getDamageValue() { return this.damage; }, getMaxDamage() { return 96; },
-        isEmpty() { return false; }, copyWithCount() { return this; },
-        setDamageValue(value) { this.damage = value; }};
-    const drag = {item: 'kubejs:blood_cleaner', stack: null};
-    assert.equal(f.api.kind(drag.item), 'cleaning');
-    assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 20), true);
-    assert.equal(f.canvas.eraseCalls[0][3], 18, 'blood cleaner removes blood and paint channels');
-    assert.equal(f.player.mainHandItem.damage, 4);
-    assert.equal(f.api.canRefill(f.player, [1, 2, 3], [1, 2, 3]), true);
-    assert.equal(f.api.refill(f.player, [1, 2, 3], [1, 2, 3], drag), true);
+    f.player.mainHandItem = {id: 'kubejs:cleaning_brush', count: 1, damage: 12,
+        getDamageValue() { return this.damage; }, setDamageValue(value) { this.damage = value; }};
+    let cancelled = false;
+    f.blockEvents.rightClicked({player: f.player, item: f.player.mainHandItem,
+        block: {pos: new BlockPos(1, 2, 3)}, cancel() { cancelled = true; }});
     assert.equal(f.player.mainHandItem.damage, 0);
-});
-
-test('right-clicking a source-water block rinses both cleaning-brush IDs outside item dragging', () => {
-    for (const id of ['kubejs:cleaning_brush', 'kubejs:blood_cleaner']) {
-        const f = setup();
-        f.player.mainHandItem = {id, count: 1, damage: 12,
-            getDamageValue() { return this.damage; }, setDamageValue(value) { this.damage = value; }};
-        let cancelled = false;
-        f.blockEvents.rightClicked({player: f.player, item: f.player.mainHandItem,
-            block: {pos: new BlockPos(1, 2, 3)}, cancel() { cancelled = true; }});
-        assert.equal(f.player.mainHandItem.damage, 0);
-        assert.equal(cancelled, true);
-        assert.match(f.messages[0], /水源中洗净/);
-    }
+    assert.equal(cancelled, true);
+    assert.match(f.messages[0], /水源中洗净/);
     const clean = setup();
     clean.player.mainHandItem = {id: 'kubejs:cleaning_brush', count: 1, damage: 0,
         getDamageValue() { return this.damage; }, setDamageValue(value) { this.damage = value; }};
-    let cancelled = false;
+    cancelled = false;
     clean.blockEvents.rightClicked({player: clean.player, block: {pos: new BlockPos(1, 2, 3)},
         cancel() { cancelled = true; }});
     assert.equal(cancelled, true);
     assert.match(clean.messages[0], /无需冲洗/);
 });
 
-test('server and client tool registries recognize both cleaning-brush IDs', () => {
+test('server and client tool registries recognize only the cleaning-brush ID', () => {
     const f = setup(), descriptor = f.surfaceTools.cleaning_brush
     assert.equal(descriptor.containerRefill, true)
     assert.equal(descriptor.match('kubejs:cleaning_brush'), true)
-    assert.equal(descriptor.match('kubejs:blood_cleaner'), true)
+    assert.equal(descriptor.match('kubejs:blood_cleaner'), false)
 
     const clientTools = Object.create(null)
     const client = vm.createContext({global: {restSurfaceToolBusClient: {
         register: (key, value) => { clientTools[key] = value }, unregister: key => { delete clientTools[key] }
-    }}, ClientEvents: {loggedOut() {}}})
+    }}, ClientEvents: {loggedOut() {}}, ItemEvents: {tooltip() {}}})
     vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/surface_care_tools.js'), 'utf8'), client)
     const clientDescriptor = clientTools.injury_care
     assert.equal(clientDescriptor.match('kubejs:cleaning_brush'), true)
-    assert.equal(clientDescriptor.match('kubejs:blood_cleaner'), true)
+    assert.equal(clientDescriptor.match('kubejs:blood_cleaner'), false)
 });
 
 test('the cleaning brush is admitted as a refill container and forwards hover/use to injury care', () => {
@@ -293,11 +275,12 @@ test('care items are craftable, the cleaning brush has durability, and its recip
     assert.equal(registered.bandage.stackSize, 16);
     assert.equal(registered.cleaning_brush.name, '清洁刷');
     assert.equal(registered.cleaning_brush.maxDamage, 96);
-    assert.equal(registered.blood_cleaner.name, '旧版清洁刷');
-    assert.equal(registered.blood_cleaner.maxDamage, 96);
+    assert.deepEqual(Object.keys(registered).sort(), ['bandage', 'cleaning_brush']);
     assert.ok(registered.bandage.model.elements.length > 0);
     assert.ok(registered.cleaning_brush.model.elements.length > 0);
-    assert.ok(registered.blood_cleaner.model.elements.length > 0);
+    assert.deepEqual(Array.from(registered.cleaning_brush.model.elements[0].from), [7.5, 5, 7.5]);
+    assert.deepEqual(Array.from(registered.cleaning_brush.model.elements[1].from), [5, 1, 5]);
+    assert.deepEqual(Array.from(registered.cleaning_brush.model.elements[1].to), [11, 5, 11]);
     const bandageRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/bandage.json'), 'utf8'));
     const cleanerRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/cleaning_brush.json'), 'utf8'));
     const recipeIds = ['kubejs:bandage', 'kubejs:cleaning_brush'];

@@ -106,3 +106,51 @@ test('broken tools and non-Damage tag changes cancel the drag', () => {
     tagged.input(1, 'sample');
     assert.equal(tagged.contacts.length, 0);
 });
+
+test('brush work ends and F8 guidance align both brushes inward on the hovered surface', () => {
+    const cleaningEnd = JSON.parse(fs.readFileSync(path.join(root,
+        'kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json'), 'utf8'));
+    const graffitiEnd = JSON.parse(fs.readFileSync(path.join(root,
+        'kubejs/assets/kubejs/itemdrag/work_ends/graffiti_brush.json'), 'utf8'));
+    assert.deepEqual(cleaningEnd, {tip: [8, 1, 8], base: [8, 14, 8]});
+    assert.deepEqual(graffitiEnd, {tip: [8, 16, 8], base: [8, 1, 8]});
+
+    function guideFor(item) {
+        const receivers = {}, guides = [], eye = new Vec(0, 0, 0)
+        const mc = {player: {inventory: {selected: 0}, sendData() {}}, gameRenderer: {
+            getMainCamera: () => ({getPosition: () => eye})
+        }}
+        const descriptor = {id: item === 'kubejs:cleaning_brush' ? 'injury_care' : 'graffiti_brush',
+            containerRefill: item === 'kubejs:cleaning_brush', needsProbe: true, match: id => id === item,
+            onFrame() {}, onClear() {}}
+        const classes = {DragClient: {checkContainerUse() {}}, Minecraft: {getInstance: () => mc},
+            BodyInteractionScreen: class {}, ModelMorphPreviewApi: {releaseOwned() {}, setOwned() {}},
+            Player: class {}, Screen: {hasAltDown: () => false, hasShiftDown: () => false, hasControlDown: () => false},
+            EntityBoneAttachmentApi: {findWorldTransform() { return {orElse: () => null} }} ,
+            NearbyMmdEntities: {}, ModelCatalogEntry: {folderNameForId: String}, Vector3d: class {},
+            Stage: {AFTER_ENTITIES: 'after'}}
+        const context = vm.createContext({global: {restSurfaceToolBusClient: {resolve: () => descriptor}}, console,
+            Java: {loadClass: name => classes[name.split(/[.$]/).pop()]}, Platform: {isLoaded: () => false},
+            ClientEvents: {loggedOut() {}, tick() {}},
+            NetworkEvents: {dataReceived: (channel, fn) => { receivers[channel] = fn }}})
+        vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/f8_feeding.js'), 'utf8'), context)
+        receivers['rest:feeding_offer']({data: {getString: () => JSON.stringify({epoch: 'test-epoch', containers: [],
+            profiles: {}, mouthGrace: 5, mouthEdge: 1.2})}})
+        context.global.restFeedingClient.contact({getAction: () => 'START', getSession: () => 21,
+            getStack: () => ({id: item, isEmpty: () => false, isEdible: () => false,
+                getUseDuration: () => 0, count: 1})})
+        const surf = {worldPosition: () => new Vec(2, 3, 4)}
+        context.global.restFeedingClient.guide({getSession: () => 21, getSurface: () => surf,
+            setWorldReceiver: (...args) => guides.push(args)})
+        return guides
+    }
+    for (const [item, bias] of [['kubejs:cleaning_brush', 0.35], ['kubejs:graffiti_brush', 0.15]]) {
+        const calls = guideFor(item)
+        assert.equal(calls.length, 1)
+        const [x, y, z, nx, ny, nz, radius] = calls[0]
+        assert.deepEqual([x, y, z, radius], [2, 3, 4, 0.95])
+        const length = Math.sqrt(nx * nx + ny * ny + nz * nz)
+        assert.ok(Math.abs(length - 1) < 1e-9)
+        assert.ok(Math.abs(ny - (3 - bias) / Math.sqrt(4 + (3 - bias) ** 2 + 16)) < 1e-9)
+    }
+});

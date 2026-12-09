@@ -449,6 +449,20 @@
         press:function(e){return seat('press',e)}, contact:contact,
         isDragging:function(){return !!drag && mc.screen === screen},
         guide:function(e) {
+            if (epoch && drag && (drag.item === 'kubejs:cleaning_brush' || drag.item === 'kubejs:graffiti_brush') &&
+                    Number(e.getSession()) === drag.session && typeof e.getSurface === 'function' &&
+                    typeof e.setWorldReceiver === 'function') {
+                var surf = e.getSurface()
+                if (surf) {
+                    var pos = surf.worldPosition(), eye = mc.gameRenderer.getMainCamera().getPosition()
+                    var dx = pos.x() - eye.x()
+                    var dy = (pos.y() - eye.y()) - (drag.item === 'kubejs:cleaning_brush' ? 0.35 : 0.15)
+                    var dz = pos.z() - eye.z()
+                    var length = Math.sqrt(dx * dx + dy * dy + dz * dz)
+                    if (length > 0) e.setWorldReceiver(pos.x(), pos.y(), pos.z(), dx / length, dy / length, dz / length, 0.95)
+                }
+                return
+            }
             if (!epoch || !drag || drag.sponge || drag.mending || drag.injuryCare || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
             var npc = e.getEntity(), model = String(e.getModelId())
             var p = mouth(npc, String(Catalog.folderNameForId(model)))

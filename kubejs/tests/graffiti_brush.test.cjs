@@ -44,3 +44,46 @@ test('graffiti brush stamps continuous pen strokes with every offhand dye and de
     assert.equal(f.calls.at(-1)[3], 3);
     assert.deepEqual(f.calls.at(-1).slice(4, 10), [0, 1, 0, 0.2, 1, 0]);
 });
+
+test('client dispatch forwards the fifth-argument command context and reports live offhand dye color', () => {
+    const calls = [], loggedOut = []
+    const mc = {player: {offHandItem: {id: 'minecraft:red_dye'}}}
+    const bus = {register(_id, value) { this.descriptor = value }}
+    const context = vm.createContext({global: {restSurfaceToolBusClient: bus}, console,
+        Java: {loadClass(name) {
+            assert.equal(name, 'net.minecraft.client.Minecraft')
+            return {getInstance: () => mc}
+        }}, ClientEvents: {loggedOut(fn) { loggedOut.push(fn) }}})
+    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/graffiti_brush.js'), 'utf8'), context)
+    const emitted = []
+    const sample = {target: 'npc', rest: [1, 2, 3]}
+    bus.descriptor.onFrame({}, {}, {}, {}, {sample, command: (phase, value) => emitted.push([phase, value])})
+    assert.deepEqual(emitted, [['sample', sample]])
+    assert.match(bus.descriptor.hint(), /当前颜色：红色/)
+    mc.player.offHandItem.id = 'minecraft:stick'
+    assert.match(bus.descriptor.hint(), /当前颜色：深墨色/)
+    assert.equal(loggedOut.length, 0)
+})
+
+test('client surface-tool registry retains registered tools through logout and tooltips explain both brushes', () => {
+    const loggedOut = [], tooltips = Object.create(null)
+    const client = vm.createContext({global: {}, ClientEvents: {loggedOut(fn) { loggedOut.push(fn) }}})
+    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/surface_tool_bus.js'), 'utf8'), client)
+    const bus = client.global.restSurfaceToolBusClient
+    bus.register('test-tool', {match: id => id === 'test:item'})
+    loggedOut.forEach(fn => fn())
+    assert.ok(bus.resolve('test:item'))
+    assert.equal(loggedOut.length, 0)
+
+    const added = {}
+    const care = vm.createContext({global: {restSurfaceToolBusClient: {register() {}}},
+        ItemEvents: {tooltip(fn) { fn({add: (id, lines) => { added[id] = lines }}) }}})
+    vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/surface_care_tools.js'), 'utf8'), care)
+    assert.deepEqual(Array.from(added['kubejs:cleaning_brush']), [
+        'F8 界面拖拽到角色全身任意部位，擦拭泥污、血迹与涂鸦', '右键水源方块可冲洗恢复耐久'
+    ])
+    assert.deepEqual(Array.from(added['kubejs:graffiti_brush']), [
+        'F8 界面拖拽到角色表面即可自由连笔涂鸦',
+        '副手持任意原版染料切换颜色（默认深墨色）', '涂鸦可用清洁刷擦除'
+    ])
+})
