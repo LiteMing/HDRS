@@ -291,6 +291,20 @@
         }
         return null
     }
+    // One touch session can work on every nearby PMX actor. focusEntityId() stays the subject
+    // the screen opened on (often the player when opened without aiming), so a picked surface
+    // names the actor. Without a hit, keep the last touched actor for guides and mouth probes.
+    function surfaceActor(hit, session) {
+        if (!screen || screen !== mc.screen) return null
+        if (hit) {
+            var touched = findActor(hit.entityId(), session)
+            if (touched) session.surfaceActor = hit.entityId()
+            return touched
+        }
+        var id = session.surfaceActor || screen.focusEntityId()
+        return id ? findActor(id, session) : null
+    }
+    var guideApiWarned = false
     // Use a point on the food collider toward the animated mouth center.
     function probeMouth(probe, bone, profile, model) {
         var world = probe.position(), center = bone.transformPosition(new Vector(profile.x,profile.y,profile.z))
@@ -301,10 +315,9 @@
         return {model:model,x:world.x()+dx*fraction,y:world.y()+dy*fraction,z:world.z()+dz*fraction}
     }
     function applyMending(event, hit) {
-        var focus = screen && screen === mc.screen && screen.focusEntityId()
-        var npc = focus && findActor(focus, drag), surface = global.restClothesMendingSurface
+        var npc = surfaceActor(hit, drag), surface = global.restClothesMendingSurface
         var guide = surface && surface.frame(event, drag, npc, hit, clientTick)
-        if (hit && (!focus || !focus.equals(hit.entityId()))) hit = null
+        if (!npc) hit = null
         if (!drag.pendingSample) return
         drag.pendingSample = false
         drag.pending = null
@@ -331,9 +344,7 @@
         command('sample', sample)
     }
     function applyInjuryCare(event, hit) {
-        var focus = screen && screen === mc.screen && screen.focusEntityId()
-        var npc = focus && findActor(focus, drag)
-        if (hit && (!focus || !focus.equals(hit.entityId()))) hit = null
+        var npc = hit ? surfaceActor(hit, drag) : null
         if (!drag.pendingSample) return
         drag.pendingSample = false
         drag.pending = null
@@ -373,8 +384,7 @@
             return
         }
         if (massage && !massageError && global.restMassageSurface) {
-            var focus = screen && screen === mc.screen && screen.focusEntityId()
-            var npc = focus && findActor(focus,session)
+            var npc = surfaceActor(hit,session)
             try {
                 massageSample = global.restMassageSurface.frame(e,session,massage,npc,hit,clientTick,guideAlpha(session))
             } catch (error) {
@@ -387,8 +397,7 @@
         drag.pendingSample = false
         drag.pending = null
         if (clientTick-drag.sampled > 1 || mc.screen !== screen) { update(null); return }
-        var focus = hit ? hit.entityId() : screen.focusEntityId()
-        var npc = focus && findActor(focus,drag)
+        var npc = surfaceActor(hit,drag)
         if (!npc) { update(null); return }
         var model = hit ? String(hit.modelId()) : Models.resolveModelName(npc,npc === mc.player)
         var folder = model && String(Catalog.folderNameForId(model))
@@ -403,9 +412,7 @@
         update(npc,folder,local,hit,massageSample,mouthPoint)
     }
     function applyBusTool(event,hit) {
-        var focus = screen && screen === mc.screen && screen.focusEntityId()
-        var npc = focus && findActor(focus,drag)
-        if (hit && (!focus || !focus.equals(hit.entityId()))) hit = null
+        var npc = hit ? surfaceActor(hit,drag) : null
         if (!drag.pendingSample) return
         drag.pendingSample = false
         drag.pending = null
@@ -460,6 +467,14 @@
                     var dz = pos.z() - eye.z()
                     var length = Math.sqrt(dx * dx + dy * dy + dz * dz)
                     if (length > 0) e.setWorldReceiver(pos.x(), pos.y(), pos.z(), dx / length, dy / length, dz / length, 0.95)
+                }
+                return
+            }
+            if (epoch && drag && drag.surfaceTool && drag.surfaceTool.skipMouthGuide) {
+                if (!guideApiWarned && typeof e.setWorldReceiver !== 'function' &&
+                        (drag.item === 'kubejs:cleaning_brush' || drag.item === 'kubejs:graffiti_brush')) {
+                    guideApiWarned = true
+                    console.warn('[F8 Feeding] Item Drag 0.5.4+ is required for brush surface guidance')
                 }
                 return
             }

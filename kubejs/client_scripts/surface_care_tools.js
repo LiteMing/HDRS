@@ -18,11 +18,11 @@
 
 ItemEvents.tooltip(function (event) {
     event.add('kubejs:cleaning_brush', [
-        'F8 界面拖拽到角色全身任意部位，擦拭泥污、血迹与涂鸦',
+        '触摸模式中拖拽到角色全身任意部位，擦拭泥污、血迹与涂鸦',
         '右键水源方块可冲洗恢复耐久'
     ])
     event.add('kubejs:graffiti_brush', [
-        'F8 界面拖拽到角色表面即可自由连笔涂鸦',
+        '触摸模式中拖拽到角色表面即可自由连笔涂鸦',
         '副手持任意原版染料切换颜色（默认深墨色）',
         '涂鸦可用清洁刷擦除'
     ])

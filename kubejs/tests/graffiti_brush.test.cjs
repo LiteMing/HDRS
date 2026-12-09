@@ -80,10 +80,11 @@ test('client surface-tool registry retains registered tools through logout and t
         ItemEvents: {tooltip(fn) { fn({add: (id, lines) => { added[id] = lines }}) }}})
     vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/surface_care_tools.js'), 'utf8'), care)
     assert.deepEqual(Array.from(added['kubejs:cleaning_brush']), [
-        'F8 界面拖拽到角色全身任意部位，擦拭泥污、血迹与涂鸦', '右键水源方块可冲洗恢复耐久'
+        '触摸模式中拖拽到角色全身任意部位，擦拭泥污、血迹与涂鸦', '右键水源方块可冲洗恢复耐久'
     ])
     assert.deepEqual(Array.from(added['kubejs:graffiti_brush']), [
-        'F8 界面拖拽到角色表面即可自由连笔涂鸦',
+        '触摸模式中拖拽到角色表面即可自由连笔涂鸦',
         '副手持任意原版染料切换颜色（默认深墨色）', '涂鸦可用清洁刷擦除'
     ])
+    for (const lines of Object.values(added)) for (const line of lines) assert.doesNotMatch(line, /F8/)
 })

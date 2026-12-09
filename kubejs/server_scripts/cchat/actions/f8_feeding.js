@@ -187,6 +187,22 @@
         return Number.isInteger(m.material) && m.material >= 0 && point(m.pmx) &&
             !m.pmx.some(function (n) { return Math.abs(n) > 100000 }) && reachablePoint(player, npc, world)
     }
+    function surfaceRejection(player, npc, m, world) {
+        if (!Number.isInteger(m.material) || m.material < 0) return 'material'
+        if (!point(m.pmx) || m.pmx.some(function (n) { return Math.abs(n) > 100000 })) return 'pmx'
+        if (!world) return 'world'
+        if (!npc.getBoundingBox().inflate(.55).contains(world)) return 'outside_hitbox'
+        var reach = Reach.entityReach(player)
+        if (player.getEyePosition().distanceToSqr(world) > reach*reach) return 'reach'
+        return 'blocked'
+    }
+    // Logs each tool rejection reason once per drag so an in-game miss can be explained.
+    function toolDrop(drag, reason) {
+        if (!drag.toolDrops) drag.toolDrops = Object.create(null)
+        if (drag.toolDrops[reason]) return
+        drag.toolDrops[reason] = true
+        console.info('[F8 Feeding] tool sample dropped drag='+drag.id+' item='+drag.item+' reason='+reason)
+    }
     function logUnfinished(drag, reason) {
         if (!drag.bite) return
         console.info('[F8 Feeding] unfinished drag='+drag.id+' item='+drag.item+' end='+reason
@@ -329,11 +345,14 @@
             var guided = drag.surfaceTool.guidedSamples && m.mendGuide && reachablePoint(player,npc,point(m.mendGuide.world))
             if (m.phase !== 'sample' || !npc || typeof m.model !== 'string' || !m.model || m.model.length > 200 ||
                     (!validToolSurface && !guided)) {
+                if (m.phase === 'sample') toolDrop(drag, !npc ? 'no_target' :
+                    typeof m.model !== 'string' || !m.model || m.model.length > 200 ? 'model' :
+                    surfaceRejection(player,npc,m,world))
                 if (drag.surfaceTool.id === 'sewing_needle') endPath(player,drag)
                 return
             }
             if (!validToolSurface) m.rest = m.materialName = null
-            drag.surfaceTool.onSample(player,npc,drag,m,now)
+            if (drag.surfaceTool.onSample(player,npc,drag,m,now) === false) toolDrop(drag,'tool_declined')
             return
         }
         var profile = m.folder !== '$self' && m.folder !== '$default' &&
