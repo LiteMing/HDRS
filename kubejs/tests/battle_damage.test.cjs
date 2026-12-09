@@ -309,6 +309,15 @@ class Projectile {
     getDeltaMovement() { return vector(...this.velocity); }
 }
 class Arrow extends Projectile {}
+// Item tag lookups for melee classification: a tag key carries its namespaced id, a stack lists its tags.
+class ResourceLocation {
+    constructor(id) {
+        if (!/^([a-z0-9_.-]+:)?[a-z0-9_./-]+$/.test(id)) throw new Error('ResourceLocationException: ' + id);
+        this.id = id.includes(':') ? id : 'minecraft:' + id;
+    }
+    toString() { return this.id; }
+}
+const heldItem = (...tags) => ({isEmpty: () => tags[0] === undefined, is: key => tags.includes(key.id)});
 class ThrownPotion extends Projectile {
     constructor(level, stack) { super([0, 65, 0], [0, 0, 0]); this.level = level; this.stack = stack; }
     getItem() { return this.stack; }
@@ -387,6 +396,8 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     const classes = new Map(Object.entries({
         KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
         Projectile, AbstractArrow: Arrow, ThrownPotion,
+        TagKey: {create: (registry, location) => ({registry, id: String(location)})}, Registries: {ITEM: 'item'},
+        ResourceLocation,
         HashMap, HashSet, ArrayList: ArrayListJava, WeakHashMap: WeakMapJava, Float: {valueOf: Number}, Boolean: {TRUE: true, FALSE: false},
         ThrownPotion,
         CompoundTag: Compound, ListTag, DoubleTag: {valueOf: Number}, StringTag: {valueOf: String},
@@ -2107,8 +2118,9 @@ function openShare(f, id, modelName = model) {
     }
     return open / (flat.length / 7);
 }
-function wearRun(id, style, damage, limit = 60, modelName = model) {
-    const f = setup(wearConfig), flat = surfaceData.models[modelName].parts[id], random = seeded(id.length * 31 + damage);
+const localHitConfig = {...wearConfig, wear: {...wearConfig.wear, growNearest: 0, extraTear: false}};
+function wearRun(id, style, damage, limit = 60, modelName = model, cfg = wearConfig) {
+    const f = setup(cfg), flat = surfaceData.models[modelName].parts[id], random = seeded(id.length * 31 + damage);
     const max = realConfig.models[modelName].parts[id].maxDurability, curve = [];
     let hits = 0;
     while (hits < limit && f.state().parts[id].durability > 0) {
@@ -2163,4 +2175,173 @@ test('a hit on a garment already as open as its wear only wears it', () => {
     f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 2, rest, style: 'arrow'});
     assert.equal(f.state().holes.filter(h => h.part === 'red_skirt').length, 0);
     assert.ok(f.state().parts.red_skirt.durability < 120);
+});
+
+// ---- Melee classification (wear block): blades cut, other blows stay blunt, plants snag ----
+function meleeProbeStyle(cfg, hand, type = 'player_attack') {
+    const f = setup(cfg), attacker = new Player(f.level, 9, null, 0, 4);
+    attacker.look = [0, -0.12, -1];
+    if (hand) attacker.getMainHandItem = () => hand;
+    f.mobs.push(attacker);
+    f.watch(f.near);
+    f.hurt(type === 'player_attack' ? {type, direct: attacker} : {type, direct: null});
+    return f.near.outbox.find(packet => packet.channel === channels('probe')).value.style;
+}
+
+test('swords and axes cut, fists and other tools stay blunt, and plants snag, only under the wear model', () => {
+    for (const tag of realConfig.wear.slashItemTags)
+        assert.equal(meleeProbeStyle(wearConfig, heldItem(tag)), 'slash', tag);
+    assert.equal(meleeProbeStyle(wearConfig, heldItem('minecraft:pickaxes')), 'melee', 'a pickaxe is blunt');
+    assert.equal(meleeProbeStyle(wearConfig, heldItem()), 'melee', 'an empty hand is blunt');
+    assert.equal(meleeProbeStyle(wearConfig, null), 'melee', 'a mob without a main hand is blunt');
+    assert.equal(meleeProbeStyle(wearConfig, null, 'cactus'), 'snag');
+    assert.equal(meleeProbeStyle(wearConfig, null, 'sweet_berry_bush'), 'snag');
+    assert.equal(meleeProbeStyle(wearConfig, null, 'stalagmite'), 'slash', 'types not overridden keep the base table');
+    // Without the wear block every melee blow is blunt and plants slash, as before.
+    assert.equal(meleeProbeStyle(config, heldItem('minecraft:swords')), 'melee');
+    assert.equal(meleeProbeStyle(config, null, 'cactus'), 'slash');
+    // A malformed tag id is skipped; the others still apply. An unknown override style falls back to the base table.
+    const odd = structuredClone(wearConfig);
+    odd.wear.slashItemTags = ['Not A Tag', 'minecraft:swords'];
+    odd.wear.damageTypes = {cactus: 'no_such_style'};
+    assert.equal(meleeProbeStyle(odd, heldItem('minecraft:swords')), 'slash');
+    assert.equal(meleeProbeStyle(odd, null, 'cactus'), 'slash');
+});
+
+test('plants snag a garment far slower than a blade cuts it', () => {
+    const snags = wearRun('coat', 'snag', 1, 200).hits, cuts = wearRun('coat', 'slash', 1, 200).hits;
+    assert.ok(snags > 2 * cuts, `coat: ${snags} snags vs ${cuts} cuts`);
+    assert.ok(wearRun('shoes', 'snag', 1, 400).hits > 200, 'wooden clogs barely notice brambles');
+});
+
+// ---- Area fixes: hole size cap, wear carried by rips, tears beside the hit ----
+test('a wear-sized slash can open past the merge radius, up to ripMaxRadius', () => {
+    // Widening and extra tears off: only the hit's own hole is measured.
+    const f = setup(localHitConfig), flat = surfaceData.models[model].parts.red_skirt;
+    f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 20, rest: flat.slice(0, 3), style: 'slash'});
+    const longest = Math.max(...f.state().holes.filter(h => h.part === 'red_skirt').flatMap(h => h.radii));
+    assert.ok(longest > realConfig.mergeMaxRadius, `longest radius ${longest.toFixed(2)}`);
+    assert.ok(longest <= realConfig.wear.ripMaxRadius + 1e-9);
+});
+
+test('every point of durability a garment loses sits in its rips, so mending them all restores it', () => {
+    for (const [id, style, dmg] of [['coat', 'arrow', 4], ['coat', 'slash', 6], ['white_skirt', 'fire', 1], ['red_skirt', 'arrow', 4]]) {
+        const {f} = wearRun(id, style, dmg, 6), max = realConfig.models[model].parts[id].maxDurability;
+        const lost = max - f.state().parts[id].durability, holes = f.state().holes.filter(h => h.part === id);
+        const carried = holes.reduce((sum, h) => sum + h.wear, 0);
+        assert.ok(lost > 0 && holes.length, id);
+        assert.ok(Math.abs(carried - lost) < 1e-6, `${id}/${style}: rips carry ${carried.toFixed(2)} of ${lost.toFixed(2)}`);
+        for (const hole of holes) f.api.mendHole(f.npc, hole.id, 1);
+        assert.ok(max - f.state().parts[id].durability < 1e-6, `${id}/${style}: ${f.state().parts[id].durability} after mending`);
+    }
+});
+
+test('hits that open little or nothing still give their wear to the rips', () => {
+    const f = setup(wearConfig), flat = surfaceData.models[model].parts.coat, rest = flat.slice(0, 3);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, rest, style: 'arrow'});
+    // Light hits spread over the coat mostly fall short of a hole of their own; their wear joins existing rips.
+    const opened = f.api.applyDamage(f.npc, {part: 'coat', damage: 0.2, rest, style: 'arrow', count: 12});
+    const before = opened.holes.filter(h => h.part === 'coat').length;
+    const after = f.api.applyDamage(f.npc, {part: 'coat', damage: 1, rest, style: 'arrow'});
+    const holes = after.holes.filter(h => h.part === 'coat'), lost = 100 - after.parts.coat.durability;
+    assert.ok(holes.length <= before + 1);
+    assert.ok(Math.abs(holes.reduce((sum, h) => sum + h.wear, 0) - lost) < 1e-6);
+});
+
+test('the garment gives way beside the hit, not across the garment', () => {
+    // Default tearReach is 3; a tear placed anywhere on the skirt lands 2-8 away.
+    const flat = surfaceData.models[model].parts.red_skirt, reach = 3;
+    for (const k of [0, 300, 700, 1100, 1400, 1800, 2100, 2600]) {
+        const f = setup(wearConfig), rest = flat.slice(k * 7, k * 7 + 3);
+        f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 20, rest, style: 'arrow'});
+        const holes = f.state().holes.filter(h => h.part === 'red_skirt');
+        assert.ok(holes.length >= 2, 'the heavy hit tears a second rip');
+        for (const hole of holes)
+            assert.ok(Math.hypot(...hole.center.map((v, i) => v - rest[i])) < reach, `rip ${hole.id} far from the hit`);
+    }
+});
+test('with catch-up disabled a single-hole hit opens or widens only the hole where it lands', () => {
+    for (const [id, style, dmg] of [['coat', 'arrow', 4], ['coat', 'melee', 6], ['red_skirt', 'melee', 6], ['white_skirt', 'fire', 1]]) {
+        const f = setup(localHitConfig), flat = surfaceData.models[model].parts[id], random = seeded(7 + dmg);
+        const max = realConfig.models[model].parts[id].maxDurability, reach = realConfig.mergeRadius + 1e-6;
+        while (1 - f.state().parts[id].durability / max < 0.9) {
+            const before = new Map(f.state().holes.map(h => [h.id, JSON.stringify([h.center, h.radii, h.strength])]));
+            const k = Math.floor(random() * flat.length / 7) * 7, rest = flat.slice(k, k + 3);
+            f.api.applyDamage(f.npc, {part: id, damage: dmg, rest, style});
+            const changed = f.state().holes.filter(h => before.get(h.id) !== JSON.stringify([h.center, h.radii, h.strength]));
+            assert.ok(changed.length <= 1, `${id}/${style}: one hit changed ${changed.length} holes`);
+            for (const h of changed) assert.ok(Math.hypot(...h.center.map((v, i) => v - rest[i])) < reach + 0.5,
+                `${id}/${style}: hole ${h.id} changed away from the hit`);
+        }
+    }
+});
+// ---- Cloth cut off by holes: derived from the holes, cut like them, back when they are mended ----
+function ringDamage() {
+    const flat = surfaceData.models[model].parts.red_skirt, n = flat.length / 7, ys = [];
+    for (let k = 0; k < n; k++) ys.push(flat[k * 7 + 1]);
+    const top = Math.max(...ys), bottom = Math.min(...ys), y0 = top - (top - bottom) * 0.45, holes = [], placed = [];
+    for (let k = 0; k < n; k++) {
+        const p = flat.slice(k * 7, k * 7 + 3);
+        if (Math.abs(p[1] - y0) > 0.35 || placed.some(q => Math.hypot(...q.map((v, i) => v - p[i])) < 0.45)) continue;
+        placed.push(p);
+        holes.push({center: p, radii: [0.6, 0.6, 0.6], strength: 0.95, jagged: 0.1, edgeWidth: 0.1, edgeRgb: 0, seed: 1, wear: 0.1,
+            normal: flat.slice(k * 7 + 3, k * 7 + 6), half: flat[k * 7 + 6]});
+    }
+    const max = realConfig.models[model].parts.red_skirt.maxDurability;
+    return {flat, n, y0, data: JSON.stringify({version: 1, variant: 'red_skirt', maxDurability: max,
+        durability: max - holes.length * 0.1, holes})};
+}
+function wornRing(cfg = wearConfig) {
+    const ring = ringDamage(), f = setup(cfg);
+    f.weights(f.npc, f.npc.model).set(realConfig.models[model].parts.red_skirt.hideMorph, 1);
+    f.wear('red_skirt', f.npc, 'rest:reimu_clothes', ring.data);
+    return {...ring, f};
+}
+const cuts = (h, p) => { const d = p.map((v, i) => v - h.center[i]);
+    return d.reduce((s, v, i) => s + (v / h.radii[i]) ** 2, 0) < h.strength && (!h.normal || Math.abs(v3.dot(d, h.normal)) < h.half); };
+
+test('a ring of holes around the skirt cuts away all the cloth below it and none above', () => {
+    const {flat, n, y0, f} = wornRing(), state = f.state();
+    const fills = state.fills.filter(x => x.part === 'red_skirt'), holes = state.holes.filter(h => h.part === 'red_skirt');
+    assert.ok(fills.length > 0 && fills.length <= realConfig.detach.maxPatches);
+    assert.ok(fills.every(x => /^f[1-9]\d*$/.test(x.id) && holes.some(h => h.id === x.hole)), 'each patch names the hole that severed it');
+    let below = 0, belowCut = 0, aboveCut = 0;
+    for (let k = 0; k < n; k++) {
+        const p = flat.slice(k * 7, k * 7 + 3);
+        if (holes.some(h => cuts(h, p))) continue;
+        const cut = fills.some(x => cuts(x, p));
+        if (p[1] < y0 - 0.5) { below++; if (cut) belowCut++; } else if (p[1] > y0 + 0.5 && cut) aboveCut++;
+    }
+    assert.ok(below > 1000);
+    assert.equal(belowCut, below, 'every sample below the ring is cut');
+    assert.equal(aboveCut, 0, 'nothing that still hangs from the waist is cut');
+});
+
+test('cut-off cloth syncs as cutouts and returns once the holes are mended', () => {
+    const {f} = wornRing();
+    f.watch(f.near);
+    f.advance(1);
+    f.deliver();
+    const keys = () => Array.from(f.cutoutPatches.keys()).filter(k => /rest:battle_damage\/f\d+$/.test(k));
+    assert.equal(keys().length, f.state().fills.length);
+    for (const hole of f.state().holes) f.api.mendHole(f.npc, hole.id, 1);
+    assert.equal(f.state().fills.length, 0);
+    f.deliver();
+    assert.equal(keys().length, 0);
+});
+
+test('a hit on cloth that is already cut off only wears the garment', () => {
+    const {flat, n, y0, f} = wornRing();
+    let rest = null;
+    for (let k = 0; k < n && !rest; k++) if (flat[k * 7 + 1] < y0 - 1.5) rest = flat.slice(k * 7, k * 7 + 3);
+    const before = f.state().holes.length, durability = f.state().parts.red_skirt.durability;
+    f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 4, rest, style: 'arrow'});
+    assert.equal(f.state().holes.length, before);
+    assert.ok(f.state().parts.red_skirt.durability < durability);
+});
+
+test('without the detach block only the holes are cut', () => {
+    const plain = {...wearConfig};
+    delete plain.detach;
+    assert.equal(wornRing(plain).f.state().fills.length, 0);
 });

@@ -103,7 +103,22 @@ function readPmx(file) {
         }
         return name;
     });
-    return {vertices, materials, bones, morphs, morphMaterials, uvMorphVertexIds};
+    // Display frames, then rigid bodies: a bone carrying a physics body (mode 1 or 2) swings freely.
+    let physicsBones = new Set();
+    try {
+        for (let frames = i32(); frames > 0; frames--) {
+            str(); str(); u8();
+            for (let items = i32(); items > 0; items--) { const kind = u8(); at += kind === 0 ? bone : morph; }
+        }
+        for (let bodies = i32(); bodies > 0; bodies--) {
+            str(); str();
+            const owner = index(bone);
+            at += 1 + 2 + 1 + 36 + 20;
+            const mode = u8();
+            if (mode !== 0 && owner >= 0) physicsBones.add(owner);
+        }
+    } catch (truncated) { physicsBones = new Set(); }
+    return {vertices, materials, bones, morphs, morphMaterials, uvMorphVertexIds, physicsBones};
 }
 
 function renderPosition(vertex) {

@@ -32,7 +32,8 @@
     }
     function validHole(model,hole) {
         var part = hole && own(model.parts,hole.part)
-        return part && /^h[1-9][0-9]{0,9}$/.test(hole.id) && Array.isArray(hole.materials) &&
+        // h<n> holes, f<n> cloth that holes cut off (cut the same way, derived on the server).
+        return part && /^[hf][1-9][0-9]{0,9}$/.test(hole.id) && Array.isArray(hole.materials) &&
             hole.materials.length === part.materials.length && hole.materials.every(function (name,i) {
                 return name === part.materials[i] && (model.skinMaterials || []).indexOf(name) < 0
             }) && vector(hole.center,3) && vector(hole.radii,3) && hole.radii.every(function (n) { return n > 0 && n <= 6 }) &&
@@ -96,11 +97,14 @@
         }
         var holes = state.holes.map(function (row) { return unpackHole(model,row) })
             .filter(function (hole) { return validHole(model,hole) })
+        var fills = (Array.isArray(state.fills) ? state.fills : []).map(function (row) { return unpackHole(model,row) })
+            .filter(function (fill) { return validHole(model,fill) && fill.id.charAt(0) === 'f' })
         var removed = clearManagedCutouts(entity,packet.model), applied = Object.create(null)
-        holes.forEach(function (hole) {
+        holes.concat(fills).forEach(function (hole) {
             if (putHole(entity,packet.model,hole)) applied[hole.id] = JSON.stringify(hole)
         })
         state.holes = holes
+        state.fills = fills
         entries[id] = {entity:entity,model:packet.model,tick:packet.tick,state:state,applied:applied}
         if (packet.resetCutouts === true) console.info('[battle_damage][client_sync] model=' + packet.model +
             ' removed=' + removed + ' incoming=' + holes.length + ' applied=' + Object.keys(applied).length)
@@ -119,7 +123,7 @@
         return d < extent
     }
     function through(entry,sample) {
-        return entry.state.holes.some(function (hole) {
+        return entry.state.holes.concat(entry.state.fills || []).some(function (hole) {
             return entry.applied[hole.id] && hole.materials.indexOf(sample.materialName) >= 0 && cutOut(hole,sample.rest)
         })
     }

@@ -6,6 +6,9 @@
 // Writes kubejs/config/battle_damage_surface.json:
 //   {version, spacing, models: {<model>: {parts: {<part>: [x, y, z, nx, ny, nz, half, ...]}, areas: {<part>: area}}}}
 // "areas" is the one-sided mesh area of each part in rest units², for sizing holes against the garment.
+// "anchors" lists, per part, the samples where the garment hangs on the body: cloth weighted mostly to bones
+// without a physics body. Cloth that holes cut off from every anchor is missing too (it falls away). A part with no
+// anchors (all physics, or all rigid) keeps its largest piece instead.
 // Positions are in rest space (PMX with z negated, as the shaders see them). The normal is the interpolated
 // vertex normal. "half" is the half-thickness a hole there cuts. Along the normal both ways, surfaces closer than
 // CLOTH to the previous one belong to the same piece of cloth (a modelled thickness, a lining); the hole must cut
@@ -38,10 +41,10 @@ function partTriangles(pmx, materials) {
     for (const m of pmx.materials) {
         if (!materials.includes(m.name)) continue;
         for (let i = 0; i + 2 < m.triangles.length; i += 3) {
-            const v = [0, 1, 2].map(k => pmx.vertices[m.triangles[i + k]]);
+            const ids = [0, 1, 2].map(k => m.triangles[i + k]), v = ids.map(id => pmx.vertices[id]);
             const p = v.map(x => rest(x.position)), n = v.map(x => rest(x.normal));
             const face = cross(sub(p[1], p[0]), sub(p[2], p[0])), area = Math.hypot(...face) / 2;
-            if (area > 1e-9) tris.push({p, n, area});
+            if (area > 1e-9) tris.push({p, n, area, v});
         }
     }
     return tris;
@@ -121,10 +124,16 @@ function samplePart(tris, seed) {
             taken.add(k);
             const face = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
             let n = unit([0, 1, 2].map(a => w[0] * t.n[0][a] + w[1] * t.n[1][a] + w[2] * t.n[2][a])) || face;
-            points.push({p, n});
+            points.push({p, n, t, w});
         }
     }
     return points;
+}
+
+// Share of a sample's skin weight on physics bones.
+function physicsShare(pmx, {t, w}) {
+    return t.v.reduce((sum, vertex, k) => sum + w[k] * vertex.indices.reduce((s, bone, i) =>
+        s + (pmx.physicsBones.has(bone) ? vertex.weights[i] : 0), 0), 0);
 }
 
 function main() {
@@ -133,7 +142,7 @@ function main() {
     for (const [name, model] of Object.entries(cfg.models)) {
         const file = path.join(root, model.pmx);
         if (!fs.existsSync(file)) { console.warn(`skip ${name}: ${model.pmx} not found`); continue; }
-        const pmx = readPmx(file), parts = {}, areas = {};
+        const pmx = readPmx(file), parts = {}, areas = {}, anchors = {};
         for (const [id, part] of Object.entries(model.parts)) {
             const tris = partTriangles(pmx, part.materials || []);
             if (!tris.length) { console.warn(`  ${name}/${id}: no triangles`); continue; }
@@ -141,6 +150,11 @@ function main() {
             const samples = samplePart(tris, [...(name + '/' + id)].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7));
             const flat = [], halves = [];
             let tight = 0;
+            const anchored = [];
+            samples.forEach((sample, index) => { if (physicsShare(pmx, sample) < 0.5) anchored.push(index); });
+            // All rigid or all physics: nothing marks where it hangs, so the runtime keeps the largest piece.
+            // A stray anchored sample or two (Yuyuko's skirt has one) is noise, not a waistband.
+            if (anchored.length >= Math.max(3, samples.length * 0.01) && anchored.length < samples.length * 0.95) anchors[id] = anchored;
             for (const {p, n} of samples) {
                 const reach = 3;
                 const [wallIn, nextIn] = layers(hits(grid, tris, p, n.map(v => -v), reach));
@@ -156,11 +170,11 @@ function main() {
             }
             halves.sort((a, b) => a - b);
             const q = f => halves[Math.min(halves.length - 1, Math.floor(f * halves.length))].toFixed(3);
-            console.log(`  ${name}/${id}: ${tris.length} tris, ${samples.length} samples, half p10 ${q(.1)} p50 ${q(.5)} p90 ${q(.9)}, cloth wider than the gap at ${tight}`);
+            console.log(`  ${name}/${id}: ${tris.length} tris, ${samples.length} samples, ${anchors[id] ? anchors[id].length : 'no'} anchors, half p10 ${q(.1)} p50 ${q(.5)} p90 ${q(.9)}, cloth wider than the gap at ${tight}`);
             parts[id] = flat;
             areas[id] = Math.round(tris.reduce((sum, t) => sum + t.area, 0) * 100) / 100;
         }
-        out.models[name] = {parts, areas};
+        out.models[name] = {parts, areas, anchors};
     }
     const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
     fs.writeFileSync(target, JSON.stringify(out));

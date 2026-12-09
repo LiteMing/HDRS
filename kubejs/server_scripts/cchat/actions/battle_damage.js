@@ -112,11 +112,16 @@
     var wearCfg = cfg.wear && typeof cfg.wear === 'object' ? cfg.wear : null
     var perReference = wearCfg && finite(wearCfg.perReference) && wearCfg.perReference > 0 ? wearCfg.perReference :
         cfg.durabilityPerReference
-    var areaCurve = wearCfg && Array.isArray(wearCfg.areaCurve) && wearCfg.areaCurve.length >= 2 &&
-        wearCfg.areaCurve.every(function (row, i, rows) {
+    // A loss -> open share curve: two or more [loss, share] rows, loss strictly rising, share within 0..1.
+    function validCurve(curve) {
+        return Array.isArray(curve) && curve.length >= 2 && curve.every(function (row, i, rows) {
             return Array.isArray(row) && row.length === 2 && finite(row[0]) && finite(row[1]) && row[1] >= 0 && row[1] <= 1 &&
                 (!i || row[0] > rows[i - 1][0])
-        }) ? wearCfg.areaCurve : null
+        })
+    }
+    var areaCurve = wearCfg && validCurve(wearCfg.areaCurve) ? wearCfg.areaCurve : null
+    // Largest radius, per axis, that a wear-sized hole or a widened rip reaches (wear.ripMaxRadius).
+    var ripCap = wearCfg && finite(wearCfg.ripMaxRadius) ? clamp(wearCfg.ripMaxRadius, mergeMaxRadius, 6) : 3
     function partCloth(part, id) {
         if (!wearCfg) return null
         var name = nonEmptyString(part.cloth) ? part.cloth : wearCfg.partCloth ? own(wearCfg.partCloth, id) : null
@@ -158,12 +163,14 @@
     function coverage(model, state, id) {
         var part = model.parts[id], s = part.surface, stage = state.parts[id].stage || 0, open = 0, read = 0
         var stride = Math.max(1, Math.ceil(s.length / 7 / 1200)) * 7
+        var cut = detachment(model, state, id)
         var holes = state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) {
             var r = Math.max(hole.radii[0], hole.radii[1], hole.radii[2])
             return {hole: hole, reach2: r * r * hole.strength}
         })
         for (var k = 0; k < s.length; k += stride) {
             read++
+            if (cut && cut.mask[k / 7]) { open++; continue }
             if (part.stageCells && inStageCut(model, part, stage, [s[k], s[k + 1], s[k + 2]])) { open++; continue }
             for (var i = 0; i < holes.length; i++) {
                 var h = holes[i].hole, dx = s[k] - h.center[0], dy = s[k + 1] - h.center[1], dz = s[k + 2] - h.center[2]
@@ -178,7 +185,180 @@
         var r = radii.slice().sort(function (a, b) { return b - a })
         return PI * r[0] * r[1] * strength
     }
-    function areaSizing(part) { return !!(areaCurve && part.surface && part.clothArea > 0) }
+    function areaSizing(part) { return !!(wearCfg && (areaCurve || part.areaCurve) && part.surface && part.clothArea > 0) }
+    // Cloth that holes cut off from where the garment hangs is missing too, just as the holes are. It is derived
+    // from the holes (and stage cut) on every change and never stored, so mending the hole that severed it brings
+    // it back. Needs cfg.detach and the cloth samples; without either, only the holes are cut, as before.
+    var detachCfg = cfg.detach && typeof cfg.detach === 'object' && cfg.detach.enabled !== false ? cfg.detach : null
+    // Two samples within linkReach are the same cloth when each lies inside the other's cut slab.
+    var linkReach = detachCfg && finite(detachCfg.linkReach) ? clamp(detachCfg.linkReach, 0.2, 1.2) : 0.45
+    var fillMaxRadius = detachCfg && finite(detachCfg.maxPatchRadius) ? clamp(detachCfg.maxPatchRadius, 0.3, 3) : 1.2
+    var fillMargin = detachCfg && finite(detachCfg.margin) ? clamp(detachCfg.margin, 0.02, 0.5) : 0.12
+    var maxFills = detachCfg && finite(detachCfg.maxPatches) ? Math.floor(clamp(detachCfg.maxPatches, 0, 1024)) : 384
+    function sameLayer(s, i, j) {
+        var a = i * 7, b = j * 7, dx = s[b] - s[a], dy = s[b + 1] - s[a + 1], dz = s[b + 2] - s[a + 2]
+        return Math.abs(dx * s[a + 3] + dy * s[a + 4] + dz * s[a + 5]) < s[a + 6] &&
+            Math.abs(dx * s[b + 3] + dy * s[b + 4] + dz * s[b + 5]) < s[b + 6]
+    }
+    function sampleGrid(s, cell, keep) {
+        var grid = Object.create(null)
+        for (var k = 0; k < s.length / 7; k++) {
+            if (keep && !keep(k)) continue
+            var key = Math.floor(s[k * 7] / cell) + ',' + Math.floor(s[k * 7 + 1] / cell) + ',' + Math.floor(s[k * 7 + 2] / cell)
+            ;(grid[key] || (grid[key] = [])).push(k)
+        }
+        return grid
+    }
+    function nearby(grid, cell, s, k, reach, visit) {
+        var cx = Math.floor(s[k * 7] / cell), cy = Math.floor(s[k * 7 + 1] / cell), cz = Math.floor(s[k * 7 + 2] / cell)
+        var span = Math.ceil(reach / cell)
+        for (var x = cx - span; x <= cx + span; x++) for (var y = cy - span; y <= cy + span; y++)
+            for (var z = cz - span; z <= cz + span; z++) {
+                var list = grid[x + ',' + y + ',' + z]
+                if (list) for (var i = 0; i < list.length; i++) visit(list[i])
+            }
+    }
+    // Built once per part: neighbour links over the samples, and the pieces the intact garment already falls into
+    // (a fold or a separate bit of mesh), each with whether it holds an anchor.
+    function clothLinks(part) {
+        if (part.links) return part.links
+        var s = part.surface, n = s.length / 7, grid = sampleGrid(s, linkReach), links = [], r2 = linkReach * linkReach
+        for (var k = 0; k < n; k++) links.push([])
+        for (var i = 0; i < n; i++) nearby(grid, linkReach, s, i, linkReach, function (j) {
+            if (j <= i) return
+            var dx = s[j * 7] - s[i * 7], dy = s[j * 7 + 1] - s[i * 7 + 1], dz = s[j * 7 + 2] - s[i * 7 + 2]
+            if (dx * dx + dy * dy + dz * dz < r2 && sameLayer(s, i, j)) { links[i].push(j); links[j].push(i) }
+        })
+        var piece = new Array(n), seeded = [], count = 0
+        for (var start = 0; start < n; start++) {
+            if (piece[start] !== undefined) continue
+            var queue = [start], anchored = false
+            piece[start] = count
+            while (queue.length) {
+                var k = queue.pop()
+                if (part.anchorMask && part.anchorMask[k]) anchored = true
+                links[k].forEach(function (j) { if (piece[j] === undefined) { piece[j] = count; queue.push(j) } })
+            }
+            seeded.push(anchored)
+            count++
+        }
+        part.links = {links: links, piece: piece, seeded: seeded}
+        return part.links
+    }
+    // {mask, patches}: which samples of the part are cut off, and the cutout patches that remove them. Null when
+    // nothing is. A piece holding an anchor stays; in a piece of the intact garment without one, the largest
+    // surviving part stays.
+    function detachment(model, state, id) {
+        var part = model.parts[id], row = state.parts[id]
+        if (!detachCfg || !part.surface || !row || row.hiddenByDamage) return null
+        var holes = state.holes.filter(function (hole) { return hole.part === id }), stage = row.stage || 0
+        if (!holes.length) return null
+        var key = stage + '|' + JSON.stringify(holes.map(function (h) { return [h.id, h.center, h.radii, h.strength, h.half || 0] }))
+        if (part.detachKey === key) return part.detachValue
+        var s = part.surface, n = s.length / 7, net = clothLinks(part), open = new Array(n), kept = new Array(n)
+        var bounds = holes.map(function (hole) {
+            var r = Math.max(hole.radii[0], hole.radii[1], hole.radii[2])
+            return r * r * hole.strength
+        })
+        // KubeJS Rhino needs this declaration outside the loop because later loops reuse it.
+        var k
+        for (k = 0; k < n; k++) {
+            var x = s[k * 7], y = s[k * 7 + 1], z = s[k * 7 + 2]
+            if (part.stageCells && inStageCut(model, part, stage, [x, y, z])) { open[k] = true; continue }
+            for (var i = 0; i < holes.length; i++) {
+                var h = holes[i], dx = x - h.center[0], dy = y - h.center[1], dz = z - h.center[2]
+                if (dx * dx + dy * dy + dz * dz < bounds[i] && insideHole(h, x, y, z)) { open[k] = true; break }
+            }
+        }
+        var queue = []
+        for (k = 0; k < n; k++) if (!open[k] && part.anchorMask && part.anchorMask[k]) { kept[k] = true; queue.push(k) }
+        function flood(list, mark) {
+            while (list.length) {
+                var at = list.pop()
+                net.links[at].forEach(function (j) { if (!open[j] && !mark[j]) { mark[j] = true; list.push(j) } })
+            }
+        }
+        flood(queue, kept)
+        var best = Object.create(null), label = new Array(n)
+        for (k = 0; k < n; k++) {
+            if (open[k] || kept[k] || label[k] || net.seeded[net.piece[k]]) continue
+            var members = [k], list = [k]
+            label[k] = true
+            while (list.length) net.links[list.pop()].forEach(function (j) {
+                if (!open[j] && !label[j]) { label[j] = true; members.push(j); list.push(j) }
+            })
+            var current = best[net.piece[k]]
+            if (!current || members.length > current.length) best[net.piece[k]] = members
+        }
+        Object.keys(best).forEach(function (piece) { best[piece].forEach(function (j) { kept[j] = true }) })
+        var cut = []
+        for (k = 0; k < n; k++) if (!open[k] && !kept[k]) cut.push(k)
+        var value = null
+        if (cut.length) {
+            var mask = new Array(n)
+            cut.forEach(function (j) { mask[j] = true })
+            value = {mask: mask, patches: fillPatches(part, holes, cut, kept, open)}
+        }
+        part.detachKey = key
+        part.detachValue = value
+        return value
+    }
+    // Cover the cut-off samples with plain cutout patches on their own cloth layer, each as large as it can be
+    // without reaching kept cloth of that layer; the widest first, so a dropped hem takes few patches.
+    function fillPatches(part, holes, cut, kept, open) {
+        var s = part.surface, cell = fillMaxRadius, keptGrid = sampleGrid(s, cell, function (k) { return !!kept[k] })
+        var cutGrid = sampleGrid(s, cell, function (k) { return !open[k] && !kept[k] })
+        var room = cut.map(function (k) {
+            var least = fillMaxRadius + fillMargin
+            nearby(keptGrid, cell, s, k, fillMaxRadius + fillMargin, function (j) {
+                var dx = s[j * 7] - s[k * 7], dy = s[j * 7 + 1] - s[k * 7 + 1], dz = s[j * 7 + 2] - s[k * 7 + 2]
+                if (Math.abs(dx * s[k * 7 + 3] + dy * s[k * 7 + 4] + dz * s[k * 7 + 5]) >= s[k * 7 + 6]) return
+                least = Math.min(least, Math.sqrt(dx * dx + dy * dy + dz * dz))
+            })
+            return {k: k, r: clamp(least - fillMargin, 0.15, fillMaxRadius)}
+        }).sort(function (a, b) { return b.r - a.r || a.k - b.k })
+        var covered = Object.create(null), patches = []
+        room.forEach(function (seed) {
+            if (covered[seed.k] || patches.length >= maxFills) return
+            var k = seed.k, c = [s[k * 7], s[k * 7 + 1], s[k * 7 + 2]], nrm = [s[k * 7 + 3], s[k * 7 + 4], s[k * 7 + 5]]
+            // Samples well inside the patch are covered; the rest of each sample's own cloth lies within ~0.15 of it.
+            var inner = Math.max(seed.r - 0.15, 0)
+            covered[k] = true
+            nearby(cutGrid, cell, s, k, seed.r, function (j) {
+                var dx = s[j * 7] - c[0], dy = s[j * 7 + 1] - c[1], dz = s[j * 7 + 2] - c[2]
+                if (dx * dx + dy * dy + dz * dz < inner * inner &&
+                        Math.abs(dx * nrm[0] + dy * nrm[1] + dz * nrm[2]) < s[k * 7 + 6] * 0.8) covered[j] = true
+            })
+            var owner = null, least = Infinity
+            holes.forEach(function (hole) {
+                var d = distance2(hole.center, c)
+                if (d < least) { least = d; owner = hole.id }
+            })
+            patches.push({center: c, radii: [seed.r, seed.r, seed.r], strength: 1, jagged: 0, edgeWidth: 0, edgeRgb: 0,
+                seed: 0, wear: 0, normal: nrm, half: s[k * 7 + 6], hole: owner})
+        })
+        return patches
+    }
+    function detached(model, state, id, rest) {
+        var cut = detachment(model, state, id), part = model.parts[id]
+        return !!(cut && point(rest) && cut.mask[nearestSample(part, rest).index])
+    }
+    // Cut-off cloth of every visible part as cutout patches, numbered f1, f2, ... in part order.
+    function fills(entry, state, hiddenParts) {
+        var result = [], serial = 0
+        if (!detachCfg) return result
+        Object.keys(entry.config.parts).forEach(function (id) {
+            if (hiddenParts.indexOf(id) >= 0) return
+            var cut = detachment(entry.config, state, id)
+            if (cut) cut.patches.forEach(function (patch) {
+                if (result.length >= maxFills) return
+                var row = {id: 'f' + (++serial), part: id, materials: entry.config.parts[id].materials}
+                Object.keys(patch).forEach(function (name) { row[name] = patch[name] })
+                result.push(row)
+            })
+        })
+        return result
+    }
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
     Object.keys(cfg.models).forEach(function (name) {
         var model = cfg.models[name], materialPart = Object.create(null), skinMaterials = model.skinMaterials
@@ -235,7 +415,15 @@
                 model.parts[id].surface = flat
             var area = surface && surface.areas ? own(surface.areas, id) : null
             if (finite(area) && area > 0) model.parts[id].clothArea = area
+            var anchors = surface && surface.anchors ? own(surface.anchors, id) : null
+            if (model.parts[id].surface && Array.isArray(anchors) && anchors.length) {
+                var count = model.parts[id].surface.length / 7, mask = new Array(count)
+                anchors.forEach(function (k) { if (k % 1 === 0 && k >= 0 && k < count) mask[k] = true })
+                model.parts[id].anchorMask = mask
+            }
             model.parts[id].wearCloth = partCloth(model.parts[id], id)
+            if (model.parts[id].areaCurve !== undefined && !validCurve(model.parts[id].areaCurve))
+                throw new Error('[battle_damage] Invalid areaCurve for ' + name + '/' + id)
         })
         var regions = own(stageRegions, name)
         model.partStages = false
@@ -593,6 +781,7 @@
         })
         return {version: 2, model: entry.model, parts: parts, stage: state.stage, hiddenParts: hiddenParts,
             holes: state.holes.filter(function (hole) { return !parts[hole.part].hidden }),
+            fills: fills(entry, state, hiddenParts),
             injuries: state.injuries,
             bloodStains: state.bloodStains,
             ownedMorphs: ownedMorphs(entry, state), ownedHiddenMaterials: ownedHiddenMaterials(entry, state)}
@@ -608,6 +797,7 @@
         if (!recipients.length) return
         var state = snapshot(entry), holes = state ? state.holes : []
         if (state) state.holes = holes.map(packHole)
+        if (state) state.fills = state.fills.map(packHole)
         var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
             model: entry.model, tick: now, holeFormat: 3, state: state}
         if (resetCutouts === true) packet.resetCutouts = true
@@ -754,6 +944,7 @@
             if (d < least) { least = d; best = k / 7 }
         }
         var hit = surfaceSample(part, best)
+        hit.index = best
         hit.distance2 = distance2(hit.rest, rest)
         return hit
     }
@@ -932,7 +1123,7 @@
             var name = styleName(style), base = holeArea(style.radii, strength)
             var low = (finite(wearCfg.minHoleScale) ? wearCfg.minHoleScale : 0.6) * radiusScale
             var high = wearCfg.styleMaxScale && finite(own(wearCfg.styleMaxScale, name)) ? own(wearCfg.styleMaxScale, name) : 2.2
-            high = Math.min(high * radiusScale, mergeMaxRadius / Math.max(style.radii[0], style.radii[1], style.radii[2]))
+            high = Math.min(high * radiusScale, ripCap / Math.max(style.radii[0], style.radii[1], style.radii[2]))
             // Already as open as its wear calls for: the hit only wears the garment.
             if (budget < base * low * low * 0.5) return null
             scale = clamp(Math.sqrt(budget / base), low, Math.max(low, high))
@@ -957,7 +1148,11 @@
         })
         if (nearest) {
             var before = holeArea(nearest.radii, nearest.strength)
-            nearest.radii = nearest.radii.map(function (r, i) { return Math.min(mergeMaxRadius, Math.max(r, radii[i]) + 0.18 * radii[i]) })
+            // Under the wear model a merge never shrinks a rip already widened past mergeMaxRadius.
+            nearest.radii = nearest.radii.map(function (r, i) {
+                var cap = budget !== undefined ? Math.max(mergeMaxRadius, r) : mergeMaxRadius
+                return Math.min(cap, Math.max(r, radii[i]) + 0.18 * radii[i])
+            })
             nearest.center = lerp(nearest.center, rest, 0.25)
             if (part.surface) {
                 var moved = nearestSample(part, nearest.center)
@@ -967,7 +1162,7 @@
             }
             nearest.strength = Math.min(0.92, Math.max(nearest.strength, strength) + strength * 0.17)
             nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
-            return {addedArea: Math.max(0, holeArea(nearest.radii, nearest.strength) - before)}
+            return {addedArea: Math.max(0, holeArea(nearest.radii, nearest.strength) - before), hole: nearest}
         }
         if (state.holes.length >= maxHoles) state.holes.shift()
         var serial = state.nextId++
@@ -976,7 +1171,7 @@
             seed: (serial * 2654435761) | 0, wear: wear}
         if (cloth) { hole.normal = cloth.normal; hole.half = cloth.half }
         state.holes.push(hole)
-        return {addedArea: holeArea(radii, strength)}
+        return {addedArea: holeArea(radii, strength), hole: hole}
     }
     function damagePart(entry, state, id, placements, amount, ratio, style, weights, through) {
         var part = entry.config.parts[id], row = state.parts[id]
@@ -993,20 +1188,26 @@
         var wear = (previous - row.durability) / placements.length
         // With area sizing, the open share of the garment follows its durability loss: this hit opens the
         // missing area, split over its placements, and leftover widens the nearest existing rips.
-        var deficit = null, weightSum = 0
+        var deficit = null, weightSum = 0, targetNow = 0
         if (!destroyed && areaSizing(part)) {
             var lossNow = 1 - row.durability / part.maxDurability
             row.stage = entry.config.partStages && part.stageMorphs && !row.hiddenByDamage ? partStage(entry.config, part, row) : row.stage
-            deficit = Math.max(0, targetCoverage(part, lossNow) - coverage(entry.config, state, id)) * part.clothArea
+            targetNow = targetCoverage(part, lossNow)
+            deficit = Math.max(0, targetNow - coverage(entry.config, state, id)) * part.clothArea
             placements.forEach(function (placement) { weightSum += placement.radiusScale * placement.radiusScale })
         }
-        var leftover = 0
+        // The area still missing, measured on the cloth samples. A hole's planar area overstates what it opens on
+        // curved cloth (its slab leaves the surface) or where it overlaps older rips, so each later step re-measures.
+        var shortfall = function () { return Math.max(0, targetNow - coverage(entry.config, state, id)) * part.clothArea }
+        var leftover = 0, credited = 0, gained = []
         placements.forEach(function (placement) {
-            // A hit inside an already cut stage region only wears the part.
-            if (!destroyed && !inStageCut(entry.config, part, row.stage, placement.rest)) {
+            // A hit inside an already cut stage region, or on cloth already cut off, only wears the part.
+            if (!destroyed && !inStageCut(entry.config, part, row.stage, placement.rest) &&
+                    !detached(entry.config, state, id, placement.rest)) {
                 var budget = deficit === null ? undefined : deficit * placement.radiusScale * placement.radiusScale / weightSum
                 var made = addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1,
                     placement.radiusScale, budget)
+                if (made) credited += wear
                 if (budget !== undefined) leftover += Math.max(0, budget - (made ? made.addedArea || 0 : 0))
             }
             if (part.canInjure === false) return
@@ -1019,25 +1220,36 @@
             }
             addInjury(state, id, woundCenter, style, severity, placement.radiusScale, gameTime(entry.npc))
         })
-        if (leftover > 0) leftover = widenRips(state, part, id, placements[0].rest, leftover)
-        // Still short of the wear: the weakened garment gives way somewhere else too (one tear per hit, no wound).
+        if (deficit !== null) leftover = shortfall()
+        if (leftover > 0) {
+            widenRips(state, part, id, placements[0].rest, leftover, gained)
+            leftover = shortfall()
+        }
+        // Still short of the wear: the weakened garment gives way beside the hit too (one tear per hit, no wound),
+        // or anywhere on it once the cloth around the hit is used up.
         if (leftover > 0 && wearCfg.extraTear !== false) {
-            var others = state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) { return hole.center })
-            var spot = spreadPoints(part, 1, state.nextId, others)[0]
+            var spot = tearSpot(entry.config, state, part, id, row.stage, placements[0].rest)
+            if (!spot) {
+                var others = state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) { return hole.center })
+                spot = spreadPoints(part, 1, state.nextId, others)[0]
+            }
             // A tear, not another bullet hole: it takes the tear style's shape (melee by default).
             var tearStyle = nonEmptyString(wearCfg.tearStyle) && own(cfg.styles, wearCfg.tearStyle) ? styleFor(wearCfg.tearStyle, null) : style
-            if (spot && !inStageCut(entry.config, part, row.stage, spot))
-                addHole(state, part, id, spot, tearStyle, severity, 0, true, 1, leftover)
+            if (spot && !inStageCut(entry.config, part, row.stage, spot)) {
+                var torn = addHole(state, part, id, spot, tearStyle, severity, 0, true, 1, leftover)
+                if (torn) gained.push({hole: torn.hole, area: torn.addedArea})
+            }
         }
+        if (deficit !== null) creditWear(state, part, id, previous - row.durability - credited, gained, placements[0].rest)
         return true
     }
     // Weakened cloth tears further: grow the nearest rips of this part by the area this hit could not open.
     // Each axis stops at ripMaxRadius on its own, so a long slash keeps widening into a gash. The cut stays in
     // its cloth layer (thin-shell slab), and a curved garment leaves the slab before the far wall.
-    function widenRips(state, part, id, rest, area) {
+    function widenRips(state, part, id, rest, area, gained) {
         var count = finite(wearCfg.growNearest) ? Math.floor(clamp(wearCfg.growNearest, 0, 8)) : 3
         var step = finite(wearCfg.growPerHit) ? clamp(wearCfg.growPerHit, 1, 2) : 1.35
-        var cap = finite(wearCfg.ripMaxRadius) ? clamp(wearCfg.ripMaxRadius, mergeMaxRadius, 6) : 3
+        var cap = ripCap
         var near = state.holes.filter(function (hole) {
             return hole.part === id && Math.min(hole.radii[0], hole.radii[1], hole.radii[2]) < cap - 1e-6
         }).sort(function (a, b) { return distance2(a.center, rest) - distance2(b.center, rest) }).slice(0, count)
@@ -1047,9 +1259,61 @@
             var scale = Math.min(step, Math.sqrt((now + area / (near.length - i)) / now))
             if (!(scale > 1)) return
             hole.radii = hole.radii.map(function (r) { return Math.min(cap, Math.max(r, r * scale)) })
-            area -= holeArea(hole.radii, hole.strength) - now
+            var grown = holeArea(hole.radii, hole.strength) - now
+            area -= grown
+            if (gained && grown > 0) gained.push({hole: hole, area: grown})
         })
         return Math.max(0, area)
+    }
+    // Under the wear model a hit's whole durability loss lives in the part's rips, so mending them gives it back.
+    // The share no new hole took (an already open garment, a hit inside a stage cut, a miss of the cloth) goes to
+    // the rips this hit widened or tore, by the area they gained, else to the rip nearest the hit. A part's rips
+    // never carry more wear than it has lost, nor one rip more than the part's maximum.
+    function creditWear(state, part, id, amount, gained, rest) {
+        if (!(amount > 1e-9)) return
+        var holes = state.holes.filter(function (hole) { return hole.part === id })
+        if (!holes.length) return
+        var carried = holes.reduce(function (sum, hole) { return sum + hole.wear }, 0)
+        amount = Math.min(amount, part.maxDurability - state.parts[id].durability - carried)
+        if (!(amount > 1e-9)) return
+        var takers = gained.filter(function (row) { return row.area > 0 && holes.indexOf(row.hole) >= 0 })
+        if (!takers.length) {
+            var nearest = holes.reduce(function (best, hole) {
+                return !best || distance2(hole.center, rest) < distance2(best.center, rest) ? hole : best
+            }, null)
+            takers = [{hole: nearest, area: 1}]
+        }
+        var total = takers.reduce(function (sum, row) { return sum + row.area }, 0)
+        takers.forEach(function (row) {
+            row.hole.wear = Math.min(part.maxDurability, row.hole.wear + amount * row.area / total)
+        })
+    }
+    // Where the weakened garment gives way beside a hit: the nearest cloth on the hit's wall at least wear.tearGap
+    // (scatterSpacing) from the hit and clear of every rip of the part by that gap, outside the stage cut, and
+    // within wear.tearReach (3). Null when no such cloth is left.
+    function tearSpot(model, state, part, id, stage, rest) {
+        var s = part.surface, spacing = finite(cfg.scatterSpacing) ? cfg.scatterSpacing : 0.85
+        var gap = finite(wearCfg.tearGap) ? clamp(wearCfg.tearGap, 0.1, 6) : spacing
+        var reach = finite(wearCfg.tearReach) ? clamp(wearCfg.tearReach, gap, 12) : Math.max(gap, 3)
+        var hit = nearestSample(part, rest), n = hit.normal, best = null, least = reach * reach
+        // A rip's footprint is about its largest radius times sqrt(strength); the tear must clear it, or the new
+        // cut mostly lands on cloth that is already open.
+        var holes = state.holes.filter(function (hole) { return hole.part === id }).map(function (hole) {
+            var clear = Math.max(hole.radii[0], hole.radii[1], hole.radii[2]) * Math.sqrt(hole.strength) + gap
+            return {center: hole.center, clear2: clear * clear}
+        })
+        // Same stride as coverage(): at most about 1200 candidates per hit.
+        var stride = Math.max(1, Math.ceil(s.length / 7 / 1200)) * 7
+        for (var k = 0; k < s.length; k += stride) {
+            var p = [s[k], s[k + 1], s[k + 2]], d = distance2(p, hit.rest)
+            if (d < gap * gap || d >= least) continue
+            if (s[k + 3] * n[0] + s[k + 4] * n[1] + s[k + 5] * n[2] < 0.5) continue
+            if (inStageCut(model, part, stage, p)) continue
+            var open = false
+            for (var i = 0; i < holes.length && !open; i++) open = distance2(holes[i].center, p) < holes[i].clear2
+            if (!open) { best = p; least = d }
+        }
+        return best
     }
     function tear(npc, world) {
         var p = world || [Number(npc.getX()), Number(npc.getY()) + Number(npc.getBbHeight()) * 0.65, Number(npc.getZ())]
@@ -1616,14 +1880,54 @@
     function registerWear() { Morphs.register(wearListener, onWear) }
     function unregisterWear() { Morphs.unregister(wearListener) }
 
+    // Optional (wear block): a melee blow cuts when the hitter's main-hand item carries one of wear.slashItemTags
+    // (swords, axes); bare hands, tools and unarmed mobs stay blunt. wear.damageTypes overrides the damage type
+    // table (cactus and berry bushes snag instead of slashing). Without the wear block every melee hit is blunt
+    // and cfg.damageTypes alone decides, as before.
+    var bladeTags = null
+    function slashTags() {
+        if (bladeTags) return bladeTags
+        bladeTags = []
+        var ids = wearCfg && Array.isArray(wearCfg.slashItemTags) ? wearCfg.slashItemTags.filter(nonEmptyString) : []
+        if (!ids.length || !own(cfg.styles, 'slash')) return bladeTags
+        var TagKey, Registries, Location
+        try {
+            TagKey = Java.loadClass('net.minecraft.tags.TagKey')
+            Registries = Java.loadClass('net.minecraft.core.registries.Registries')
+            Location = Java.loadClass('net.minecraft.resources.ResourceLocation')
+        } catch (missing) {
+            console.warn('[battle_damage] item tags unavailable, melee stays blunt: ' + missing)
+            return bladeTags
+        }
+        ids.forEach(function (id) {
+            try { bladeTags.push(TagKey.create(Registries.ITEM, new Location(id))) }
+            catch (invalid) { console.warn('[battle_damage] ignoring slash item tag ' + id + ': ' + invalid) }
+        })
+        return bladeTags
+    }
+    function meleeStyle(hitter) {
+        if (!hitter || typeof hitter.getMainHandItem !== 'function') return 'melee'
+        var tags = slashTags()
+        if (!tags.length) return 'melee'
+        try {
+            var stack = hitter.getMainHandItem()
+            if (!stack || stack.isEmpty()) return 'melee'
+            for (var i = 0; i < tags.length; i++) if (stack.is(tags[i])) return 'slash'
+        } catch (error) {}
+        return 'melee'
+    }
     function damageStyle(source, direct, type) {
         if (cfg.ignoredDamageTypes.indexOf(type) >= 0) return null
-        var style = own(cfg.damageTypes, type)
+        var style = wearCfg && wearCfg.damageTypes && typeof wearCfg.damageTypes === 'object' ? own(wearCfg.damageTypes, type) : null
+        if (!nonEmptyString(style) || !own(cfg.styles, style)) style = own(cfg.damageTypes, type)
         if (style) return style
         if (source.is(DamageTags.IS_EXPLOSION)) return 'explosion'
         if (source.is(DamageTags.IS_FIRE)) return 'fire'
         if (source.is(DamageTags.IS_PROJECTILE) || direct instanceof Projectile) return direct instanceof Arrow ? 'arrow' : 'projectile'
-        return sourceActual(source) ? 'melee' : null
+        var actual = sourceActual(source)
+        if (!actual) return null
+        // The entity that struck holds the weapon; a non-living direct source (fangs, a block) stays blunt.
+        return meleeStyle(direct instanceof Living ? direct : direct ? null : actual)
     }
     function aimedImpact(npc, attacker) {
         if (typeof attacker.getEyePosition !== 'function' || typeof attacker.getLookAngle !== 'function') return null

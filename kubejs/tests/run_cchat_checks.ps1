@@ -93,8 +93,9 @@ if ($SurfaceCareOnly -or $BattleDamageOnly) {
     & java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'rhino/SurfaceBrushRhinoCheck.java') $ScriptsRoot
     if ($LASTEXITCODE -ne 0) { throw "Surface brush Rhino check failed (exit $LASTEXITCODE)." }
     if ($BattleDamageOnly) {
-        & java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'rhino/BattleDamageRhinoCheck.java')
-        if ($LASTEXITCODE -ne 0) { throw "Battle damage Rhino Java interop failed (exit $LASTEXITCODE)." }
+        & java '-Dfile.encoding=UTF-8' --class-path $classpath (Join-Path $PSScriptRoot 'rhino/BattleDamageRhinoCheck.java') `
+            (Join-Path $ScriptsRoot 'server_scripts/cchat/actions/battle_damage.js')
+        if ($LASTEXITCODE -ne 0) { throw "Battle damage Rhino behavior or Java interop failed (exit $LASTEXITCODE)." }
         $joml = @($version.libraries | Where-Object { $_.name.StartsWith('org.joml:joml:') })
         if ($joml.Count -ne 1) { throw 'Expected one JOML dependency in the launcher version JSON.' }
         $mmdskin = @(Get-ChildItem -LiteralPath (Join-Path $PackRoot 'mods') -Filter 'mmdskin-forge-*.jar')

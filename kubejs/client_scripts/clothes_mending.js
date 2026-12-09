@@ -89,7 +89,8 @@
         }
         hover = '沿着破口来回轻拖针尖'
 
-        var cutoutKeys = state.holes.map(function (h) { return 'rest:battle_damage/' + h.id })
+        // Cut-off cloth is part of the damage to sew back: the guide shows it with the holes.
+        var cutoutKeys = state.holes.concat(state.fills || []).map(function (h) { return 'rest:battle_damage/' + h.id })
         var materials = Object.create(null)
         var projection = mc.screen && new Projection(event.getProjectionMatrix()).mul(event.getPoseStack().last().pose())
         var camera = event.getCamera().getPosition(), bones = Object.create(null)

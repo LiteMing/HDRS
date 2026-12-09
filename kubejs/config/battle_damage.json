@@ -12,14 +12,16 @@
   "wear": {
     "perReference": 60,
     "styleKinds": {"projectile": "puncture", "arrow": "puncture", "danmaku": "puncture", "fire": "fire",
-      "explosion": "explosion", "magic": "magic", "slash": "slash", "melee": "blunt"},
+      "explosion": "explosion", "magic": "magic", "slash": "slash", "melee": "blunt", "snag": "snag"},
+    "slashItemTags": ["minecraft:swords", "minecraft:axes", "forge:tools/swords", "forge:tools/axes"],
+    "damageTypes": {"cactus": "snag", "sweet_berry_bush": "snag"},
     "cloths": {
-      "cotton": {"slash": 0.8, "puncture": 0.6, "blunt": 0.25, "fire": 1.4, "explosion": 1.0, "magic": 0.8},
-      "silk":   {"slash": 1.1, "puncture": 0.8, "blunt": 0.2,  "fire": 1.8, "explosion": 1.2, "magic": 0.8},
-      "ribbon": {"slash": 1.0, "puncture": 0.7, "blunt": 0.2,  "fire": 1.6, "explosion": 1.1, "magic": 0.8},
-      "wool":   {"slash": 0.8, "puncture": 0.5, "blunt": 0.2,  "fire": 1.0, "explosion": 0.9, "magic": 0.7},
-      "leather":{"slash": 0.5, "puncture": 0.4, "blunt": 0.2,  "fire": 0.6, "explosion": 0.7, "magic": 0.6},
-      "wood":   {"slash": 0.3, "puncture": 0.2, "blunt": 0.6,  "fire": 1.0, "explosion": 0.8, "magic": 0.4}
+      "cotton": {"slash": 0.8, "puncture": 0.6, "blunt": 0.25, "fire": 1.4, "explosion": 1.0, "magic": 0.8, "snag": 0.3},
+      "silk":   {"slash": 1.1, "puncture": 0.8, "blunt": 0.2,  "fire": 1.8, "explosion": 1.2, "magic": 0.8, "snag": 0.45},
+      "ribbon": {"slash": 1.0, "puncture": 0.7, "blunt": 0.2,  "fire": 1.6, "explosion": 1.1, "magic": 0.8, "snag": 0.4},
+      "wool":   {"slash": 0.8, "puncture": 0.5, "blunt": 0.2,  "fire": 1.0, "explosion": 0.9, "magic": 0.7, "snag": 0.35},
+      "leather":{"slash": 0.5, "puncture": 0.4, "blunt": 0.2,  "fire": 0.6, "explosion": 0.7, "magic": 0.6, "snag": 0.15},
+      "wood":   {"slash": 0.3, "puncture": 0.2, "blunt": 0.6,  "fire": 1.0, "explosion": 0.8, "magic": 0.4, "snag": 0.1}
     },
     "partCloth": {"coat": "cotton", "scarf": "ribbon", "obi": "cotton", "left_sleeve": "cotton", "right_sleeve": "cotton",
       "red_skirt": "cotton", "white_skirt": "silk", "bow": "ribbon", "shoes": "wood", "drawers": "cotton", "sarashi": "cotton",
@@ -27,13 +29,15 @@
     "areaCurve": [[0, 0], [0.25, 0.08], [0.55, 0.2], [0.82, 0.35], [1, 0.45]],
     "minHoleScale": 0.6,
     "styleMaxScale": {"projectile": 1.8, "arrow": 1.6, "danmaku": 1.5, "fire": 2.8, "explosion": 2.8, "magic": 2.4,
-      "slash": 2.5, "melee": 2.2},
+      "slash": 2.5, "melee": 2.2, "snag": 1.4},
     "growNearest": 3,
     "growPerHit": 1.35,
+    "extraTear": true,
     "ripMaxRadius": 3.0,
     "tearStyle": "melee"
   },
   "penetrationThreshold": 0.4,
+  "detach": {"linkReach": 0.45, "maxPatchRadius": 1.2, "margin": 0.12, "maxPatches": 384},
   "penetrationDamageFactor": 0.38,
   "innerMinimumDamage": 0.25,
   "edgeReach": 0.65,
@@ -59,7 +63,8 @@
     "explosion": {"radii": [0.68, 0.66, 0.57], "jagged": 0.72, "edgeWidth": 0.28, "edgeRgb": 1641480, "strengthBase": 0.4, "strengthPerSeverity": 0.56, "fragments": 3, "injuryKind": "bruise"},
     "magic": {"radii": [0.43, 0.59, 0.39], "jagged": 0.55, "edgeWidth": 0.22, "edgeRgb": 5323660, "strengthBase": 0.36, "strengthPerSeverity": 0.58, "injuryKind": "bruise"},
     "slash": {"radii": [1.05, 0.18, 0.3], "jagged": 0.4, "edgeWidth": 0.17, "edgeRgb": 6632235, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true, "extraSegmentSeverity": 0.65, "injuryKind": "cut"},
-    "melee": {"radii": [0.61, 0.37, 0.43], "jagged": 0.52, "edgeWidth": 0.19, "edgeRgb": 4666938, "strengthBase": 0.34, "strengthPerSeverity": 0.58, "injuryKind": "bruise"}
+    "melee": {"radii": [0.61, 0.37, 0.43], "jagged": 0.52, "edgeWidth": 0.19, "edgeRgb": 4666938, "strengthBase": 0.34, "strengthPerSeverity": 0.58, "injuryKind": "bruise"},
+    "snag": {"radii": [0.3, 0.16, 0.22], "jagged": 0.7, "edgeWidth": 0.12, "edgeRgb": 7035450, "strengthBase": 0.26, "strengthPerSeverity": 0.5, "injuryKind": "cut"}
   },
   "models": {
     "博麗霊夢 ver3.00 · 触摸与战损": {

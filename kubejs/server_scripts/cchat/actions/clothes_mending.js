@@ -43,6 +43,17 @@
         })
         return best
     }
+    // Sewing over cut-off cloth closes the hole that severed it; the cloth comes back as that hole closes.
+    function fillOwner(state, p) {
+        var best = null, least = Infinity
+        ;(state.fills || []).forEach(function (fill) {
+            var reach = fill.radii[0] + settings.holeMinimumReach * 0.5, d = distanceSquared(fill.center, p)
+            if (d <= reach * reach && d < least) { best = fill; least = d }
+        })
+        if (!best) return null
+        for (var i = 0; i < state.holes.length; i++) if (state.holes[i].id === best.hole) return state.holes[i]
+        return null
+    }
     function canMendPart(state, id) {
         var row = state.parts[id]
         return mendablePart(row) && !state.holes.some(function (hole) { return hole.part === id })
@@ -59,6 +70,7 @@
     function pick(state, model, m) {
         var onMesh = point(m.rest) && point(m.world) && distanceToBounds(m.rest, model.restBounds) <= 0.01
         var hole = onMesh && nearestHole(state, m.rest)
+        if (!hole && onMesh) hole = fillOwner(state, m.rest)
         if (hole) return {hole: hole, part: hole.part, rest: m.rest, world: m.world}
         var guide = m.mendGuide
         if (guide && typeof guide.id === 'string' && point(guide.rest) && point(guide.world)) {
