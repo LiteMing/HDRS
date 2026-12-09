@@ -8,7 +8,8 @@
     var CompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag')
     var item = 'kubejs:cleaning_brush'
     var tagKey = 'RestSurfaceBrush'
-    var wetTime = 240
+    // Wetness 0..1 is stored with the game time it was set and dries linearly over dryTicks.
+    var dryTicks = 600, wetThreshold = .6
     function matches(id) { return id === item }
     function state(stack) {
         var root = stack.getNbt()
@@ -22,30 +23,52 @@
     function saturated(stack) {
         return stack.getMaxDamage() > 0 && stack.getDamageValue() >= stack.getMaxDamage() - 1
     }
+    function wetness(stack, now) {
+        var tag = state(stack)
+        if (!tag) return 0
+        if (tag.contains('Wet'))
+            return Math.max(0, Math.min(1, Number(tag.getDouble('Wet')) - (now - Number(tag.getLong('WetAt'))) / dryTicks))
+        // Brushes rinsed before wetness existed carry only a wet-until time.
+        return Number(tag.getLong('WetUntil')) > now ? 1 : 0
+    }
+    function setWetness(stack, value, now) {
+        var tag = state(stack) || new CompoundTag()
+        tag.putDouble('Wet', Math.max(0, Math.min(1, value)))
+        tag.putLong('WetAt', now)
+        saveState(stack,tag)
+    }
+    // A dry brush soaks up water it wipes; once wet past the threshold it wets instead of drying.
+    function absorb(stack, amount, now) {
+        if (!(amount > 0)) return
+        setWetness(stack, wetness(stack, now) + amount, now)
+    }
     function mode(player) {
         var brush = player.mainHandItem, offhand = player.offHandItem
         var held = offhand && offhand.getItem()
+        var now = Number(player.level.getTime())
         if (held instanceof Dye)
             return {id:'paint', key:String(offhand.id), rgb:Number(held.getDyeColor().getFireworkColor())}
         if (held instanceof Bucket) {
             var fluid = held.getFluid()
             var key = fluid !== Fluids.EMPTY && Registry.FLUIDS.getKey(fluid)
             if (key) {
-                var id = String(key), water = id === 'minecraft:water'
-                return {id:'liquid', key:id, rgb:Number(Canvas.fluidPigment(fluid)), residue:water ? .035 : .08}
+                var id = String(key)
+                // A water bucket keeps the brush fully wet: it soaks and cleans, rendered like rain.
+                if (id === 'minecraft:water') return {id:'clean', key:'soaked', wet:1}
+                return {id:'liquid', key:id, rgb:Number(Canvas.fluidPigment(fluid)), residue:.08}
             }
         }
         var tag = state(brush)
         if (saturated(brush))
             return {id:'paint', key:'bristles', rgb:tag && tag.contains('Rgb') ? tag.getInt('Rgb') : 0x22222a}
-        var now = Number(player.level.getTime())
-        var wet = tag && Number(tag.getLong('WetUntil')) > now
-        return {id:'clean', key:wet ? 'wet' : 'dry'}
+        var wet = wetness(brush, now)
+        return {id:'clean', key:wet >= wetThreshold ? 'wet' : 'dry', wet:wet}
     }
     function rinse(brush, now) {
         brush.setDamageValue(0)
         var tag = new CompoundTag()
-        tag.putLong('WetUntil', now + wetTime)
+        tag.putDouble('Wet', 1)
+        tag.putLong('WetAt', now)
         saveState(brush,tag)
     }
     function addPigment(brush, result) {
@@ -64,7 +87,8 @@
         tag.putInt('Rgb', mix)
         saveState(brush,tag)
     }
-    global.restSurfaceBrush = {matches:matches, tagKey:tagKey, mode:mode, saturated:saturated, rinse:rinse, addPigment:addPigment}
+    global.restSurfaceBrush = {matches:matches, tagKey:tagKey, mode:mode, saturated:saturated, rinse:rinse, addPigment:addPigment,
+        wetness:wetness, absorb:absorb, wetThreshold:wetThreshold}
     if (typeof ForgeEvents !== 'undefined' &&
             Java.loadClass('dev.latvian.mods.kubejs.KubeJS').getStartupScriptManager().firstLoad) {
         var Keys = Java.loadClass('net.minecraftforge.registries.ForgeRegistries$Keys')

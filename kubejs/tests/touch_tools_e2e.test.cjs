@@ -37,7 +37,7 @@ class CompoundTag extends Map {
     getInt(k) { return this.get(k) || 0; } putLong(k, v) { this.set(k, v); } getLong(k) { return this.get(k) || 0; }
 }
 class DyeItem { getDyeColor() { return {getFireworkColor: () => 0xb02e26}; } }
-class BucketItem {}
+class BucketItem { constructor(fluid) { this.fluid = fluid; } getFluid() { return this.fluid; } }
 
 /** Any Java class the test does not model: callable, constructible and readable without throwing. */
 function permissive(name) {
@@ -52,8 +52,8 @@ function permissive(name) {
 /** KubeJS event groups whose registrations these tests do not drive. */
 const noEvents = new Proxy({}, {get: () => () => {}});
 
-function world({sleeping = false} = {}) {
-    const events = {client: {}, server: {}}, effects = [], logs = [];
+function world({sleeping = false, raining = false} = {}) {
+    const events = {client: {}, server: {}}, effects = [], logs = [], overlay = [];
     let serverTick = 100;
     const on = (side, channel, fn) => { events[side][channel] = fn; };
     // Server entities: a villager-sized box, or the 0.2 block box Minecraft uses while sleeping.
@@ -73,9 +73,11 @@ function world({sleeping = false} = {}) {
     // Object.assign copies getter values, so define the live main hand separately.
     Object.defineProperty(player, 'mainHandItem', {get: () => held.stack});
     const level = {dimension: 'minecraft:overworld', isClientSide: () => false, getTime: () => serverTick,
+        isRainingAt: () => raining, getChunkSource: () => ({chunkMap: {getPlayers: () => ({size: () => 1, get: () => player})}}),
         getEntity: id => String(id) === npcId ? npc : String(id) === playerId ? player : null,
         clip: () => ({getType: () => 'MISS'}), playSound() {}, sendParticles() {}};
     npc.level = player.level = level;
+    Object.assign(npc, {getId: () => 12, chunkPosition: () => 0, blockPosition: () => ({above: () => 0})});
     const server = {get tickCount() { return serverTick; }, players: [player]};
 
     // Server-side downstream effects. A hole on the left sleeve at the part's fallback center.
@@ -98,8 +100,10 @@ function world({sleeping = false} = {}) {
         restCareTools: {contact: () => true}, restBattleDamageViewers: () => [player]
     };
     const serverClasses = {UUID: {randomUUID: () => 'epoch-1', fromString: String}, LivingEntity: Living,
-        BodyInteractionApi: {canReach: () => true, entityReach: () => 4}, Vec3, ItemStack: {isSameItemSameTags: (a, b) => a === b},
-        SurfaceCanvasApi: Canvas, DyeItem, BucketItem, CompoundTag, Component: {literal: String}};
+        BodyInteractionApi: {canReach: () => true, entityReach: () => 4, register() {}, unregister() {}}, Vec3,
+        ItemStack: {isSameItemSameTags: (a, b) => a === b},
+        SurfaceCanvasApi: Canvas, DyeItem, BucketItem, CompoundTag, Component: {literal: String},
+        ForgeRegistries: {FLUIDS: {getKey: fluid => fluid}}, Fluids: {EMPTY: 'minecraft:empty'}};
     const serverContext = vm.createContext({global: serverGlobal, Utils: {server},
         console: {info: m => logs.push(String(m)), log: m => logs.push(String(m)), warn: m => logs.push(String(m)), error: m => logs.push('ERROR ' + m)},
         Java: {loadClass: name => serverClasses[name.split(/[.$]/).pop()] || permissive(name)},
@@ -108,7 +112,7 @@ function world({sleeping = false} = {}) {
         PlayerEvents: noEvents, ServerEvents: noEvents, BlockEvents: noEvents, ItemEvents: noEvents, EntityEvents: noEvents});
     for (const file of ['startup_scripts/surface_brush_state.js', 'server_scripts/cchat/actions/surface_tool_bus.js',
         'server_scripts/cchat/actions/touch_tools.js', 'server_scripts/cchat/actions/injury_care.js',
-        'server_scripts/cchat/actions/clothes_mending.js']) vm.runInContext(read(file), serverContext, {filename: file});
+        'server_scripts/cchat/actions/clothes_mending.js', 'server_scripts/cchat/actions/weather_wipe.js']) vm.runInContext(read(file), serverContext, {filename: file});
 
     // Client: the touch screen, the NPC as the client sees it, and the real tool registrations.
     const uuid = value => ({toString: () => value, equals: other => String(other) === value});
@@ -122,7 +126,8 @@ function world({sleeping = false} = {}) {
         focusEntityId() { return clientPlayer.uuid; }
         cursorOnly() { return false; }
     }
-    const mc = {player: clientPlayer, screen: new Body(), level: {entitiesForRendering: () => {
+    const mc = {player: clientPlayer, screen: new Body(), level: {dimension: 'minecraft:overworld',
+        getEntity: id => id === 12 ? clientNpc : null, entitiesForRendering: () => {
         const list = [clientPlayer, clientNpc];
         let i = 0;
         return {iterator: () => ({hasNext: () => i < list.length, next: () => list[i++]})};
@@ -138,7 +143,11 @@ function world({sleeping = false} = {}) {
         SurfaceCutoutGuideApi: {setGuide() {}, setCanvasGuide() { return true; }, clear() {}, drawOverlay() {}},
         ArrayList: class { constructor(src) { this.items = []; for (let i = 0; i < src.size(); i++) this.items.push(src.get(i)); }
             size() { return this.items.length; } get(i) { return this.items[i]; } },
-        Stage: {AFTER_ENTITIES: 'after'}, DyeItem, BucketItem};
+        Stage: {AFTER_ENTITIES: 'after'}, DyeItem, BucketItem, ForgeRegistries: {FLUIDS: {getKey: fluid => fluid}},
+        Fluids: {EMPTY: 'minecraft:empty'},
+        // The client render API that rain wipes and doused water land in.
+        SurfaceWeatherMaskApi: {douse: (...args) => { overlay.push(['douse', ...args]); return true; },
+            stroke: (...args) => { overlay.push(['wipe', ...args]); return true; }}};
     const clientContext = vm.createContext({global: clientGlobal, Text: {of: String}, Utils: {server},
         console: {info: m => logs.push(String(m)), log: m => logs.push(String(m)), warn: m => logs.push(String(m)), error: m => logs.push('ERROR ' + m)},
         Java: {loadClass: name => clientClasses[name.split(/[.$]/).pop()] || permissive(name)}, Platform: {isLoaded: () => false},
@@ -146,7 +155,7 @@ function world({sleeping = false} = {}) {
         ClientEvents: {tick: fn => { clientTick = fn; }, loggedOut() {}},
         NetworkEvents: {dataReceived: (channel, fn) => on('client', channel, fn)}, ItemEvents: noEvents});
     for (const file of ['client_scripts/surface_tool_bus.js', 'client_scripts/clothes_mending.js',
-        'client_scripts/surface_care_tools.js', 'client_scripts/touch_tools.js'])
+        'client_scripts/surface_care_tools.js', 'client_scripts/touch_tools.js', 'client_scripts/weather_wipe.js'])
         vm.runInContext(read(file), clientContext, {filename: file});
     clientTick(); // hello -> offer
     const tool = clientGlobal.restFeedingClient;
@@ -178,7 +187,7 @@ function world({sleeping = false} = {}) {
             render();
         }
     }
-    return {pick, stroke, hitAt, effects, logs, player, release: () => tool.contact({getAction: () => 'RELEASE',
+    return {pick, stroke, hitAt, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, release: () => tool.contact({getAction: () => 'RELEASE',
         getSession: () => 7, getStack: () => held.stack, getSurface: () => null})};
 }
 
@@ -211,4 +220,28 @@ test('a dye in the offhand turns the brush stroke into paint on the server', () 
     w.stroke([w.hitAt(0), w.hitAt(.2)]);
     assert.ok(w.effects.some(e => e[0] === 'paint'), w.logs.join('\n'));
     assert.ok(!w.effects.some(e => e[0] === 'erase'));
+});
+
+test('an offhand water bucket soaks the touched material through to the client rain render', () => {
+    const w = world();
+    w.player.offHandItem.id = 'minecraft:water_bucket';
+    w.player.offHandItem.getItem = () => new BucketItem('minecraft:water');
+    w.pick('kubejs:cleaning_brush');
+    w.stroke([w.hitAt(0), w.hitAt(.3)]);
+    const douses = w.overlay.filter(e => e[0] === 'douse');
+    assert.ok(douses.length >= 1, w.logs.join('\n'));
+    assert.equal(douses[0][2], modelName);
+    assert.equal(douses[0][3], model.materialNames.indexOf(sleeve.materials[0]));
+    assert.equal(douses[0].at(-1), 1, 'a bucket soaks fully');
+    assert.ok(w.effects.some(e => e[0] === 'erase'), 'and still cleans');
+    assert.ok(!w.effects.some(e => e[0] === 'paint'), 'no blue water film is painted');
+});
+
+test('a dry brush wipes rain off an NPC on the client and soaks up water on the server', () => {
+    const w = world({raining: true});
+    w.pick('kubejs:cleaning_brush');
+    w.stroke([w.hitAt(0), w.hitAt(.3), w.hitAt(.6), w.hitAt(.9)]);
+    assert.ok(w.overlay.some(e => e[0] === 'wipe'), w.logs.join('\n'));
+    assert.ok(w.brush.wetness(w.held.stack, w.level.getTime()) > 0, 'the brush got wetter');
+    assert.ok(!w.overlay.some(e => e[0] === 'douse'));
 });

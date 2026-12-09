@@ -14,6 +14,9 @@
     var bandage = 'kubejs:bandage'
     var brush = global.restSurfaceBrush
     var careRadius = Number(config.wounds && config.wounds.contactRadius) || 0.72
+    // Brush wetness gained per PMX unit of water wiped off a wet NPC: about two body-length strokes reach the
+    // wet threshold, after which the brush wets instead of drying.
+    var absorbPerUnit = .03
 
     function kind(item) {
         if (item === bandage) return 'bandage'
@@ -76,18 +79,33 @@
                     start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],.14,.92,mode.rgb,seed)
                 return !!painted && painted.hitAny() || declined(drag, 'paint_missed')
             }
-            var wet = mode.id === 'liquid' || mode.key === 'wet'
-            if (wet && wetStroke(drag,sample,mode,now)) {
-                Canvas.stampFluid(npc,sample.model,sample.materialName,mode.id === 'liquid' ? mode.key : 'minecraft:water',
-                    start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],
-                    .36,mode.id === 'liquid' ? mode.rgb : 0x5488be,mode.residue || 0,seed)
+            if (mode.id === 'liquid') {
+                // Lava and other liquids leave their own film and residue; water is handled below.
+                if (wetStroke(drag,sample,mode,now))
+                    Canvas.stampFluid(npc,sample.model,sample.materialName,mode.key,
+                        start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],
+                        .36,mode.rgb,mode.residue || 0,seed)
+                return true
             }
-            if (mode.id === 'liquid') return true
+            // Water renders as the rain material on the client: a wet brush soaks, a dry one wipes and soaks it up.
+            var water = global.restSurfaceWater, wet = mode.key === 'wet' || mode.key === 'soaked', wiped = 0
+            if (wet) {
+                if (water && wetStroke(drag,sample,mode,now))
+                    water.douse(npc,sample,start,touchedPoint,.42,mode.key === 'soaked' ? 1 : .35 + .55 * mode.wet,
+                        'brush/' + drag.id + '/' + (sample.stroke || ''),now)
+            } else if (water) {
+                wiped = water.wipe(player,npc,drag,sample,now)
+                if (wiped > 0 && water.isWet(npc,now)) {
+                    brush.absorb(player.mainHandItem,wiped * absorbPerUnit,Number(player.level.getTime()))
+                    drag.stack = player.mainHandItem.copyWithCount(1)
+                    player.inventoryMenu.broadcastChanges()
+                }
+            }
             var channels = Canvas.CHANNEL_DIRT | Canvas.CHANNEL_BLOOD | Canvas.CHANNEL_PAINT
             var erased = Canvas.eraseMask(npc,sample.model,sample.materialName,channels,
                 Canvas.BRUSH_SPONGE,start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],
                 0.42,0.55,seed)
-            if (!erased || !erased.hitAny()) return wet || declined(drag, 'nothing_to_erase')
+            if (!erased || !erased.hitAny()) return wet || wiped > 0 || declined(drag, 'nothing_to_erase')
             var held = player.mainHandItem
             brush.addPigment(held,erased)
             if (drag.lastCleanerWear == null || now - drag.lastCleanerWear >= 10) {

@@ -128,7 +128,12 @@ function setup(options = {}) {
             }
         },
         restCareTools: {contact: () => true},
-        bridgeFeedingFact: fact => facts.push(fact)
+        bridgeFeedingFact: fact => facts.push(fact),
+        // Doused water and water wiping reach the client through weather_wipe.js; record what the brush asks for.
+        restSurfaceWater: {douses: [], wipes: 0, wipeLength: 0, wet: false,
+            douse(...args) { this.douses.push(args); return true; },
+            wipe() { this.wipes++; return this.wipeLength; },
+            isWet() { return this.wet; }}
     };
     const canvas = {CHANNEL_DIRT:1,CHANNEL_BLOOD:2,CHANNEL_PAINT:16,BRUSH_SPONGE:4,BRUSH_PEN:3,
         eraseCalls:[],paintCalls:[],wetCalls:[],hit:true,removedDirtAmount:0,removedBloodAmount:0,removedPaintAmount:0,removedPaintRgb:0,
@@ -159,6 +164,7 @@ function setup(options = {}) {
     load('server_scripts/cchat/actions/injury_care.js',context);
     player.level = level;
     return {api: global.restInjuryCare, global, messages, facts, npc, player, state, canvas, surfaceTools, blockEvents, itemEvents, level, clips,
+        water: global.restSurfaceWater, brush: global.restSurfaceBrush,
         get bandaged() { return bandaged; }, get blood() { return blood; }};
 }
 
@@ -270,11 +276,13 @@ test('a saturated brush paints the weighted pigment and water restores wet clean
     assert.equal(apply(.5,22),true);
     assert.equal(held.damage,0);
     assert.equal(held.getNbt().getCompound('RestSurfaceBrush').getDouble('Mass'),0);
-    assert.equal(f.canvas.wetCalls[0][3],'minecraft:water');
-    assert.equal(f.canvas.wetCalls[0][12],0);
-    f.level.time += 241;
+    assert.equal(f.canvas.wetCalls.length,0,'water is never painted on as a blue film');
+    assert.equal(f.water.douses.length,1,'a freshly rinsed brush soaks what it touches');
+    assert.ok(f.water.douses[0][5] > .85);
+    f.level.time += 300;
+    assert.equal(f.brush.mode(f.player).key,'dry','the brush dries out after half a minute');
     assert.equal(apply(.6,23),false);
-    assert.equal(f.canvas.wetCalls.length,1);
+    assert.equal(f.water.douses.length,1);
 });
 
 test('dye and liquid bucket modes use the live offhand and do not change the brush load', () => {
@@ -428,4 +436,41 @@ test('care items are craftable, the cleaning brush has durability, and its recip
     assert.equal(new Set(recipeIds).size, recipeIds.length);
     assert.ok(recipeIds.every(id => id.indexOf('minecraft:') !== 0), 'care recipe IDs use the kubejs namespace and cannot shadow vanilla IDs');
     assert.equal(JSON.stringify(cleanerRecipe).includes('minecraft:sponge'), false);
+});
+
+test('an offhand water bucket keeps the brush soaked: it wets like rain and still cleans', () => {
+    const f = setup(), held = f.player.mainHandItem = brushStack(12);
+    const drag = {item: held.id, id: 5};
+    f.player.offHandItem = {id: 'minecraft:water_bucket', getItem: () => new BucketItem('minecraft:water')};
+    assert.equal(f.brush.mode(f.player).key, 'soaked');
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4, rest: [0, 14, 0], stroke: '1/1'}, 10), true);
+    assert.equal(f.canvas.wetCalls.length, 0);
+    assert.equal(f.water.douses.length, 1);
+    assert.equal(f.water.douses[0][5], 1);
+    assert.equal(f.canvas.eraseCalls.length, 1, 'a soaked brush also cleans');
+    assert.equal(f.water.wipes, 0, 'a soaked brush never dries');
+});
+
+test('a dry brush wipes water off a wet NPC and grows wetter until it starts wetting instead', () => {
+    const f = setup(), held = f.player.mainHandItem = brushStack(0);
+    const drag = {item: held.id, id: 6};
+    f.canvas.hit = false;
+    f.water.wet = true;
+    f.water.wipeLength = 2;
+    assert.equal(f.brush.mode(f.player).key, 'dry');
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4, stroke: '1/1'}, 10), true,
+        'wiping water counts as work even with nothing to erase');
+    assert.ok(Math.abs(f.brush.wetness(held, f.level.time) - .06) < 1e-9);
+    for (let i = 0; i < 9; i++) f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4, stroke: '1/1'}, 11 + i);
+    assert.equal(f.brush.mode(f.player).key, 'wet');
+    const wipes = f.water.wipes;
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4, rest: [.5, 14, 0], stroke: '1/1'}, 30);
+    assert.equal(f.water.wipes, wipes, 'a wet brush no longer dries');
+    assert.equal(f.water.douses.length, 1);
+    f.water.wet = false;
+    const dry = setup(), dryHeld = dry.player.mainHandItem = brushStack(0);
+    dry.canvas.hit = false;
+    dry.water.wipeLength = 2;
+    dry.api.contact(dry.player, dry.npc, {item: dryHeld.id, id: 7}, {...sample(dry.npc), material: 4}, 10);
+    assert.equal(dry.brush.wetness(dryHeld, dry.level.time), 0, 'wiping a dry NPC does not wet the brush');
 });
