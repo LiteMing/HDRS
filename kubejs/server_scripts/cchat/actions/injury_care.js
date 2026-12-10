@@ -13,7 +13,11 @@
     var config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var bandage = 'kubejs:bandage'
     var brush = global.restSurfaceBrush
-    var careRadius = Number(config.wounds && config.wounds.contactRadius) || 0.72
+    // The bandage is a roll: left click marks where a wrap starts, right click where it ends; it wears by the length
+    // laid (wounds.bandage.perUnit per PMX unit) and is used up when its durability runs out.
+    var bandageCfg = config.wounds && config.wounds.bandage || {}
+    var perUnit = Math.max(0.1, Number(bandageCfg.perUnit) || 4)
+    var maxLength = Math.max(0.5, Number(bandageCfg.maxLength) || 8)
     // Brush wetness gained per PMX unit of water wiped off a wet NPC: about two body-length strokes reach the
     // wet threshold, after which the brush wets instead of drying.
     var absorbPerUnit = .03
@@ -46,6 +50,62 @@
         var next = Number(held.getDamageValue()) + 1
         held.setDamageValue(Math.min(next, Number(held.getMaxDamage()) - 1))
         if (brush.saturated(held)) show(player,'刷毛已饱和，将用擦下来的混色上色。右键水源冲洗。')
+    }
+    // Bandage left on the held roll, in durability points.
+    function rollLeft(held) { return Math.max(0, Number(held.getMaxDamage()) - Number(held.getDamageValue())) }
+    // Wears the roll by `cost`; a roll worn through is used up. Returns true when it was.
+    function useRoll(player, drag, cost) {
+        var held = player.mainHandItem, next = Number(held.getDamageValue()) + cost
+        if (next >= Number(held.getMaxDamage())) {
+            removeOne(player)
+            return true
+        }
+        held.setDamageValue(next)
+        drag.stack = held.copyWithCount(1)
+        player.inventoryMenu.broadcastChanges()
+        return false
+    }
+    function wrapContact(player, npc, drag, sample, now, battle, state, model) {
+        var action = sample.wrap, touched = point(sample.rest) ? sample.rest : null
+        if (action === 'remove') {
+            var off = touched && battle.removeWrapAt(npc, touched)
+            if (!off) { show(player, '这里没有缠着的绷带。'); return declined(drag, 'no_wrap') }
+            show(player, '拆下了一段绷带。')
+            return true
+        }
+        if (action !== 'start' && action !== 'end') return declined(drag, 'no_wrap_action')
+        if (!touched || (model.skinMaterials || []).indexOf(String(sample.materialName)) < 0) {
+            show(player, '绷带只能缠在皮肤上。')
+            return declined(drag, 'not_skin')
+        }
+        if (action === 'start') {
+            drag.wrapStart = {target: String(npc.uuid), model: String(sample.model), rest: touched.slice()}
+            show(player, '已选起点，右键选择终点。')
+            return true
+        }
+        var start = drag.wrapStart, held = player.mainHandItem, left = rollLeft(held)
+        if (!start || start.target !== String(npc.uuid) || start.model !== String(sample.model)) {
+            show(player, '先左键选择起点。')
+            return declined(drag, 'no_start')
+        }
+        if (left <= 0) return declined(drag, 'roll_empty')
+        // A roll with little left lays a shorter wrap, cut where it runs out.
+        var band = battle.wrapPath(npc, start.rest, touched, Math.min(maxLength, left / perUnit))
+        if (!band) {
+            show(player, '两处之间没有连着的皮肤，缠不过去。')
+            return declined(drag, 'no_path')
+        }
+        var laid = battle.addWrap(npc, band)
+        if (!laid) return declined(drag, 'not_laid')
+        drag.wrapStart = null
+        var usedUp = useRoll(player, drag, Math.max(1, Math.min(left, Math.ceil(band.length * perUnit - 1e-6))))
+        var covered = laid.covered.length
+        var where = covered ? state.injuries.filter(function (injury) { return injury.id === laid.covered[0] })[0] : null
+        var label = where && state.parts[where.part] ? state.parts[where.part].label : ''
+        show(player, (covered ? '用绷带缠住了' + (label ? label + '的' : '') + covered + '处伤口。' : '缠上了一段绷带。') +
+            (usedUp ? '绷带用完了。' : ''))
+        if (covered) report(player, npc, drag, bandage, 'WOUND_BANDAGED', label, Number(npc.level.getTime()))
+        return true
     }
     function report(player, npc, drag, item, outcome, part, gameTick, itemName) {
         if (player === npc || !global.bridgeFeedingFact) return
@@ -135,19 +195,8 @@
         var state = battle.getState(npc), model = state && state.model === sample.model && config.models[state.model]
         if (!state || !model) return false
         if (!toolAllowed(player, npc, drag, now)) return false
-        var touched = point(sample.rest) ? sample.rest : null
         if (tool === 'bandage') {
-            var matches = battle.findInjuries(npc, touched, careRadius)
-            if (!matches.length) return false
-            var injury = matches[0].injury
-            if (injury.bandaged || (drag.bandagedInjuries && drag.bandagedInjuries[injury.id])) return false
-            if (!battle.bandageInjury(npc, injury.id)) return false
-            if (!drag.bandagedInjuries) drag.bandagedInjuries = Object.create(null)
-            drag.bandagedInjuries[injury.id] = true
-            removeOne(player)
-            show(player, '已为' + state.parts[injury.part].label + '的伤处缠上绷带。')
-            report(player,npc,drag,bandage,'WOUND_BANDAGED',state.parts[injury.part].label,Number(npc.level.getTime()))
-            return true
+            return wrapContact(player, npc, drag, sample, now, battle, state, model)
         }
         return false
     }

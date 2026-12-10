@@ -113,12 +113,15 @@ function setup(options = {}) {
                 const d = Math.hypot(point[0], point[1] - 14, point[2]);
                 return blood > 0 && d <= radius ? [{stain: state.bloodStains[0], distance: d}] : [];
             },
-            bandageInjury: (_npc, id) => {
-                if (id !== 'w1' || bandaged) return null;
+            wraps: [], paths: [], removed: [], band: {points: [0, 14, 0, 1, 14, 0], normals: [0, 0, 1, 0, 0, 1], length: 1.3},
+            wrapPath(_npc, from, to, maxLength) { this.paths.push({from, to, maxLength}); return this.band; },
+            addWrap(_npc, band) {
+                this.wraps.push(band);
                 bandaged = true;
                 state.injuries[0].bandaged = true;
-                return state;
+                return {wrap: 'r' + this.wraps.length, covered: this.cover === false ? [] : ['w1']};
             },
+            removeWrapAt(_npc, rest) { this.removed.push(rest); return this.wraps.length ? {wrap: 'r1', uncovered: ['w1']} : null; },
             cleanBlood: (_npc, id, amount) => {
                 if (id !== 'b1' || blood <= 0) return null;
                 blood = Math.max(0, blood - amount);
@@ -177,15 +180,67 @@ function sample(npc) {
     return {target: npc.uuid, model: modelId, materialName: model.skinMaterials[0], rest: [0, 14, 0]};
 }
 
-test('bandaging a visible wound consumes one bandage and records the wrap', () => {
-    const f = setup();
-    f.player.mainHandItem = {id: 'kubejs:bandage', count: 2};
-    assert.equal(f.api.contact(f.player, f.npc, {item: 'kubejs:bandage'}, sample(f.npc), 10), true);
-    assert.equal(f.bandaged, true);
-    assert.equal(f.player.mainHandItem.count, 1);
-    assert.match(f.messages[0], /缠上绷带/);
-    assert.equal(f.facts[0].outcome, 'WOUND_BANDAGED');
-    assert.equal(f.facts[0].region, '外褂');
+function rollStack(damage = 0) {
+    return {id: 'kubejs:bandage', count: 1, damage,
+        getDamageValue() { return this.damage; }, getMaxDamage() { return config.wounds.bandage.durability; },
+        isEmpty() { return false; }, copyWithCount() { return this; }, setDamageValue(value) { this.damage = value; }};
+}
+
+test('the bandage roll: left marks the start, right lays the wrap along the skin and wears the roll by its length', () => {
+    const f = setup(), battle = f.global.restBattleDamage, perUnit = config.wounds.bandage.perUnit;
+    f.player.mainHandItem = rollStack(0);
+    const drag = {id: 7, item: 'kubejs:bandage', stack: null};
+    assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 10), false, 'a plain press does nothing');
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 10), true);
+    assert.match(f.messages.at(-1), /起点/);
+    assert.equal(battle.wraps.length, 0);
+    const end = {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'};
+    assert.equal(f.api.contact(f.player, f.npc, drag, end, 12), true);
+    assert.deepEqual(battle.paths[0].from, [0, 14, 0]);
+    assert.deepEqual(battle.paths[0].to, [1, 14, 0]);
+    assert.equal(battle.paths[0].maxLength, Math.min(config.wounds.bandage.maxLength, config.wounds.bandage.durability / perUnit));
+    assert.equal(battle.wraps.length, 1);
+    assert.equal(f.player.mainHandItem.damage, Math.ceil(1.3 * perUnit), 'worn by the length laid');
+    assert.equal(drag.stack, f.player.mainHandItem);
+    assert.match(f.messages.at(-1), /外褂的1处伤口/);
+    assert.equal(f.facts.at(-1).outcome, 'WOUND_BANDAGED');
+    assert.equal(f.facts.at(-1).region, '外褂');
+    // The start is used up: another right click needs a new one.
+    assert.equal(f.api.contact(f.player, f.npc, drag, end, 14), false);
+    assert.match(f.messages.at(-1), /先左键/);
+});
+
+test('a nearly empty roll lays a shorter wrap and is used up; wraps on unhurt skin are not reported', () => {
+    const f = setup(), battle = f.global.restBattleDamage, perUnit = config.wounds.bandage.perUnit;
+    const max = config.wounds.bandage.durability;
+    f.player.mainHandItem = rollStack(max - 2);
+    battle.cover = false;
+    battle.band = {...battle.band, length: 2 / perUnit};
+    const drag = {id: 8, item: 'kubejs:bandage'};
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 10);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'}, 11), true);
+    assert.equal(battle.paths[0].maxLength, 2 / perUnit, 'cut where the roll runs out');
+    assert.equal(f.player.inventory.removed, 1, 'the roll is used up');
+    assert.match(f.messages.at(-1), /缠上了一段绷带。绷带用完了/);
+    assert.equal(f.facts.length, 0);
+});
+
+test('wraps go on skin only, need a reachable path, and come off with a sneaking right click', () => {
+    const f = setup(), battle = f.global.restBattleDamage;
+    f.player.mainHandItem = rollStack(0);
+    const drag = {id: 9, item: 'kubejs:bandage'};
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), materialName: '外褂', wrap: 'start'}, 10), false);
+    assert.match(f.messages.at(-1), /皮肤/);
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 13);
+    battle.band = null;
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [5, 14, 0], wrap: 'end'}, 14), false);
+    assert.match(f.messages.at(-1), /缠不过去/);
+    assert.equal(f.player.mainHandItem.damage, 0, 'nothing laid, nothing worn');
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'remove'}, 15), false);
+    battle.wraps.push({});
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [0.5, 14, 0], wrap: 'remove'}, 16), true);
+    assert.deepEqual(battle.removed.at(-1), [0.5, 14, 0]);
+    assert.match(f.messages.at(-1), /拆下/);
 });
 
 test('the cleaning brush removes dirt, blood and paint, consumes durability, and rinses in source water', () => {
@@ -400,9 +455,10 @@ test('the cleaning brush is admitted as a refill container and forwards hover/us
     assert.equal(stack.damage, 0);
 });
 
-test('care items are craftable, the cleaning brush has durability, and its recipe does not consume a sponge', () => {
+test('care items are craftable, the bandage roll and cleaning brush have durability, and its recipe does not consume a sponge', () => {
     const registered = {};
-    const startup = vm.createContext({StartupEvents: {registry(type, fn) {
+    const startup = vm.createContext({JsonIO: {read: file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))},
+        StartupEvents: {registry(type, fn) {
         assert.equal(type, 'item');
         fn({create(id) {
             const item = registered[id] = {};
@@ -417,7 +473,9 @@ test('care items are craftable, the cleaning brush has durability, and its recip
     }}});
     vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/startup_scripts/injury_care_items.js'), 'utf8'), startup);
     assert.equal(registered.bandage.name, '绷带');
-    assert.equal(registered.bandage.stackSize, 16);
+    // A roll: one per slot, worn by the length it lays.
+    assert.equal(registered.bandage.stackSize, 1);
+    assert.equal(registered.bandage.maxDamage, config.wounds.bandage.durability);
     assert.equal(registered.cleaning_brush.name, '表面刷');
     assert.equal(registered.cleaning_brush.maxDamage, 96);
     assert.deepEqual(Object.keys(registered).sort(), ['bandage', 'cleaning_brush']);
@@ -430,7 +488,7 @@ test('care items are craftable, the cleaning brush has durability, and its recip
     const cleanerRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/cleaning_brush.json'), 'utf8'));
     const recipeIds = ['kubejs:bandage', 'kubejs:cleaning_brush'];
     assert.equal(bandageRecipe.result.item, 'kubejs:bandage');
-    assert.equal(bandageRecipe.result.count, 4);
+    assert.equal(bandageRecipe.result.count, 1);
     assert.equal(cleanerRecipe.result.item, 'kubejs:cleaning_brush');
     assert.notEqual(bandageRecipe.result.item, 'minecraft:bandage');
     assert.notEqual(cleanerRecipe.result.item, 'minecraft:blood_cleaner');

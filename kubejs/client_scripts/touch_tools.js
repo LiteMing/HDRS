@@ -246,7 +246,6 @@
         drag.item = String(stack.id)
         drag.surfaceTool = global.restSurfaceToolBusClient && global.restSurfaceToolBusClient.resolve(drag.item)
         drag.mending = !!(drag.surfaceTool && drag.surfaceTool.id === 'sewing_needle')
-        drag.injuryCare = !!(drag.surfaceTool && drag.surfaceTool.id === 'injury_care')
         drag.mendTarget = null
         drag.sponge = !!(drag.surfaceTool && drag.surfaceTool.sponge)
         drag.guideStart = clientTick
@@ -427,23 +426,27 @@
         if (drag.stroke && drag.stroke.length) return drag.stroke.slice(-6)
         return hit ? [hit] : []
     }
+    // A picked surface as a sample; with traceCutout, the skin behind a torn-away piece of cloth instead.
+    function workSample(camera, npc, hit, traceCutout) {
+        var sample = surfaceSample(hit, ''), battle = global.restBattleDamageClient
+        var behind = traceCutout && battle && battle.traceBehindCutout && battle.traceBehindCutout(npc, sample, camera)
+        if (behind) {
+            sample.material = behind.materialIndex
+            sample.materialName = behind.materialName
+            sample.rest = behind.rest
+            sample.world = behind.world
+            sample.pmx = behind.pmx
+        }
+        return sample
+    }
     function sendWork(event, hits, traceCutout, deliver) {
-        var sent = 0, battle = global.restBattleDamageClient
+        var sent = 0
         if (!hits.length) skip(pressBlocked(drag) ? 'not_pressed' : clientTick - drag.sampled > 1 ? 'stale' : 'no_hit')
         for (var i = 0; i < hits.length; i++) {
             var npc = surfaceActor(hits[i], drag)
             if (!npc) { skip('no_actor'); continue }
             drag.stats.worked++
-            var sample = surfaceSample(hits[i], '')
-            var behind = traceCutout && battle && battle.traceBehindCutout &&
-                battle.traceBehindCutout(npc, sample, event.getCamera().getPosition())
-            if (behind) {
-                sample.material = behind.materialIndex
-                sample.materialName = behind.materialName
-                sample.rest = behind.rest
-                sample.world = behind.world
-                sample.pmx = behind.pmx
-            }
+            var sample = workSample(event.getCamera().getPosition(), npc, hits[i], traceCutout)
             // A stroke never connects across presses or across a pressed frame that left the surface.
             if (drag.pressApi) sample.stroke = drag.pressId + '/' + drag.strokeSegment
             drag.target = sample.target
@@ -457,12 +460,6 @@
         if (drag.target) command('miss')
         drag.target = null
         if (idle && clientTick % 20 === 0) command('idle')
-    }
-    function applyInjuryCare(event, hit) {
-        if (!drag.pendingSample && !drag.tap) return
-        drag.pendingSample = false
-        drag.pending = null
-        if (!sendWork(event, workHits(hit), true, function (npc, surface, sample) { command('sample', sample) })) missWork(true)
     }
     // Canvas channels a cleaning tool can still remove: 1 dirt, 2 blood, 16 paint.
     function markChannels(session) {
@@ -497,10 +494,6 @@
         var hit = drag && drag.pending, massageSample = null
         if (session.mending) {
             if (drag) applyMending(e, hit)
-            return
-        }
-        if (session.injuryCare) {
-            if (drag) applyInjuryCare(e,hit)
             return
         }
         if (drag && drag.surfaceTool && drag.surfaceTool.needsProbe && !drag.sponge) {
@@ -542,6 +535,11 @@
         drag.pendingSample = false
         drag.pending = null
         var tool = drag.surfaceTool, context = {command:function (phase,data) { command(phase,data) }}
+        // Tools that show something under the cursor (the bandage's wrap preview) see every fresh pick, pressed or not.
+        if (tool.onHover) {
+            var hovered = hit && surfaceActor(hit, drag)
+            tool.onHover(drag, hovered || null, hovered ? workSample(event.getCamera().getPosition(), hovered, hit, !!tool.traceBehindCutout) : null)
+        }
         if (!sendWork(event, workHits(hit), !!tool.traceBehindCutout, function (npc, surface, sample) {
             context.sample = sample
             tool.onFrame(event,drag,npc,surface,context)
@@ -576,11 +574,21 @@
     }
     var tool = global.restFeedingClient = {
         press:function(e){return seat('press',e)}, contact:contact,
+        // A right click on a sampled surface goes to a tool with onUse (the bandage: where its wrap ends); true
+        // cancels the item's own use.
+        use:function(e) {
+            if (!epoch || !drag || Number(e.getSession()) !== drag.session || !drag.surfaceTool || !drag.surfaceTool.onUse) return false
+            var hit = e.getSurface(), npc = hit && surfaceActor(hit, drag)
+            if (!npc) return false
+            var camera = mc.gameRenderer.getMainCamera().getPosition()
+            var sample = workSample(camera, npc, hit, !!drag.surfaceTool.traceBehindCutout)
+            return drag.surfaceTool.onUse(drag, npc, sample, {command:function (phase,data) { return command(phase,data) }}) === true
+        },
         isDragging:function(){return !!drag && mc.screen === screen},
         guide:function(e) {
             // Surface tools follow the cursor and press; a receiver on the hovered point fed back into its own pick.
             if (epoch && drag && drag.surfaceTool && drag.surfaceTool.skipMouthGuide) return
-            if (!epoch || !drag || drag.sponge || drag.mending || drag.injuryCare || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
+            if (!epoch || !drag || drag.sponge || drag.mending || Number(e.getSession()) !== drag.session || e.getEntity().isSleeping()) return
             var npc = e.getEntity(), model = String(e.getModelId())
             var p = mouth(npc, String(Catalog.folderNameForId(model)))
             var head = p && resolveHeadBone(npc, model, p.bone)
@@ -599,11 +607,7 @@
                 var mendingHint = surface.label(clientTick)
                 if (mendingHint) graphics.drawWordWrap(mc.font, Text.of(mendingHint), 12, screen.height-39, screen.width-24, -1)
             }
-            if (session && session.injuryCare && screen === e.getScreen()) {
-                var careHint = session.item === 'kubejs:bandage' ? '按住左键在伤处包扎' : '按住左键擦拭污渍或血迹 · 右键水源可冲洗清洁刷'
-                e.getGuiGraphics().drawWordWrap(mc.font,Text.of(careHint),12,screen.height-39,screen.width-24,-1)
-            }
-            if (session && session.surfaceTool && !session.mending && !session.injuryCare &&
+            if (session && session.surfaceTool && !session.mending &&
                     screen === e.getScreen() && session.surfaceTool.hint) {
                 var toolHint = session.surfaceTool.hint(session)
                 if (toolHint && markChannels(session)) toolHint += canvasGuide ? ' · 蓝框为残留痕迹' : ' · 按住 Shift 标出残留'

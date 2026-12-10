@@ -247,7 +247,6 @@
         drag.surfaceTool = global.restSurfaceToolBus && global.restSurfaceToolBus.resolve(drag.item)
         drag.sponge = !!(drag.surfaceTool && drag.surfaceTool.sponge)
         drag.injuryCare = !!(drag.surfaceTool && drag.surfaceTool.careTool)
-        drag.bandagedInjuries = Object.create(null)
         drag.injuryLastClean = Object.create(null)
         drag.name = String(held.getHoverName().getString())
         drag.duration = Math.max(1, Number(held.getUseDuration()))

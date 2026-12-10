@@ -5,5 +5,5 @@
     "W": {"tag": "minecraft:wool"},
     "S": {"item": "minecraft:string"}
   },
-  "result": {"item": "kubejs:bandage", "count": 4}
+  "result": {"item": "kubejs:bandage", "count": 1}
 }

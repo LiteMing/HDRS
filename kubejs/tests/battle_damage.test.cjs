@@ -441,7 +441,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
             }
         },
         SurfaceCanvasApi: {CHANNEL_BLOOD:2,CHANNEL_DIRT:1,CHANNEL_PAINT:16,BRUSH_DRIP:2,BRUSH_SPONGE:4,
-            DECAL_CUT:1,DECAL_BRUISE:2,DECAL_BURN:3,DECAL_PUNCTURE:4,DECAL_BANDAGE:5,
+            DECAL_CUT:1,DECAL_BRUISE:2,DECAL_BURN:3,DECAL_PUNCTURE:4,DECAL_BANDAGE:5,DECAL_STRIP:6,
             stampMask(...args) { canvasCalls.push(['stampMask',...args]); return {hitAny: () => true}; },eraseMask() { return {hitAny: () => true}; },
             stampPaint(...args) { canvasCalls.push(['stampPaint',...args]); return {hitAny: () => true}; },depositAmbientDirt() {},setAmbientDirt() {},
             setDecalsJson(...args) { canvasCalls.push(['setDecalsJson',...args]); },stampHeat() {},clearChannels(...args) { canvasCalls.push(['clearChannels',...args]); },channelCoverage() { return 0.2; },sampleChannel() { return 0; },hasContent() { return false; }},
@@ -515,6 +515,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
                 unloaded: fn => on('unloaded', fn), commandRegistry: fn => on('commands', fn)}
         });
         vm.runInContext(script('startup_scripts/battle_damage_events.js'), ctx);
+        vm.runInContext(script('startup_scripts/skin_paths.js'), ctx);
         function reload() {
             vm.runInContext(script(client ? 'client_scripts/battle_damage.js' : 'server_scripts/cchat/actions/battle_damage.js'), ctx);
         }
@@ -764,10 +765,10 @@ test('r18 wounds and bandages are submitted as unified surface decals', () => {
     }));
     const injuries = f.state().injuries;
     assert.ok(injuries.length >= 5);
-    assert.ok(f.api.bandageInjury(f.npc, injuries[0].id));
+    assert.ok(wrapOver(f, injuries[0]));
     f.deliver();
     const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
-    assert.ok(decals.some(decal => decal.style === 5));
+    assert.ok(decals.some(decal => decal.style === 6));
     assert.ok(decals.every(decal => config.models[modelName].materialNames.includes(decal.material)));
 });
 
@@ -1390,7 +1391,7 @@ test('3D hole query and incremental mend close holes, restore wear, and isolate 
     assert.equal(f.api.mendHole(f.npc, hole.id, 1), null);
 });
 
-test('combat hits stamp blood separately from wound decals, and bandaging updates the decal style', () => {
+test('combat hits stamp blood separately from wound decals, and a wrap lies on top of the wound', () => {
     const f = setup();
     f.watch(f.near);
     f.advance(1);
@@ -1410,12 +1411,18 @@ test('combat hits stamp blood separately from wound decals, and bandaging update
     assert.equal(decals[0].style, 1);
 
     const injury = state.injuries[0];
-    assert.ok(f.api.bandageInjury(f.npc, injury.id));
+    assert.ok(wrapOver(f, injury));
     f.deliver();
     state = f.state();
     assert.equal(state.injuries[0].bandaged, true);
     decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
-    assert.equal(decals[0].style, 5);
+    assert.equal(decals[0].style, 1, 'the wound keeps its own look under the wrap');
+    const strip = decals.at(-1);
+    assert.equal(strip.style, 6);
+    assert.equal(strip.texture, config.wounds.bandage.texture);
+    assert.deepEqual(strip.uv, config.wounds.bandage.uv);
+    assert.equal(strip.halfWidth, config.wounds.bandage.halfWidth);
+    assert.equal(strip.points.length, strip.pointNormals.length);
 });
 
 test('unified wound decals map cut, bruise, burn and puncture styles', () => {
@@ -1482,7 +1489,9 @@ test('a cut bleeds along the line its decal is drawn on, in the skin frame', () 
     assert.ok(stroke, 'the cut bleeds along a line');
     const a = stroke.slice(6, 9), b = stroke.slice(9, 12), c = injury.center;
     for (const p of [a, b]) assert.ok(Math.abs((p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2]) < 0.15, 'bleed stays on the skin plane');
-});test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
+});
+
+test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
     const woundConfig = JSON.parse(JSON.stringify(config));
     woundConfig.wounds.potionChance = 1;
     const f = setup(woundConfig);
@@ -1492,7 +1501,7 @@ test('a cut bleeds along the line its decal is drawn on, in the skin frame', () 
     f.advance(1200);
     assert.equal(f.state().injuries[0].severity, unbandagedSeverity);
 
-    f.api.bandageInjury(f.npc, injury.id);
+    wrapOver(f, injury);
     const bandagedSeverity = f.state().injuries[0].severity;
     f.advance(1199);
     assert.equal(f.state().injuries[0].severity, bandagedSeverity);
@@ -3053,3 +3062,70 @@ test('the client declares every sampled garment as a cloth with its anchor point
     assert.deepEqual(cleared, Object.keys(realConfig.models).sort());
 });
 
+
+// ---- Bandage wraps (wounds.bandage): bands along the skin laid by the bandage roll ----
+// A short synthetic band across a wound, for cases about what a wrap does rather than where it runs.
+function wrapOver(f, injury, api = f.api) {
+    const c = injury.center;
+    return api.addWrap(f.npc, {points: [c[0] - .3, c[1], c[2], c[0] + .3, c[1], c[2]], normals: [0, 0, 1, 0, 0, 1], length: .6});
+}
+
+test('a wrap runs along the skin between two points, bandages the wounds under it and draws on every skin material', () => {
+    // r18 Reimu's skin is one island; Yuyuko's head, body and hands are separate (clothes cover the joins).
+    const surfaced = {...config, __surface: true}, f = setup(surfaced, surfaced, migrated);
+    f.api.addWound(f.npc, {part: 'coat', kind: 'cut', count: 2});
+    const [first, second] = f.state().injuries;
+    const band = f.api.wrapPath(f.npc, first.center, second.center, 8);
+    assert.ok(band && band.points.length >= 6 && band.points.length <= 96, 'a band between the two wounds');
+    assert.ok(band.length >= Math.hypot(...first.center.map((v, i) => v - second.center[i])) - 1e-6);
+    const laid = f.api.addWrap(f.npc, band);
+    assert.deepEqual([...laid.covered].sort(), [first.id, second.id].sort());
+    assert.ok(f.state().injuries.every(injury => injury.bandaged));
+    const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    const strips = decals.filter(decal => decal.style === 6);
+    assert.deepEqual(strips.map(decal => decal.material).sort(), [...config.models[migrated].woundMaterials].sort());
+    assert.ok(decals.findIndex(decal => decal.style === 6) > decals.findLastIndex(decal => decal.style !== 6), 'wraps draw on top');
+    assert.deepEqual(strips[0].points, [...band.points]);
+    // Too long for the limit: cut there.
+    const cut = f.api.wrapPath(f.npc, first.center, second.center, 0.2);
+    assert.ok(!cut || cut.length <= 0.2 + 1e-6);
+    // Yuyuko's head and body skin do not join: no wrap across the collar.
+    const y = setup(surfaced, surfaced, yuyuko);
+    const head = [0, 18, 0.5], body = [0, 10, 1];
+    assert.equal(y.api.wrapPath(y.npc, head, body, 8), null);
+});
+
+test('wraps are saved, come off once their wounds heal or by hand, and clearing wounds clears them', () => {
+    const woundConfig = JSON.parse(JSON.stringify(config));
+    woundConfig.wounds.potionChance = 1;
+    const f = setup(woundConfig);
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const injury = f.state().injuries[0];
+    assert.deepEqual([...wrapOver(f, injury).covered], [injury.id]);
+    // A decorative wrap on unhurt skin, far from any wound.
+    const plain = f.api.addWrap(f.npc, {points: [0, 5, 1, .5, 5, 1], normals: [0, 0, 1, 0, 0, 1], length: .5});
+    assert.deepEqual([...plain.covered], []);
+    const wraps = () => f.npc.data.getCompound('rest:battle_damage').getList('wraps').size();
+    assert.equal(wraps(), 2);
+    // Reloading the script reads them back from the entity.
+    f.s.handlers.scriptUnload(); f.s.reload();
+    f.advance(1);
+    const api = f.s.global.restBattleDamage;
+    assert.equal(f.state().injuries[0].bandaged, true);
+    // The healing potion takes the wound away: its wrap comes off, the decorative one stays.
+    api.potionTreat(f.npc, 0, 0);
+    assert.equal(wraps(), 1);
+    // Taken off by hand near its band.
+    assert.equal(api.removeWrapAt(f.npc, [3, 5, 1]), null, 'nothing there');
+    assert.ok(api.removeWrapAt(f.npc, [.25, 5.1, 1]));
+    assert.equal(wraps(), 0);
+    // Taking a wrap off leaves its wounds unbandaged; clearing wounds clears wraps.
+    api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const fresh = f.state().injuries.at(-1);
+    wrapOver(f, fresh, api);
+    assert.deepEqual([...api.removeWrapAt(f.npc, fresh.center).uncovered], [fresh.id]);
+    assert.equal(f.state().injuries.at(-1).bandaged, false);
+    wrapOver(f, fresh, api);
+    api.clearWounds(f.npc);
+    assert.equal(wraps(), 0);
+});

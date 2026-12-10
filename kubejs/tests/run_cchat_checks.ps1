@@ -28,7 +28,10 @@ if ($BattleDamageOnly) {
         'client_scripts/clothes_mending.js',
         'client_scripts/surface_tool_bus.js',
         'client_scripts/surface_care_tools.js',
+        'client_scripts/bandage_tool.js',
         'startup_scripts/battle_damage_events.js',
+        'startup_scripts/skin_paths.js',
+        'startup_scripts/touch_tools_events.js',
         'startup_scripts/injury_care_items.js',
         'startup_scripts/surface_brush_state.js',
         'startup_scripts/reimu_clothes_items.js'

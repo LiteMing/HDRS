@@ -6,7 +6,10 @@ StartupEvents.registry('item', function (event) {
         })
         return {from: from, to: to, faces: faces}
     }
-    event.create('bandage').displayName('绷带').maxStackSize(16)
+    // A roll worn by the length it lays (battle_damage.json wounds.bandage), not one bandage per wound.
+    var roll = (JsonIO.read('kubejs/config/battle_damage.json') || {}).wounds
+    var durability = Math.max(1, Math.floor(Number(roll && roll.bandage && roll.bandage.durability) || 64))
+    event.create('bandage').displayName('绷带').maxStackSize(1).maxDamage(durability)
         .modelJson({parent: 'minecraft:block/block',
             textures: {cloth: 'minecraft:block/white_wool', wrap: 'minecraft:block/light_gray_wool', particle: 'minecraft:block/white_wool'},
             elements: [

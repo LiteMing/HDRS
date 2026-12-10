@@ -99,7 +99,8 @@ function world({sleeping = false, raining = false} = {}) {
         restBattleDamage: {getState: entity => entity === npc ? state : null,
             mendHole(entity, id, amount) { effects.push(['mendHole', id, amount]); return state; },
             mendPart(entity, id, amount) { effects.push(['mendPart', id, amount]); return state; },
-            getInjuries: () => [], bandageInjury: () => null},
+            wrapPath(entity, from, to, maxLength) { effects.push(['wrapPath', from, to, maxLength]); return {points: [...from, ...to], normals: [0, 0, 1, 0, 0, 1], length: 1}; },
+            addWrap(entity, band) { effects.push(['wrap', band]); return {wrap: 'r1', covered: []}; }},
         restCareTools: {contact: () => true}, restBattleDamageViewers: () => [player]
     };
     const serverClasses = {UUID: {randomUUID: () => 'epoch-1', fromString: String}, LivingEntity: Living,
@@ -129,7 +130,7 @@ function world({sleeping = false, raining = false} = {}) {
         focusEntityId() { return clientPlayer.uuid; }
         cursorOnly() { return false; }
     }
-    const mc = {player: clientPlayer, screen: new Body(), level: {dimension: 'minecraft:overworld',
+    const mc = {player: clientPlayer, screen: new Body(), gameRenderer: {getMainCamera: () => ({getPosition: () => new Vec3(.5, 65.62, 2.2)})}, level: {dimension: 'minecraft:overworld',
         getEntity: id => id === 12 ? clientNpc : null, entitiesForRendering: () => {
         const list = [clientPlayer, clientNpc];
         let i = 0;
@@ -158,8 +159,8 @@ function world({sleeping = false, raining = false} = {}) {
         JsonIO: {readString: file => read(file.slice('kubejs/'.length))},
         ClientEvents: {tick: fn => { clientTick = fn; }, loggedOut() {}},
         NetworkEvents: {dataReceived: (channel, fn) => on('client', channel, fn)}, ItemEvents: noEvents});
-    for (const file of ['client_scripts/surface_tool_bus.js', 'client_scripts/clothes_mending.js',
-        'client_scripts/surface_care_tools.js', 'client_scripts/touch_tools.js', 'client_scripts/weather_wipe.js'])
+    for (const file of ['startup_scripts/skin_paths.js', 'client_scripts/surface_tool_bus.js', 'client_scripts/clothes_mending.js',
+        'client_scripts/surface_care_tools.js', 'client_scripts/bandage_tool.js', 'client_scripts/touch_tools.js', 'client_scripts/weather_wipe.js'])
         vm.runInContext(read(file), clientContext, {filename: file});
     clientTick(); // hello -> offer
     const tool = clientGlobal.restFeedingClient;
@@ -192,7 +193,14 @@ function world({sleeping = false, raining = false} = {}) {
         }
     }
     const runServer = (ticks = 1) => { for (let i = 0; i < ticks; i++) { serverTick++; serverTicks.forEach(fn => fn({server})); } };
-    return {pick, stroke, hitAt, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, runServer, tracking,
+    // A pick on the skin: a skin sample's rest point, rendered where the sleeve is (inside the NPC's box).
+    const skin = JSON.parse(read('config/battle_damage_surface.json')).models[modelName].skin;
+    const skinHit = index => ({entityId: () => clientNpc.uuid, modelId: () => modelName,
+        material: () => model.materialNames.indexOf(model.skinMaterials[0]), materialName: () => model.skinMaterials[0],
+        restPosition: () => new Vec3(...skin.slice(index * 7, index * 7 + 3)),
+        modelPosition: () => new Vec3(...skin.slice(index * 7, index * 7 + 3)), worldPosition: () => new Vec3(...sleeveWorld)});
+    const use = hit => tool.use({getSession: () => 7, getSurface: () => hit});
+    return {pick, stroke, hitAt, skinHit, skin, use, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, runServer, tracking,
         water: serverGlobal.restSurfaceWater, npc, release: () => tool.contact({getAction: () => 'RELEASE',
         getSession: () => 7, getStack: () => held.stack, getSurface: () => null})};
 }
@@ -286,4 +294,20 @@ test('a dry brush gains wetness only on wet spots, and wet spots clean more stro
     // The dry brush soaks the water up as it goes, so the first pass over it is the strongest.
     const wet = Math.max(...w.effects.slice(before).filter(e => e[0] === 'erase').map(e => e[2]));
     assert.ok(wet > dry + .2, `wet ${wet} vs dry ${dry}`);
+});
+
+test('the bandage roll: a left press on the skin starts a wrap and a right click there lays it on the server', () => {
+    const w = world();
+    w.pick('kubejs:bandage', {getMaxDamage: () => damageConfig.wounds.bandage.durability});
+    w.stroke([w.skinHit(0)]);
+    assert.equal(w.use(w.skinHit(3)), true, 'the right click is the tool\'s, not the item\'s own use');
+    const traced = w.effects.find(e => e[0] === 'wrapPath');
+    assert.ok(traced, w.logs.join('\n'));
+    assert.deepEqual([...traced[1]], w.skin.slice(0, 3));
+    assert.deepEqual([...traced[2]], w.skin.slice(21, 24));
+    assert.ok(w.effects.some(e => e[0] === 'wrap'));
+    assert.ok(!w.logs.some(line => /dropped|ERROR/.test(line)), w.logs.join('\n'));
+    // Without a tool that takes right clicks, they stay the item's own.
+    w.pick('kubejs:sewing_needle');
+    assert.equal(w.use(w.skinHit(3)), false);
 });

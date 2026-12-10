@@ -6,10 +6,6 @@
     function sample(event,session,npc,hit,context) {
         if (context && context.sample && context.command) context.command('sample',context.sample)
     }
-    bus.register('injury_care',{id:'injury_care',match:function (id) {
-        return id === 'kubejs:bandage'
-    },allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
-        hint:function () { return '按住左键在伤处包扎' },onFrame:sample})
     if (brush) bus.register('surface_brush',{id:'surface_brush',match:brush.matches,allowSleeping:true,
         skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',containerRefill:true,
         mutableTag:brush.tagKey,pickFluidSources:true,
@@ -32,6 +28,11 @@
 })()
 
 ItemEvents.tooltip(function (event) {
+    event.add('kubejs:bandage', [
+        '触摸模式中左键在皮肤上选起点、右键选终点，沿皮肤缠一段绷带',
+        '缠住的伤口会慢慢愈合，愈合后绷带自行脱落 · Shift+右键拆下',
+        '按缠的长度消耗耐久'
+    ])
     event.add('kubejs:cleaning_brush', [
         '触摸模式中按住左键清洁，刷毛饱和后用擦下来的混色上色',
         '副手染料上色，副手水桶打湿表面（像淋过雨），其它液体桶刷出痕迹',
