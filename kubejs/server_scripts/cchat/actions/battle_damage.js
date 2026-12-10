@@ -855,6 +855,7 @@
         })
         return {version: 2, model: entry.model, parts: parts, stage: state.stage, hiddenParts: hiddenParts,
             holes: state.holes.filter(function (hole) { return !parts[hole.part].hidden }),
+            fires: burningHoles(entry, state),
             fills: fills(entry, state, hiddenParts),
             injuries: state.injuries,
             bloodStains: state.bloodStains,
@@ -1352,6 +1353,7 @@
                 nearest.half = moved.half
             }
             nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
+            markBurn(nearest)
             return {addedArea: Math.max(0, holeArea(nearest.radii, nearest.strength) - before), hole: nearest}
         }
         if (state.holes.length >= maxHoles) state.holes.shift()
@@ -1360,8 +1362,27 @@
             strength: strength, jagged: style.jagged, edgeWidth: style.edgeWidth, edgeRgb: style.edgeRgb,
             seed: visualSeed === undefined ? (serial * 2654435761) | 0 : visualSeed, wear: wear}
         if (cloth) { hole.normal = cloth.normal; hole.half = cloth.half }
+        markBurn(hole)
         state.holes.push(hole)
         return {addedArea: holeArea(radii, strength), hole: hole}
+    }
+    // erosion.spread: fire holes grow on clients over the time until the next fire damage, with an ember edge.
+    var spreadCfg = cfg.erosion && cfg.erosion.spread && typeof cfg.erosion.spread === 'object' ? cfg.erosion.spread : null
+    var spreadDuration = spreadCfg && finite(spreadCfg.durationTicks) ? clamp(spreadCfg.durationTicks, 4, 40) : 18
+    var spreadLink = spreadCfg && finite(spreadCfg.linkTicks) ? clamp(spreadCfg.linkTicks, 10, 200) : 40
+    var burnContext = null
+    function markBurn(hole) {
+        if (!burnContext) return
+        hole.burnAt = burnContext.at
+        hole.burnFor = burnContext.duration
+    }
+    // Holes still growing from fire: [id, duration, elapsed] so a client can join mid-way.
+    function burningHoles(entry, state) {
+        if (!spreadCfg) return []
+        var now = gameTime(entry.npc)
+        return state.holes.filter(function (hole) {
+            return finite(hole.burnAt) && now - hole.burnAt >= 0 && now - hole.burnAt < hole.burnFor + 12
+        }).map(function (hole) { return [hole.id, hole.burnFor, now - hole.burnAt] })
     }
     function damagePart(entry, state, id, placements, amount, ratio, style, weights, through, singleHole, visualSeed) {
         var part = entry.config.parts[id], row = state.parts[id]
@@ -1595,7 +1616,8 @@
         entry.state = state
         save(entry)
         var view = snapshot(entry), debris = null
-        if (effect && fragmentSlots(entry.model)) {
+        // A spreading burn eats the cloth away; it does not fling pieces of it.
+        if (effect && fragmentSlots(entry.model) && !(effect.burn && spreadCfg)) {
             try { debris = fragmentEffect(entry, previous, state, effect) }
             catch (error) { console.warn('[battle_damage] Cloth fragments: ' + error) }
         }
@@ -1700,7 +1722,10 @@
             })
         }
         placements.forEach(function (placement) { placement.side = side })
-        if (!damagePart(entry, state, id, placements, amount, ratio, style, weights, false, singleHole, options.visualSeed)) return null
+        burnContext = options.burn && finite(options.burn.at) ? options.burn : null
+        var damaged = damagePart(entry, state, id, placements, amount, ratio, style, weights, false, singleHole, options.visualSeed)
+        burnContext = null
+        if (!damaged) return null
         if (part.penetrateTo && ratio >= cfg.penetrationThreshold) {
             var inner = own(entry.config.parts, part.penetrateTo), factor = cfg.penetrationDamageFactor
             if (inner) {
@@ -2391,6 +2416,15 @@
                 {part: probe.fallbackPart, rest: probe.fallbackRest, side: probe.fallbackSide} :
                 fallback(entry, probe.geometry, weights)
         }
+        // Fire keeps burning from where it caught: later fire damage spreads that burn instead of a new spot.
+        var burn = null
+        if (spreadCfg && probe.style === 'fire') {
+            var clock = gameTime(entry.npc), front = entry.fireFront
+            var live = front && clock - front.last <= spreadLink && !hidden(entry, entry.state, front.part, weights) &&
+                entry.state.holes.some(function (hole) { return hole.id === front.hole })
+            if (live) target = {part: front.part, rest: front.rest, side: front.side}
+            burn = {at: clock, duration: live ? clamp(clock - front.last, 6, 30) : spreadDuration}
+        }
         if (target) {
             var npc = entry.npc, now = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
             var motion = now.map(function (v,i) { return v - probe.start[i] })
@@ -2399,7 +2433,13 @@
                 motion = probe.ray.slice(3).map(function (v,i) { return v - probe.ray[i] })
             apply(entry, {part: target.part, rest: target.rest, damage: damage * (target.edge ? 0.45 : 1), motion:motion, combat:true, started:probe.started,
                 impactId:probe.visual ? probe.token : undefined, visualSeed:probe.visual ? probe.seed : undefined,
-                style: probe.style, world: report && !report.miss ? report.world : probe.contact, side: target.side || probe.fallbackSide})
+                style: probe.style, world: report && !report.miss ? report.world : probe.contact, side: target.side || probe.fallbackSide,
+                burn: burn || undefined})
+            if (burn) {
+                var lit = entry.state.holes.filter(function (hole) { return hole.burnAt === burn.at && hole.part === target.part })[0]
+                entry.fireFront = lit ? {part: target.part, hole: lit.id, rest: lit.center.slice(), side: target.side || probe.fallbackSide,
+                    last: burn.at} : null
+            }
             if (perf) console.info('[battle_damage] timing part=' + target.part + ' probe=' +
                 (report && !report.miss ? 'mesh' : 'fallback') + ' waitMs=' + (started - probe.started) +
                 ' settleMs=' + (Date.now() - started))
@@ -2570,7 +2610,8 @@
             model: entry.model, dimension: entry.dimension, ray: ray.from.concat(ray.to), damage: Number(event.getAmount()),
             style: style, fallbackPart: hint && hint.part, fallbackRest: hint && hint.rest, tick: tick(npc)}
         var full = occupied >= 256 || (pendingByTarget[probe.targetUuid] || 0) >= 8
-        if (cfg.singleCombatHole === true && cfg.fragments && cfg.fragments.immediate === true && fragmentSlots(entry.model)) {
+        if (cfg.singleCombatHole === true && cfg.fragments && cfg.fragments.immediate === true && fragmentSlots(entry.model) &&
+                !(spreadCfg && style === 'fire')) {
             probe.visual = true
             probe.seed = parseInt(probe.token.slice(0,8),16) | 0
             probe.position = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]

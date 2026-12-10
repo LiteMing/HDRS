@@ -556,6 +556,39 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         overlays, canvasCalls, fragmentDraws, erosionDraws, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
+test('fire keeps spreading from where it caught, and clients grow the burn with an ember edge before the next tick', () => {
+    const f = setup();
+    f.watch(f.near); f.advance(1); f.deliver();
+    const fire = () => f.hurt({type: 'in_fire', direct: null, tags: ['fire']});
+    fire(); f.advance(7); f.deliver();
+    const first = f.state().holes.filter(h => h.edgeRgb === config.styles.fire.edgeRgb);
+    assert.equal(first.length, 1, 'the fire catches at one spot');
+    const caught = first[0], key = 'rest:battle_damage/' + caught.id;
+    assert.ok(f.state().fires.some(row => row[0] === caught.id), 'the burn is announced as spreading');
+    const puts = () => f.cutouts.filter(c => c[0] === 'put' && c[3] === key);
+    f.advance(30);
+    const grown = puts().map(c => c[8]);
+    assert.ok(grown.length >= 10, 'the burn is redrawn every tick while it spreads: ' + grown.length);
+    for (let i = 1; i < grown.length; i++) assert.ok(grown[i] >= grown[i - 1] - 1e-9, 'it only grows');
+    assert.ok(grown[0] < caught.radii[0] * 0.5, 'from a spark');
+    assert.ok(Math.abs(grown.at(-1) - caught.radii[0]) < 1e-9, 'to the synced size');
+    assert.ok(puts().slice(0, 5).some(c => c[14] !== caught.edgeRgb), 'the edge glows while it spreads');
+    assert.equal(puts().at(-1)[14], caught.edgeRgb, 'and cools to char');
+
+    // The body turns, so a fresh fire hit would land elsewhere; it spreads the burn that is already there.
+    f.npc.yBodyRot = 120;
+    fire(); f.advance(7); f.deliver();
+    const after = f.state().holes.filter(h => h.edgeRgb === config.styles.fire.edgeRgb);
+    assert.equal(after.length, 1, 'still one burn');
+    assert.equal(after[0].id, caught.id);
+    assert.ok(after[0].radii[0] > caught.radii[0], 'and it is larger');
+    const before = puts().length;
+    f.advance(20);
+    const second = puts().slice(before).map(c => c[8]);
+    assert.ok(second.length > 3 && second[0] >= caught.radii[0] - 1e-6, 'it grows on from the earlier size, not from a spark');
+    assert.ok(!f.near.outbox.some(p => p.channel === channels('sync') && p.value.fragments), 'no cloth flies off a burn');
+});
+
 test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest anchor and grouped material array', () => {
     const f = setup();
     f.watch(f.far);

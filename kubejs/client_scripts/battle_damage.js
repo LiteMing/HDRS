@@ -72,7 +72,7 @@
         Object.keys(previews).forEach(function (id) { clearPreview(id,false) })
         Object.keys(entries).forEach(function (id) { if (entries[id].model) Cutout.clearModel(entries[id].entity,entries[id].model) })
         entries = Object.create(null); queue = []; fragmentQueue = []; pendingViews = []
-        nextCuts = []; previews = Object.create(null)
+        nextCuts = []; previews = Object.create(null); burns = Object.create(null)
     }
     function matches(packet) { return packet && world() && packet.dimension === String(level.dimension) }
     function entityFor(packet) {
@@ -191,6 +191,14 @@
         var resetCutouts = !old || packet.resetCutouts === true
         var removed = resetCutouts ? clearManagedCutouts(entity,packet.model) : 0, applied = Object.create(null)
         var nextCutouts = holes.concat(fills)
+        var fires = Object.create(null)
+        ;(Array.isArray(state.fires) ? state.fires : []).forEach(function (row) {
+            if (Array.isArray(row) && typeof row[0] === 'string' && number(row[1]) && number(row[2])) fires[row[0]] = {duration:row[1],elapsed:row[2]}
+        })
+        Object.keys(burns).forEach(function (key) {
+            var burn = burns[key]
+            if (burn.target === id && !nextCutouts.some(function (hole) { return hole.id === burn.to.id })) delete burns[key]
+        })
         if (!resetCutouts) {
             var present = Object.create(null)
             nextCutouts.forEach(function (hole) { present[hole.id] = true })
@@ -200,7 +208,10 @@
         }
         nextCutouts.forEach(function (hole) {
             var serialized = JSON.stringify(hole)
-            if ((!resetCutouts && old.applied[hole.id] === serialized) || putHole(entity,packet.model,hole))
+            var unchanged = !resetCutouts && old.applied[hole.id] === serialized
+            var fire = !unchanged && own(fires,hole.id)
+            if (fire && startBurn(id,entity,packet.model,hole,old && old.applied[hole.id],fire)) applied[hole.id] = serialized
+            else if (unchanged || putHole(entity,packet.model,hole))
                 applied[hole.id] = serialized
         })
         state.holes = holes
@@ -209,6 +220,54 @@
         if (animate && packet.fragments) queueFragments(packet)
         if (packet.resetCutouts === true) console.info('[battle_damage][client_sync] model=' + packet.model +
             ' removed=' + removed + ' incoming=' + holes.length + ' applied=' + Object.keys(applied).length)
+    }
+    // erosion.spread: a fire hole grows from its previous size (or a spark) to the synced size over the time until
+    // the next fire damage, re-put once per client tick. The edge glows ember while it spreads, then cools to char.
+    var spread = cfg.erosion && cfg.erosion.spread && typeof cfg.erosion.spread === 'object' ? cfg.erosion.spread : null
+    var fireEdge = cfg.erosion && cfg.erosion.edges && cfg.erosion.edges.fire || {}
+    var emberLow = spread && number(spread.emberRgb) ? spread.emberRgb : number(fireEdge.low) ? fireEdge.low : 0xef2e10
+    var emberHigh = number(fireEdge.high) ? fireEdge.high : 0xffeb86
+    var coolTicks = spread && number(spread.coolTicks) ? Math.max(0, spread.coolTicks) : 12
+    var burns = Object.create(null), maxBurns = 8
+    function mixRgb(a,b,t) {
+        var c = function (s) { return Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) }
+        return (c(16) << 16) | (c(8) << 8) | c(0)
+    }
+    function startBurn(target, entity, model, hole, previous, fire) {
+        if (!spread) return false
+        var key = target + '/' + hole.id, running = burns[key], from = null
+        if (running) from = running.shown
+        else if (previous) { try { from = JSON.parse(previous) } catch (ignored) {} }
+        if (!from || !Array.isArray(from.radii)) from = {radii: hole.radii.map(function (r) { return r * 0.15 }), strength: hole.strength}
+        if (!running && Object.keys(burns).length >= maxBurns) return false
+        burns[key] = {target:target, entity:entity, model:model, from:{radii:from.radii.slice(), strength:from.strength}, to:hole,
+            start:frameTick - Math.max(0, fire.elapsed), duration:Math.max(4, fire.duration), shown:from}
+        return burnFrame(burns[key]) !== null
+    }
+    // Returns true when finished, false while running, null when the cutout could not be put.
+    function burnFrame(burn) {
+        var age = frameTick - burn.start, t = Math.min(1, age / burn.duration), grow = 1 - (1 - t) * (1 - t)
+        var to = burn.to, from = burn.from
+        var hole = Object.assign({}, to, {
+            radii: to.radii.map(function (r,i) { return from.radii[i] + (r - from.radii[i]) * grow }),
+            strength: from.strength + (to.strength - from.strength) * grow})
+        var heat = age < burn.duration ? 1 : Math.max(0, 1 - (age - burn.duration) / Math.max(1, coolTicks))
+        if (heat > 0) {
+            var flicker = 0.5 + 0.5 * Math.sin(frameTick * 1.7 + (to.seed % 97)) * Math.sin(frameTick * 0.63 + 1.3)
+            hole.edgeRgb = mixRgb(to.edgeRgb, mixRgb(emberLow, emberHigh, flicker * 0.6 * heat), 0.55 + 0.45 * heat)
+            hole.edgeWidth = to.edgeWidth * (1 + 0.5 * heat)
+        }
+        burn.shown = hole
+        if (!putHole(burn.entity, burn.model, hole)) return null
+        return heat <= 0 && t >= 1
+    }
+    function tickBurns() {
+        Object.keys(burns).forEach(function (key) {
+            var burn = burns[key]
+            if (burn.entity.isRemoved()) { delete burns[key]; return }
+            var done = burnFrame(burn)
+            if (done !== false) { if (done) putHole(burn.entity, burn.model, burn.to); delete burns[key] }
+        })
     }
     function receiveProbe(event) {
         var probe = read(event,2400)
@@ -596,6 +655,7 @@
         frameTick++
         if (!world()) return
         Object.keys(erosionViews).forEach(tickErosion)
+        tickBurns()
         queue=queue.filter(function (probe) { return probe.expires>frameTick })
         Object.keys(previews).forEach(function (id) {
             var preview = previews[id]
