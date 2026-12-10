@@ -588,7 +588,7 @@ test('fire keeps spreading from where it caught, and clients grow the burn with 
     f.advance(20);
     const second = puts().slice(before).map(c => c[8]);
     assert.ok(second.length > 3 && second[0] >= caught.radii[0] - 1e-6, 'it grows on from the earlier size, not from a spark');
-    assert.ok(!f.near.outbox.some(p => p.channel === channels('sync') && p.value.fragments), 'no cloth flies off a burn');
+    assert.ok(!f.near.outbox.some(p => p.channel === channels('sync') && p.value.fragments), 'a burn that cuts nothing loose throws no cloth');
 });
 
 test('with MmdSkin 0.9.52 a burn is put once and animated by the shader, and flames follow its front', () => {
@@ -2270,9 +2270,10 @@ test('probe timeouts and unobserved hits take the first real cloth along the sho
 
 // ---- Wear model 2.0 (P1): cloth × damage kind, and the open share of a garment following its wear ----
 const wearConfig = {...realConfig, __surface: true};
-function openShare(f, id, modelName = model) {
+function openShare(f, id, modelName = model, withFills = true) {
     // Holes plus the patches that cut away cloth they severed (it falls off), as the client draws them.
-    const flat = surfaceData.models[modelName].parts[id], holes = [...f.state().holes, ...(f.state().fills || [])].filter(h => h.part === id);
+    const state = f.state(), flat = surfaceData.models[modelName].parts[id];
+    const holes = [...state.holes, ...(withFills ? state.fills || [] : [])].filter(h => h.part === id);
     let open = 0;
     for (let k = 0; k < flat.length; k += 7) {
         const p = flat.slice(k, k + 3);
@@ -2951,11 +2952,11 @@ test('a worn garment frays in a row of notches along its free edge, and snags ca
     assert.ok(snag && nearEdge(snag), 'the snag sits on the hem');
 });
 
-test('a spreading burn eats the garment in step with its wear, a few fronts per hit, and little is left when it falls', () => {
+test('a spreading burn eats the garment with its wear, lets what it cuts loose fall, never heals, and little is left at the end', () => {
     for (const id of ['coat', 'red_skirt', 'shoes', 'white_skirt']) {
         const f = setup(wearConfig), flat = surfaceData.models[model].parts[id];
         const max = realConfig.models[model].parts[id].maxDurability, curve = [];
-        let front = null, last = null;
+        let front = null, last = null, ahead = 0;
         for (let tick = 1; tick < 400 && !f.state().parts[id].hiddenByDamage; tick++) {
             const before = new Map(f.state().holes.map(h => [h.id, JSON.stringify([h.center, h.radii, h.strength])]));
             const rest = front ? front.center : flat.slice(Math.floor(flat.length / 14) * 7, Math.floor(flat.length / 14) * 7 + 3);
@@ -2967,15 +2968,43 @@ test('a spreading burn eats the garment in step with its wear, a few fronts per 
             // Burns skip the instant client cut, so a hit may spread to a few new fronts (burnSpreadPerHit + 1).
             assert.ok(changed.length <= 4, `${id}: one fire hit changed ${changed.length} holes`);
             front = state.holes.find(h => h.part === id && h.burnAt === at) || front;
-            last = [1 - state.parts[id].durability / max, openShare(f, id)];
+            last = [1 - state.parts[id].durability / max, openShare(f, id), openShare(f, id, model, false)];
+            // The burnt share only grows: no step is taken back, no old burn is dropped.
+            if (curve.length) assert.ok(last[1] >= curve.at(-1)[1] - 0.005,
+                `${id}: burnt share fell from ${(curve.at(-1)[1] * 100).toFixed(0)}% to ${(last[1] * 100).toFixed(0)}%`);
             curve.push(last);
         }
         assert.ok(f.state().parts[id].hiddenByDamage, `${id} burns away`);
-        for (const [loss, open] of curve) {
-            assert.ok(open <= 0.95 * loss + 0.12, `${id}: ${(open * 100).toFixed(0)}% burnt at ${(loss * 100).toFixed(0)}% wear`);
+        for (const [loss, open, burnt] of curve) {
+            // What the fire opens itself keeps to the wear; cloth it cuts loose falls and may run ahead of it.
+            assert.ok(burnt <= 0.95 * loss + 0.12, `${id}: ${(burnt * 100).toFixed(0)}% burnt open at ${(loss * 100).toFixed(0)}% wear`);
+            ahead = Math.max(ahead, open - (0.95 * loss + 0.12));
             if (loss >= 0.4) assert.ok(open >= 0.55 * loss, `${id}: only ${(open * 100).toFixed(0)}% burnt at ${(loss * 100).toFixed(0)}% wear`);
         }
         assert.ok(last[1] >= 0.6, `${id}: ${(last[1] * 100).toFixed(0)}% burnt just before it falls`);
-        console.log('burn', id, 'hits', curve.length, 'last', last.map(v => v.toFixed(2)).join('/'), 'holes', f.state().holes.length);
+        console.log('burn', id, 'hits', curve.length, 'last', last.map(v => v.toFixed(2)).join('/'), 'fell ahead by', ahead.toFixed(2));
+    }
+});
+
+test('cloth a burn cuts loose falls as fragments; what it burns away does not', () => {
+    const f = setup(wearConfig), id = 'white_skirt';
+    const flat = surfaceData.models[model].parts[id];
+    f.watch(f.near);
+    let front = null, burns = 0, debris = [];
+    for (let tick = 1; tick < 400 && !f.state().parts[id].hiddenByDamage; tick++) {
+        const rest = front ? front.center : flat.slice(Math.floor(flat.length / 14) * 7, Math.floor(flat.length / 14) * 7 + 3);
+        const at = tick * 20, sent = f.near.outbox.length;
+        f.api.applyDamage(f.npc, {part: id, damage: 1, rest, style: 'fire', burn: {at, duration: 18}});
+        burns++;
+        f.near.outbox.slice(sent).filter(p => p.channel === channels('sync') && p.value.fragments)
+            .forEach(p => debris.push(...p.value.fragments.batches.filter(b => b.part === id)));
+        front = f.state().holes.find(h => h.part === id && h.burnAt === at) || front;
+    }
+    assert.ok(debris.length > 0 && debris.length < burns, `${debris.length} of ${burns} burns threw fragments`);
+    for (const batch of debris) {
+        if (batch.after.all) continue;
+        // The burn's holes are open on both sides: only the newly severed cloth differs.
+        assert.deepEqual(batch.before.patches, batch.after.patches);
+        assert.ok(batch.after.detached.length > 0 && JSON.stringify(batch.before.detached) !== JSON.stringify(batch.after.detached));
     }
 });

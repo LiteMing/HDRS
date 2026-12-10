@@ -305,20 +305,26 @@
         var cached = part.detachCache || (part.detachCache = [])
         for (var index = 0; index < cached.length; index++) if (cached[index].key === key) return cached[index].value
         var s = part.surface, n = s.length / 7, net = clothLinks(part), open = new Array(n), kept = new Array(n)
-        var bounds = holes.map(function (hole) {
-            var r = Math.max(hole.radii[0], hole.radii[1], hole.radii[2])
-            return r * r * hole.strength
-        })
         // KubeJS Rhino needs this declaration outside the loop because later loops reuse it.
         var k
-        for (k = 0; k < n; k++) {
-            var x = s[k * 7], y = s[k * 7 + 1], z = s[k * 7 + 2]
-            if (part.stageCells && inStageCut(model, part, stage, [x, y, z])) { open[k] = true; continue }
-            for (var i = 0; i < holes.length; i++) {
-                var h = holes[i], dx = x - h.center[0], dy = y - h.center[1], dz = z - h.center[2]
-                if (dx * dx + dy * dy + dz * dz < bounds[i] && insideHole(h, x, y, z)) { open[k] = true; break }
+        if (part.stageCells) for (k = 0; k < n; k++)
+            if (inStageCut(model, part, stage, [s[k * 7], s[k * 7 + 1], s[k * 7 + 2]])) open[k] = true
+        // Each hole tests only the samples in the grid cells its bounding sphere touches, not the whole garment.
+        var cells = holeCells(part)
+        holes.forEach(function (h) {
+            var reach = Math.max(h.radii[0], h.radii[1], h.radii[2]) * Math.sqrt(h.strength), size = cells.size
+            var x0 = Math.floor((h.center[0] - reach) / size), x1 = Math.floor((h.center[0] + reach) / size)
+            var y0 = Math.floor((h.center[1] - reach) / size), y1 = Math.floor((h.center[1] + reach) / size)
+            var z0 = Math.floor((h.center[2] - reach) / size), z1 = Math.floor((h.center[2] + reach) / size)
+            for (var cx = x0; cx <= x1; cx++) for (var cy = y0; cy <= y1; cy++) for (var cz = z0; cz <= z1; cz++) {
+                var list = cells.grid[cx + ',' + cy + ',' + cz]
+                if (!list) continue
+                for (var m = 0; m < list.length; m++) {
+                    var j = list[m]
+                    if (!open[j] && insideHole(h, s[j * 7], s[j * 7 + 1], s[j * 7 + 2])) open[j] = true
+                }
             }
-        }
+        })
         var queue = []
         for (k = 0; k < n; k++) if (!open[k] && part.anchorMask && part.anchorMask[k]) { kept[k] = true; queue.push(k) }
         function flood(list, mark) {
@@ -351,21 +357,36 @@
         Object.keys(best).forEach(function (piece) { best[piece].forEach(function (j) { kept[j] = true }) })
         var cut = []
         for (k = 0; k < n; k++) if (!open[k] && !kept[k]) cut.push(k)
+        // patches are built on first use (cutPatches): coverage and spot searches only need the masks.
         var value = {open:open, mask:[], patches:[]}
         if (cut.length) {
             var mask = new Array(n)
             cut.forEach(function (j) { mask[j] = true })
             value.mask = mask
-            value.patches = fillPatches(part, holes, cut, kept, open)
+            var owners = holes.map(function (hole) { return {id: hole.id, center: hole.center.slice()} })
+            value.patches = null
+            value.build = function () { return fillPatches(part, owners, cut, kept, open) }
         }
         cached.unshift({key:key,value:value})
-        if (cached.length > 3) cached.pop()
+        // Six: one hit re-measures after each of its burn fronts and still needs the state before it for debris.
+        if (cached.length > 6) cached.pop()
         return value
+    }
+    // The cutout patches of a detachment, built once when first asked for.
+    function cutPatches(cut) {
+        if (cut.patches === null) { cut.patches = cut.build(); cut.build = null }
+        return cut.patches
+    }
+    // Samples of a part bucketed by position, built once per part, so a hole visits only the cloth near it.
+    function holeCells(part) {
+        if (!part.holeCells) part.holeCells = {size: 0.75, grid: sampleGrid(part.surface, 0.75)}
+        return part.holeCells
     }
     // Cover the cut-off samples with plain cutout patches on their own cloth layer, each as large as it can be
     // without reaching kept cloth of that layer; the widest first, so a dropped hem takes few patches.
     function fillPatches(part, holes, cut, kept, open) {
-        var s = part.surface, cell = fillMaxRadius, keptGrid = sampleGrid(s, cell, function (k) { return !!kept[k] })
+        // Cells as wide as the farthest reach asked for below, so each lookup spans 3x3x3 cells, not 5x5x5.
+        var s = part.surface, cell = fillMaxRadius + fillMargin, keptGrid = sampleGrid(s, cell, function (k) { return !!kept[k] })
         var cutGrid = sampleGrid(s, cell, function (k) { return !open[k] && !kept[k] })
         var room = cut.map(function (k) {
             var least = fillMaxRadius + fillMargin
@@ -409,7 +430,7 @@
         Object.keys(entry.config.parts).forEach(function (id) {
             if (hiddenParts.indexOf(id) >= 0) return
             var cut = detachment(entry.config, state, id)
-            if (cut) cut.patches.forEach(function (patch) {
+            if (cut) cutPatches(cut).forEach(function (patch) {
                 if (result.length >= maxFills) return
                 var row = {id: 'f' + (++serial), part: id, materials: entry.config.parts[id].materials}
                 Object.keys(patch).forEach(function (name) { row[name] = patch[name] })
@@ -1409,6 +1430,8 @@
     // A burn front stays small enough to lie on curved cloth (a wide flat disc leaves the garment's slab and opens
     // nothing more); the fire then creeps on as a new front beside it.
     var burnCap = wearCfg && finite(wearCfg.burnMaxRadius) ? clamp(wearCfg.burnMaxRadius, 0.3, ripCap) : Math.min(1.5, ripCap)
+    // How much a burn prefers to creep upward (flames climb): distance counts this much less per unit of height.
+    var burnClimb = wearCfg && finite(wearCfg.burnClimb) ? clamp(wearCfg.burnClimb, 0, 0.9) : 0.3
     function cappedRadii(radii, scale) { return radii.map(function (r) { return Math.min(burnCap, r * scale) }) }
     // Planar area a burn can still add by widening (each axis stops at ripMaxRadius).
     function burnRoom(hole) {
@@ -1425,39 +1448,38 @@
         }
         hole.radii = cappedRadii(hole.radii, hi)
     }
-    // Unburnt cloth just outside a burn front, on the same wall. Among those, the spot nearest the middle of the
-    // whole burn wins (a little upward, as flames climb): the scorch grows as one patch instead of running round a
-    // skirt in a ring, which would sever the hem and drop it all at once.
+    // Unburnt cloth just outside a burn front, on the same wall: the nearest wins, a little upward as flames climb,
+    // so the scorch spreads on from its edge. Whatever it cuts loose on the way falls off, as burnt cloth does.
     function creepSpot(model, state, part, id, stage, front, anchorsOnly, avoid) {
         var s = part.surface, n = front.normal, stride = Math.max(1, Math.ceil(s.length / 7 / 1200)) * 7
-        var burnt = state.holes.filter(function (hole) { return hole.part === id && finite(hole.burnAt) }), middle = front.center
-        if (burnt.length) middle = [0, 1, 2].map(function (a) {
-            return burnt.reduce(function (sum, hole) { return sum + hole.center[a] }, 0) / burnt.length
-        })
         var foot = Math.max(front.radii[0], front.radii[1], front.radii[2]) * Math.sqrt(front.strength)
-        var holes = state.holes.filter(function (hole) { return hole.part === id }), best = null, score = Infinity
+        var best = null, score = Infinity
         var near = foot * 0.75, far = near === 0 ? Infinity : foot + 3
-        if (part.lowestY === undefined) {
-            part.lowestY = Infinity
-            for (var yk = 1; yk < s.length; yk += 7) part.lowestY = Math.min(part.lowestY, s[yk])
-        }
-        var low = part.lowestY
+        // Per sample, what holes, the stage cut and severed cloth already remove (one pass, shared with coverage);
+        // without detach config, the holes are tested directly.
+        var cut = detachment(model, state, id)
+        var holes = cut ? null : state.holes.filter(function (hole) { return hole.part === id })
         for (var k = 0; k < s.length; k += stride) {
-            var p = [s[k], s[k + 1], s[k + 2]], d = Math.sqrt(distance2(p, front.center))
+            var dx = s[k] - front.center[0], dy = s[k + 1] - front.center[1], dz = s[k + 2] - front.center[2]
+            var d = Math.sqrt(dx * dx + dy * dy + dz * dz)
             if (d < near || d > far) continue
             if (n && s[k + 3] * n[0] + s[k + 4] * n[1] + s[k + 5] * n[2] < 0.2) continue
             // Leave where the garment hangs (waistband, straps) for last: burning through it would drop the
             // whole garment at once, long before its wear says so.
             if (part.anchorMask && part.anchorMask[k / 7] && !anchorsOnly) continue
-            if (avoid && avoid.some(function (tried) { return distance2(tried, p) < 0.36 })) continue
-            if (inStageCut(model, part, stage, p)) continue
-            var open = false
-            for (var i = 0; i < holes.length && !open; i++) open = insideHole(holes[i], p[0], p[1], p[2])
-            if (open || detached(model, state, id, p)) continue
-            // Lowest cloth first, near the burn: what is burnt then lies below what is left, so nothing above it
-            // is cut loose; the scorch climbs up the garment as it wears.
-            var value = 0.35 * Math.sqrt(distance2(p, middle)) + (p[1] - low)
-            if (value < score) { score = value; best = p }
+            var value = d - burnClimb * dy
+            if (value >= score) continue
+            if (cut) {
+                if (cut.open[k / 7] || cut.mask[k / 7]) continue
+            } else {
+                if (inStageCut(model, part, stage, [s[k], s[k + 1], s[k + 2]])) continue
+                var open = false
+                for (var i = 0; i < holes.length && !open; i++) open = insideHole(holes[i], s[k], s[k + 1], s[k + 2])
+                if (open) continue
+            }
+            if (avoid && avoid.some(function (tried) { return distance2(tried, [s[k], s[k + 1], s[k + 2]]) < 0.36 })) continue
+            score = value
+            best = [s[k], s[k + 1], s[k + 2]]
         }
         if (best) return best
         // Everything around this front is burnt: jump to the nearest unburnt cloth of the garment, the hanging
@@ -1520,40 +1542,25 @@
                     }
                 }
                 var burning = burnContext && budget !== undefined
-                var kept = burning ? JSON.stringify({holes: state.holes, nextId: state.nextId}) : null
                 var made = addHole(state, part, id, spot, hem ? hem.style : style, severity, wear,
                     apart, placement.radiusScale, budget, visualSeed)
-                // A burn step that severs a hanging piece (it falls) and jumps past the wear is undone; the spread
-                // below tries elsewhere, so the piece burns away bit by bit instead.
-                if (burning && made && coverage(entry.config, state, id) > targetNow + 0.08) {
-                    var back = JSON.parse(kept)
-                    state.holes = back.holes
-                    state.nextId = back.nextId
-                    made = {hole: mergeTarget(state, id, spot) || {center: spot, normal: null, radii: [0, 0, 0], strength: 0}, undone: true}
-                }
-                if (made && !made.undone) credited += wear
+                if (made) credited += wear
                 // Burns have no instant client cut, so one fire hit may spread to a few new fronts until the burnt
-                // share has caught up with the wear (the single-hole rule is for predicted combat hits).
+                // share has caught up with the wear (the single-hole rule is for predicted combat hits). A front
+                // that cuts a piece loose lets it fall, as burnt cloth does: the burnt share may then run ahead of
+                // the wear, and the next hits only spread again once the wear has caught up.
                 if (burning && made && made.hole) {
                     var spreadMax = finite(wearCfg.burnSpreadPerHit) ? Math.floor(clamp(wearCfg.burnSpreadPerHit, 0, 8)) : 3
-                    var edge = made.hole, avoid = [], tries = 0
-                    for (var spread = 0; spread < spreadMax && tries < 6; tries++) {
+                    var edge = made.hole, avoid = []
+                    for (var spread = 0; spread < spreadMax; spread++) {
                         var missing = shortfall()
                         if (missing < 0.25) break
                         var next = creepSpot(entry.config, state, part, id, row.stage, edge, false, avoid)
                         if (!next) break
                         var lit = addHole(state, part, id, next, style, severity, 0, true, 1, missing)
                         if (!lit || !lit.hole) { avoid.push(next); continue }
-                        // A front that would sever a hanging piece (it falls) and jump past the wear is undone and
-                        // tried elsewhere; the piece burns away bit by bit instead.
-                        if (coverage(entry.config, state, id) > targetNow + 0.08) {
-                            state.holes = state.holes.filter(function (hole) { return hole !== lit.hole })
-                            avoid.push(next)
-                            continue
-                        }
                         gained.push({hole: lit.hole, area: lit.addedArea})
                         edge = lit.hole
-                        spread++
                     }
                 }
                 if (budget !== undefined) leftover += Math.max(0, budget - (made ? made.addedArea || 0 : 0))
@@ -1873,17 +1880,21 @@
             return packed.slice(2,10).concat([packed[12]],packed.slice(14))
         }
         var patches = state.holes.filter(function (hole) { return hole.part === id }).map(pack)
-        var detachedPatches = cut ? cut.patches.slice(0, maxFills).map(pack) : []
+        var detachedPatches = cut ? cutPatches(cut).slice(0, maxFills).map(pack) : []
         return {all:false, stage:row.stage || 0, patches:patches, detached:detachedPatches}
     }
+    // A spreading burn eats its holes away (no debris), but cloth it severs falls as fragments like any other: the
+    // burn's own holes then count as already open, so only the newly cut-off pieces (or, when the garment burns
+    // through, what was left of it) fly.
     function fragmentEffect(entry, before, after, effect) {
         var slotsByPart = fragmentSlots(entry.model)
         if (!slotsByPart) return
-        var npc = entry.npc, batches = []
+        var npc = entry.npc, batches = [], burnt = !!(effect.burn && spreadCfg)
         Object.keys(slotsByPart).forEach(function (id) {
             var old = before.parts[id], next = after.parts[id]
             if (!old || !next || old.hiddenByDamage || next.durability >= old.durability) return
             var prior = fragmentMask(entry.config,before,id), now = fragmentMask(entry.config,after,id)
+            if (burnt && !now.all) prior = {all:false, stage:prior.stage, patches:now.patches, detached:prior.detached}
             if (JSON.stringify(prior) === JSON.stringify(now)) return
             batches.push({slots:slotsByPart[id], part:id, before:prior, after:now,
                 seed:(after.nextId * 2654435761 + tick(npc)) | 0})
@@ -1945,8 +1956,7 @@
         entry.state = state
         save(entry)
         var view = snapshot(entry), debris = null
-        // A spreading burn eats the cloth away; it does not fling pieces of it.
-        if (effect && fragmentSlots(entry.model) && !(effect.burn && spreadCfg)) {
+        if (effect && fragmentSlots(entry.model)) {
             try { debris = fragmentEffect(entry, previous, state, effect) }
             catch (error) { console.warn('[battle_damage] Cloth fragments: ' + error) }
         }
