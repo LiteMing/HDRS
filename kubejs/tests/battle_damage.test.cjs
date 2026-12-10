@@ -3089,6 +3089,38 @@ test('cloth a burn cuts loose falls as fragments; what it burns away does not', 
     }
 });
 
+test('Yuyuko\'s kimono hangs from the torso: a sleeve a burn cuts off at the shoulder falls, though it is rigid to the arm', () => {
+    // One material covers the torso and both long sleeves; the sleeves are skinned rigidly to the arms near the top.
+    const part = config.models[yuyuko].parts.kimono, flat = surfaceData.models[yuyuko].parts.kimono;
+    const anchors = surfaceData.models[yuyuko].anchors.kimono;
+    assert.deepEqual(part.anchorBones, ['上半身2', '上半身']);
+    assert.ok(anchors.length >= 300 && anchors.length < 431, `${anchors.length} torso anchors`);
+    assert.ok(anchors.every(k => Math.abs(flat[k * 7]) < 2), 'no anchor on a sleeve');
+    // Intact, every sample still hangs through the cloth from the torso.
+    const net = surfaceData.models[yuyuko].connectivity.kimono;
+    assert.ok(net.piece.filter(p => net.seeded[p]).length >= flat.length / 7 - 2);
+    // A fire caught on the chest creeps over the right shoulder within four hits.
+    let best = 0, score = -Infinity;
+    for (let k = 0; k < flat.length; k += 7) {
+        const s = flat[k + 2] - 0.6 * Math.abs(flat[k]) - 0.3 * Math.abs(flat[k + 1] - 12);
+        if (s > score) { score = s; best = k; }
+    }
+    const f = setup(wearConfig, wearConfig, yuyuko);
+    let front = null;
+    for (let tick = 1; tick <= 4; tick++) {
+        const at = tick * 20;
+        f.api.applyDamage(f.npc, {part: 'kimono', damage: 1, rest: front ? front.center : flat.slice(best, best + 3), style: 'fire', burn: {at, duration: 18}});
+        front = f.state().holes.find(h => h.part === 'kimono' && h.burnAt === at) || front;
+    }
+    const state = f.state(), holes = state.holes.filter(h => h.part === 'kimono');
+    const fills = (state.fills || []).filter(h => h.part === 'kimono');
+    assert.ok(holes.length <= 16 && holes.every(h => h.center[0] > -3.5), `${holes.length} holes, none on the forearm`);
+    // The forearm of that sleeve (rigid to the right elbow) is cut away with the rest of it, as falling cloth.
+    assert.ok(fills.some(h => h.center[0] < -4 && h.center[1] > 14), 'the severed sleeve is filled down to the forearm');
+    assert.ok(fills.some(h => h.center[0] < -4 && h.center[1] < 11), 'and its hanging furisode');
+    assert.equal(state.parts.kimono.hiddenByDamage, false);
+});
+
 test('the client declares every sampled garment as a cloth with its anchor points, and clears them on dispose', () => {
     const f = setup(wearConfig);
     const declared = f.cutouts.filter(c => c[0] === 'cloth');

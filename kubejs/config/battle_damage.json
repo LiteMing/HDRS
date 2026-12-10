@@ -654,6 +654,7 @@
         "kimono": {
           "label": "和服",
           "bone": ["上半身2", "上半身"],
+          "anchorBones": ["上半身2", "上半身"],
           "maxDurability": 110,
           "hideMorph": null,
           "layer": "outer",

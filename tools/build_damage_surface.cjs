@@ -10,8 +10,9 @@
 // position, so UV seams do not count) that hangs in the air, like a hem or cuff. Boundaries lying on another
 // material (a sleeve sewn to the coat, a collar on the neck) are attached and ignored. Capped at EDGE_CAP.
 // "anchors" lists, per part, the samples where the garment hangs on the body: cloth weighted mostly to bones
-// without a physics body. Cloth that holes cut off from every anchor is missing too (it falls away). A part with no
-// anchors (all physics, or all rigid) keeps its largest piece instead.
+// without a physics body (with "anchorBones" on the part: rigid and weighted mostly to those bones). Cloth that
+// holes cut off from every anchor is missing too (it falls away). A part with no anchors (all physics, or all
+// rigid) keeps its largest piece instead.
 // Positions are in rest space (PMX with z negated, as the shaders see them). The normal is the interpolated
 // vertex normal. "half" is the half-thickness a hole there cuts. Along the normal both ways, surfaces closer than
 // CLOTH to the previous one belong to the same piece of cloth (a modelled thickness, a lining); the hole must cut
@@ -137,6 +138,18 @@ function samplePart(tris, seed) {
 function physicsShare(pmx, {t, w}) {
     return t.v.reduce((sum, vertex, k) => sum + w[k] * vertex.indices.reduce((s, bone, i) =>
         s + (pmx.physicsBones.has(bone) ? vertex.weights[i] : 0), 0), 0);
+}
+
+// Share of a sample's skin weight on the named bones (a part's anchorBones).
+function boneShare(pmx, {t, w}, names, where) {
+    if (!Array.isArray(names) || !names.length) throw new Error(`${where}: anchorBones must list bone names`);
+    const wanted = new Set(names.map(name => {
+        const index = pmx.bones.findIndex(bone => bone.name === name);
+        if (index < 0) throw new Error(`${where}: anchorBones names a missing bone ${name}`);
+        return index;
+    }));
+    return t.v.reduce((sum, vertex, k) => sum + w[k] * vertex.indices.reduce((s, bone, i) =>
+        s + (wanted.has(bone) ? vertex.weights[i] : 0), 0), 0);
 }
 
 // Samples within ROOT_REACH of the head of a chain-root physics bone (one whose parent swings with the body, not
@@ -338,6 +351,10 @@ function main() {
             let tight = 0;
             let anchored = [];
             samples.forEach((sample, index) => { if (physicsShare(pmx, sample) < 0.5) anchored.push(index); });
+            // A garment whose rigid cloth also follows other bones hangs only from the bones it names: Yuyuko's
+            // kimono is one material with long sleeves skinned rigidly to the arms, but it hangs at the torso.
+            // Sleeve cloth a burn cuts off from there falls, even where it is rigid to an arm.
+            if (part.anchorBones !== undefined) anchored = anchored.filter(index => boneShare(pmx, samples[index], part.anchorBones, `${name}/${id}`) >= 0.5);
             // A stray anchored sample or two (Yuyuko's skirt has one) is noise, not a waistband.
             const enough = list => list.length >= Math.max(3, samples.length * 0.01) && list.length < samples.length * 0.95;
             // All physics (Yuyuko's skirt, the scarves): it hangs where its chains start, the heads of the physics
