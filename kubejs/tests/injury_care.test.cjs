@@ -70,7 +70,7 @@ function setup(options = {}) {
     const surfaceTools = Object.create(null)
     const blockEvents = Object.create(null), itemEvents = Object.create(null)
     let bandaged = false, blood = 0.8;
-    const state = {model: '博麗霊夢 ver3.00 · 触摸与战损', parts: {coat: {label: '外褂'}},
+    const state = {model: options.modelName || '博麗霊夢 ver3.00 · 触摸与战损', parts: {coat: {label: '外褂'}},
         injuries: [{id: 'w1', part: 'coat', center: [0, 14, 0], radii: [0.4, 0.2, 0.2], bandaged: false}],
         bloodStains: [{id: 'b1', part: 'coat', center: [0, 14, 0], radii: [0.5, 0.3, 0.3], amount: blood}]};
     const clips = [], hitPos = new BlockPos(1,2,3);
@@ -105,6 +105,8 @@ function setup(options = {}) {
         restSurfaceToolBus: {register: (key, descriptor) => { surfaceTools[key] = descriptor }, unregister: key => { delete surfaceTools[key] }},
         restBattleDamage: {
             getState: () => state,
+            // battle_damage's normalized model (pack entry, folder sidecar or derived); the pack file may lack it.
+            modelConfig: name => options.modelConfig ? options.modelConfig(name) : config.models[name],
             findInjuries: (_npc, point, radius) => {
                 const d = Math.hypot(point[0], point[1] - 14, point[2]);
                 return d <= radius ? [{injury: state.injuries[0], distance: d}] : [];
@@ -558,4 +560,19 @@ test('only real water wets a dry brush, and wet grime erases more strongly', () 
     const wetStrength = f.canvas.eraseCalls.at(-1)[12];
     assert.equal(dryStrength, .55);
     assert.ok(Math.abs(wetStrength - .9) < 1e-9);
+});
+
+test('the bandage works on a model whose parts live in its own folder, not in battle_damage.json', () => {
+    const elsewhere = 'a model kept in its folder';
+    assert.equal(config.models[elsewhere], undefined);
+    const f = setup({modelName: elsewhere, modelConfig: name => name === elsewhere ? model : null});
+    f.player.mainHandItem = rollStack(0);
+    const drag = {id: 21, item: 'kubejs:bandage'}, at = {...sample(f.npc), model: elsewhere};
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...at, wrap: 'start'}, 10), true);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...at, rest: [1, 14, 0], wrap: 'end'}, 12), true);
+    assert.equal(f.global.restBattleDamage.wraps.length, 1);
+    // A model nobody knows is declined with a reason instead of silently.
+    const g = setup({modelName: elsewhere, modelConfig: () => null});
+    g.player.mainHandItem = rollStack(0);
+    assert.equal(g.api.contact(g.player, g.npc, {id: 22, item: 'kubejs:bandage'}, {...at, wrap: 'start'}, 10), false);
 });

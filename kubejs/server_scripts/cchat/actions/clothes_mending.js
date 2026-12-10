@@ -139,7 +139,8 @@
             return
         }
         var battle = global.restBattleDamage, state = battle && battle.getState(npc)
-        var model = state && state.model === m.model && config.models[state.model]
+        var model = state && state.model === m.model && (typeof battle.modelConfig === 'function' ?
+            battle.modelConfig(state.model) : config.models[state.model])
         var selected = model && pick(state, model, m)
         if (!selected) {
             miss(drag, !state ? 'no_damage_state' : !model ? 'model ' + m.model + ' vs ' + state.model :

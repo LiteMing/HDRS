@@ -197,8 +197,11 @@
             return true
         }
         if (!battle) return false
-        var state = battle.getState(npc), model = state && state.model === sample.model && config.models[state.model]
-        if (!state || !model) return false
+        // The model's parts as battle_damage sees them (pack entry, its folder's sidecar, or derived from semantics).
+        var state = battle.getState(npc)
+        var model = state && state.model === sample.model && (typeof battle.modelConfig === 'function' ?
+            battle.modelConfig(state.model) : config.models[state.model])
+        if (!state || !model) return declined(drag, !state ? 'no_damage_state' : 'model ' + sample.model + ' vs ' + state.model)
         if (!toolAllowed(player, npc, drag, now)) return false
         if (tool === 'bandage') {
             return wrapContact(player, npc, drag, sample, now, battle, state, model)
