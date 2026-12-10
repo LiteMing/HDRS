@@ -3035,8 +3035,11 @@ test('a spreading burn eats the garment with its wear, lets what it cuts loose f
 });
 
 test('cloth a burn cuts loose falls as fragments; what it burns away does not', () => {
-    const f = setup(wearConfig), id = 'white_skirt';
-    const flat = surfaceData.models[model].parts[id];
+    // Yuyuko's skirt is all physics: it hangs from where its bone chains start (chain-root anchors).
+    for (const [name, id] of [[model, 'white_skirt'], [yuyuko, 'skirt']]) {
+    assert.ok(surfaceData.models[name].anchors[id]?.length >= 20, name + '/' + id + ' has anchors');
+    const f = setup(wearConfig, wearConfig, name);
+    const flat = surfaceData.models[name].parts[id];
     f.watch(f.near);
     let front = null, burns = 0, debris = [];
     for (let tick = 1; tick < 400 && !f.state().parts[id].hiddenByDamage; tick++) {
@@ -3048,12 +3051,13 @@ test('cloth a burn cuts loose falls as fragments; what it burns away does not', 
             .forEach(p => debris.push(...p.value.fragments.batches.filter(b => b.part === id)));
         front = f.state().holes.find(h => h.part === id && h.burnAt === at) || front;
     }
-    assert.ok(debris.length > 0 && debris.length < burns, `${debris.length} of ${burns} burns threw fragments`);
+    assert.ok(debris.length > 0 && debris.length < burns, `${name}/${id}: ${debris.length} of ${burns} burns threw fragments`);
     for (const batch of debris) {
         if (batch.after.all) continue;
         // The burn's holes are open on both sides: only the newly severed cloth differs.
         assert.deepEqual(batch.before.patches, batch.after.patches);
         assert.ok(batch.after.detached.length > 0 && JSON.stringify(batch.before.detached) !== JSON.stringify(batch.after.detached));
+    }
     }
 });
 

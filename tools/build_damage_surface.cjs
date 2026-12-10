@@ -139,6 +139,21 @@ function physicsShare(pmx, {t, w}) {
         s + (pmx.physicsBones.has(bone) ? vertex.weights[i] : 0), 0), 0);
 }
 
+// Samples within ROOT_REACH of the head of a chain-root physics bone (one whose parent swings with the body, not
+// with physics) that the part is skinned to: where an all-physics garment hangs.
+const ROOT_REACH = 0.5;
+function chainRootSamples(pmx, samples) {
+    const used = new Set();
+    samples.forEach(({t}) => t.v.forEach(vertex => vertex.indices.forEach((bone, i) => { if (vertex.weights[i] > 0) used.add(bone); })));
+    const heads = [...pmx.physicsBones].filter(b => used.has(b) && !pmx.physicsBones.has(pmx.bones[b].parent))
+        .map(b => rest(pmx.bones[b].position));
+    const anchored = [];
+    samples.forEach(({p}, index) => {
+        if (heads.some(h => dot(sub(p, h), sub(p, h)) <= ROOT_REACH * ROOT_REACH)) anchored.push(index);
+    });
+    return anchored;
+}
+
 function buildLinks(surface, anchors, reach) {
     const cells = new Map(), count = surface.length / 7;
     const links = Array.from({length: count}, () => []);
@@ -321,11 +336,15 @@ function main() {
             const samples = samplePart(tris, [...(name + '/' + id)].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7));
             const flat = [], halves = [];
             let tight = 0;
-            const anchored = [];
+            let anchored = [];
             samples.forEach((sample, index) => { if (physicsShare(pmx, sample) < 0.5) anchored.push(index); });
-            // All rigid or all physics: nothing marks where it hangs, so the runtime keeps the largest piece.
             // A stray anchored sample or two (Yuyuko's skirt has one) is noise, not a waistband.
-            if (anchored.length >= Math.max(3, samples.length * 0.01) && anchored.length < samples.length * 0.95) anchors[id] = anchored;
+            const enough = list => list.length >= Math.max(3, samples.length * 0.01) && list.length < samples.length * 0.95;
+            // All physics (Yuyuko's skirt, the scarves): it hangs where its chains start, the heads of the physics
+            // bones jointed to the rigid skeleton. Without anchors nothing cut off it could fall away.
+            if (!enough(anchored)) anchored = chainRootSamples(pmx, samples);
+            // All rigid: nothing marks where it hangs, so the runtime keeps the largest piece.
+            if (enough(anchored)) anchors[id] = anchored;
             for (const {p, n} of samples) {
                 const reach = 3;
                 const [wallIn, nextIn] = layers(hits(grid, tris, p, n.map(v => -v), reach));
@@ -355,4 +374,5 @@ function main() {
     console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
 }
 
-main();
+if (require.main === module) main();
+else module.exports = {readPmx, partTriangles, samplePart, physicsShare};

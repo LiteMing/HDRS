@@ -61,7 +61,8 @@ function readPmx(file) {
     const bones = Array.from({length: i32()}, () => {
         const name = str(); str();
         const position = vec();
-        at += bone + 4;
+        const parent = index(bone);
+        at += 4;
         const flags = index(2, false);
         at += flags & 1 ? bone : 12;
         if (flags & 0x300) at += bone + 4;
@@ -75,7 +76,7 @@ function readPmx(file) {
                 if (u8()) at += 24;
             }
         }
-        return {name, position};
+        return {name, position, parent};
     });
     const morphMaterials = new Map(), uvMorphVertexIds = new Map();
     const morphs = Array.from({length: i32()}, () => {
