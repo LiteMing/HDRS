@@ -87,8 +87,8 @@
     "fire": {"radii": [0.5, 0.54, 0.46], "jagged": 0.65, "edgeWidth": 0.24, "edgeRgb": 2363404, "strengthBase": 0.38, "strengthPerSeverity": 0.56, "injuryKind": "burn"},
     "explosion": {"radii": [0.68, 0.66, 0.57], "jagged": 0.72, "edgeWidth": 0.28, "edgeRgb": 1641480, "strengthBase": 0.4, "strengthPerSeverity": 0.56, "fragments": 3, "injuryKind": "bruise"},
     "magic": {"radii": [0.43, 0.59, 0.39], "jagged": 0.55, "edgeWidth": 0.22, "edgeRgb": 5323660, "strengthBase": 0.36, "strengthPerSeverity": 0.58, "injuryKind": "bruise"},
-    "slash": {"radii": [1.05, 0.18, 0.3], "jagged": 0.4, "edgeWidth": 0.17, "edgeRgb": 6632235, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true, "extraSegmentSeverity": 0.65, "injuryKind": "cut"},
-    "melee": {"radii": [0.61, 0.37, 0.43], "jagged": 0.52, "edgeWidth": 0.19, "edgeRgb": 4666938, "strengthBase": 0.34, "strengthPerSeverity": 0.58, "injuryKind": "bruise"},
+    "slash": {"radii": [1.2, 0.13, 0.3], "jagged": 0.12, "edgeWidth": 0.08, "edgeRgb": 3808794, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true, "extraSegmentSeverity": 0.65, "injuryKind": "cut"},
+    "melee": {"radii": [0.5, 0.46, 0.48], "jagged": 0.9, "edgeWidth": 0.3, "edgeRgb": 9404784, "strengthBase": 0.34, "strengthPerSeverity": 0.58, "injuryKind": "bruise"},
     "snag": {"radii": [0.3, 0.16, 0.22], "jagged": 0.7, "edgeWidth": 0.12, "edgeRgb": 7035450, "strengthBase": 0.26, "strengthPerSeverity": 0.5, "injuryKind": "cut"}
   },
   "models": {

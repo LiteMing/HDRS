@@ -2236,7 +2236,8 @@ test('the open share of a garment follows its wear on every cloth, size and dama
         const area = surfaceData.models[model].areas[id], run = wearRun(id, style, dmg, 60, model, catchUpConfig), loose = area > 150 || area < 5;
         for (const [loss, open] of run.curve) {
             if (loss >= 1) continue;
-            assert.ok(open <= target(loss) + 0.1, `${id}/${style}: ${(open * 100).toFixed(1)}% open at ${(loss * 100).toFixed(0)}% wear`);
+            // A cut across a narrow ribbon (the scarf, ~50 samples) can sever its tail in one hit.
+            assert.ok(open <= target(loss) + (area < 5 ? 0.15 : 0.1), `${id}/${style}: ${(open * 100).toFixed(1)}% open at ${(loss * 100).toFixed(0)}% wear`);
         }
         const late = at(run, .8);
         if (late[0] < 1) assert.ok(late[1] >= target(late[0]) * (loose ? 0.6 : 0.7),
@@ -2308,6 +2309,37 @@ test('a sword still cuts when the installed Rhino cannot resolve its tag check, 
     assert.ok(hole && hole.rx >= 0.28 && hole.ry >= 0.28, 'puncture ' + JSON.stringify(hole));
     const stored = f.state().injuries.find(i => i.kind === 'cut');
     assert.ok(stored.radii[1] < 0.9, 'the stored wound keeps its own size');
+});
+
+test('slashes lie along the cloth, blunt blows tear ragged, and blood seeps from the wound shape', () => {
+    const orient = setup().s.global.restBattleDamageOrientSlash;
+    assert.deepEqual([...orient([1.2, 0.13, 0.3], [1, 0, 0])], [0.3, 0.13, 1.2], 'side-facing cloth: long along z');
+    assert.deepEqual([...orient([1.2, 0.13, 0.3], [0, 0, 1])], [1.2, 0.13, 0.3], 'front-facing cloth: long along x');
+    const slash = realConfig.styles.slash, melee = realConfig.styles.melee;
+    assert.ok(slash.radii[0] / slash.radii[1] > 6 && melee.radii[0] / melee.radii[1] < 1.3, 'a cut is long and thin, a burst is round');
+    assert.ok(melee.jagged > 2 * slash.jagged && melee.edgeWidth > 2 * slash.edgeWidth, 'blunt edges are ragged and frayed');
+
+    const f = setup();
+    f.watch(f.near); f.advance(1);
+    f.canvasCalls.length = 0;
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', rest: [0, 14.7, 1]});
+    const blood = () => f.canvasCalls.filter(call => call[0] === 'stampMask' && call[4] === 2);
+    const first = blood();
+    assert.ok(first.length >= 1, 'the wound starts bleeding at once');
+    assert.ok(first[0][6] !== first[0][9] || first[0][7] !== first[0][10], 'a cut bleeds along a line, not from one point');
+    assert.ok(first.every(call => call[12] <= 0.06), 'it starts thin');
+    f.advance(60);
+    const all = blood();
+    assert.ok(all.length > first.length + 3, 'more blood seeps and trickles over time: ' + all.length);
+    assert.ok(Math.min(...all.map(call => Math.min(call[7], call[10]))) < 14.7 - 0.3, 'a trickle runs down from the cut');
+    f.advance(60);
+    assert.equal(blood().length, all.length, 'and then stops');
+
+    const g = setup();
+    g.canvasCalls.length = 0;
+    g.api.applyDamage(g.npc, {part: 'coat', damage: 4, style: 'melee', rest: [0, 14.7, 1]});
+    assert.equal(g.state().bloodStains.length, 0, 'a bruise does not bleed');
+    assert.ok(g.state().injuries.length > 0);
 });
 
 test('plants snag a garment far slower than a blade cuts it', () => {

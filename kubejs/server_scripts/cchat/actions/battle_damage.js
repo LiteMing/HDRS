@@ -969,8 +969,7 @@
                 injury.kind === 'burn' ? Canvas.DECAL_BURN : Canvas.DECAL_PUNCTURE
             // Only the bruise shader tints by rgb; the others draw their own palette.
             var rgb = injury.bandaged ? 0xf1e5d1 : injury.kind === 'bruise' ? bruiseRgb : 0x9e1824
-            var least = !injury.bandaged && own(decalMin, injury.kind), rx = injury.radii[0], ry = injury.radii[1]
-            if (Array.isArray(least) && finite(least[0]) && finite(least[1])) { rx = Math.max(rx, least[0]); ry = Math.max(ry, least[1]) }
+            var drawn = decalRadii(injury), rx = drawn[0], ry = drawn[1]
             row.materials.forEach(function (material) {
                 decals.push({material:material,style:style,x:injury.center[0],y:injury.center[1],z:injury.center[2],
                     rx:rx,ry:ry,rz:injury.radii[2],rgb:rgb,
@@ -979,6 +978,75 @@
             })
         })
         Canvas.setDecalsJson(entry.npc,entry.model,JSON.stringify(decals))
+    }
+    function decalRadii(injury) {
+        var least = !injury.bandaged && own(decalMin, injury.kind), rx = injury.radii[0], ry = injury.radii[1]
+        if (Array.isArray(least) && finite(least[0]) && finite(least[1])) { rx = Math.max(rx, least[0]); ry = Math.max(ry, least[1]) }
+        return [rx, ry]
+    }
+    // Where the blood comes from, matching the decal: a cut's line (surface_canvas_stamp DECAL_CUT rotates by
+    // fract(seed * 0.173) and runs along its x radius), a puncture's centre.
+    function bleedShape(injury) {
+        var r = decalRadii(injury), c = injury.center, seed = (Number(injury.id.slice(1)) * 13) | 0
+        if (injury.kind !== 'cut') return {kind: injury.kind, a: c.slice(), b: c.slice(), size: Math.max(r[0], r[1]), seed: seed}
+        var t = seed * 0.173, angle = (t - Math.floor(t) - 0.5) * 0.95
+        var dx = r[0] * Math.cos(angle) * 0.8, dy = -r[1] * Math.sin(angle) * 0.8
+        return {kind: 'cut', a: [c[0] - dx, c[1] - dy, c[2]], b: [c[0] + dx, c[1] + dy, c[2]], size: r[1], seed: seed}
+    }
+    // Blood seeps from the wound over wounds.bleed.intervalTicks x 5: the wound's line or point darkens and widens
+    // over three stamps, while one or two trickles run down from it over four. Each stamp is one canvas stroke, so a
+    // wound costs about 7-11 strokes, never per-tick work. Rest-space down (-y) is down.
+    var bleedCfg = woundCfg.bleed && typeof woundCfg.bleed === 'object' ? woundCfg.bleed : {}
+    var bleedInterval = finite(bleedCfg.intervalTicks) ? clamp(Number(bleedCfg.intervalTicks), 1, 40) : 10
+    var bleedSteps = 5, softBrush = finite(Canvas.BRUSH_SOFT) ? Canvas.BRUSH_SOFT : 0
+    function startBleed(entry, stain, shape) {
+        var list = entry.bleeding || (entry.bleeding = [])
+        if (list.length >= 16) list.shift()
+        var seed = shape.seed >>> 0, random = function () { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 }
+        var scale = clamp(stain.amount / 0.45, 0.6, 1.5), length2 = distance2(shape.a, shape.b)
+        var count = shape.kind === 'cut' && length2 > 0.64 ? 2 : 1, trickles = []
+        for (var i = 0; i < count; i++) {
+            var at = count === 1 ? 0.35 + 0.3 * random() : (i + 0.5) / count * 0.8 + 0.1 + (random() - 0.5) * 0.1
+            var from = lerp(shape.a, shape.b, at)
+            from[1] -= shape.kind === 'cut' ? 0.05 : shape.size * 0.25
+            trickles.push({from: from, end: from.slice(), drift: (random() - 0.5) * 0.14,
+                length: (0.3 + 0.4 * random()) * (0.7 + 0.5 * scale)})
+        }
+        var record = {stain: stain.id, part: stain.part, shape: shape, scale: scale, start: gameTime(entry.npc), step: 0, trickles: trickles}
+        list.push(record)
+        bleedStep(entry, record, 0)
+        record.step = 1
+    }
+    function bleedStep(entry, record, k) {
+        var part = entry.config.parts[record.part]
+        var materials = entry.config.woundMaterials && entry.config.woundMaterials.length ? entry.config.woundMaterials :
+            part && part.materials ? [part.materials[0]] : []
+        var shape = record.shape, strokes = []
+        if (k < 3) {
+            var radius = shape.kind === 'cut' ? [0.05, 0.075, 0.1][k] : clamp(shape.size * [0.35, 0.55, 0.75][k], 0.07, 0.3)
+            strokes.push([shape.a, shape.b, radius, 0.32 * record.scale])
+        }
+        if (k >= 1) record.trickles.forEach(function (trickle) {
+            var f = k / (bleedSteps - 1), end = [trickle.from[0] + trickle.drift * f, trickle.from[1] - trickle.length * f, trickle.from[2]]
+            strokes.push([trickle.end, end, k === bleedSteps - 1 ? 0.075 : 0.06, 0.42 * record.scale])
+            trickle.end = end
+        })
+        strokes.forEach(function (s) {
+            materials.forEach(function (material) {
+                if (!material) return
+                Canvas.stampMask(entry.npc, entry.model, material, Canvas.CHANNEL_BLOOD, softBrush,
+                    s[0][0], s[0][1], s[0][2], s[1][0], s[1][1], s[1][2], s[2], clamp(s[3], 0.05, 1), shape.seed + k)
+            })
+        })
+    }
+    function advanceBleeding(entry, now) {
+        if (!entry.bleeding || !entry.bleeding.length) return
+        entry.bleeding = entry.bleeding.filter(function (record) {
+            if (!entry.state.bloodStains.some(function (stain) { return stain.id === record.stain })) return false
+            var due = Math.min(bleedSteps, Math.floor((now - record.start) / bleedInterval) + 1)
+            while (record.step < due) { bleedStep(entry, record, record.step); record.step++ }
+            return record.step < bleedSteps
+        })
     }
     function stampBlood(entry, stain) {
         var part = entry && entry.config.parts[stain.part]
@@ -1224,7 +1292,7 @@
             nearest.kind = kind
             nearest.bandaged = false
             nearest.lastHealTick = now
-            addBloodStain(state, partId, center, nearest.radii)
+            bleedFrom(state, nearest)
             return nearest
         }
         if (state.injuries.length >= maxInjuries) state.injuries.shift()
@@ -1232,8 +1300,17 @@
         var injury = {id: 'w' + serial, part: partId, center: center.slice(), radii: radii, kind: kind,
             severity: clamp(0.25 + 0.72 * severity, 0.2, 0.98), bandaged: false, lastHealTick: now}
         state.injuries.push(injury)
-        addBloodStain(state, partId, center, radii)
+        bleedFrom(state, injury)
         return injury
+    }
+    // Cuts and punctures bleed; bruises and burns leave the skin unbroken (wounds.bleedKinds).
+    var bleedKinds = Array.isArray(woundCfg.bleedKinds) ? woundCfg.bleedKinds : ['cut', 'puncture']
+    function bleedFrom(state, injury) {
+        if (bleedKinds.indexOf(injury.kind) < 0) return null
+        var stain = addBloodStain(state, injury.part, injury.center, injury.radii)
+        // Transient: commit turns it into a seep animation along this wound's drawn shape, then drops it.
+        stain.bleed = bleedShape(injury)
+        return stain
     }
     function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale, budget, visualSeed) {
         var sizing = null
@@ -1252,6 +1329,8 @@
             cloth = nearestSample(part, rest)
             if (cloth.distance2 > snapReach * snapReach) return null
             rest = placeOn(cloth, rest)
+            if (style.surfaceSlash && global.restBattleDamageOrientSlash)
+                radii = shape.radii = global.restBattleDamageOrientSlash(radii, cloth.normal)
         }
         var nearest = null, least = Infinity
         if (!separate) state.holes.forEach(function (hole) {
@@ -1525,7 +1604,9 @@
         var previousBlood = Object.create(null)
         previous.bloodStains.forEach(function (stain) { previousBlood[stain.id] = stain.amount })
         state.bloodStains.forEach(function (stain) {
-            if (previousBlood[stain.id] === undefined || previousBlood[stain.id] !== stain.amount) stampBlood(entry,stain)
+            var changed = previousBlood[stain.id] === undefined || previousBlood[stain.id] !== stain.amount
+            if (stain.bleed) { if (changed) startBleed(entry, stain, stain.bleed); delete stain.bleed }
+            else if (changed) stampBlood(entry,stain)
         })
         if (torn.length || raised.length) tear(entry.npc, world, debris)
         return effect && effect.combat ? null : readOnly(view)
@@ -2592,6 +2673,7 @@
             var entry = refresh(npc)
             if (!entry.model) { delete entries[id]; return }
             if (entry.burning) advanceErosion(entry)
+            if (entry.bleeding) advanceBleeding(entry, gameTime(npc))
             if (cfg.erosion && (now + Number(npc.getId())) % 6 === 0 && own(cfg.erosion.models,entry.model))
                 ignite(entry,'lava',perf ? Date.now() : 0,true)
             if (advanceHealing(entry, gameTime(npc))) return

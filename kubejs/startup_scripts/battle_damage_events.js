@@ -56,6 +56,19 @@
         return groups
     }
 
+    // Cutouts are axis-aligned ellipsoids in rest space, so a slash must put its long and thin axes in the cloth's
+    // tangent plane: on a side-facing sleeve or hem the old x-long cut showed only its 0.13 x 0.3 end, a round dot.
+    // The cut runs horizontally (long along x or z) and thin vertically.
+    global.restBattleDamageOrientSlash = function (radii, normal) {
+        if (!Array.isArray(normal) || normal.length !== 3) return radii
+        var long = Math.max(radii[0], radii[2]), depth = Math.min(radii[0], radii[2]), thin = radii[1]
+        var ax = Math.abs(normal[0]), ay = Math.abs(normal[1]), az = Math.abs(normal[2])
+        // Upward-facing cloth (a draped scarf, a shoulder) keeps the style's own axes: there the depth axis along the
+        // normal clips curved folds, and the 0.3 width still reads as a long cut.
+        if (ay >= ax && ay >= az) return radii
+        return ax > az ? [depth, thin, long] : [long, thin, depth]
+    }
+
     global.restBattleDamageMergedHole = function (previous, center, shape, maxRadius, wearSized) {
         return {
             radii:previous.radii.map(function (r,i) {

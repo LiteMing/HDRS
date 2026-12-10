@@ -321,6 +321,8 @@
         var spacing = surfaces.spacing || 0.3, cut = cutPosition(samples,rest,spacing)
         var reach = number(cfg.surfaceSnapReach) ? cfg.surfaceSnapReach : 0.8
         if (cut.distance > reach*reach) return null
+        if (style.surfaceSlash && cut.normal && global.restBattleDamageOrientSlash)
+            shape.radii = global.restBattleDamageOrientSlash(shape.radii, cut.normal)
         var nearest = null, merge = number(cfg.mergeRadius) ? cfg.mergeRadius : 0.45, distance = merge*merge
         holes.forEach(function (hole) {
             var n = hole.normal, m = cut.normal
