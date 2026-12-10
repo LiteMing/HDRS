@@ -11,27 +11,6 @@
   "deposition": {"upperSkin":{"dry":3.5e-05,"mud":0.00025,"opacity":0.3,"radius":0.66},"lowerSkin":{"dry":7e-05,"mud":0.0015,"opacity":0.38,"radius":0.72},"upperFabric":{"dry":7.5e-05,"mud":0.0005,"opacity":0.42,"radius":0.85},"hem":{"dry":0.00015,"mud":0.0025,"opacity":0.48,"radius":0.95},"footwear":{"dry":0.00022,"mud":0.004,"opacity":0.52,"radius":1}},
   "reserveHeatSlots": 4,
   "models": {
-    "不思幻式灵梦r18改": {
-      "material": "身体",
-      "regions": {
-        "left": {"center":[1.06,16.17,-0.069],"radii":[1.668,2.007,1.131],"heatRadii":[0.71,0.468,0.617],"deposition":"upperSkin"},
-        "right": {"center":[-1.06,16.17,-0.069],"radii":[1.792,2.025,1.125],"heatRadii":[0.71,0.468,0.617],"deposition":"upperSkin"},
-        "back": {"center":[0.0,15.225,-0.68],"radii":[2.01,2.349,1.118],"heatRadii":[0.82,0.96,0.32],"deposition":"upperSkin"},
-        "waist": {"center":[0.0,12.31,-0.78],"radii":[3.272,2.457,1.137],"heatRadii":[0.91,0.953,0.32],"deposition":"upperSkin"},
-        "chest": {"center":[0.0,15.72,0.78],"radii":[2.17,2.75,1.375],"heatRadii":[0.917,0.869,0.63],"deposition":"upperSkin"},
-        "abdomen": {"center":[0.0,12.435,0.59],"radii":[3.254,2.704,1.056],"heatRadii":[0.817,0.903,0.32],"deposition":"upperSkin"},
-        "leftArm": {"center":[3.949,13.381,-0.195],"radii":[4.294,3.659,1.189],"heatRadii":[0.92,0.906,0.594],"deposition":"upperSkin"},
-        "rightArm": {"center":[-3.949,13.381,-0.195],"radii":[4.294,3.659,1.189],"heatRadii":[0.92,0.906,0.594],"deposition":"upperSkin"},
-        "leftThigh": {"center":[0.936,8.336,-0.223],"radii":[1.57,4.466,1.471],"heatRadii":[0.524,0.95,0.63],"deposition":"lowerSkin"},
-        "rightThigh": {"center":[-0.935,8.336,-0.223],"radii":[1.693,4.462,1.476],"heatRadii":[0.524,0.95,0.63],"deposition":"lowerSkin"},
-        "leftLeg": {"center":[0.985,3.144,0.027],"radii":[0.822,5.304,2.169],"heatRadii":[0.815,0.96,0.63],"deposition":"lowerSkin"},
-        "rightLeg": {"center":[-0.985,3.143,0.026],"radii":[0.823,5.305,2.15],"heatRadii":[0.814,0.96,0.63],"deposition":"lowerSkin"}
-      },
-      "layers": {"shoes":{}},
-      "garments": {
-        "shoes": {"material":"靴","center":[0,0.8,0.5],"radii":[1.9,1.15,1.45],"deposition":"footwear","layer":"shoes"}
-      }
-    },
     "博麗霊夢 ver3.00 · 触摸与战损": {
       "material": "肌",
       "regions": {
