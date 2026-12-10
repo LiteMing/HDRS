@@ -49,13 +49,28 @@
     }
     function clear() { release(); message = null }
     function key(id, target, model) { return id + '/' + target + '/' + model }
+    var groupTouch = typeof config.mending.groupTouch === 'number' && config.mending.groupTouch > 0 ? config.mending.groupTouch : 1
     function targets(state, model) {
         var active = Object.create(null)
-        var list = state.holes.map(function (hole) {
-            active[hole.part] = true
-            return {id: hole.id, hole: true, part: model.parts[hole.part], center: hole.center,
-                reach: Math.max(config.mending.holeMinimumReach, Math.max.apply(null, hole.radii) * config.mending.holeReachScale),
-                text: state.parts[hole.part].label + ' · 破口 ' + Math.max(1, Math.round(hole.strength * 100)) + '%'}
+        // Touching holes of one garment are one tear: every hole still picks, but the tear has one label.
+        var tears = global.restBattleDamageHoleGroups ? global.restBattleDamageHoleGroups(state.holes, groupTouch) :
+            state.holes.map(function (hole) { return {id: hole.id, part: hole.part, holes: [hole], center: hole.center, strength: hole.strength} })
+        var list = []
+        tears.forEach(function (tear) {
+            active[tear.part] = true
+            var count = tear.holes.length, owner = tear.holes[0], least = Infinity
+            tear.holes.forEach(function (hole) {
+                var d = squared(hole.center, tear.center)
+                if (d < least) { least = d; owner = hole }
+            })
+            tear.text = state.parts[tear.part].label + ' · 破口 ' + Math.max(1, Math.round(tear.strength * 100)) + '%' +
+                (count > 1 ? '（' + count + ' 处相连）' : '')
+            tear.holes.forEach(function (hole) {
+                list.push({id: hole.id, hole: true, part: model.parts[hole.part], center: hole.center, tear: tear,
+                    owner: hole === owner,
+                    reach: Math.max(config.mending.holeMinimumReach, Math.max.apply(null, hole.radii) * config.mending.holeReachScale),
+                    text: tear.text})
+            })
         })
         Object.keys(state.parts).forEach(function (id) {
             var row = state.parts[id], part = model.parts[id]
@@ -127,7 +142,7 @@
             }
             if (!bone) return
             var world = bone.transformPosition(new Vector(p[0]-anchor[0], p[1]-anchor[1], p[2]-anchor[2]))
-            addLabel(projection, camera, [world.x(),world.y(),world.z()], guide, guideColor)
+            if (!guide.tear || guide.owner) addLabel(projection, camera, [world.x(),world.y(),world.z()], guide, guideColor)
             if (!rayLengthSquared || (hit && !surface)) return
             // Test the needle's pick ray at the animated location of the guide.
             var center = array(world)
@@ -144,12 +159,12 @@
             bestSample = {id: guide.id, rest: rest, world: at}
         })
         var hovered = best || onMesh
-        if (onMesh && !onMesh.label && hit)
+        if (onMesh && !labelOf(onMesh) && hit)
             addLabel(projection, camera, array(hit.worldPosition()), onMesh, guideColor)
         var activeCutoutKey = '', activeMaterialNames = []
         if (hovered) {
             hover = hovered.text
-            if (hovered.label) hovered.label.color = activeColor
+            if (labelOf(hovered)) labelOf(hovered).color = activeColor
             if (hovered.hole) activeCutoutKey = 'rest:battle_damage/' + hovered.id
             else activeMaterialNames = hovered.part.materials.slice()
         }
@@ -158,6 +173,7 @@
         var mendSample = onMeshSample || bestSample
         return mendSample && {target: target, model: model, mendGuide: mendSample}
     }
+    function labelOf(guide) { return guide.tear ? guide.tear.label : guide.label }
     function frame(event, drag, npc, hit, tick) {
         try { return frameInternal(event, drag, npc, hit, tick) }
         catch (error) {
@@ -177,6 +193,7 @@
         if (!clip.isFinite() || Math.abs(clip.x()) >= 1 || Math.abs(clip.y()) >= 1 || Math.abs(clip.z()) >= 1) return
         guide.label = {x:(1+clip.x())*mc.screen.width/2, y:(1-clip.y())*mc.screen.height/2,
             text:guide.text, color:color}
+        if (guide.tear) guide.tear.label = guide.label
         labels.push(guide.label)
     }
     function draw(gui) {

@@ -18,6 +18,44 @@
         return {strength:strength,radii:style.radii.map(function (radius) { return radius * scale })}
     }
 
+    // Holes of one garment that touch form one tear to mend: centres within the sum of their longest radii
+    // (times touch), on the same cloth wall (normals within 60 degrees). Opposite walls of a sleeve stay apart.
+    // Returns groups oldest-first: {id, part, holes, center, strength}; strength is area-weighted.
+    global.restBattleDamageHoleGroups = function (holes, touch) {
+        var list = Array.isArray(holes) ? holes : [], n = list.length, parent = []
+        var reach = typeof touch === 'number' && touch > 0 ? touch : 1
+        for (var i = 0; i < n; i++) parent.push(i)
+        function root(i) { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i] } return i }
+        // Mending shrinks radii by strength^0.25 (battle_damage shrink), so this size, and the tear, hold while sewing.
+        function longest(h) { return Math.max(h.radii[0], h.radii[1], h.radii[2]) / Math.pow(Math.max(0.001, h.strength), 0.25) }
+        for (var a = 0; a < n; a++) for (var b = a + 1; b < n; b++) {
+            var p = list[a], q = list[b]
+            if (p.part !== q.part) continue
+            var dx = p.center[0] - q.center[0], dy = p.center[1] - q.center[1], dz = p.center[2] - q.center[2]
+            var limit = (longest(p) + longest(q)) * reach
+            if (dx * dx + dy * dy + dz * dz > limit * limit) continue
+            if (p.normal && q.normal && p.normal[0] * q.normal[0] + p.normal[1] * q.normal[1] + p.normal[2] * q.normal[2] < 0.5) continue
+            parent[root(b)] = root(a)
+        }
+        var byRoot = Object.create(null), groups = []
+        for (var k = 0; k < n; k++) {
+            var r = root(k), g = byRoot[r]
+            if (!g) { g = byRoot[r] = {id: list[k].id, part: list[k].part, holes: []}; groups.push(g) }
+            g.holes.push(list[k])
+        }
+        groups.forEach(function (g) {
+            var weight = 0, sum = [0, 0, 0], strength = 0
+            g.holes.forEach(function (h) {
+                var w = Math.max(1e-6, h.radii[0] * h.radii[1])
+                weight += w; strength += w * h.strength
+                for (var i = 0; i < 3; i++) sum[i] += w * h.center[i]
+            })
+            g.center = sum.map(function (v) { return v / weight })
+            g.strength = strength / weight
+        })
+        return groups
+    }
+
     global.restBattleDamageMergedHole = function (previous, center, shape, maxRadius, wearSized) {
         return {
             radii:previous.radii.map(function (r,i) {

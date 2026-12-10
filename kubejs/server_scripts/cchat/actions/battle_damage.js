@@ -1802,6 +1802,26 @@
         }
         return null
     }
+    // Mends a connected tear in one commit. The strongest hole loses `amount`; the others shrink by the same
+    // fraction, so the tear closes as one and every hole gives back its own wear.
+    function mendHoles(npc, holeIds, amount) {
+        var entry = active(npc)
+        if (!entry || !finite(amount) || amount <= 0 || !Array.isArray(holeIds) || !holeIds.length) return null
+        var state = JSON.parse(JSON.stringify(entry.state)), weights = damageWeights(entry), wanted = Object.create(null)
+        holeIds.forEach(function (id) { wanted[String(id)] = true })
+        var members = state.holes.filter(function (hole) { return wanted[hole.id] && !hidden(entry, state, hole.part, weights) })
+        if (!members.length) return null
+        var strongest = Math.max.apply(null, members.map(function (hole) { return hole.strength }))
+        var fraction = Math.max(0, 1 - amount / strongest)
+        members.forEach(function (hole) {
+            var row = state.parts[hole.part], keep = hole.strength * fraction < 0.0001 ? 0 : fraction
+            row.durability = durability(row.durability + hole.wear * (1 - keep), entry.config.parts[hole.part].maxDurability)
+            if (keep) shrink(hole, keep)
+            else hole.closed = true
+        })
+        state.holes = state.holes.filter(function (hole) { return !hole.closed })
+        return commit(entry, state, weights)
+    }
     function findInjuries(npc, rest, radius) {
         var state = getState(npc)
         if (!state || !point(rest) || !finite(radius) || radius < 0) return Object.freeze([])
@@ -2480,7 +2500,7 @@
         getState: getState, findHoles: findHoles, findInjuries: findInjuries, findBloodStains: findBloodStains,
         exportGarmentDamage: exportGarmentDamage,
         applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
-        mendHole: mendHole, mendPart: mendPart, bandageInjury: bandageInjury, cleanBlood: cleanBlood,
+        mendHole: mendHole, mendHoles: mendHoles, mendPart: mendPart, bandageInjury: bandageInjury, cleanBlood: cleanBlood,
         potionTreat: potionTreat, repairDamaged: repairDamaged, repairAll: repairAll,
         addBlood: addBlood, clearBlood: clearBlood, addWound: addWound, clearWounds: clearWounds,
         // Story floor for per-part stages: stage = max(durability stage, floor). lock keeps it through mending.

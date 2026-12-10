@@ -417,6 +417,31 @@ test('air sewing cannot restore destroyed parts and only remaining mendable dama
     assert.notEqual(wishes.getNpcWishes(f.npc, f.player).globalWish?.id, wishId);
 });
 
+test('touching holes sew as one tear, more slowly the more holes it joins', () => {
+    const f = game(), groups = () => f.globals.restBattleDamageHoleGroups(f.state().holes, config.mending.groupTouch);
+    const center = f.hit('left_sleeve', 4).holes[0].center;
+    f.hit('left_sleeve', 4, {count: 3, rest: offset(center, [.5, .3, 0])});
+    const tear = groups().find(g => g.holes.length > 1);
+    assert.ok(tear, 'holes: ' + JSON.stringify(f.state().holes.map(h => [h.id, h.center, h.radii])));
+    const [a, b] = tear.holes, ids = tear.holes.map(h => h.id), before = tear.holes.map(h => h.strength);
+    f.begin();
+    f.sample(f.npc, a.center, {material: '左袖'});
+    f.sample(f.npc, b.center, {material: '左袖'});
+    const after = f.state().holes.filter(h => ids.includes(h.id));
+    assert.equal(after.length, ids.length, 'the whole tear is still open after one stroke');
+    const step = Math.hypot(...a.center.map((v, i) => v - b.center[i]));
+    const strongest = Math.max(...before), lost = strongest - Math.max(...after.map(h => h.strength));
+    const slow = ids.length ** config.mending.groupSlowdown;
+    assert.ok(Math.abs(lost - step * config.mending.holeMendPerPmxUnit / slow) < 1e-6, 'lost ' + lost);
+    // Every hole shrinks by the same share, so the tear closes as one.
+    after.forEach((h, i) => assert.ok(Math.abs(h.strength / before[i] - (strongest - lost) / strongest) < 1e-6));
+    assert.match(f.changes().at(-1).label, new RegExp(`（${ids.length} 处相连）`));
+    for (let i = 0; i < 80 && f.state().holes.some(h => ids.includes(h.id)); i++)
+        f.sample(f.npc, i % 2 ? a.center : b.center, {material: '左袖'});
+    assert.ok(!f.state().holes.some(h => ids.includes(h.id)));
+    assert.equal(f.changes().at(-1).kind, 'closed');
+});
+
 test('needle stitches a Yuyuko kimono cutout without stage morphs', () => {
     const f = game(), selected = '宝改-幽々子';
     f.npc.model = selected;

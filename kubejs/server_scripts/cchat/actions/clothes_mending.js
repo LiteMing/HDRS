@@ -7,6 +7,23 @@
     var config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var settings = config.mending
     var lastPrick = Object.create(null)
+    // Touching holes of one garment are one tear (startup battle_damage_events.js). Sewing it takes
+    // members^groupSlowdown times as long as a single hole: 0 = as fast as one hole, 1 = as slow as each in turn.
+    var groupTouch = typeof settings.groupTouch === 'number' && settings.groupTouch > 0 ? settings.groupTouch : 1
+    var groupSlowdown = typeof settings.groupSlowdown === 'number' && settings.groupSlowdown >= 0 ? settings.groupSlowdown : 0.5
+    function groups(state) {
+        return global.restBattleDamageHoleGroups ? global.restBattleDamageHoleGroups(state.holes, groupTouch) :
+            state.holes.map(function (hole) { return {id: hole.id, part: hole.part, holes: [hole], strength: hole.strength} })
+    }
+    function groupOf(state, hole) {
+        var all = groups(state)
+        for (var i = 0; i < all.length; i++) if (all[i].holes.indexOf(hole) >= 0) return all[i]
+        return {id: hole.id, part: hole.part, holes: [hole], strength: hole.strength}
+    }
+    function tearLabel(region, group) {
+        var count = group.holes.length
+        return region + ' · 破口 ' + Math.max(1, Math.round(group.strength * 100)) + '%' + (count > 1 ? '（' + count + ' 处相连）' : '')
+    }
 
     function point(value) {
         return Array.isArray(value) && value.length === 3 && value.every(function (n) {
@@ -136,14 +153,17 @@
             return
         }
         var hole = selected.hole, part = selected.part, row = state.parts[part], region = row.label
+        var tear = hole && groupOf(state, hole)
+        var members = tear ? tear.holes.map(function (h) { return h.id }) : [part]
         var kind = hole ? 'hole' : 'part', id = hole ? hole.id : part
         var path = drag.path
         var prev = path && path.target === target && path.model === state.model && path.mend
         var dt = prev ? now - prev.tick : 0
         if (prev && dt <= 0) return
         var continuous = prev && dt <= 3
-        var same = continuous && prev.id === id && prev.kind === kind
-        var mend = {kind: kind, id: id, tick: now, point: selected.rest}
+        // Moving across the holes of one tear keeps sewing the same tear.
+        var same = continuous && prev.kind === kind && members.some(function (member) { return (prev.members || [prev.id]).indexOf(member) >= 0 })
+        var mend = {kind: kind, id: id, members: members, tick: now, point: selected.rest}
         drag.path = {target: target, model: state.model, last: now, mend: mend}
         if (!continuous) return
         var step = Math.sqrt(distanceSquared(selected.rest, prev.point))
@@ -161,17 +181,20 @@
             miss(drag, !same ? 'switched_target' : step < 0.025 ? 'not_moving' : 'jumped')
             return
         }
-        var next = hole ? battle.mendHole(npc, id, step * settings.holeMendPerPmxUnit) :
-            battle.mendPart(npc, part, step * settings.partMendPerPmxUnit)
+        var slow = hole ? Math.pow(members.length, groupSlowdown) : 1
+        var next = !hole ? battle.mendPart(npc, part, step * settings.partMendPerPmxUnit) :
+            members.length > 1 && battle.mendHoles ? battle.mendHoles(npc, members, step * settings.holeMendPerPmxUnit / slow) :
+            battle.mendHole(npc, id, step * settings.holeMendPerPmxUnit)
         if (!next) return
         var updated = next.parts[part]
-        var remaining = hole && next.holes.filter(function (candidate) { return candidate.id === id })[0]
+        var left = hole ? next.holes.filter(function (candidate) { return members.indexOf(candidate.id) >= 0 }) : []
+        var remaining = left.length ? groupOf(next, left[0]) : null
         var label, percent, milestone
         if (hole && !remaining) milestone = 'closed'
         else if (!mendablePart(updated)) milestone = 'repaired'
         if (remaining) {
             percent = Math.max(1, Math.round(remaining.strength * 100))
-            label = region + ' · 破口 ' + percent + '%'
+            label = tearLabel(region, remaining)
         } else {
             percent = Math.min(99, Math.round(100 * updated.durability / updated.maxDurability))
             label = region + ' · 受损 ' + percent + '%'
