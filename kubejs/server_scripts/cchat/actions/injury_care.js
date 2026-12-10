@@ -1,6 +1,10 @@
 // priority: -15
 // requires: mmdskin
 ;(function () {
+    if (!global.restSkinPath || global.restSkinPath.version !== 3) {
+        console.error('[injury_care] startup_scripts/skin_paths.js is outdated or missing (/reload does not rerun startup scripts): run /kubejs reload startup_scripts, then /reload; bandaging and cleaning stays off until then')
+        return
+    }
     var FluidTags = Java.loadClass('net.minecraft.tags.FluidTags')
     var Fluids = Java.loadClass('net.minecraftforge.registries.ForgeRegistries').FLUIDS
     var Canvas = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCanvasApi')
@@ -13,11 +17,18 @@
     var config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
     var bandage = 'kubejs:bandage'
     var brush = global.restSurfaceBrush
-    // The bandage is a roll: left click marks where a wrap starts, right click where it ends; it wears by the length
+    // The bandage is a roll laid as a chain of connection points along the skin (wrapContact); it wears by the length
     // laid (wounds.bandage.perUnit per PMX unit) and is used up when its durability runs out.
     var bandageCfg = config.wounds && config.wounds.bandage || {}
     var perUnit = Math.max(0.1, Number(bandageCfg.perUnit) || 4)
     var maxLength = Math.max(0.5, Number(bandageCfg.maxLength) || 8)
+    var fullHealCoverage = Math.max(0.05, Math.min(1, Number(bandageCfg.fullHealCoverage) || 0.8))
+    // Cold compresses for burns and bruises (battle_damage.js coolWounds): wounds.cold.items maps each cold item to
+    // how many contact frames one of it lasts; a wet brush cools too, a little less.
+    var coldCfg = config.wounds && config.wounds.cold || {}
+    var coldItems = coldCfg.items && typeof coldCfg.items === 'object' ? coldCfg.items : {}
+    var coldGain = Math.max(1, Number(coldCfg.gainTicks) || 10), brushCold = Math.max(0, Number(coldCfg.brushGainTicks) || 6)
+    var coldReach = Math.max(0, Number(coldCfg.reach) || 0.3)
     // Brush wetness gained per PMX unit of water wiped off a wet NPC: about two body-length strokes reach the
     // wet threshold, after which the brush wets instead of drying.
     var absorbPerUnit = .03
@@ -27,6 +38,7 @@
     function kind(item) {
         if (item === bandage) return 'bandage'
         if (brush.matches(item)) return 'cleaning'
+        if (Object.prototype.hasOwnProperty.call(coldItems, item)) return 'cold'
         return ''
     }
     function point(value) {
@@ -73,8 +85,15 @@
         player.inventoryMenu.broadcastChanges()
         return false
     }
+    // A wrap is a chain of connection points on one actor's skin: each 'node' extends it along the skin from the last
+    // point (the traced segment is kept), 'undo' takes the last one back (the first one too, which cancels), 'cancel'
+    // drops it, 'end' lays it as one continuous band (skin_paths.js chainBands, as the client previewed it) and wears
+    // the roll by its length. 'remove' takes a laid wrap off. The whole chain is at most wounds.bandage.maxLength and
+    // what the roll has left.
     function wrapContact(player, npc, drag, sample, now, battle, state, model) {
-        var action = sample.wrap, touched = point(sample.rest) ? sample.rest : null
+        var action = sample.wrap, touched = point(sample.rest) ? sample.rest : null, quiet = sample.auto === true
+        var chain = drag.wrapChain && drag.wrapChain.target === String(npc.uuid) && drag.wrapChain.model === String(sample.model) ?
+            drag.wrapChain : null
         if (action === 'remove') {
             var off = touched && battle.removeWrapAt(npc, touched)
             if (!off) { show(player, '这里没有缠着的绷带。'); return declined(drag, 'no_wrap') }
@@ -82,47 +101,105 @@
             return true
         }
         if (action === 'cancel') {
-            if (drag.wrapStart) show(player, '已取消起点。')
-            drag.wrapStart = null
+            if (drag.wrapChain) show(player, '已取消这次包扎。')
+            drag.wrapChain = null
             return true
         }
-        if (action !== 'start' && action !== 'end') return declined(drag, 'no_wrap_action')
+        if (action === 'undo') {
+            if (!chain) return declined(drag, 'no_chain')
+            chain.nodes.pop()
+            if (chain.segments.length) chain.length -= chain.segments.pop().length
+            if (!chain.nodes.length) { drag.wrapChain = null; show(player, '已取消这次包扎。') }
+            else show(player, '收回了一段 · ' + chainText(chain))
+            return true
+        }
+        if (action === 'end') return layChain(player, npc, drag, chain, battle, state)
+        if (action !== 'node') return declined(drag, 'no_wrap_action')
         if (!touched || (model.skinMaterials || []).indexOf(String(sample.materialName)) < 0) {
-            show(player, '绷带只能缠在皮肤上。')
+            if (!quiet) show(player, '连接点只能选在皮肤上。')
             return declined(drag, 'not_skin')
         }
-        if (action === 'start') {
-            drag.wrapStart = {target: String(npc.uuid), model: String(sample.model), rest: touched.slice(),
-                where: bodyWord(sample)}
-            show(player, '已选起点，再次左键选择终点，右键取消。')
+        var node = {rest: touched.slice(), where: bodyWord(sample)}
+        if (!chain) {
+            drag.wrapChain = {target: String(npc.uuid), model: String(sample.model), nodes: [node], segments: [], length: 0}
+            if (!quiet) show(player, '已选第一个连接点 · 左键继续加点，按住左键拖动连续缠，右键确认。')
             return true
         }
-        var start = drag.wrapStart, held = player.mainHandItem, left = rollLeft(held, player)
-        if (!start || start.target !== String(npc.uuid) || start.model !== String(sample.model)) {
-            show(player, '先左键选择起点。')
-            return declined(drag, 'no_start')
+        var left = Math.min(maxLength, rollLeft(player.mainHandItem, player) / perUnit) - chain.length
+        if (left <= 0.05) {
+            if (!quiet) show(player, '这卷绷带只够缠这么长了，右键确认。')
+            return declined(drag, 'roll_short')
         }
-        if (left <= 0) return declined(drag, 'roll_empty')
-        // A roll with little left lays a shorter wrap, cut where it runs out.
-        var band = battle.wrapPath(npc, start.rest, touched, Math.min(maxLength, left / perUnit))
+        var last = chain.nodes[chain.nodes.length - 1]
+        var band = battle.wrapPath(npc, last.rest, touched, left)
         if (!band) {
-            show(player, '两处之间没有连着的皮肤，缠不过去。')
+            if (!quiet) show(player, '这里和上一个连接点之间没有连着的皮肤。')
             return declined(drag, 'no_path')
         }
-        var laid = battle.addWrap(npc, band)
+        if (band.length < 0.05) return declined(drag, 'same_point')
+        chain.nodes.push(node)
+        chain.segments.push(band)
+        chain.length += band.length
+        if (!quiet) show(player, chainText(chain) + ' · 右键确认，Shift+右键收回上一段。')
+        return true
+    }
+    function chainText(chain) {
+        return '连接点 ' + chain.nodes.length + ' 个 · 长 ' + chain.length.toFixed(1)
+    }
+    // A cold item held to burns or bruises: keeps them cool while it touches them; one item lasts wounds.cold.items
+    // contact frames (creative players keep theirs).
+    function coldContact(player, npc, drag, sample, battle) {
+        var cooled = battle.coolWounds(npc, sample.rest, coldReach, coldGain)
+        if (!cooled.length) {
+            if (!drag.coldMissShown) { drag.coldMissShown = true; show(player, '冷敷只对烫伤和瘀伤有用，这里没有。') }
+            return declined(drag, 'no_cold_target')
+        }
+        drag.coldFrames = (drag.coldFrames || 0) + 1
+        var held = player.mainHandItem, lasts = Math.max(1, Number(coldItems[String(held.id)]) || 40), melted = false
+        if (!creative(player) && drag.coldFrames % lasts === 0) {
+            melted = true
+            removeOne(player)
+            if (!player.mainHandItem.isEmpty()) drag.stack = player.mainHandItem.copyWithCount(1)
+        }
+        if (drag.coldFrames % 20 === 1 || melted) {
+            var heal = 0, left = 0, time = Number(npc.level.getTime())
+            cooled.forEach(function (wound) { heal += wound.heal; left = Math.max(left, wound.cooledUntil - time) })
+            show(player, '冷敷中 · ' + cooled.length + '处 · 愈合 ' + Math.round(100 * heal / cooled.length) + '% · 能凉 ' +
+                Math.round(left / 20) + ' 秒' + (melted ? ' · 化掉了一个' : ''))
+        }
+        return true
+    }
+    function layChain(player, npc, drag, chain, battle, state) {
+        if (!chain || !chain.segments.length) {
+            show(player, '至少要选两个连接点才能缠上。')
+            return declined(drag, 'no_chain')
+        }
+        var bands = global.restSkinPath.chainBands(chain.segments)
+        var laid = battle.addWraps(npc, bands)
         if (!laid) return declined(drag, 'not_laid')
-        drag.wrapStart = null
-        var usedUp = useRoll(player, drag, Math.max(1, Math.min(left, Math.ceil(band.length * perUnit - 1e-6))))
-        var covered = laid.covered.length
-        var where = covered ? state.injuries.filter(function (injury) { return injury.id === laid.covered[0] })[0] : null
-        // Where the wrap lies on the body (the bones under its two ends), not the garment the wound was hit through.
-        var from = start.where, to = bodyWord(sample)
+        drag.wrapChain = null
+        var left = rollLeft(player.mainHandItem, player)
+        var usedUp = useRoll(player, drag, Math.max(1, Math.min(left, Math.ceil(chain.length * perUnit - 1e-6))))
+        // Wounds that need a bandage, under this wrap; bruises heal on their own (wounds.bandageKinds).
+        var wounds = (laid.wounds || []).filter(function (wound) { return wound.bandageable })
+        var covered = wounds.length, where = covered ? wounds[0] : null
+        // Where the wrap lies on the body (the bones under its first and last points), not the garment the wound was hit through.
+        var from = chain.nodes[0].where, to = chain.nodes[chain.nodes.length - 1].where
         var label = from && to && from !== to ? from + '到' + to : from || to ||
             (where && state.parts[where.part] ? state.parts[where.part].label : '')
-        show(player, (covered ? '用绷带缠住了' + (label ? label + '的' : '') + covered + '处伤口。' : '缠上了一段绷带。') +
-            (usedUp ? '绷带用完了。' : ''))
+        show(player, (covered ? '用绷带缠住了' + (label ? label + '的' : '') + covered + '处伤口 · ' + careSummary(wounds) :
+            (laid.wounds || []).length ? '缠上了一段绷带（瘀伤不用包扎，会自己消退）。' : '缠上了一段绷带。') +
+            (usedUp ? ' 绷带用完了。' : ''))
         if (covered) report(player, npc, drag, bandage, 'WOUND_BANDAGED', label, Number(npc.level.getTime()))
         return true
+    }
+    // "覆盖 X% · 愈合 Y%" over the given wounds (averages when there are several), and how far from full speed.
+    function careSummary(wounds) {
+        var cover = 0, heal = 0, open = 0
+        wounds.forEach(function (wound) { cover += wound.coverage; heal += wound.heal; if (!wound.bandaged) open++ })
+        var text = '覆盖 ' + Math.round(100 * cover / wounds.length) + '% · 愈合 ' + Math.round(100 * heal / wounds.length) + '%'
+        if (open) text += ' · ' + (wounds.length > 1 ? open + '处' : '') + '盖满 ' + Math.round(100 * fullHealCoverage) + '% 才能全速愈合'
+        return text + '。'
     }
     // Body-part word of a skin sample from the bone its triangle is weighted to (cchat_pmx_touch_urge.js), '' if none.
     function bodyWord(sample) {
@@ -181,6 +258,8 @@
                 if (water && wetStroke(drag,sample,mode,now))
                     water.douse(npc,sample,start,touchedPoint,.42,mode.key === 'soaked' ? 1 : .35 + .55 * mode.wet,
                         'brush/' + drag.id + '/' + (sample.stroke || ''),now)
+                // A wet brush is a cold compress for burns and bruises.
+                if (brushCold > 0 && global.restBattleDamage) global.restBattleDamage.coolWounds(npc, touchedPoint, coldReach, brushCold)
             } else if (water) {
                 // Only water that is really there wets the brush: rain on this NPC, or doused water it soaks up.
                 var wipe = water.wipe(player,npc,drag,sample,now)
@@ -224,6 +303,7 @@
             battle.modelConfig(state.model) : config.models[state.model])
         if (!state || !model) return declined(drag, !state ? 'no_damage_state' : 'model ' + sample.model + ' vs ' + state.model)
         if (!toolAllowed(player, npc, drag, now)) return false
+        if (tool === 'cold') return coldContact(player, npc, drag, sample, battle)
         if (tool === 'bandage') {
             return wrapContact(player, npc, drag, sample, now, battle, state, model)
         }
@@ -293,9 +373,12 @@
         bus.register('cleaning_brush', {id:'surface_brush',careTool:true,exclusive:true,match:brush.matches,allowSleeping:true,
             containerRefill:true,canRefill:canRefill,refill:refill,
             onSample:function (player,npc,drag,sample,now) { return contact(player,npc,drag,sample,now) }})
+        bus.register('cold_compress', {id:'cold_compress',careTool:true,exclusive:true,allowSleeping:true,
+            match:function (id) { return Object.prototype.hasOwnProperty.call(coldItems, id) },
+            onSample:function (player,npc,drag,sample,now) { return contact(player,npc,drag,sample,now) }})
     }
     if (typeof CreatureChatEvents !== 'undefined') CreatureChatEvents.onScriptUnload(function () {
         if (global.restInjuryCare && global.restInjuryCare.contact === contact) delete global.restInjuryCare
-        if (bus) { bus.unregister('bandage'); bus.unregister('cleaning_brush') }
+        if (bus) { bus.unregister('bandage'); bus.unregister('cleaning_brush'); bus.unregister('cold_compress') }
     })
 })()

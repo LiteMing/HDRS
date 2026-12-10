@@ -1,12 +1,13 @@
 // requires: mmdskin
-// The bandage roll in touch mode: a left click on skin marks where a wrap starts, the wrap it would lay follows the
-// cursor along the skin as a preview, a second left click lays it there. Right click drops the start; Shift + right
-// click takes a wrap off. The server (injury_care.js / battle_damage.js) traces the same path with the same samples
-// and is authoritative. While the roll is held, the wounds no wrap covers yet get the needle's blue outline
-// (MmdSkin's surface guide over their decals), the one under the cursor highlighted.
+// The bandage roll in touch mode, laid like a real bandage as a chain of connection points on the skin: left clicks
+// add points (each joined to the last along the skin, previewed with the segment to the cursor), right click lays the
+// chain, Shift + right click takes the last point back until nothing is left (then it takes a laid wrap off). Holding
+// the left button and dragging adds points as it moves and lays the chain on release; right click meanwhile cancels.
+// The server (injury_care.js / battle_damage.js) traces the same paths and is authoritative. While the roll is held,
+// the wounds not yet fully bandaged get the needle's blue outline (MmdSkin's surface guide over their decals), the one
+// under the cursor highlighted, and the hint shows how much of it wraps cover and how far it has healed.
 ;(function () {
     var bus = global.restSurfaceToolBusClient, paths = global.restSkinPath
-    if (!bus || !paths) return
     // ApricityUI can replace the console with one lacking info/warn; a log line must never throw in a render event.
     function log(level, message) {
         try {
@@ -14,6 +15,11 @@
             if (c && typeof c[level] === 'function') c[level](message)
             else if (c && typeof c.log === 'function') c.log(message)
         } catch (ignored) {}
+    }
+    if (!bus) return
+    if (!paths || paths.version !== 3) {
+        log('error', '[Bandage] startup_scripts/skin_paths.js is outdated or missing: run /kubejs reload startup_scripts; the bandage tool stays off until then')
+        return
     }
     var Preview = null
     try { Preview = Java.loadClass('com.shiroha.mmdskin.api.SurfaceDecalPreviewApi') } catch (missing) { Preview = null }
@@ -38,11 +44,19 @@
     // The drawn size of a wound decal (battle_damage.js decalRadii), for which wound the cursor is on.
     var decalMin = cfg.wounds && cfg.wounds.decalMinRadii && typeof cfg.wounds.decalMinRadii === 'object' ?
         cfg.wounds.decalMinRadii : {cut: [0.45, 0.9], puncture: [0.28, 0.28]}
+    // Kinds that need a bandage (battle_damage.js healRate); bruises heal on their own and get no outline.
+    var bandageKinds = cfg.wounds && Array.isArray(cfg.wounds.bandageKinds) ? cfg.wounds.bandageKinds.map(String) : ['cut', 'burn', 'puncture']
+    var fullHealCoverage = Math.max(0.05, Math.min(1, Number(bandage.fullHealCoverage) || 0.8))
     var surfaces = null, graphs = Object.create(null)
-    // start: {npc, model, rest, field}; shown: the hover the preview was traced to {npc, model, rest, length}.
-    var start = null, shown = null, status = ''
+    // chain: the connection points being laid {npc, model, nodes: rest points, segments: traced bands between them,
+    // length, field: paths from the last point, version}; shown: what the preview was drawn for.
+    var chain = null, shown = null, status = ''
+    // A dragged press places a connection point every this far along the skin.
+    var AUTO_SPACING = Math.max(0.2, Number(bandage.autoSpacing) || 0.5)
     // guided: the actor whose open wounds are outlined {npc, model, count}.
     var guided = null, guideFailed = false
+    // hovered: the wound needing a bandage under the cursor {injury, preview: share the previewed wrap alone covers}.
+    var hovered = null
 
     function own(obj, key) { return obj && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
     function graph(model) {
@@ -79,24 +93,34 @@
         if (shown && Preview) Preview.clear(shown.npc, shown.model)
         shown = null
     }
-    function reset() {
-        clearPreview()
-        start = null
-        status = ''
-    }
-    function moved(a, b) {
+    function moved(a, b, by) {
         var dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2]
-        return dx * dx + dy * dy + dz * dz > 0.04 * 0.04
+        return dx * dx + dy * dy + dz * dz > by * by
     }
 
     // A wound's decal seed, as battle_damage.js syncDecals sets it from the wound id ('w' + serial, addInjury).
     function woundSeed(injury) { return (Number(String(injury.id).slice(1)) * 13) | 0 }
-    function openWounds(npc, model) {
+    function careWounds(npc, model) {
         var battle = global.restBattleDamageClient, state = battle && battle.getState(npc)
         if (!state || state.model !== model || !Array.isArray(state.injuries)) return []
         return state.injuries.filter(function (injury) {
-            return injury && !injury.bandaged && /^w\d+$/.test(String(injury.id))
+            return injury && /^w\d+$/.test(String(injury.id)) && bandageKinds.indexOf(String(injury.kind)) >= 0
         })
+    }
+    function openWounds(npc, model) {
+        return careWounds(npc, model).filter(function (injury) { return !injury.bandaged })
+    }
+    // A wound's drawn shape as battle_damage.js woundShape sees it, for what the previewed wrap would cover.
+    function woundShape(model, injury) {
+        var g = graph(model), normal = null
+        if (g) {
+            var k = paths.nearest(g, injury.center).index * 7
+            normal = [g.flat[k + 3], g.flat[k + 4], g.flat[k + 5]]
+        }
+        var least = own(decalMin, injury.kind), rx = Number(injury.radii[0]), ry = Number(injury.radii[1])
+        if (Array.isArray(least)) { rx = Math.max(rx, Number(least[0]) || 0); ry = Math.max(ry, Number(least[1]) || 0) }
+        return {center: injury.center, normal: normal, radii: [rx, ry],
+            angle: injury.kind === 'cut' ? paths.cutAngle(woundSeed(injury)) : 0}
     }
     function woundUnder(wounds, rest) {
         if (!Array.isArray(rest)) return null
@@ -148,67 +172,156 @@
         }
     }
 
-    // The first pressed frame of each left press: picks the start, or with one picked on this model, the end.
+    // A connection point at the sample: the first starts a chain on this actor's skin, later ones extend it along the
+    // skin from the last (the same trace the server makes, so the preview is what gets laid). auto: placed by a
+    // dragged press, which the server does not announce.
+    function addNode(npc, sample, auto, context) {
+        var same = chain && npc && String(npc.uuid) === String(chain.npc.uuid) && sample.model === chain.model
+        if (!same) {
+            if (auto) return false
+            context.command('sample', withWrap(sample, 'node'))
+            chain = onSkin(sample) && graph(sample.model) ?
+                {npc: npc, model: sample.model, nodes: [sample.rest.slice()], segments: [], length: 0, field: null, version: 1} : null
+            status = chain ? '' : 'not_skin'
+            clearPreview()
+            return !!chain
+        }
+        if (!onSkin(sample)) { if (!auto) { context.command('sample', withWrap(sample, 'node')); status = 'not_skin' } return false }
+        var band = traceFrom(sample.rest, reach() - chain.length)
+        if (!band || band.length < 0.05) {
+            if (!auto && !band) { context.command('sample', withWrap(sample, 'node')); status = 'no_path' }
+            return false
+        }
+        context.command('sample', auto ? withAuto(withWrap(sample, 'node')) : withWrap(sample, 'node'))
+        chain.nodes.push(sample.rest.slice())
+        chain.segments.push(band)
+        chain.length += band.length
+        chain.field = null
+        chain.version++
+        status = ''
+        return true
+    }
+    function withAuto(message) { message.auto = true; return message }
+    // The skin path from the chain's last point to `rest`, at most `limit` long (null across separate skin).
+    function traceFrom(rest, limit) {
+        if (!(limit > 0.05)) return null
+        var g = graph(chain.model), last = chain.nodes[chain.nodes.length - 1]
+        if (!chain.field) chain.field = paths.field(g, paths.nearest(g, last).index)
+        return paths.trace(g, chain.field, last, rest, limit)
+    }
+    function dropChain() {
+        clearPreview()
+        chain = null
+        status = ''
+    }
+
+    // Left press: a click adds a connection point; holding and dragging adds one every AUTO_SPACING along the way,
+    // and letting go then lays the chain (onPressEnd).
     function onFrame(event, session, npc, hit, context) {
-        if (!context.sample || session.wrapPress === session.pressId) return
-        session.wrapPress = session.pressId
         var sample = context.sample
-        if (start && npc && String(npc.uuid) === String(start.npc.uuid) && sample.model === start.model) {
-            context.command('sample', withWrap(sample, 'end'))
-            // A traced wrap is laid; without one the server keeps the start too, so another left click can try again.
-            if ((shown && shown.length > 0) || (!Preview && onSkin(sample))) reset()
+        if (!sample) return
+        session.wrapLast = sample
+        if (session.wrapPress !== session.pressId) {
+            session.wrapPress = session.pressId
+            session.wrapAuto = 0
+            addNode(npc, sample, false, context)
             return
         }
-        context.command('sample', withWrap(sample, 'start'))
-        clearPreview()
-        start = onSkin(sample) && graph(sample.model) ? {npc: npc, model: sample.model, rest: sample.rest.slice(), field: null} : null
-        status = start ? '' : 'not_skin'
+        if (!chain || !moved(chain.nodes[chain.nodes.length - 1], sample.rest, AUTO_SPACING)) return
+        if (addNode(npc, sample, true, context)) session.wrapAuto++
+    }
+    function onPressEnd(session, context) {
+        var dragged = session.wrapAuto > 0
+        session.wrapAuto = 0
+        if (!dragged || !chain) return
+        var last = session.wrapLast
+        if (last && moved(chain.nodes[chain.nodes.length - 1], last.rest, 0.1)) addNode(chain.npc, last, true, context)
+        if (chain.segments.length && last) context.command('sample', withWrap(last, 'end'))
+        dropChain()
+    }
+    // Right click lays the chain (cancels it while the left button is held); Shift + right click takes back the last
+    // connection point, and with no chain takes a laid wrap off.
+    function onUse(session, npc, sample, context) {
+        if (Screen.hasShiftDown()) {
+            if (chain) {
+                if (sample) context.command('sample', withWrap(sample, 'undo'))
+                chain.nodes.pop()
+                if (chain.segments.length) chain.length -= chain.segments.pop().length
+                chain.field = null
+                chain.version++
+                if (!chain.nodes.length) dropChain()
+            } else if (sample) context.command('sample', withWrap(sample, 'remove'))
+            return true
+        }
+        if (session.pressed) {
+            if (chain && sample) context.command('sample', withWrap(sample, 'cancel'))
+            session.wrapAuto = 0
+            dropChain()
+            return true
+        }
+        if (chain && sample) {
+            context.command('sample', withWrap(sample, 'end'))
+            if (chain.segments.length) dropChain()
+        }
+        return true
     }
     function onHover(session, npc, sample) {
         // Off any actor the outline stays on the last one, with nothing active.
         var target = npc || (guided && guided.npc)
         updateGuide(target, modelOf(target, npc ? sample : null), npc && sample ? sample.rest : null)
+        var hoverModel = npc ? modelOf(npc, sample) : ''
+        var under = npc && sample ? woundUnder(careWounds(npc, hoverModel), sample.rest) : null
+        if (!under) hovered = null
+        else if (!hovered || hovered.injury.id !== under.id) hovered = {injury: under, model: hoverModel, preview: null}
+        else hovered.injury = under
+        if (!chain || !Preview) return
         // By UUID: Rhino can hand out two wrappers for one entity.
-        if (!start || !Preview || !npc || !sample || String(npc.uuid) !== String(start.npc.uuid) || sample.model !== start.model || !onSkin(sample)) return
-        if (shown && !moved(shown.rest, sample.rest)) return
-        var g = graph(start.model)
-        if (!start.field) start.field = paths.field(g, paths.nearest(g, start.rest).index)
-        var band = paths.trace(g, start.field, start.rest, sample.rest, reach())
-        if (!band) {
-            clearPreview()
-            shown = {npc: npc, model: start.model, rest: sample.rest.slice(), length: 0}
-            status = 'no_path'
-            return
-        }
-        var decals = (own(cfg.models, start.model).woundMaterials || []).map(function (material) {
-            return paths.bandageStrip(bandage, material, band, halfWidth, 0, previewOpacity)
+        var here = npc && sample && String(npc.uuid) === String(chain.npc.uuid) && sample.model === chain.model && onSkin(sample) ? sample.rest : null
+        // The segment to the cursor is shown between clicks; while dragging, the points follow the cursor anyway.
+        if (session.pressed) here = null
+        if (shown && shown.version === chain.version && (here ? shown.rest && !moved(shown.rest, here, 0.04) : !shown.rest)) return
+        var bands = paths.chainBands(chain.segments), live = here ? traceFrom(here, reach() - chain.length) : null
+        var decals = []
+        ;(own(cfg.models, chain.model).woundMaterials || []).forEach(function (material) {
+            bands.forEach(function (band) { decals.push(paths.bandageStrip(bandage, material, band, halfWidth, 0, previewOpacity)) })
+            if (live) decals.push(paths.bandageStrip(bandage, material, live, halfWidth, 0, previewOpacity * 0.6))
         })
-        Preview.set(npc, start.model, JSON.stringify(decals))
-        shown = {npc: npc, model: start.model, rest: sample.rest.slice(), length: band.length}
-        status = ''
-    }
-    function onUse(session, npc, sample, context) {
-        if (Screen.hasShiftDown()) {
-            if (sample) context.command('sample', withWrap(sample, 'remove'))
-            return true
+        if (decals.length) Preview.set(chain.npc, chain.model, JSON.stringify(decals.slice(0, 64)))
+        else Preview.clear(chain.npc, chain.model)
+        shown = {npc: chain.npc, model: chain.model, rest: here ? here.slice() : null, version: chain.version, live: live ? live.length : 0}
+        status = here && !live && chain.length < reach() - 0.05 ? 'no_path' : ''
+        if (hovered && hovered.model === chain.model) {
+            var all = bands.concat(live ? [live] : []).map(function (band) { return {points: band.points, halfWidth: halfWidth} })
+            hovered.preview = all.length ? paths.coverage(woundShape(chain.model, hovered.injury), all).fraction : null
         }
-        if (start && sample) context.command('sample', withWrap(sample, 'cancel'))
-        reset()
-        return true
     }
-    function hint() {
-        var outlined = guided ? ' · 蓝框为未包扎的伤口（' + guided.count + ' 处）' : ''
-        if (!start) return (status === 'not_skin' ? '起点要选在皮肤上 · 左键重新选择' : '左键在皮肤上选择起点 · Shift+右键拆下绷带') + outlined
-        if (status === 'no_path') return '这里和起点之间没有连着的皮肤 · 右键取消起点'
-        var length = shown && shown.length
-        return '再次左键选择终点' + (length ? ' · 长 ' + length.toFixed(1) + ' / 可缠 ' + reach().toFixed(1) : '') + ' · 右键取消起点' + outlined
+    function hint(session) {
+        var outlined = careHint() + (guided ? ' · 蓝框为未包扎的伤口（' + guided.count + ' 处）' : '')
+        if (!chain) return (status === 'not_skin' ? '连接点要选在皮肤上 · ' : '') +
+            '左键在皮肤上选连接点 · 按住左键拖动连续缠 · Shift+右键拆下绷带' + outlined
+        var size = '连接点 ' + chain.nodes.length + ' · 长 ' + chain.length.toFixed(1) +
+            (shown && shown.live ? '+' + shown.live.toFixed(1) : '') + ' / 可缠 ' + reach().toFixed(1)
+        if (session && session.pressed && session.wrapAuto > 0) return size + ' · 松开左键缠上 · 右键取消' + outlined
+        if (status === 'no_path') return size + ' · 这里和上一个连接点之间没有连着的皮肤' + outlined
+        return size + ' · 左键加点 · 右键确认 · Shift+右键收回上一段' + outlined
+    }
+    // The wound under the cursor, as the server last synced it (覆盖 = share of it under wraps, 愈合 = share healed),
+    // and while previewing, the share this wrap alone would cover.
+    function careHint() {
+        if (!hovered) return ''
+        var injury = hovered.injury, cover = Math.round(100 * (Number(injury.coverage) || 0))
+        var text = ' · 这处伤口 覆盖 ' + cover + '% · 愈合 ' + Math.round(100 * (Number(injury.heal) || 0)) + '%'
+        if (chain && hovered.preview !== null) text += '（这一段盖住 ' + Math.round(100 * hovered.preview) + '%）'
+        else if (cover < Math.round(100 * fullHealCoverage)) text += '（盖满 ' + Math.round(100 * fullHealCoverage) + '% 全速愈合）'
+        return text
     }
     function release() {
-        reset()
+        dropChain()
+        hovered = null
         clearGuide()
     }
 
     bus.register('bandage', {id: 'bandage', match: function (id) { return id === 'kubejs:bandage' },
         allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
-        hint: hint, onFrame: onFrame, onHover: onHover, onUse: onUse, draw: draw, onClear: release, onRelease: release})
+        hint: hint, onFrame: onFrame, onPressEnd: onPressEnd, onHover: onHover, onUse: onUse, draw: draw, onClear: release, onRelease: release})
 })()

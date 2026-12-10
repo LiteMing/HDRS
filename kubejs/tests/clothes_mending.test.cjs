@@ -213,6 +213,7 @@ function game(damageConfig = config) {
         }
     });
     run('startup_scripts/battle_damage_events.js', context);
+    run('startup_scripts/skin_paths.js', context);
     function load() {
         for (const file of [action + 'battle_damage.js', action + 'touch_tools.js',
             action + 'bridge_feeding_relationship.js', action + 'bridge_feeding_fact.js',

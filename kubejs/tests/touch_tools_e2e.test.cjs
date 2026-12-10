@@ -100,7 +100,8 @@ function world({sleeping = false, raining = false} = {}) {
             mendHole(entity, id, amount) { effects.push(['mendHole', id, amount]); return state; },
             mendPart(entity, id, amount) { effects.push(['mendPart', id, amount]); return state; },
             wrapPath(entity, from, to, maxLength) { effects.push(['wrapPath', from, to, maxLength]); return {points: [...from, ...to], normals: [0, 0, 1, 0, 0, 1], length: 1}; },
-            addWrap(entity, band) { effects.push(['wrap', band]); return {wrap: 'r1', covered: []}; }},
+            addWraps(entity, bands) { effects.push(['wrap', bands]); return {wraps: ['r1'], covered: [], wounds: []}; },
+            coolWounds() { return []; }},
         restCareTools: {contact: () => true}, restBattleDamageViewers: () => [player]
     };
     const serverClasses = {UUID: {randomUUID: () => 'epoch-1', fromString: String}, LivingEntity: Living,
@@ -114,7 +115,7 @@ function world({sleeping = false, raining = false} = {}) {
         JsonIO: {read: file => JSON.parse(read(file.slice('kubejs/'.length))), readString: file => read(file.slice('kubejs/'.length))},
         NetworkEvents: {dataReceived: (channel, fn) => on('server', channel, fn)},
         PlayerEvents: noEvents, ServerEvents: withTick(serverTicks), BlockEvents: noEvents, ItemEvents: noEvents, EntityEvents: noEvents});
-    for (const file of ['startup_scripts/surface_brush_state.js', 'server_scripts/cchat/actions/surface_tool_bus.js',
+    for (const file of ['startup_scripts/skin_paths.js', 'startup_scripts/surface_brush_state.js', 'server_scripts/cchat/actions/surface_tool_bus.js',
         'server_scripts/cchat/actions/touch_tools.js', 'server_scripts/cchat/actions/injury_care.js',
         'server_scripts/cchat/actions/clothes_mending.js', 'server_scripts/cchat/actions/weather_wipe.js']) vm.runInContext(read(file), serverContext, {filename: file});
 
@@ -315,7 +316,7 @@ test('the server expires a bandage drag once Item Drag stops sending ticks', () 
     assert.ok(w.logs.some(line => line.includes('phase=sample reason=no_drag')));
 });
 
-test('the bandage roll survives hovering before and between the two presses', () => {
+test('the bandage chain survives hovering between clicks: two clicks place its points, a right click lays it on the server', () => {
     const w = world();
     w.pick('kubejs:bandage', {getMaxDamage: () => damageConfig.wounds.bandage.durability});
     w.hover(w.skinHit(0), 100);
@@ -327,10 +328,12 @@ test('the bandage roll survives hovering before and between the two presses', ()
     assert.ok(traced, w.logs.join('\n'));
     assert.deepEqual([...traced[1]], w.skin.slice(0, 3));
     assert.deepEqual([...traced[2]], w.skin.slice(21, 24));
-    assert.ok(w.effects.some(e => e[0] === 'wrap'));
-    assert.ok(!w.logs.some(line => /dropped|ERROR/.test(line)), w.logs.join('\n'));
-    // A right click is the tool's (it drops a start), not the item's own use.
+    assert.equal(w.effects.some(e => e[0] === 'wrap'), false, 'nothing laid before the right click');
+    w.hover(w.skinHit(3), 2, 2);
+    // A right click is the tool's (it lays the chain), not the item's own use.
     assert.equal(w.use(w.skinHit(3)), true, 'the right click is the tool\'s, not the item\'s own use');
+    assert.ok(w.effects.some(e => e[0] === 'wrap'), w.logs.join('\n'));
+    assert.ok(!w.logs.some(line => /dropped|ERROR/.test(line)), w.logs.join('\n'));
     // Without a tool that takes right clicks, they stay the item's own.
     w.pick('kubejs:sewing_needle');
     assert.equal(w.use(w.skinHit(3)), false);

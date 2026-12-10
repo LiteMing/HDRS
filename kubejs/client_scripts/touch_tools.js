@@ -320,6 +320,9 @@
         }
         if (phase === 'PRESS_START' || phase === 'PRESS_END') {
             drag.strokeSegment++
+            // A tool that acts when the left button lets go (the bandage confirms a dragged chain).
+            if (phase === 'PRESS_END' && drag.surfaceTool && drag.surfaceTool.onPressEnd)
+                drag.surfaceTool.onPressEnd(drag, {command:function (p,data) { return command(p,data) }})
             return
         }
         // A press tool can hover for several seconds without sending a work sample.

@@ -212,6 +212,104 @@
         return decal
     }
 
-    global.restSkinPath = {graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
+    // MmdSkin's decal frame for a surface normal: t along the horizontal tangent, b towards up on the surface
+    // (surface_canvas.glsl mmdDecalLocal). Without a normal, the rest xy plane.
+    function decalFrame(n) {
+        if (!n) return {t: [1, 0, 0], b: [0, 1, 0]}
+        var t = [n[2], 0, -n[0]]
+        if (t[0] * t[0] + t[2] * t[2] < 0.09) t = [1 - n[0] * n[0], -n[1] * n[0], -n[2] * n[0]]
+        var length = Math.sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2])
+        t = [t[0] / length, t[1] / length, t[2] / length]
+        return {t: t, b: [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]]}
+    }
+
+    // A cut decal's in-plane turn from its seed (surface_canvas_stamp DECAL_CUT: fract(seed * 0.173)).
+    function cutAngle(seed) { var t = seed * 0.173; return (t - Math.floor(t) - 0.5) * 0.95 }
+
+    // 48 points spread evenly over the unit disk (sunflower), so each stands for the same share of a wound's area.
+    var DISK = (function () {
+        var out = [], count = 48, golden = 2.399963229728653
+        for (var i = 0; i < count; i++) {
+            var r = Math.sqrt((i + 0.5) / count), a = i * golden
+            out.push(r * Math.cos(a), r * Math.sin(a))
+        }
+        return out
+    })()
+    function bandBox(band) {
+        if (band.box) return band.box
+        var p = band.points, w = band.halfWidth, box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+        for (var i = 0; i + 2 < p.length; i += 3) for (var a = 0; a < 3; a++) {
+            box[a] = Math.min(box[a], p[i + a] - w)
+            box[a + 3] = Math.max(box[a + 3], p[i + a] + w)
+        }
+        band.box = box
+        return box
+    }
+    /**
+     * The share of a wound's drawn area that bands cover. shape: {center, normal (or null), radii: [rx, ry] as drawn,
+     * angle: in-plane rotation (cuts)}; bands: [{points (flat), halfWidth}]. Returns {fraction 0-1, touched: indices
+     * of the bands that cover any of it}. The area is sampled on the wound's tangent plane.
+     */
+    function coverage(shape, bands) {
+        var c = shape.center, rx = shape.radii[0], ry = shape.radii[1], reachOf = Math.max(rx, ry)
+        var near = [], touched = []
+        for (var i = 0; i < bands.length; i++) {
+            var box = bandBox(bands[i])
+            if (c[0] + reachOf < box[0] || c[0] - reachOf > box[3] || c[1] + reachOf < box[1] || c[1] - reachOf > box[4] ||
+                    c[2] + reachOf < box[2] || c[2] - reachOf > box[5]) continue
+            near.push(i)
+        }
+        if (!near.length) return {fraction: 0, touched: touched}
+        var frame = decalFrame(shape.normal), cos = Math.cos(shape.angle || 0), sin = Math.sin(shape.angle || 0)
+        var hits = 0, used = Object.create(null)
+        for (var k = 0; k < DISK.length; k += 2) {
+            var x = DISK[k] * rx, y = DISK[k + 1] * ry, u = x * cos + y * sin, v = -x * sin + y * cos
+            var p = [c[0] + frame.t[0] * u + frame.b[0] * v, c[1] + frame.t[1] * u + frame.b[1] * v, c[2] + frame.t[2] * u + frame.b[2] * v]
+            var covered = false
+            for (var j = 0; j < near.length; j++) {
+                var band = bands[near[j]]
+                if (distanceTo(band.points, p) > band.halfWidth) continue
+                covered = true
+                used[near[j]] = true
+            }
+            if (covered) hits++
+        }
+        Object.keys(used).forEach(function (index) { touched.push(Number(index)) })
+        return {fraction: hits / (DISK.length / 2), touched: touched}
+    }
+
+    // Length of a flat polyline.
+    function flatLength(p) {
+        var total = 0
+        for (var i = 3; i + 2 < p.length; i += 3)
+            total += Math.sqrt((p[i] - p[i - 3]) * (p[i] - p[i - 3]) + (p[i + 1] - p[i - 2]) * (p[i + 1] - p[i - 2]) + (p[i + 2] - p[i - 1]) * (p[i + 2] - p[i - 1]))
+        return total
+    }
+    /**
+     * A bandage chain (traced segments between its connection points, each from trace) as strip bands of at most 32
+     * points: the segments joined end to end, cut into strips that share their boundary point, so a long chain draws as
+     * one continuous band. The server lays these and the client previews them, so both match.
+     */
+    function chainBands(segments) {
+        var points = [], normals = []
+        segments.forEach(function (segment, index) {
+            for (var k = index === 0 ? 0 : 3; k < segment.points.length; k++) {
+                points.push(segment.points[k])
+                normals.push(segment.normals[k])
+            }
+        })
+        var count = points.length / 3, bands = [], from = 0
+        while (from < count - 1) {
+            var to = Math.min(count - 1, from + 31), slice = points.slice(from * 3, (to + 1) * 3)
+            bands.push({points: slice, normals: normals.slice(from * 3, (to + 1) * 3), length: flatLength(slice)})
+            from = to
+        }
+        return bands
+    }
+
+    // Bumped whenever the scripts that use this need something new: /reload does not rerun startup scripts, so they
+    // check it and stop with a clear message instead of failing every tick (fix: /kubejs reload startup_scripts).
+    global.restSkinPath = {version: 3, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
+        decalFrame: decalFrame, coverage: coverage, cutAngle: cutAngle, chainBands: chainBands,
         bandageStrip: bandageStrip, reach: REACH}
 })()

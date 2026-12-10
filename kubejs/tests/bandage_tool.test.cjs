@@ -53,83 +53,122 @@ function skinSample(index) {
     return {target: 'npc', model, materialName: skinMaterial, rest: s.slice(index * 7, index * 7 + 3), world: [0, 0, 0]};
 }
 
-test('the bandage tool marks a start on the first pressed frame and previews the wrap the server would lay', () => {
+// Skin samples of one island at growing distances along the skin from sample 0, for chains of points.
+function along(f, ...distances) {
+    const g = f.global.restSkinPath.graph(surface.models[model].skin), field = f.global.restSkinPath.field(g, 0);
+    return distances.map(want => field.dist.reduce((best, d, i) => isFinite(d) && Math.abs(d - want) < Math.abs(field.dist[best] - want) ? i : best, 0));
+}
+
+test('left clicks add connection points along the skin, the chain and the segment to the cursor are previewed, right click lays it', () => {
     const f = setup(), session = {pressId: 1};
     assert.equal(f.tool.match('kubejs:bandage'), true);
-    assert.match(f.tool.hint(session), /左键在皮肤上选择起点/);
-    const from = skinSample(0);
-    f.tool.onFrame(null, session, npc, null, f.context(from));
-    f.tool.onFrame(null, session, npc, null, f.context(skinSample(1)));
-    assert.deepEqual(f.sent.map(m => m.wrap), ['start'], 'one start per press');
-    assert.deepEqual([...f.sent[0].rest], from.rest);
-    // Hovering a far skin point shows the band along the skin, on every wound material.
-    const g = f.global.restSkinPath.graph(surface.models[model].skin);
-    const field = f.global.restSkinPath.field(g, 0);
-    const far = field.dist.reduce((best, d, i) => isFinite(d) && d < 4 && d > field.dist[best] ? i : best, 0);
-    const to = skinSample(far);
-    f.tool.onHover(session, npc, to);
-    assert.equal(f.previews.length, 1);
-    const shown = f.previews[0];
-    assert.equal(shown.model, model);
-    assert.deepEqual(shown.decals.map(d => d.material).sort(), [...config.models[model].woundMaterials].sort());
-    const band = f.global.restSkinPath.trace(g, field, from.rest, to.rest, config.wounds.bandage.maxLength);
-    assert.deepEqual(shown.decals[0].points, [...band.points], 'the same path the server traces');
-    assert.equal(shown.decals[0].style, 6);
-    assert.equal(shown.decals[0].opacity, config.wounds.bandage.previewOpacity);
-    assert.equal(shown.decals[0].texture, config.wounds.bandage.texture);
-    assert.equal(shown.decals[0].fillGaps, config.wounds.bandage.fillGaps, 'the preview fills gaps like the laid wraps');
-    assert.match(f.tool.hint(session), /再次左键选择终点 · 长 .* · 右键取消起点/);
+    assert.match(f.tool.hint(session), /左键在皮肤上选连接点 · 按住左键拖动连续缠/);
+    const [a, b, c] = along(f, 0, 1.5, 3);
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(a)));
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(a)));
+    assert.deepEqual(f.sent.map(m => m.wrap), ['node'], 'one point per click');
+    f.tool.onPressEnd(session, f.context());
+    assert.deepEqual(f.sent.map(m => m.wrap), ['node'], 'a click does not lay anything');
+    // Hovering shows the segment from the last point to the cursor, on every wound material.
+    f.tool.onHover(session, npc, skinSample(b));
+    const live = f.previews.at(-1);
+    assert.equal(live.model, model);
+    assert.deepEqual(live.decals.map(d => d.material).sort(), [...config.models[model].woundMaterials].sort());
+    assert.equal(live.decals[0].style, 6);
+    assert.ok(live.decals[0].opacity < config.wounds.bandage.previewOpacity, 'the cursor segment is fainter');
+    assert.equal(live.decals[0].fillGaps, config.wounds.bandage.fillGaps);
     // Cursor jitter does not retrace.
-    f.tool.onHover(session, npc, {...to, rest: to.rest.map(v => v + 0.01)});
+    f.tool.onHover(session, npc, {...skinSample(b), rest: skinSample(b).rest.map(v => v + 0.01)});
     assert.equal(f.previews.length, 1);
-    // Right click drops the start; the next press picks a new one.
-    f.tool.onUse(session, npc, to, f.context());
-    assert.equal(f.sent.at(-1).wrap, 'cancel');
-    assert.match(f.tool.hint(session), /左键在皮肤上选择起点/);
     session.pressId = 2;
-    f.tool.onFrame(null, session, npc, null, f.context(skinSample(far)));
-    assert.deepEqual(f.sent.map(m => m.wrap), ['start', 'cancel', 'start']);
-    assert.ok(f.cleared.length >= 1, 'the old preview goes');
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(b)));
+    session.pressId = 3;
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(c)));
+    assert.deepEqual(f.sent.map(m => m.wrap), ['node', 'node', 'node']);
+    assert.match(f.tool.hint(session), /连接点 3 · 长 .* · 左键加点 · 右键确认 · Shift\+右键收回上一段/);
+    // The placed chain is previewed as the bands the server lays (chainBands of the traced segments).
+    f.tool.onHover(session, null, null);
+    const paths = f.global.restSkinPath, g = paths.graph(surface.models[model].skin);
+    const seg1 = paths.trace(g, paths.field(g, paths.nearest(g, skinSample(a).rest).index), skinSample(a).rest, skinSample(b).rest, config.wounds.bandage.maxLength);
+    const seg2 = paths.trace(g, paths.field(g, paths.nearest(g, skinSample(b).rest).index), skinSample(b).rest, skinSample(c).rest, config.wounds.bandage.maxLength - seg1.length);
+    const expected = paths.chainBands([seg1, seg2]);
+    const placed = f.previews.at(-1).decals.filter(d => d.opacity === config.wounds.bandage.previewOpacity);
+    assert.equal(JSON.stringify(placed.slice(0, expected.length).map(d => d.points)), JSON.stringify(expected.map(band => band.points)));
+    assert.equal(f.tool.onUse(session, npc, skinSample(c), f.context()), true, 'the item does not use itself');
+    assert.equal(f.sent.at(-1).wrap, 'end');
+    assert.match(f.tool.hint(session), /左键在皮肤上选连接点/, 'laid: a new chain starts with the next click');
+    assert.ok(f.cleared.length >= 1, 'the preview goes');
 });
 
-test('a second left click ends the wrap, Shift + right click takes one off, and a roll running low shortens the preview', () => {
+test('holding the left button and dragging adds points as it moves and lays the chain on release; right click meanwhile cancels', () => {
+    const f = setup(), session = {pressId: 1, pressed: true};
+    const stops = along(f, 0, 0.3, 0.7, 1.2, 1.8, 2.4);
+    for (const index of stops) f.tool.onFrame(null, session, npc, null, f.context(skinSample(index)));
+    const nodes = f.sent.filter(m => m.wrap === 'node');
+    assert.ok(nodes.length >= 3, 'points every autoSpacing: ' + nodes.length);
+    assert.equal(nodes[0].auto, undefined, 'the first point is the click');
+    assert.ok(nodes.slice(1).every(m => m.auto === true), 'dragged points are quiet');
+    assert.match(f.tool.hint(session), /松开左键缠上 · 右键取消/);
+    session.pressed = false;
+    f.tool.onPressEnd(session, f.context());
+    assert.equal(f.sent.at(-1).wrap, 'end', 'release lays it');
+    // A second drag cancelled with a right click lays nothing on release.
+    const g = setup(), drag = {pressId: 1, pressed: true};
+    for (const index of stops) g.tool.onFrame(null, drag, npc, null, g.context(skinSample(index)));
+    g.tool.onUse(drag, npc, skinSample(stops.at(-1)), g.context());
+    assert.equal(g.sent.at(-1).wrap, 'cancel');
+    for (const index of stops.slice().reverse()) g.tool.onFrame(null, drag, npc, null, g.context(skinSample(index)));
+    drag.pressed = false;
+    g.tool.onPressEnd(drag, g.context());
+    assert.ok(!g.sent.some(m => m.wrap === 'end'));
+});
+
+test('Shift + right click takes points back until the chain is gone, then takes a laid wrap off; a low roll shortens the preview', () => {
     const f = setup(), session = {pressId: 1};
-    f.tool.onFrame(null, session, npc, null, f.context(skinSample(0)));
-    const g = f.global.restSkinPath.graph(surface.models[model].skin), field = f.global.restSkinPath.field(g, 0);
-    const far = field.dist.reduce((best, d, i) => isFinite(d) && d < 6 && d > field.dist[best] ? i : best, 0);
-    f.held.damage = config.wounds.bandage.durability - config.wounds.bandage.perUnit; // one unit left
+    const [a, b, c] = along(f, 0, 1.5, 3);
+    for (const [i, index] of [a, b, c].entries()) {
+        session.pressId = i + 1;
+        f.tool.onFrame(null, session, npc, null, f.context(skinSample(index)));
+    }
+    f.setShift(true);
+    f.tool.onUse(session, npc, skinSample(c), f.context());
+    assert.equal(f.sent.at(-1).wrap, 'undo');
+    assert.match(f.tool.hint(session), /连接点 2/);
+    f.tool.onUse(session, npc, skinSample(c), f.context());
+    f.tool.onUse(session, npc, skinSample(c), f.context());
+    assert.deepEqual(f.sent.slice(-3).map(m => m.wrap), ['undo', 'undo', 'undo']);
+    assert.match(f.tool.hint(session), /左键在皮肤上选连接点/);
+    f.tool.onUse(session, npc, skinSample(c), f.context());
+    assert.equal(f.sent.at(-1).wrap, 'remove', 'with no chain it takes a laid wrap off');
+    f.setShift(false);
+    // One unit of roll left: the cursor segment stops there.
+    const [, far] = along(f, 0, 6);
+    f.held.damage = config.wounds.bandage.durability - config.wounds.bandage.perUnit;
+    session.pressId = 9;
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(a)));
     f.tool.onHover(session, npc, skinSample(far));
     const points = f.previews.at(-1).decals[0].points;
     let length = 0;
     for (let i = 3; i < points.length; i += 3) length += Math.hypot(points[i] - points[i - 3], points[i + 1] - points[i - 2], points[i + 2] - points[i - 1]);
     assert.ok(length <= 1 + 1e-6, 'cut where the roll runs out: ' + length);
-    session.pressId = 2;
-    f.tool.onFrame(null, session, npc, null, f.context(skinSample(far)));
-    assert.equal(f.sent.at(-1).wrap, 'end');
-    assert.deepEqual([...f.sent.at(-1).rest], skinSample(far).rest);
-    assert.match(f.tool.hint(session), /选择起点/, 'a laid wrap needs a new start');
-    // Held over several frames, one press ends once.
-    f.tool.onFrame(null, session, npc, null, f.context(skinSample(far)));
-    assert.equal(f.sent.filter(m => m.wrap === 'end').length, 1);
-    f.setShift(true);
-    assert.equal(f.tool.onUse(session, npc, skinSample(5), f.context()), true, 'the item does not use itself');
-    assert.equal(f.sent.at(-1).wrap, 'remove');
 });
 
-test('a start off the skin is refused locally, and without the preview API the tool still works', () => {
+test('a point off the skin is refused locally, and without the preview API the tool still works', () => {
     const f = setup({preview: false}), session = {pressId: 1};
     f.tool.onFrame(null, session, npc, null, f.context({...skinSample(0), materialName: 'coat'}));
-    assert.equal(f.sent[0].wrap, 'start', 'the server still reports why');
-    assert.match(f.tool.hint(session), /起点要选在皮肤上/);
+    assert.equal(f.sent[0].wrap, 'node', 'the server still reports why');
+    assert.match(f.tool.hint(session), /连接点要选在皮肤上/);
+    const [a, b] = along(f, 0, 1.5);
     session.pressId = 2;
-    f.tool.onFrame(null, session, npc, null, f.context(skinSample(0)));
-    f.tool.onHover(session, npc, skinSample(40));
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(a)));
+    f.tool.onHover(session, npc, skinSample(b));
     assert.equal(f.previews.length, 0);
     session.pressId = 3;
-    f.tool.onFrame(null, session, npc, null, f.context(skinSample(40)));
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(b)));
+    f.tool.onUse(session, npc, skinSample(b), f.context());
     assert.equal(f.sent.at(-1).wrap, 'end');
     f.tool.onRelease();
-    assert.match(f.tool.hint(session), /左键在皮肤上选择起点/);
+    assert.match(f.tool.hint(session), /左键在皮肤上选连接点/);
 });
 
 test('held, the roll outlines the wounds no wrap covers on the decals battle_damage draws for them', () => {
@@ -194,5 +233,5 @@ test('without the MmdSkin surface guide the roll works and shows no outline', ()
     assert.equal(f.overlays.length, 0);
     assert.doesNotMatch(f.tool.hint(session), /蓝框/);
     f.tool.onFrame(null, session, npc, null, f.context(skinSample(0)));
-    assert.equal(f.sent[0].wrap, 'start');
+    assert.equal(f.sent[0].wrap, 'node');
 });

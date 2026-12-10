@@ -120,7 +120,10 @@ for (const [name, expected] of Object.entries(calibration)) {
 // The client's view of a snapshot: wounds only as id, kind, rounded shape and bandaged; stains stay server-side.
 function clientWounds(value) {
     const q = v => Math.round(v * 1000) / 1000;
-    value.injuries = value.injuries.map(w => ({id: w.id, kind: w.kind, center: w.center.map(q), radii: w.radii.map(q), bandaged: !!w.bandaged}));
+    value.injuries = value.injuries.map(w => ({id: w.id, kind: w.kind, center: w.center.map(q), radii: w.radii.map(q), bandaged: !!w.bandaged,
+        coverage: Math.round((w.coverage || 0) * 100) / 100,
+        heal: (w.peak || w.severity) > 0 ? Math.round(Math.min(1, Math.max(0, 1 - w.severity / (w.peak || w.severity))) * 100) / 100 : 0,
+        ...(w.cooledUntil ? {cooledUntil: w.cooledUntil} : {})}));
     value.bloodStains = [];
     return value;
 }
@@ -694,8 +697,7 @@ test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest an
     assert.deepEqual(f.cutouts.at(-1).slice(3, 5), ['rest:battle_damage/h1', parts.coat.materials]);
     const visible = f.c.global.restBattleDamageClient.getState(f.npc);
     assert.deepEqual(plain(visible.holes[0].center), rest);
-    assert.ok(visible.injuries.length);
-    assert.ok(f.canvasCalls.some(operation => operation[0] === 'setDecalsJson'));
+    assert.equal(visible.injuries.length, 0, 'a hit on intact cloth only wears it');
 });
 
 test('client battle damage renders cutouts without owning surface decals', () => {
@@ -758,9 +760,16 @@ test('far skirt hem damage keeps its cutout but drops the unreachable skin wound
     assert.equal(state.bloodStains.length, 0);
 });
 
+// Intact cloth only wears; the skin under it takes the attack's wound once the cloth there is open. The first hit tears
+// the hole, the second lands through it.
+function throughHole(f, options) {
+    f.api.applyDamage(f.npc, options);
+    return f.api.applyDamage(f.npc, options);
+}
+
 test('torso injury projects onto skin bounds and command status reports injury and blood counts', () => {
     const f = setup();
-    f.api.applyDamage(f.npc, {part: 'coat', damage: 2, style: 'slash', rest: [0, 14.7, 2]});
+    throughHole(f, {part: 'coat', damage: 2, style: 'slash', rest: [0, 14.7, 2]});
     const state = f.state();
     assert.equal(state.injuries.length, 1);
     assert.equal(state.bloodStains.length, 1);
@@ -781,7 +790,7 @@ test('r18 wounds and bandages are submitted as unified surface decals', () => {
     f.watch(f.near);
     f.advance(1);
     const xValues = [-1.8, -1.2, -0.6, 0, 0.6, 1.2, 1.8];
-    xValues.forEach((x, index) => f.api.applyDamage(f.npc, {
+    xValues.forEach((x, index) => throughHole(f, {
         part: 'coat', damage: 2, style: 'slash', rest: [x, 13.1 + index * 0.18, 1.4]
     }));
     const injuries = f.state().injuries;
@@ -882,21 +891,51 @@ test('selected player binds through the F8 registry, gets self snapshots, and re
     assert.equal(f.weights(next, model).get(parts.left_sleeve.hideMorph), 1);
 });
 
-test('skin cannot be cut, uncovered face is ignored, and near-cloth skin grazes a clothing edge', () => {
+test('a hit on bare skin wounds it with the attack\'s own kind and opens no cloth', () => {
     const f = setup();
     f.watch(f.near);
-    function skin(rest) {
-        f.hurt(); f.rayHits.push({material: '肌', rest}); f.deliver(); f.render(); f.report(f.clientOutbound.pop());
+    function skin(rest, type = 'arrow') {
+        f.hurt({type}); f.rayHits.push({material: '肌', rest}); f.deliver(); f.render(); f.report(f.clientOutbound.pop());
     }
-    skin([0, 17.8, 1.2]);
-    assert.equal(f.state().holes.length, 0);
     skin([1.0, 15.55, 1.35]);
-    assert.equal(f.state().holes.length, 1);
-    assert.equal(f.state().holes[0].part, 'coat');
-    assert.ok(f.state().holes.every(h => !h.materials.includes('肌')));
-    assert.equal(f.api.applyDamage(f.npc, {part: '肌', damage: 99}), null);
+    let state = f.state();
+    assert.equal(state.holes.length, 0, 'no cloth was hit');
+    assert.equal(state.injuries.length, 1);
+    assert.equal(state.injuries[0].kind, 'puncture', 'an arrow punctures bare skin');
+    assert.ok(state.bloodStains.length >= 1, 'and it bleeds');
+    assert.equal(f.api.applyDamage(f.npc, {part: '肌', damage: 99}), null, 'skin is not a garment');
     f.deliver();
     assert.ok(f.cutouts.filter(op => op[0] === 'put').every(op => !op[4].includes('肌')));
+});
+
+test('a blow on intact cloth only wears it: at most a bruise under it, and fire does not burn through', () => {
+    const f = setup();
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 2, style: 'slash', rest: [0, 14.7, 1]});
+    assert.ok(f.state().holes.length >= 1, 'the cloth tears');
+    assert.equal(f.state().injuries.length, 0, 'a light blow leaves the skin alone');
+    const g = setup();
+    g.api.applyDamage(g.npc, {part: 'coat', damage: 8, style: 'slash', rest: [0, 14.7, 1]});
+    assert.ok(g.state().injuries.length >= 1);
+    assert.ok(g.state().injuries.every(w => w.kind === 'bruise'), 'a hard blow bruises, it does not cut through intact cloth');
+    assert.equal(g.state().bloodStains.length, 0, 'a bruise does not bleed');
+    const h = setup();
+    h.api.applyDamage(h.npc, {part: 'coat', damage: 8, style: 'fire', rest: [0, 14.7, 1]});
+    assert.equal(h.state().injuries.length, 0, 'burning cloth burns the skin only once it is open');
+    // Through the hole the same blow cuts.
+    throughHole(g, {part: 'coat', damage: 8, style: 'slash', rest: [3, 14.7, 1]});
+    assert.ok(g.state().injuries.some(w => w.kind === 'cut'));
+});
+
+test('where the garment is gone, a hit lands on the skin and wounds it', () => {
+    const f = setup();
+    f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 999});
+    assert.ok(f.state().parts.left_sleeve.hidden, 'the sleeve is destroyed');
+    const before = f.state().injuries.length;
+    assert.ok(f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 3, style: 'slash'}));
+    const after = f.state().injuries;
+    assert.equal(after.length, before + 1);
+    assert.equal(after.at(-1).kind, 'cut');
+    assert.equal(after.at(-1).part, 'left_sleeve', 'filed under the garment that was there');
 });
 
 test('a second model protects its own skin and restores its torn hat through its own wear rule', () => {
@@ -1416,7 +1455,7 @@ test('combat hits stamp blood separately from wound decals, and a wrap lies on t
     const f = setup();
     f.watch(f.near);
     f.advance(1);
-    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
     f.deliver();
     let state = f.state();
     assert.equal(state.version, 2);
@@ -1457,7 +1496,7 @@ test('unified wound decals map cut, bruise, burn and puncture styles', () => {
         ['fire', [2, 14.7, 1], 3], ['projectile', [3, 14.7, 1], 4]
     ]) {
         const isolated = setup();
-        isolated.api.applyDamage(isolated.npc, {part: 'coat', damage: 2, style, rest});
+        throughHole(isolated, {part: 'coat', damage: 2, style, rest});
         const decals = JSON.parse(isolated.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
         assert.equal(decals[0].style, expected, 'decal style ' + style);
     }
@@ -1530,7 +1569,7 @@ test('only bandaged wounds shrink with game time, and healing potion treatment r
     const woundConfig = JSON.parse(JSON.stringify(config));
     woundConfig.wounds.potionChance = 1;
     const f = setup(woundConfig);
-    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
     const injury = f.state().injuries[0];
     const unbandagedSeverity = injury.severity;
     f.advance(1200);
@@ -2456,8 +2495,8 @@ test('a sword still cuts when the installed Rhino cannot resolve its tag check, 
     assert.equal(meleeProbeStyle(settings, fist), 'melee');
 
     const f = setup();
-    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', rest: [0, 14.7, 1]});
-    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'arrow', rest: [2, 14.7, 1]});
+    throughHole(f, {part: 'coat', damage: 4, style: 'slash', rest: [0, 14.7, 1]});
+    throughHole(f, {part: 'coat', damage: 4, style: 'arrow', rest: [2, 14.7, 1]});
     const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
     const cut = decals.find(d => d.style === 1), hole = decals.find(d => d.style === 4);
     assert.ok(cut && cut.ry >= 0.9 && cut.rx >= 0.45, 'cut ' + JSON.stringify(cut));
@@ -2477,7 +2516,7 @@ test('slashes lie along the cloth, blunt blows tear ragged, and blood seeps from
     const f = setup();
     f.watch(f.near); f.advance(1);
     f.canvasCalls.length = 0;
-    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', rest: [0, 14.7, 1]});
+    throughHole(f, {part: 'coat', damage: 4, style: 'slash', rest: [0, 14.7, 1]});
     const blood = () => f.canvasCalls.filter(call => call[0] === 'stampMask' && call[4] === 2);
     const first = blood();
     assert.ok(first.length >= 1, 'the wound starts bleeding at once');
@@ -3164,12 +3203,15 @@ test('the client declares every sampled garment as a cloth with its anchor point
 
 // ---- Bandage wraps (wounds.bandage): bands along the skin laid by the bandage roll ----
 // A short synthetic band across a wound, for cases about what a wrap does rather than where it runs.
+// Parallel strips over the whole drawn wound (as several turns of a real bandage), so it is fully covered.
 function wrapOver(f, injury, api = f.api) {
-    const c = injury.center;
-    return api.addWrap(f.npc, {points: [c[0] - .3, c[1], c[2], c[0] + .3, c[1], c[2]], normals: [0, 0, 1, 0, 0, 1], length: .6});
+    const c = injury.center, bands = [];
+    for (let dy = -1.2; dy <= 1.2 + 1e-9; dy += 0.28)
+        bands.push({points: [c[0] - 1.3, c[1] + dy, c[2], c[0] + 1.3, c[1] + dy, c[2]], normals: [0, 0, 1, 0, 0, 1], length: 2.6});
+    return api.addWraps(f.npc, bands);
 }
 
-test('a wrap runs along the skin between two points, bandages the wounds under it and draws on every skin material', () => {
+test('a wrap runs along the skin between two points, covers part of the wounds under it and draws on every skin material', () => {
     // r18 Reimu's skin is one island; Yuyuko's head, body and hands are separate (clothes cover the joins).
     const surfaced = {...config, __surface: true}, f = setup(surfaced, surfaced, migrated);
     f.api.addWound(f.npc, {part: 'coat', kind: 'cut', count: 2});
@@ -3177,9 +3219,14 @@ test('a wrap runs along the skin between two points, bandages the wounds under i
     const band = f.api.wrapPath(f.npc, first.center, second.center, 8);
     assert.ok(band && band.points.length >= 6 && band.points.length <= 96, 'a band between the two wounds');
     assert.ok(band.length >= Math.hypot(...first.center.map((v, i) => v - second.center[i])) - 1e-6);
-    const laid = f.api.addWrap(f.npc, band);
+    const laid = f.api.addWraps(f.npc, [band]);
     assert.deepEqual([...laid.covered].sort(), [first.id, second.id].sort());
-    assert.ok(f.state().injuries.every(injury => injury.bandaged));
+    // One narrow band over a cut covers part of it: bandaged only from fullHealCoverage on.
+    for (const wound of f.state().injuries) {
+        assert.ok(wound.coverage > 0 && wound.coverage <= 1, wound.id + ' ' + wound.coverage);
+        assert.equal(wound.bandaged, wound.coverage >= config.wounds.bandage.fullHealCoverage);
+    }
+    assert.deepEqual(laid.wounds.map(w => w.coverage).sort(), f.state().injuries.map(w => w.coverage).sort());
     const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
     const strips = decals.filter(decal => decal.style === 6);
     assert.deepEqual(strips.map(decal => decal.material).sort(), [...config.models[migrated].woundMaterials].sort());
@@ -3198,35 +3245,78 @@ test('wraps are saved, come off once their wounds heal or by hand, and clearing 
     const woundConfig = JSON.parse(JSON.stringify(config));
     woundConfig.wounds.potionChance = 1;
     const f = setup(woundConfig);
-    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
     const injury = f.state().injuries[0];
-    assert.deepEqual([...wrapOver(f, injury).covered], [injury.id]);
+    const laid = wrapOver(f, injury), turns = laid.wraps.length;
+    assert.deepEqual([...laid.covered], [injury.id]);
+    assert.equal(f.state().injuries[0].coverage, 1);
+    assert.equal(f.state().injuries[0].bandaged, true);
     // A decorative wrap on unhurt skin, far from any wound.
-    const plain = f.api.addWrap(f.npc, {points: [0, 5, 1, .5, 5, 1], normals: [0, 0, 1, 0, 0, 1], length: .5});
+    const plain = f.api.addWraps(f.npc, [{points: [0, 5, 1, .5, 5, 1], normals: [0, 0, 1, 0, 0, 1], length: .5}]);
     assert.deepEqual([...plain.covered], []);
     const wraps = () => f.npc.data.getCompound('rest:battle_damage').getList('wraps').size();
-    assert.equal(wraps(), 2);
-    // Reloading the script reads them back from the entity.
+    assert.equal(wraps(), turns + 1);
+    // Reloading the script reads them back from the entity, coverage included.
     f.s.handlers.scriptUnload(); f.s.reload();
     f.advance(1);
     const api = f.s.global.restBattleDamage;
     assert.equal(f.state().injuries[0].bandaged, true);
-    // The healing potion takes the wound away: its wrap comes off, the decorative one stays.
+    // The healing potion takes the wound away: its wraps come off, the decorative one stays.
     api.potionTreat(f.npc, 0, 0);
     assert.equal(wraps(), 1);
     // Taken off by hand near its band.
     assert.equal(api.removeWrapAt(f.npc, [3, 5, 1]), null, 'nothing there');
     assert.ok(api.removeWrapAt(f.npc, [.25, 5.1, 1]));
     assert.equal(wraps(), 0);
-    // Taking a wrap off leaves its wounds unbandaged; clearing wounds clears wraps.
-    api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    // Taking turns off lowers the cover until the wound is no longer bandaged; clearing wounds clears wraps.
+    throughHole({api, npc: f.npc}, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [4, 14.7, 1]});
     const fresh = f.state().injuries.at(-1);
     wrapOver(f, fresh, api);
-    assert.deepEqual([...api.removeWrapAt(f.npc, fresh.center).uncovered], [fresh.id]);
-    assert.equal(f.state().injuries.at(-1).bandaged, false);
+    let off = null;
+    for (let i = 0; i < turns && !(off && off.uncovered.length); i++) off = api.removeWrapAt(f.npc, fresh.center);
+    assert.deepEqual([...off.uncovered], [fresh.id]);
+    const left = f.state().injuries.at(-1);
+    assert.equal(left.bandaged, false);
+    assert.ok(left.coverage > 0 && left.coverage < config.wounds.bandage.fullHealCoverage);
     wrapOver(f, fresh, api);
     api.clearWounds(f.npc);
     assert.equal(wraps(), 0);
+});
+
+test('cuts heal only under wraps; burns and bruises heal on their own, faster cooled and slower wrapped', () => {
+    const near = (a, b, why) => assert.ok(Math.abs(a - b) < 3e-4, why + ': ' + a + ' vs ' + b);
+    const per = config.wounds.bandageHealPerInterval, unaided = config.wounds.unaidedHealRate;
+    const f = setup();
+    f.advance(5);
+    f.api.addWound(f.npc, {part: 'coat', kind: 'cut'});
+    const cut = f.state().injuries[0];
+    f.advance(1200);
+    assert.equal(f.state().injuries[0].severity, cut.severity, 'an uncovered cut does not heal');
+    // The heal clock treats game time 0 as unset: start it first.
+    const g = setup();
+    g.advance(5);
+    g.api.addWound(g.npc, {part: 'coat', kind: 'burn'});
+    const burn = g.state().injuries[0];
+    assert.equal(burn.peak, burn.severity);
+    g.advance(1200);
+    const s1 = g.state().injuries[0].severity;
+    near(burn.severity - s1, per * unaided, 'on its own');
+    // A cold compress over the whole next period: healBonus times faster.
+    const cooled = g.api.coolWounds(g.npc, burn.center, 0.3, 1200);
+    assert.equal(cooled.length, 1);
+    assert.ok(cooled[0].cooledUntil > 0);
+    assert.equal(g.api.coolWounds(g.npc, [40, 40, 40], 0.3, 1200).length, 0, 'nothing there to cool');
+    g.advance(1200);
+    const s2 = g.state().injuries[0].severity;
+    near(s1 - s2, per * unaided * config.wounds.cold.healBonus, 'cooled');
+    assert.ok(g.state().injuries[0].peak > s2, 'progress is measured from the worst severity');
+    // Wrapped all over: unsuitedPenalty slows it, and a wrapped burn never counts as bandaged.
+    wrapOver(g, burn);
+    assert.equal(g.state().injuries[0].bandaged, false);
+    g.advance(1200);
+    near(s2 - g.state().injuries[0].severity, per * unaided * (1 - config.wounds.bandage.unsuitedPenalty), 'wrapped');
+    // Cuts cannot be cooled.
+    assert.equal(f.api.coolWounds(f.npc, cut.center, 0.3, 1200).length, 0);
 });
 
 // ---- parts derived from garment semantics + geometry sidecar (no hand config) ----

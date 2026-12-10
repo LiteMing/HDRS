@@ -15,6 +15,10 @@
     "refuseBelow": {"affection": 0, "mood": -28},
     "allowAt": {"affection": 0, "mood": -8}
   },
+  "cold": {
+    "refuseBelow": {"affection": 0, "mood": -28},
+    "allowAt": {"affection": 0, "mood": -8}
+  },
   "cleaning": {
     "refuseBelow": {"affection": 0, "mood": -18},
     "allowAt": {"affection": 0, "mood": 0}

@@ -117,11 +117,19 @@ function setup(options = {}) {
             },
             wraps: [], paths: [], removed: [], band: {points: [0, 14, 0, 1, 14, 0], normals: [0, 0, 1, 0, 0, 1], length: 1.3},
             wrapPath(_npc, from, to, maxLength) { this.paths.push({from, to, maxLength}); return this.band; },
-            addWrap(_npc, band) {
-                this.wraps.push(band);
+            addWraps(_npc, bands) {
+                bands.forEach(band => this.wraps.push(band));
                 bandaged = true;
                 state.injuries[0].bandaged = true;
-                return {wrap: 'r' + this.wraps.length, covered: this.cover === false ? [] : ['w1']};
+                const wound = {id: 'w1', kind: 'cut', part: 'coat', coverage: this.coverage === undefined ? 0.9 : this.coverage,
+                    heal: 0.25, bandaged: (this.coverage === undefined ? 0.9 : this.coverage) >= 0.8, bandageable: true};
+                return {wraps: bands.map((_, i) => 'r' + (i + 1)), covered: this.cover === false ? [] : ['w1'],
+                    wounds: this.cover === false ? [] : [wound]};
+            },
+            cooled: [], coolTargets: null,
+            coolWounds(_npc, rest, reach, ticks) {
+                this.cooled.push({rest, reach, ticks});
+                return this.coolTargets || [];
             },
             removeWrapAt(_npc, rest) { this.removed.push(rest); return this.wraps.length ? {wrap: 'r1', uncovered: ['w1']} : null; },
             cleanBlood: (_npc, id, amount) => {
@@ -165,6 +173,7 @@ function setup(options = {}) {
         }},
         CreatureChatEvents: {onScriptUnload() {}}
     });
+    load('startup_scripts/skin_paths.js',context);
     load('startup_scripts/surface_brush_state.js',context);
     load('server_scripts/cchat/actions/touch_tools_blocks.js',context);
     load('server_scripts/cchat/actions/injury_care.js',context);
@@ -188,65 +197,108 @@ function rollStack(damage = 0) {
         isEmpty() { return false; }, copyWithCount() { return this; }, setDamageValue(value) { this.damage = value; }};
 }
 
-test('the bandage roll: left marks the start, right lays the wrap along the skin and wears the roll by its length', () => {
+function rollStack(damage = 0) {
+    return {id: 'kubejs:bandage', count: 1, damage,
+        getDamageValue() { return this.damage; }, getMaxDamage() { return config.wounds.bandage.durability; },
+        isEmpty() { return false; }, copyWithCount() { return this; }, setDamageValue(value) { this.damage = value; }};
+}
+const node = (f, rest, extra = {}) => ({...sample(f.npc), rest, wrap: 'node', ...extra});
+
+test('the bandage chain: each left click adds a connection point along the skin, right click lays it and wears the roll', () => {
     const f = setup(), battle = f.global.restBattleDamage, perUnit = config.wounds.bandage.perUnit;
     f.player.mainHandItem = rollStack(0);
     const drag = {id: 7, item: 'kubejs:bandage', stack: null};
     assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 10), false, 'a plain press does nothing');
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 10), true);
-    assert.match(f.messages.at(-1), /起点/);
-    assert.equal(battle.wraps.length, 0);
-    const end = {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'};
-    assert.equal(f.api.contact(f.player, f.npc, drag, end, 12), true);
-    assert.deepEqual(battle.paths[0].from, [0, 14, 0]);
-    assert.deepEqual(battle.paths[0].to, [1, 14, 0]);
-    assert.equal(battle.paths[0].maxLength, Math.min(config.wounds.bandage.maxLength, config.wounds.bandage.durability / perUnit));
-    assert.equal(battle.wraps.length, 1);
-    assert.equal(f.player.mainHandItem.damage, Math.ceil(1.3 * perUnit), 'worn by the length laid');
+    assert.equal(f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0]), 10), true);
+    assert.match(f.messages.at(-1), /第一个连接点/);
+    // Laying with one point only is refused.
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, 11), false);
+    assert.match(f.messages.at(-1), /两个连接点/);
+    assert.equal(f.api.contact(f.player, f.npc, drag, node(f, [1, 14, 0]), 12), true);
+    assert.equal(f.api.contact(f.player, f.npc, drag, node(f, [1, 15, 0]), 13), true);
+    assert.deepEqual(battle.paths.map(p => [p.from, p.to]), [[[0, 14, 0], [1, 14, 0]], [[1, 14, 0], [1, 15, 0]]], 'each segment from the last point');
+    const max = Math.min(config.wounds.bandage.maxLength, config.wounds.bandage.durability / perUnit);
+    assert.equal(battle.paths[0].maxLength, max);
+    assert.ok(Math.abs(battle.paths[1].maxLength - (max - 1.3)) < 1e-9, 'the rest of the roll after the first segment');
+    assert.match(f.messages.at(-1), /连接点 3 个 · 长 2\.6/);
+    assert.equal(battle.wraps.length, 0, 'nothing laid before the right click');
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, 14), true);
+    assert.ok(battle.wraps.length >= 1, 'laid as one chain');
+    assert.equal(f.player.mainHandItem.damage, Math.ceil(2.6 * perUnit - 1e-6), 'worn by the whole length');
     assert.equal(drag.stack, f.player.mainHandItem);
-    assert.match(f.messages.at(-1), /外褂的1处伤口/);
+    assert.match(f.messages.at(-1), /外褂的1处伤口 · 覆盖 90% · 愈合 25%/);
     assert.equal(f.facts.at(-1).outcome, 'WOUND_BANDAGED');
-    assert.equal(f.facts.at(-1).region, '外褂');
-    // The start is used up: another end needs a new one.
-    assert.equal(f.api.contact(f.player, f.npc, drag, end, 14), false);
-    assert.match(f.messages.at(-1), /先左键/);
-    // A right click drops a picked start.
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 15);
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'cancel'}, 16), true);
-    assert.match(f.messages.at(-1), /取消/);
-    assert.equal(f.api.contact(f.player, f.npc, drag, end, 17), false);
-    assert.equal(battle.wraps.length, 1);
+    // The chain is used up.
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, 15), false);
 });
 
-test('a nearly empty roll lays a shorter wrap and is used up; wraps on unhurt skin are not reported', () => {
+test('Shift + right click takes points back one by one until the chain is gone; cancel drops it at once', () => {
+    const f = setup(), battle = f.global.restBattleDamage;
+    f.player.mainHandItem = rollStack(0);
+    const drag = {id: 8, item: 'kubejs:bandage'};
+    f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0]), 10);
+    f.api.contact(f.player, f.npc, drag, node(f, [1, 14, 0]), 11);
+    f.api.contact(f.player, f.npc, drag, node(f, [1, 15, 0]), 12);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'undo'}, 13), true);
+    assert.match(f.messages.at(-1), /收回了一段 · 连接点 2 个 · 长 1\.3/);
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'undo'}, 14);
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'undo'}, 15);
+    assert.match(f.messages.at(-1), /取消/);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'undo'}, 16), false, 'nothing left to take back');
+    f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0]), 17);
+    f.api.contact(f.player, f.npc, drag, node(f, [1, 14, 0]), 18);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'cancel'}, 19), true);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, 20), false);
+    assert.equal(battle.wraps.length, 0);
+    assert.equal(f.player.mainHandItem.damage, 0);
+});
+
+test('a nearly empty roll stops taking points and is used up; partial cover and wraps on unhurt skin are reported', () => {
     const f = setup(), battle = f.global.restBattleDamage, perUnit = config.wounds.bandage.perUnit;
     const max = config.wounds.bandage.durability;
     f.player.mainHandItem = rollStack(max - 2);
-    battle.cover = false;
     battle.band = {...battle.band, length: 2 / perUnit};
-    const drag = {id: 8, item: 'kubejs:bandage'};
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 10);
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'}, 11), true);
+    battle.coverage = 0.5;
+    const drag = {id: 9, item: 'kubejs:bandage'};
+    f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0]), 10);
+    f.api.contact(f.player, f.npc, drag, node(f, [1, 14, 0]), 11);
     assert.equal(battle.paths[0].maxLength, 2 / perUnit, 'cut where the roll runs out');
+    assert.equal(f.api.contact(f.player, f.npc, drag, node(f, [2, 14, 0]), 12), false, 'no roll left for another segment');
+    assert.match(f.messages.at(-1), /只够缠这么长/);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, 13), true);
     assert.equal(f.player.inventory.removed, 1, 'the roll is used up');
-    assert.match(f.messages.at(-1), /缠上了一段绷带。绷带用完了/);
-    assert.equal(f.facts.length, 0);
+    assert.match(f.messages.at(-1), /覆盖 50% · 愈合 25% · 盖满 80% 才能全速愈合。 绷带用完了/);
+    const g = setup(), other = g.global.restBattleDamage;
+    other.cover = false;
+    g.player.mainHandItem = rollStack(0);
+    g.api.contact(g.player, g.npc, {id: 10, item: 'kubejs:bandage'}, node(g, [0, 14, 0]), 10);
+    g.api.contact(g.player, g.npc, {id: 10, item: 'kubejs:bandage'}, node(g, [1, 14, 0]), 11);
+    const d = {id: 11, item: 'kubejs:bandage'};
+    g.api.contact(g.player, g.npc, d, node(g, [0, 14, 0]), 12);
+    g.api.contact(g.player, g.npc, d, node(g, [1, 14, 0]), 13);
+    g.api.contact(g.player, g.npc, d, {...sample(g.npc), wrap: 'end'}, 14);
+    assert.match(g.messages.at(-1), /缠上了一段绷带。/);
+    assert.equal(g.facts.length, 0);
 });
 
-test('wraps go on skin only, need a reachable path, and come off with a sneaking right click', () => {
+test('connection points go on skin only and need a reachable path; a sneaking right click takes a laid wrap off', () => {
     const f = setup(), battle = f.global.restBattleDamage;
     f.player.mainHandItem = rollStack(0);
-    const drag = {id: 9, item: 'kubejs:bandage'};
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), materialName: '外褂', wrap: 'start'}, 10), false);
+    const drag = {id: 12, item: 'kubejs:bandage'};
+    assert.equal(f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0], {materialName: '外褂'}), 10), false);
     assert.match(f.messages.at(-1), /皮肤/);
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 13);
+    f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0]), 13);
     battle.band = null;
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [5, 14, 0], wrap: 'end'}, 14), false);
-    assert.match(f.messages.at(-1), /缠不过去/);
+    assert.equal(f.api.contact(f.player, f.npc, drag, node(f, [5, 14, 0]), 14), false);
+    assert.match(f.messages.at(-1), /没有连着的皮肤/);
+    // Dragged points (auto) do not announce themselves.
+    const said = f.messages.length;
+    assert.equal(f.api.contact(f.player, f.npc, drag, node(f, [5, 14, 0], {auto: true}), 15), false);
+    assert.equal(f.messages.length, said);
     assert.equal(f.player.mainHandItem.damage, 0, 'nothing laid, nothing worn');
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'remove'}, 15), false);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'remove'}, 16), false);
     battle.wraps.push({});
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [0.5, 14, 0], wrap: 'remove'}, 16), true);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [0.5, 14, 0], wrap: 'remove'}, 17), true);
     assert.deepEqual(battle.removed.at(-1), [0.5, 14, 0]);
     assert.match(f.messages.at(-1), /拆下/);
 });
@@ -379,13 +431,17 @@ test('server and client tool registries recognize only the cleaning-brush ID', (
     const clientTools = Object.create(null)
     const client = vm.createContext({global: {restSurfaceBrush:f.global.restSurfaceBrush, restSurfaceToolBusClient: {
         register: (key, value) => { clientTools[key] = value }, unregister: key => { delete clientTools[key] }
-    }}, Java:{loadClass:() => ({getInstance:() => ({player:f.player})})},
+    }}, Java:{loadClass:() => ({getInstance:() => ({player:f.player})})}, JsonIO: {readString: () => JSON.stringify(config)},
         ClientEvents: {loggedOut() {}}, ItemEvents: {tooltip() {}}})
     vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/surface_care_tools.js'), 'utf8'), client)
     const clientDescriptor = clientTools.surface_brush
     assert.equal(clientDescriptor.match('kubejs:cleaning_brush'), true)
     assert.equal(clientDescriptor.match('kubejs:blood_cleaner'), false)
     assert.equal(clientDescriptor.match('kubejs:graffiti_brush'), false)
+    // Cold items are their own tool on both sides.
+    assert.equal(clientTools.cold_compress.match('minecraft:ice'), true)
+    assert.equal(clientTools.cold_compress.match('minecraft:stone'), false)
+    assert.equal(f.surfaceTools.cold_compress.match('minecraft:snowball'), true)
 });
 
 test('the cleaning brush is admitted as a refill container and forwards hover/use to injury care', () => {
@@ -568,42 +624,58 @@ test('the bandage works on a model whose parts live in its own folder, not in ba
     const f = setup({modelName: elsewhere, modelConfig: name => name === elsewhere ? model : null});
     f.player.mainHandItem = rollStack(0);
     const drag = {id: 21, item: 'kubejs:bandage'}, at = {...sample(f.npc), model: elsewhere};
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...at, wrap: 'start'}, 10), true);
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...at, rest: [1, 14, 0], wrap: 'end'}, 12), true);
-    assert.equal(f.global.restBattleDamage.wraps.length, 1);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...at, wrap: 'node'}, 10), true);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...at, rest: [1, 14, 0], wrap: 'node'}, 11), true);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...at, wrap: 'end'}, 12), true);
+    assert.ok(f.global.restBattleDamage.wraps.length >= 1);
     // A model nobody knows is declined with a reason instead of silently.
     const g = setup({modelName: elsewhere, modelConfig: () => null});
     g.player.mainHandItem = rollStack(0);
-    assert.equal(g.api.contact(g.player, g.npc, {id: 22, item: 'kubejs:bandage'}, {...at, wrap: 'start'}, 10), false);
+    assert.equal(g.api.contact(g.player, g.npc, {id: 22, item: 'kubejs:bandage'}, {...at, wrap: 'node'}, 10), false);
 });
 
-test('in creative the roll lays a full-length wrap and does not wear', () => {
+test('in creative the roll lays a full-length chain and does not wear', () => {
     const f = setup(), battle = f.global.restBattleDamage;
     f.player.isCreative = () => true;
     f.player.mainHandItem = rollStack(config.wounds.bandage.durability - 1);
     const drag = {id: 31, item: 'kubejs:bandage'};
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 10);
-    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'}, 12), true);
+    f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0]), 10);
+    f.api.contact(f.player, f.npc, drag, node(f, [1, 14, 0]), 11);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, 12), true);
     assert.equal(battle.paths[0].maxLength, config.wounds.bandage.maxLength, 'not cut short by the worn roll');
     assert.equal(f.player.mainHandItem.damage, config.wounds.bandage.durability - 1, 'no wear');
     assert.equal(f.player.inventory.removed || 0, 0, 'not used up');
 });
 
-test('the wrap message names where on the body it lies, from the bones under its two ends', () => {
+test('the wrap message names where on the body it lies, from the bones under its first and last points', () => {
     const f = setup();
     f.global.cchatPmxBodyPart = (material, bone) => ({'左足首': '左脚踝', '左ひざ': '左膝盖'})[bone] || '';
     f.player.mainHandItem = rollStack(0);
     const drag = {id: 41, item: 'kubejs:bandage'};
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), bone: '左ひざ', wrap: 'start'}, 10);
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], bone: '左足首', wrap: 'end'}, 12);
+    const lay = (first, last) => {
+        f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0], first ? {bone: first} : {}), 10);
+        f.api.contact(f.player, f.npc, drag, node(f, [1, 14, 0], last ? {bone: last} : {}), 11);
+        f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, 12);
+    };
+    lay('左ひざ', '左足首');
     assert.match(f.messages.at(-1), /左膝盖到左脚踝的1处伤口/);
     assert.equal(f.facts.at(-1).region, '左膝盖到左脚踝');
-    // Both ends on one part: just that part.
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), bone: '左足首', wrap: 'start'}, 14);
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], bone: '左足首', wrap: 'end'}, 16);
+    lay('左足首', '左足首');
     assert.match(f.messages.at(-1), /缠住了左脚踝的1处伤口/);
     // Without bones: the garment label as before.
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 18);
-    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'}, 20);
+    lay(null, null);
     assert.match(f.messages.at(-1), /外褂的1处伤口/);
+});
+
+test('cold items cool burns and bruises, melt after their contact frames, and say so when there is nothing to cool', () => {
+    const f = setup(), battle = f.global.restBattleDamage, lasts = config.wounds.cold.items['minecraft:snowball'];
+    f.player.mainHandItem = {id: 'minecraft:snowball', count: 2, isEmpty() { return this.count <= 0; }, copyWithCount() { return this; }};
+    const drag = {id: 51, item: 'minecraft:snowball'};
+    assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 10), false);
+    assert.match(f.messages.at(-1), /只对烫伤和瘀伤/);
+    battle.coolTargets = [{id: 'w2', kind: 'burn', heal: 0.4, cooledUntil: f.level.time + 200}];
+    for (let i = 0; i < lasts; i++) assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 11 + i), true);
+    assert.equal(battle.cooled.at(-1).ticks, config.wounds.cold.gainTicks);
+    assert.equal(f.player.inventory.removed, 1, 'one snowball melted');
+    assert.match(f.messages.at(-1), /冷敷中 · 1处 · 愈合 40% · 能凉 10 秒 · 化掉了一个/);
 });

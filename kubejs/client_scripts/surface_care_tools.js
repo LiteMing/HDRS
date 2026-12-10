@@ -21,6 +21,12 @@
             var percent = Math.round(100 * (mode.wet || 0))
             return (mode.key === 'wet' ? '湿刷清洁 · 会打湿表面' : '清洁 · 可擦干水渍')+' · 湿润 '+percent+'% · 右键水源蘸水'
         },onFrame:sample})
+    // Cold items held to burns and bruises cool them so they heal faster (injury_care.js coldContact).
+    var damageCfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
+    var coldItems = (damageCfg.wounds && damageCfg.wounds.cold && damageCfg.wounds.cold.items) || {}
+    bus.register('cold_compress',{id:'cold_compress',match:function (id) { return Object.prototype.hasOwnProperty.call(coldItems, id) },
+        allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
+        hint:function () { return '按住左键冷敷烫伤或瘀伤 · 冷敷时愈合更快，冰比雪球耐用' },onFrame:sample})
     bus.register('skin_sponge',{id:'skin_sponge',sponge:true,match:function (id) {
         return id === 'minecraft:sponge' || id === 'minecraft:wet_sponge'
     },allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
@@ -29,8 +35,9 @@
 
 ItemEvents.tooltip(function (event) {
     event.add('kubejs:bandage', [
-        '触摸模式中左键在皮肤上选起点、再次左键选终点（右键取消起点），沿皮肤缠一段绷带',
-        '缠住的伤口会慢慢愈合，愈合后绷带自行脱落 · Shift+右键拆下',
+        '触摸模式中左键在皮肤上选连接点，右键确认缠上 · Shift+右键收回上一段',
+        '按住左键拖动会沿途自动加点，松开即缠上，途中右键取消',
+        '用于割伤和刺伤；盖住 80% 以上全速愈合 · 烫伤和瘀伤缠了反而好得慢，请用冰或湿刷冷敷',
         '按缠的长度消耗耐久'
     ])
     event.add('kubejs:cleaning_brush', [
