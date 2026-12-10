@@ -481,6 +481,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
             clear(entity, model, materials) { erosionDraws.push({entity, model, clear:plain(materials)}); }
         });
     }
+    if (configOverride.__classes) for (const [name, value] of Object.entries(configOverride.__classes)) classes.set(name, value);
     function context(client) {
         const handlers = {}, global = {};
         const on = (name, fn) => { handlers[name] = fn; };
@@ -2288,6 +2289,25 @@ test('swords and axes cut, fists and other tools stay blunt, and plants snag, on
     odd.wear.damageTypes = {cactus: 'no_such_style'};
     assert.equal(meleeProbeStyle(odd, heldItem('minecraft:swords')), 'slash');
     assert.equal(meleeProbeStyle(odd, null, 'cactus'), 'slash');
+});
+
+test('a sword still cuts when the installed Rhino cannot resolve its tag check, and cut and puncture decals stay drawable', () => {
+    class SwordItem {}
+    const settings = {...wearConfig, __classes: {SwordItem}};
+    const sword = {isEmpty: () => false, is: () => { throw new Error('ambiguous overload'); }, getItem: () => new SwordItem()};
+    assert.equal(meleeProbeStyle(settings, sword), 'slash');
+    const fist = {isEmpty: () => false, is: () => { throw new Error('ambiguous overload'); }, getItem: () => ({})};
+    assert.equal(meleeProbeStyle(settings, fist), 'melee');
+
+    const f = setup();
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'slash', rest: [0, 14.7, 1]});
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 4, style: 'arrow', rest: [2, 14.7, 1]});
+    const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    const cut = decals.find(d => d.style === 1), hole = decals.find(d => d.style === 4);
+    assert.ok(cut && cut.ry >= 0.9 && cut.rx >= 0.45, 'cut ' + JSON.stringify(cut));
+    assert.ok(hole && hole.rx >= 0.28 && hole.ry >= 0.28, 'puncture ' + JSON.stringify(hole));
+    const stored = f.state().injuries.find(i => i.kind === 'cut');
+    assert.ok(stored.radii[1] < 0.9, 'the stored wound keeps its own size');
 });
 
 test('plants snag a garment far slower than a blade cuts it', () => {

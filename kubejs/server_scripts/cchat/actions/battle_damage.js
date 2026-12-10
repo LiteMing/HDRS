@@ -944,6 +944,11 @@
     // SurfaceCanvasApi.setDecals keeps only its first 24 decals, and each wound costs one per wound material.
     var decalLimit = 24
     var bruiseRgb = finite(woundCfg.bruiseRgb) ? Number(woundCfg.bruiseRgb) & 0xffffff : 0x5a3f6a
+    // Smallest decal [rx, ry] per wound kind. The skin canvas has about 32-39 texels per PMX unit, and the cut
+    // shader draws its line at 3-9% of ry, so a slash-sized ry (~0.1) gave a sub-texel line and a puncture core of
+    // ~0.07 vanished. Stored wounds keep their size; only what is drawn grows.
+    var decalMin = woundCfg.decalMinRadii && typeof woundCfg.decalMinRadii === 'object' ? woundCfg.decalMinRadii :
+        {cut: [0.45, 0.9], puncture: [0.28, 0.28]}
     function syncDecals(entry) {
         if (!entry || !entry.state) return
         var rows = [], kept = [], used = 0, decals = []
@@ -964,9 +969,11 @@
                 injury.kind === 'burn' ? Canvas.DECAL_BURN : Canvas.DECAL_PUNCTURE
             // Only the bruise shader tints by rgb; the others draw their own palette.
             var rgb = injury.bandaged ? 0xf1e5d1 : injury.kind === 'bruise' ? bruiseRgb : 0x9e1824
+            var least = !injury.bandaged && own(decalMin, injury.kind), rx = injury.radii[0], ry = injury.radii[1]
+            if (Array.isArray(least) && finite(least[0]) && finite(least[1])) { rx = Math.max(rx, least[0]); ry = Math.max(ry, least[1]) }
             row.materials.forEach(function (material) {
                 decals.push({material:material,style:style,x:injury.center[0],y:injury.center[1],z:injury.center[2],
-                    rx:injury.radii[0],ry:injury.radii[1],rz:injury.radii[2],rgb:rgb,
+                    rx:rx,ry:ry,rz:injury.radii[2],rgb:rgb,
                     opacity:injury.bandaged ? 0.98 : Math.min(0.9,0.28+injury.severity*0.62),jagged:0.45,
                     seed:(Number(injury.id.slice(1))*13)|0})
             })
@@ -2082,12 +2089,48 @@
         if (!hitter || typeof hitter.getMainHandItem !== 'function') return 'melee'
         var tags = slashTags()
         if (!tags.length) return 'melee'
+        var stack = null
         try {
-            var stack = hitter.getMainHandItem()
+            stack = hitter.getMainHandItem()
             if (!stack || stack.isEmpty()) return 'melee'
             for (var i = 0; i < tags.length; i++) if (stack.is(tags[i])) return 'slash'
-        } catch (error) {}
+        } catch (error) { warnOnce('tag', '[battle_damage] melee weapon tag check failed, using item classes: ' + error) }
+        // Swords and axes by class too: covers modded blades without the tags, and a tag check Rhino cannot resolve.
+        try {
+            var item = stack && !stack.isEmpty() ? stack.getItem() : null
+            if (item && bladeClasses().some(function (type) { return item instanceof type })) return 'slash'
+        } catch (error) { warnOnce('class', '[battle_damage] melee weapon class check failed: ' + error) }
         return 'melee'
+    }
+    var bladeTypes = null, warned = Object.create(null)
+    function warnOnce(key, message) { if (!warned[key]) { warned[key] = true; console.warn(message) } }
+    function bladeClasses() {
+        if (bladeTypes) return bladeTypes
+        bladeTypes = []
+        var names = wearCfg && Array.isArray(wearCfg.slashItemClasses) ? wearCfg.slashItemClasses :
+            ['net.minecraft.world.item.SwordItem', 'net.minecraft.world.item.AxeItem']
+        names.filter(nonEmptyString).forEach(function (name) {
+            try { bladeTypes.push(Java.loadClass(name)) } catch (missing) {}
+        })
+        return bladeTypes
+    }
+    // One line per new (damage type, direct source, weapon, style) combination, to trace a misread hit in game.
+    var classified = Object.create(null), classifiedCount = 0
+    function logClassification(type, direct, style) {
+        if (classifiedCount >= 64) return
+        var weapon = ''
+        try {
+            var hand = direct && typeof direct.getMainHandItem === 'function' ? direct.getMainHandItem() : null
+            weapon = hand && !hand.isEmpty() ? String(hand.getItem()) : ''
+        } catch (ignored) {}
+        var kind = direct ? String(direct.getClass ? direct.getClass().getSimpleName() : typeof direct) : 'none'
+        var key = type + '|' + kind + '|' + weapon + '|' + style
+        if (classified[key]) return
+        classified[key] = true
+        classifiedCount++
+        var styleDef = style && own(cfg.styles, style)
+        console.info('[battle_damage] classify type=' + type + ' direct=' + kind + ' weapon=' + (weapon || '-') +
+            ' style=' + style + ' wound=' + (styleDef ? injuryKind(styleDef) : '-'))
     }
     function damageStyle(source, direct, type) {
         if (cfg.ignoredDamageTypes.indexOf(type) >= 0) return null
@@ -2429,6 +2472,7 @@
         if (type === 'on_fire' && ((entry.burning && Object.keys(entry.burning).length) ||
                 gameTime(npc) < (entry.afterburnUntil || 0))) return
         var style = damageStyle(source, direct, type)
+        logClassification(type, direct, style)
         if (!style) return
         var ray = impact(npc, direct, style, source)
         var geometry = {from: localPoint(entry, ray.from), to: localPoint(entry, ray.to), contact: localPoint(entry, ray.contact)}
