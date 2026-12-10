@@ -34,7 +34,10 @@ if ($BattleDamageOnly) {
         'startup_scripts/touch_tools_events.js',
         'startup_scripts/injury_care_items.js',
         'startup_scripts/surface_brush_state.js',
-        'startup_scripts/reimu_clothes_items.js'
+        'startup_scripts/reimu_clothes_items.js',
+        'startup_scripts/model_garments.js',
+        'server_scripts/cchat/actions/model_semantics.js',
+        'client_scripts/model_semantics.js'
     )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })
 } elseif ($SurfaceCareOnly) {
     if (!$packLayout) { throw 'Surface care checks require the pack script layout.' }

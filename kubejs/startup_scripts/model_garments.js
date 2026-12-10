@@ -268,7 +268,7 @@
     var DERIVE_DEFAULTS = {
         confidence: 0.6,
         layers: {outer: 'outer', inner: 'inner', accessory: 'outer', footwear: 'outer'},
-        maxDurability: {default: 100, byRole: {}, byCloth: {}},
+        maxDurability: {'default': 100, byRole: {}, byCloth: {}},
         areaCurve: {byRole: {}, byCloth: {}},
         canInjure: {byRole: {}},
         stageWeight: {byRole: {}},
@@ -281,7 +281,7 @@
         ;['layers', 'labels', 'legacyPartIds'].forEach(function (key) { if (plainObject(s[key])) Object.keys(s[key]).forEach(function (k) { out[key][k] = s[key][k] }) })
         ;['maxDurability', 'areaCurve', 'canInjure', 'stageWeight'].forEach(function (key) {
             if (!plainObject(s[key])) return
-            if (s[key].default !== undefined) out[key].default = s[key].default
+            if (s[key]['default'] !== undefined) out[key]['default'] = s[key]['default']
             ;['byRole', 'byCloth'].forEach(function (table) { if (plainObject(s[key][table])) out[key][table] = copy(s[key][table]) })
         })
         return out
@@ -293,7 +293,7 @@
         if (value !== null && value !== undefined) return value
         value = own(table.byCloth, cloth)
         if (value !== null && value !== undefined) return value
-        return table.default
+        return table['default']
     }
     function baseRole(id) { var m = GARMENT_ID.exec(id); return m ? m[1] : id }
     // Legacy part ids that map to a unified id (old saves and sidecars keyed by part id before step 4).
