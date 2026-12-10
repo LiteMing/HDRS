@@ -3003,8 +3003,12 @@
         var rules = cfg.erosion && own(cfg.erosion.models,entry.model)
         if (!rules || inWater(entry.npc)) return null
         var weights = damageWeights(entry), now = gameTime(entry.npc), burning = entry.burning
+        // Magma under the feet burns the soles while a floor garment with an erosion field still stands; once it is
+        // gone, floorBurn takes over (burns on the feet).
         var handled = source === 'hot_floor' && !!BurnBlockPos && !!BurnFluids && Object.keys(rules).some(function (id) {
-            return rules[id].contact === 'floor' && !!erosionField(entry.model,id)
+            var row = entry.state.parts[id], erosion = row && row.erosion
+            return rules[id].contact === 'floor' && !!erosionField(entry.model,id) && !!row && !hidden(entry,entry.state,id,weights) &&
+                !(erosion && erosion.progress.every(function (x) { return x >= 1 }))
         }), started = []
         Object.keys(rules).forEach(function (id) {
             var rule = rules[id], field = erosionField(entry.model,id), row = entry.state.parts[id]
@@ -3094,6 +3098,45 @@
         } else if (changed) save(entry)
         if (!Object.keys(burning).length) entry.burning = null
     }
+    // Skin and cloth within this height of the lowest skin sample stand on the floor.
+    var FLOOR_BAND = 0.8
+    function floorBurn(entry, amount) {
+        var skin = entry.config.skinSurface, weights = damageWeights(entry), parts = entry.config.parts
+        if (!skin || !(amount > 0)) return null
+        var s = skin.surface, low = Infinity
+        for (var i = 1; i < s.length; i += 7) low = Math.min(low, s[i])
+        var serial = entry.state.nextId || 0
+        // A garment reaching the floor (shoes) burns first, as an ordinary fire hit on its soles.
+        var floorPart = null, soles = []
+        Object.keys(parts).forEach(function (id) {
+            var part = parts[id]
+            if (floorPart || !part.surface || hidden(entry, entry.state, id, weights)) return
+            var list = []
+            for (var k = 1; k < part.surface.length; k += 7) if (part.surface[k] <= low + FLOOR_BAND) list.push(k - 1)
+            if (list.length) { floorPart = id; soles = list }
+        })
+        if (floorPart) {
+            var at = soles[(serial * 7919) % soles.length]
+            return apply(entry, {part: floorPart, rest: part3(parts[floorPart].surface, at), damage: amount, style: 'fire', side: [0, -1, 0]})
+        }
+        // Bare feet: a burn on the soles, merging with the ones already there as the contact goes on.
+        var feet = []
+        for (var j = 1; j < s.length; j += 7) if (s[j] <= low + FLOOR_BAND) feet.push(j - 1)
+        if (!feet.length) return null
+        var lowest = null, least = Infinity
+        Object.keys(parts).forEach(function (id) {
+            var part = parts[id]
+            if (part.canInjure === false || !part.restBounds) return
+            if (part.restBounds.min[1] < least) { least = part.restBounds.min[1]; lowest = id }
+        })
+        if (!lowest) return null
+        var state = JSON.parse(JSON.stringify(entry.state))
+        var ratio = amount / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
+        addInjury(state, lowest, part3(s, feet[(state.nextInjuryId * 7919) % feet.length]), cfg.styles.fire,
+            clamp(0.3 + ratio, 0.1, 1), 1, gameTime(entry.npc))
+        return commit(entry, state, weights)
+    }
+    function part3(flat, k) { return [flat[k], flat[k + 1], flat[k + 2]] }
     function damage(event) {
         if (!(Number(event.getAmount()) > 0)) return
         var started = perf ? Date.now() : 0
@@ -3103,6 +3146,13 @@
         var damageKey = source.typeHolder().unwrapKey().orElse(null)
         var type = damageKey ? String(damageKey.location().getPath()) : sourceMsgId(source)
         if (!event.isCanceled() && ignite(entry,type,started)) return
+        // A hot floor (magma) burns only what touches it: the shoes, then the feet. Clothes catch fire only when
+        // the entity itself burns (on_fire / in_fire / lava).
+        if (type === 'hot_floor') {
+            logClassification(type, direct, 'fire')
+            if (!event.isCanceled()) floorBurn(entry, Number(event.getAmount()))
+            return
+        }
         if (type === 'on_fire' && ((entry.burning && Object.keys(entry.burning).length) ||
                 gameTime(npc) < (entry.afterburnUntil || 0))) return
         var style = damageStyle(source, direct, type)

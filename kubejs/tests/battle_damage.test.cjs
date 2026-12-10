@@ -2850,6 +2850,34 @@ test('single-shoe ignition displays immediately, and water persists only the bur
     assert.deepEqual(f.erosionDraws.at(-1).clear,['靴']);
 });
 
+test('client battle damage scripts never call console.info/warn/error directly (ApricityUI replaces console)', () => {
+    for (const file of ['client_scripts/battle_damage.js', 'client_scripts/battle_damage_fire_photon.js', 'client_scripts/clothes_mending.js']) {
+        const src = script(file);
+        assert.ok(!/console\.(info|warn|error)\(/.test(src), file + ' calls console directly');
+        assert.ok(/function log\(level, message\)/.test(src), file + ' has the guarded log');
+    }
+});
+
+test('a hot floor burns only what stands on it: the shoes, then the feet, never the clothes above', () => {
+    const settings = {...wearConfig,__erosion:true};
+    for (const name of [model, migrated, yuyuko]) {
+        const f = setup(settings,settings,name);
+        f.level.magmaAt = ([x,y]) => y === 63;
+        f.watch(f.near); f.advance(1); f.deliver();
+        for (let i = 0; i < 60; i++) { f.hurt({type:'hot_floor',direct:null,tags:['fire'],damage:1}); f.advance(20); f.deliver(); }
+        const s = f.state(), parts = realConfig.models[name].parts;
+        const worn = Object.keys(s.parts).filter(id => s.parts[id].durability < parts[id].maxDurability);
+        assert.ok(worn.every(id => id === 'shoes'), name + ': only the shoes wear, got ' + worn.join(','));
+        assert.ok(s.holes.every(h => h.part === 'shoes'), name + ': holes only in the shoes');
+        const skin = surfaceData.models[name].skin;
+        let low = Infinity; for (let i = 1; i < skin.length; i += 7) low = Math.min(low, skin[i]);
+        const burns = s.injuries.filter(w => w.kind === 'burn');
+        if (name === yuyuko) assert.ok(burns.length > 0, 'bare feet burn');
+        if (name === migrated) assert.ok(s.parts.shoes.hidden && burns.length > 0, 'the shoes burn away, then the feet');
+        assert.ok(burns.every(w => w.center[1] <= low + 1.2), name + ': burns stay on the feet');
+    }
+});
+
 test('lava can ignite only the skirt hem beyond the entity and eventually hide it', () => {
     const settings = {...wearConfig,__erosion:true};
     const f = setup(settings,settings,migrated);

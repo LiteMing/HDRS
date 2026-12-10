@@ -1,5 +1,13 @@
 // requires: mmdskin
 ;(function () {
+    // ApricityUI can replace the console with one lacking info/warn; a log line must never throw in a render event.
+    function log(level, message) {
+        try {
+            var c = console
+            if (c && typeof c[level] === 'function') c[level](message)
+            else if (c && typeof c.log === 'function') c.log(message)
+        } catch (ignored) {}
+    }
     var Cutout = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCutoutApi')
     var Raycast = Java.loadClass('com.shiroha.mmdskin.api.ModelRaycastApi')
     var Stage = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
@@ -63,7 +71,7 @@
         })
     }
     try { declareCloths() }
-    catch (error) { console.warn('[battle_damage] Declaring cloths for severed-bit cleanup failed: ' + error) }
+    catch (error) { log('warn','[battle_damage] Declaring cloths for severed-bit cleanup failed: ' + error) }
     // Same rule as the server: explicit fragments.models, else with fragments.auto every sampled non-wood part.
     var autoSlots = Object.create(null)
     function fragmentSlots(modelName) {
@@ -145,7 +153,7 @@
                     hole.jagged,hole.edgeWidth,hole.edgeRgb,hole.seed,n[0],n[1],n[2],hole.half)
             } catch (error) {
                 planeCutouts = false
-                console.warn('[battle_damage] MmdSkin without layer cutouts (needs 0.9.40), holes cut through: ' + error)
+                log('warn','[battle_damage] MmdSkin without layer cutouts (needs 0.9.40), holes cut through: ' + error)
             }
         }
         return Cutout.putMaterials(entity,model,key,hole.materials,c[0],c[1],c[2],r[0],r[1],r[2],hole.strength,
@@ -248,7 +256,7 @@
         state.fills = fills
         entries[id] = {entity:entity,model:packet.model,tick:packet.tick,state:state,applied:applied}
         if (animate && packet.fragments) queueFragments(packet)
-        if (packet.resetCutouts === true) console.info('[battle_damage][client_sync] model=' + packet.model +
+        if (packet.resetCutouts === true) log('info','[battle_damage][client_sync] model=' + packet.model +
             ' removed=' + removed + ' incoming=' + holes.length + ' applied=' + Object.keys(applied).length)
     }
     // erosion.spread: a fire hole grows from its previous size (or a spark) to the synced size over the time until
@@ -305,7 +313,7 @@
                 }
             } catch (error) {
                 shaderBurns = false
-                console.warn('[battle_damage] SurfaceCutoutApi.animate unavailable (needs MmdSkin 0.9.52), burns redraw per tick: ' + error)
+                log('warn','[battle_damage] SurfaceCutoutApi.animate unavailable (needs MmdSkin 0.9.52), burns redraw per tick: ' + error)
             }
         }
         burns[key] = burn
@@ -381,14 +389,14 @@
             if (heat <= 0) { stopFlames(key); return }
             var front = frontPoints(burn, flamePoints), world = null
             try { world = SurfacePoint.worldPoints(burn.entity, burn.model, front.rest, front.normals) }
-            catch (error) { SurfacePoint = null; console.warn('[battle_damage] SurfacePointApi failed, no burn flames: ' + error); return }
+            catch (error) { SurfacePoint = null; log('warn','[battle_damage] SurfacePointApi failed, no burn flames: ' + error); return }
             if (!world) return
             var points = []
             for (var i = 0; i + 5 < world.length; i += 6) {
                 if (!(world[i] === world[i])) continue
                 points.push([world[i], world[i + 1], world[i + 2], world[i + 3], world[i + 4], world[i + 5]])
             }
-            try { flames.update(key, points, heat) } catch (error) { console.warn('[battle_damage] burn flames: ' + error) }
+            try { flames.update(key, points, heat) } catch (error) { log('warn','[battle_damage] burn flames: ' + error) }
         })
     }
     function receiveProbe(event) {
@@ -618,7 +626,7 @@
         try { renderFlames() }
         catch (error) {
             SurfacePoint = null
-            console.error('[battle_damage] burn flames disabled after an error: ' + error)
+            log('error','[battle_damage] burn flames disabled after an error: ' + error)
         }
         if (FragmentApi) {
             var debug = cfg.fragments.debug === true, completed = []
@@ -641,7 +649,7 @@
                             ' regions=' + JSON.stringify(packet.batches.map(function (b) { return [b.part,b.after.all] }))})
                     return false
                 }
-                catch (error) { console.warn('[battle_damage] Cloth fragment render: ' + error); return false }
+                catch (error) { log('warn','[battle_damage] Cloth fragment render: ' + error); return false }
             })
             var eye = vec(event.getCamera().getPosition())
             var drawStart = completed.length ? Date.now() : 0
@@ -649,7 +657,7 @@
             if (drawStart) {
                 var painted = Date.now()
                 completed.forEach(function (row) {
-                    console.info(row.line + ' drawMs=' + (painted - drawStart) +
+                    log('info',row.line + ' drawMs=' + (painted - drawStart) +
                         (row.packet.started ? ' clockDeltaMs=' + (painted - row.packet.started) : ''))
                 })
             }
@@ -658,7 +666,7 @@
             if (probe.expires<=frameTick || !matches(probe)) return
             var started = cfg.fragments && cfg.fragments.debug === true ? Date.now() : 0
             var entity = entityFor(probe), result = entity ? trace(entity,probe) : null
-            if (started) console.info('[battle_damage] timing raycastMs=' + (Date.now() - started))
+            if (started) log('info','[battle_damage] timing raycastMs=' + (Date.now() - started))
             if (result && FragmentApi && probe.visual === true && cfg.fragments.immediate === true)
                 nextCuts.push({probe:probe,hit:result})
             if (probe.observe === false) return
@@ -718,7 +726,7 @@
         if (!existing) existing = erosionViews[id] = {model:packet.model,entity:entity,parts:Object.create(null)}
         existing.parts[packet.part] = {tick:packet.tick,at:localTime(),active:active,rate:rate,progress:progress.slice(0,packet.progress.length),
             materials:material,pending:wet && requested ? packet : null}
-        if (at && packet.started) console.info('[battle_damage][erosion] local part=' + packet.part +
+        if (at && packet.started) log('info','[battle_damage][erosion] local part=' + packet.part +
             ' active=' + active + ' notifyToPreviewMs=' + (Date.now()-packet.started) + ' setupMs=' + (Date.now()-at))
     }
     function applyErosionSnapshot(packet,entity) {

@@ -216,6 +216,15 @@
     }
     // Logs each tool rejection reason once per drag so an in-game miss can be explained.
     // Counts every rejection; logs each reason once per drag, with the numbers that explain it.
+    // A message no drag takes (wrong epoch or slot, a refused begin, no drag): logged once per drag id so a tool that
+    // "does nothing" in game shows why. Cheap: a handful of ids are remembered.
+    var orphans = []
+    function orphan(m, reason) {
+        if (!m || !Number.isSafeInteger(m.id) || orphans.indexOf(m.id) >= 0) return
+        orphans.push(m.id)
+        if (orphans.length > 32) orphans.shift()
+        console.info('[Touch Tools] message ignored drag=' + m.id + ' phase=' + m.phase + ' reason=' + reason)
+    }
     function toolDrop(drag, reason, detail) {
         if (!drag.toolDrops) drag.toolDrops = Object.create(null)
         drag.toolDrops[reason] = (drag.toolDrops[reason] || 0) + 1
@@ -278,11 +287,13 @@
         var m
         try { m = JSON.parse(raw) } catch (invalid) { return }
         var player = event.player
-        if (!m || m.epoch !== epoch || !player.isAlive() || player.isSpectator()) return
+        if (!m || !player.isAlive() || player.isSpectator()) return
+        if (m.epoch !== epoch) { orphan(m, 'epoch ' + m.epoch + ' vs ' + epoch); return }
         var key = String(player.uuid), user = users[key]
         var now = Number(event.server.tickCount), slot = Number(player.inventory.selected)
         var held = player.mainHandItem
         if (!Number.isSafeInteger(m.id) || !Number.isSafeInteger(m.seq) || m.slot !== slot) {
+            orphan(m, 'slot ' + m.slot + ' vs ' + slot)
             if (user && user.drag && user.drag.slot !== slot) {
                 if (user.drag.level === player.level) endPath(player, user.drag)
                 user.drag = null
@@ -290,7 +301,10 @@
             return
         }
         if (m.phase === 'begin' || m.phase === 'seat') {
-            if (held.isEmpty() || (m.phase === 'seat' && !held.isEdible()) || m.seq !== 0 || m.id <= (user ? user.last : 0)) return
+            if (held.isEmpty() || (m.phase === 'seat' && !held.isEdible()) || m.seq !== 0 || m.id <= (user ? user.last : 0)) {
+                orphan(m, held.isEmpty() ? 'empty_hand' : m.seq !== 0 ? 'seq ' + m.seq : 'id ' + m.id + ' <= ' + (user ? user.last : 0))
+                return
+            }
             if (user && user.drag) endPath(player, user.drag)
             user = users[key] = {last: m.id, player: player, drag: null}
             if (m.phase === 'seat') {
@@ -308,6 +322,7 @@
         if (!drag || m.id !== drag.id || m.seq <= drag.seq) {
             if (m.phase === 'sample' && drag && drag.surfaceTool)
                 toolDrop(drag, m.id !== drag.id ? 'stale_drag' : 'out_of_order')
+            else if (!drag) orphan(m, 'no_drag')
             return
         }
         drag.seq = m.seq

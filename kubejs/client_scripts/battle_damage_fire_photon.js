@@ -5,6 +5,14 @@
 // made by tools/build_burn_fx_textures.py), additive flames and embers with bloom, soft alpha-blended smoke, and
 // turbulence. Tune kubejs/config/battle_damage.json erosion.spread.flames (no MmdSkin rebuild).
 ;(function () {
+    // ApricityUI can replace the console with one lacking info/warn; a log line must never throw in a render event.
+    function log(level, message) {
+        try {
+            var c = console
+            if (c && typeof c[level] === 'function') c[level](message)
+            else if (c && typeof c.log === 'function') c.log(message)
+        } catch (ignored) {}
+    }
     var Emitter = Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter')
     var Space = Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig$Space')
     var Constant = Java.loadClass('com.lowdragmc.photon.client.gameobject.emitter.data.number.Constant')
@@ -62,7 +70,7 @@
                 p.uvAnimation.setAnimation(Sheet.WholeSheet)
                 p.uvAnimation.setFrameOverTime(frames(look.tiles * look.tiles))
                 p.uvAnimation.setCycle(1)
-            } catch (error) { styled.uv = false; console.warn('[burn flames] flipbook unavailable: ' + error) }
+            } catch (error) { styled.uv = false; log('warn','[burn flames] flipbook unavailable: ' + error) }
         }
         if (styled.blend && Src && Dst) {
             try {
@@ -70,7 +78,7 @@
                 blend.setEnableBlend(true)
                 blend.setSrcColorFactor(Src.SRC_ALPHA)
                 blend.setDstColorFactor(look.additive ? Dst.ONE : Dst.ONE_MINUS_SRC_ALPHA)
-            } catch (error) { styled.blend = false; console.warn('[burn flames] blend mode unavailable: ' + error) }
+            } catch (error) { styled.blend = false; log('warn','[burn flames] blend mode unavailable: ' + error) }
         }
         if (look.turbulence > 0 && styled.noise) {
             try {

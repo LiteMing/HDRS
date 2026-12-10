@@ -1,5 +1,13 @@
 // requires: itemdrag
 ;(function () {
+    // ApricityUI can replace the console with one lacking info/warn; a log line must never throw in a render event.
+    function log(level, message) {
+        try {
+            var c = console
+            if (c && typeof c[level] === 'function') c[level](message)
+            else if (c && typeof c.log === 'function') c.log(message)
+        } catch (ignored) {}
+    }
     var Minecraft = Java.loadClass('net.minecraft.client.Minecraft')
     var Bones = Java.loadClass('com.shiroha.mmdskin.api.EntityBoneAttachmentApi')
     var Models = Java.loadClass('com.shiroha.mmdskin.entity.NearbyMmdEntities')
@@ -28,7 +36,7 @@
         }
         if (!guideFailureLogged) {
             guideFailureLogged = true
-            console.error('[Clothes Mending] MmdSkin guide ' + operation + ' failed: ' + error)
+            log('error','[Clothes Mending] MmdSkin guide ' + operation + ' failed: ' + error)
         }
     }
     function clearGuide() {
@@ -182,7 +190,7 @@
             hover = '针尖未对准可修补的衣物，请移到破口上'
             if (!frameFailureLogged) {
                 frameFailureLogged = true
-                console.error('[Clothes Mending] surface guide failed: ' + error)
+                log('error','[Clothes Mending] surface guide failed: ' + error)
             }
             return null
         }
@@ -208,7 +216,7 @@
         } catch (error) {
             if (!labelFailureLogged) {
                 labelFailureLogged = true
-                console.error('[Clothes Mending] part label drawing failed: ' + error)
+                log('error','[Clothes Mending] part label drawing failed: ' + error)
             }
         }
     }
