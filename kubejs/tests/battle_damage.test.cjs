@@ -684,6 +684,22 @@ test('r18 wounds and bandages are submitted as unified surface decals', () => {
     assert.ok(decals.every(decal => config.models[modelName].materialNames.includes(decal.material)));
 });
 
+test('hit estimates follow the drawn model scale: player-sized types match it, a giant scales by its hitbox', () => {
+    const at = (height, y) => {
+        const f = setup();
+        f.npc.getType = () => ({getDimensions: () => ({height})});
+        f.hurt({direct: new Arrow([0, 64 + y, .3], [0, 0, -1])});
+        f.advance(1);
+        return f.state().holes[0];
+    };
+    // A villager-sized type keeps the player proportion: 0.09 blocks per PMX unit, not fallbackHeight over the hitbox.
+    const chest = at(1.95, 1.3);
+    assert.ok(chest && Math.abs(chest.center[1] - 1.3 / 0.09) < 1.6, 'got ' + chest?.center[1]);
+    // minecraft:giant is 12 blocks tall: the same 1.3 blocks is low on its 6.7x model.
+    const low = at(12, 1.3);
+    assert.ok(low && low.center[1] < 1.3 / 0.09 / 3, 'got ' + low?.center[1]);
+});
+
 test('probe timeout and no observer use captured directional and height fallback', () => {
     const f = setup();
     f.watch(f.near);

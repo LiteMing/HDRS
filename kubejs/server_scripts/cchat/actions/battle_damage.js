@@ -2152,9 +2152,30 @@
     function localPoint(entry, p) {
         var npc = entry.npc, angle = Number(npc.yBodyRot) * PI / 180
         var dx = p[0] - Number(npc.getX()), dz = p[2] - Number(npc.getZ())
-        var scale = entry.config.fallbackHeight / Math.max(0.1, Number(npc.getBbHeight()))
+        var scale = 1 / blocksPerUnit(entry)
         return [(dx * Math.cos(angle) + dz * Math.sin(angle)) * scale, (p[1] - Number(npc.getY())) * scale,
             (-dx * Math.sin(angle) + dz * Math.cos(angle)) * scale]
+    }
+    // Same rule as MmdSkin's EntityHitboxScale: player-sized types keep the model's own proportion, clearly larger
+    // or smaller types (minecraft:giant, a chicken) scale by their standing height over the player's 1.8.
+    function hitboxScale(npc) {
+        if (npc instanceof Player) return 1
+        var type = typeof npc.getType === 'function' ? npc.getType() : null
+        var height = type && typeof type.getDimensions === 'function' ? Number(type.getDimensions().height) : NaN
+        if (!(height > 0) || !isFinite(height)) return null
+        var ratio = height / 1.8
+        return ratio >= 0.8 && ratio <= 1.25 ? 1 : clamp(ratio, 0.2, 8)
+    }
+    // Blocks per PMX unit as MmdSkin draws the model: 0.09 x models[].renderScale (the model's size property times
+    // its model_configs modelScale, 1 by default) x the hitbox scale, halved for babies. The standing type height
+    // is used, so crouching or sleeping never changes the mapping. Entities without a type (test doubles) keep the
+    // old fit of fallbackHeight to the current hitbox.
+    function blocksPerUnit(entry) {
+        var npc = entry.npc, hitbox = hitboxScale(npc)
+        if (hitbox === null) return Math.max(0.1, Number(npc.getBbHeight())) / entry.config.fallbackHeight
+        var render = finite(entry.config.renderScale) && entry.config.renderScale > 0 ? Number(entry.config.renderScale) : 1
+        var baby = typeof npc.isBaby === 'function' && npc.isBaby() ? 0.5 : 1
+        return 0.09 * render * hitbox * baby
     }
     function entryFraction(a, b, box) {
         var lo = 0, hi = 1
@@ -2255,7 +2276,7 @@
         if (!BurnBlockPos || !BurnFluids || typeof level.getBlockState !== 'function' ||
                 (source === 'hot_floor' && rule.contact !== 'floor')) return 0
         var angle = Number(npc.yBodyRot) * PI / 180, cos = Math.cos(angle), sin = Math.sin(angle)
-        var scale = Number(npc.getBbHeight()) / entry.config.fallbackHeight
+        var scale = blocksPerUnit(entry)
         var base = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
         var mask = 0
         field.contacts.forEach(function (points, i) {
