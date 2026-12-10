@@ -1,7 +1,8 @@
 // requires: mmdskin
-// The bandage roll in touch mode: left click on skin marks where a wrap starts, the wrap it would lay follows the
-// cursor along the skin as a preview, right click lays it there (Shift + right click takes a wrap off). The server
-// (injury_care.js / battle_damage.js) traces the same path with the same samples and is authoritative.
+// The bandage roll in touch mode: a left click on skin marks where a wrap starts, the wrap it would lay follows the
+// cursor along the skin as a preview, a second left click lays it there. Right click drops the start; Shift + right
+// click takes a wrap off. The server (injury_care.js / battle_damage.js) traces the same path with the same samples
+// and is authoritative.
 ;(function () {
     var bus = global.restSurfaceToolBusClient, paths = global.restSkinPath
     if (!bus || !paths) return
@@ -58,11 +59,17 @@
         return dx * dx + dy * dy + dz * dz > 0.04 * 0.04
     }
 
-    // The first pressed frame of each left press picks the start.
+    // The first pressed frame of each left press: picks the start, or with one picked on this model, the end.
     function onFrame(event, session, npc, hit, context) {
         if (!context.sample || session.wrapPress === session.pressId) return
         session.wrapPress = session.pressId
         var sample = context.sample
+        if (start && npc && String(npc.uuid) === String(start.npc.uuid) && sample.model === start.model) {
+            context.command('sample', withWrap(sample, 'end'))
+            // A traced wrap is laid; without one the server keeps the start too, so another left click can try again.
+            if ((shown && shown.length > 0) || (!Preview && onSkin(sample))) reset()
+            return
+        }
         context.command('sample', withWrap(sample, 'start'))
         clearPreview()
         start = onSkin(sample) && graph(sample.model) ? {npc: npc, model: sample.model, rest: sample.rest.slice(), field: null} : null
@@ -89,17 +96,19 @@
         status = ''
     }
     function onUse(session, npc, sample, context) {
-        var action = Screen.hasShiftDown() ? 'remove' : 'end'
-        context.command('sample', withWrap(sample, action))
-        // A traced wrap is laid; without one the server keeps the start too, so another right click can try again.
-        if (action === 'end' && shown && shown.length > 0) reset()
+        if (Screen.hasShiftDown()) {
+            if (sample) context.command('sample', withWrap(sample, 'remove'))
+            return true
+        }
+        if (start && sample) context.command('sample', withWrap(sample, 'cancel'))
+        reset()
         return true
     }
     function hint() {
         if (!start) return status === 'not_skin' ? '起点要选在皮肤上 · 左键重新选择' : '左键在皮肤上选择起点 · Shift+右键拆下绷带'
-        if (status === 'no_path') return '这里和起点之间没有连着的皮肤 · 左键换起点'
+        if (status === 'no_path') return '这里和起点之间没有连着的皮肤 · 右键取消起点'
         var length = shown && shown.length
-        return '右键选择终点' + (length ? ' · 长 ' + length.toFixed(1) + ' / 可缠 ' + reach().toFixed(1) : '') + ' · 左键换起点'
+        return '再次左键选择终点' + (length ? ' · 长 ' + length.toFixed(1) + ' / 可缠 ' + reach().toFixed(1) : '') + ' · 右键取消起点'
     }
 
     bus.register('bandage', {id: 'bandage', match: function (id) { return id === 'kubejs:bandage' },

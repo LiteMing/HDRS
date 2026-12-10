@@ -205,9 +205,15 @@ test('the bandage roll: left marks the start, right lays the wrap along the skin
     assert.match(f.messages.at(-1), /外褂的1处伤口/);
     assert.equal(f.facts.at(-1).outcome, 'WOUND_BANDAGED');
     assert.equal(f.facts.at(-1).region, '外褂');
-    // The start is used up: another right click needs a new one.
+    // The start is used up: another end needs a new one.
     assert.equal(f.api.contact(f.player, f.npc, drag, end, 14), false);
     assert.match(f.messages.at(-1), /先左键/);
+    // A right click drops a picked start.
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 15);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'cancel'}, 16), true);
+    assert.match(f.messages.at(-1), /取消/);
+    assert.equal(f.api.contact(f.player, f.npc, drag, end, 17), false);
+    assert.equal(battle.wraps.length, 1);
 });
 
 test('a nearly empty roll lays a shorter wrap and is used up; wraps on unhurt skin are not reported', () => {

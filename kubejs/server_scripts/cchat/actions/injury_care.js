@@ -73,6 +73,11 @@
             show(player, '拆下了一段绷带。')
             return true
         }
+        if (action === 'cancel') {
+            if (drag.wrapStart) show(player, '已取消起点。')
+            drag.wrapStart = null
+            return true
+        }
         if (action !== 'start' && action !== 'end') return declined(drag, 'no_wrap_action')
         if (!touched || (model.skinMaterials || []).indexOf(String(sample.materialName)) < 0) {
             show(player, '绷带只能缠在皮肤上。')
@@ -80,7 +85,7 @@
         }
         if (action === 'start') {
             drag.wrapStart = {target: String(npc.uuid), model: String(sample.model), rest: touched.slice()}
-            show(player, '已选起点，右键选择终点。')
+            show(player, '已选起点，再次左键选择终点，右键取消。')
             return true
         }
         var start = drag.wrapStart, held = player.mainHandItem, left = rollLeft(held)

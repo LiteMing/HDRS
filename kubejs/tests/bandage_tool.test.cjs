@@ -67,18 +67,21 @@ test('the bandage tool marks a start on the first pressed frame and previews the
     assert.equal(shown.decals[0].style, 6);
     assert.equal(shown.decals[0].opacity, config.wounds.bandage.previewOpacity);
     assert.equal(shown.decals[0].texture, config.wounds.bandage.texture);
-    assert.match(f.tool.hint(session), /右键选择终点 · 长 /);
+    assert.match(f.tool.hint(session), /再次左键选择终点 · 长 .* · 右键取消起点/);
     // Cursor jitter does not retrace.
     f.tool.onHover(session, npc, {...to, rest: to.rest.map(v => v + 0.01)});
     assert.equal(f.previews.length, 1);
-    // A new press picks a new start.
+    // Right click drops the start; the next press picks a new one.
+    f.tool.onUse(session, npc, to, f.context());
+    assert.equal(f.sent.at(-1).wrap, 'cancel');
+    assert.match(f.tool.hint(session), /左键在皮肤上选择起点/);
     session.pressId = 2;
     f.tool.onFrame(null, session, npc, null, f.context(skinSample(far)));
-    assert.deepEqual(f.sent.map(m => m.wrap), ['start', 'start']);
+    assert.deepEqual(f.sent.map(m => m.wrap), ['start', 'cancel', 'start']);
     assert.ok(f.cleared.length >= 1, 'the old preview goes');
 });
 
-test('right click ends the wrap, Shift + right click takes one off, and a roll running low shortens the preview', () => {
+test('a second left click ends the wrap, Shift + right click takes one off, and a roll running low shortens the preview', () => {
     const f = setup(), session = {pressId: 1};
     f.tool.onFrame(null, session, npc, null, f.context(skinSample(0)));
     const g = f.global.restSkinPath.graph(surface.models[model].skin), field = f.global.restSkinPath.field(g, 0);
@@ -89,12 +92,16 @@ test('right click ends the wrap, Shift + right click takes one off, and a roll r
     let length = 0;
     for (let i = 3; i < points.length; i += 3) length += Math.hypot(points[i] - points[i - 3], points[i + 1] - points[i - 2], points[i + 2] - points[i - 1]);
     assert.ok(length <= 1 + 1e-6, 'cut where the roll runs out: ' + length);
-    assert.equal(f.tool.onUse(session, npc, skinSample(far), f.context()), true, 'the item does not use itself');
+    session.pressId = 2;
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(far)));
     assert.equal(f.sent.at(-1).wrap, 'end');
     assert.deepEqual([...f.sent.at(-1).rest], skinSample(far).rest);
     assert.match(f.tool.hint(session), /选择起点/, 'a laid wrap needs a new start');
+    // Held over several frames, one press ends once.
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(far)));
+    assert.equal(f.sent.filter(m => m.wrap === 'end').length, 1);
     f.setShift(true);
-    f.tool.onUse(session, npc, skinSample(5), f.context());
+    assert.equal(f.tool.onUse(session, npc, skinSample(5), f.context()), true, 'the item does not use itself');
     assert.equal(f.sent.at(-1).wrap, 'remove');
 });
 
@@ -107,7 +114,8 @@ test('a start off the skin is refused locally, and without the preview API the t
     f.tool.onFrame(null, session, npc, null, f.context(skinSample(0)));
     f.tool.onHover(session, npc, skinSample(40));
     assert.equal(f.previews.length, 0);
-    f.tool.onUse(session, npc, skinSample(40), f.context());
+    session.pressId = 3;
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(40)));
     assert.equal(f.sent.at(-1).wrap, 'end');
     f.tool.onRelease();
     assert.match(f.tool.hint(session), /左键在皮肤上选择起点/);
