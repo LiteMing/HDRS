@@ -102,3 +102,20 @@ test('coverage follows what the wound decal draws: a band along a cut\'s line co
     const part = paths.coverage(burn, [across]).fraction;
     assert.ok(part > 0.2 && part < 0.6, 'a band across a burn: ' + part);
 });
+
+test('cutBand parts a band around a hit, keeps both sides, and leaves bands it does not reach alone', () => {
+    const paths = load();
+    const points = [], normals = [];
+    for (let i = 0; i <= 10; i++) { points.push(-1 + i * 0.2, 0, 0); normals.push(0, 0, 1); }
+    assert.equal(paths.cutBand(points, normals, [0, 2, 0], 0.3), null, 'out of reach');
+    const pieces = paths.cutBand(points, normals, [0, 0, 0], 0.3);
+    assert.equal(pieces.length, 2);
+    for (const piece of pieces) {
+        assert.ok(piece.points.length / 3 >= 2 && piece.points.length / 3 <= 32);
+        assert.equal(piece.normals.length, piece.points.length);
+        for (let k = 0; k < piece.points.length; k += 3) assert.ok(Math.abs(piece.points[k]) >= 0.3 - 1e-9, 'nothing left in the gap');
+    }
+    assert.ok(Math.abs(pieces[0].points[0] + 1) < 1e-9 && Math.abs(pieces[1].points.at(-3) - 1) < 1e-9, 'both ends kept');
+    // A hit at the very end only trims it.
+    assert.equal(paths.cutBand(points, normals, [1, 0, 0], 0.3).length, 1);
+});

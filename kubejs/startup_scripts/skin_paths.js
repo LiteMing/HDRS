@@ -356,7 +356,55 @@
 
     // Bumped whenever the scripts that use this need something new: /reload does not rerun startup scripts, so they
     // check it and stop with a clear message instead of failing every tick (fix: /kubejs reload startup_scripts).
-    global.restSkinPath = {version: 4, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
+    /**
+     * A band (flat points and normals) parted where a wound at `at` cuts it: the stretch within `gap` of it goes, the
+     * rest stays as pieces of 2-32 points (pieces shorter than 0.08 are dropped). Returns null when the band does not
+     * come within `gap`, else the pieces (possibly none).
+     */
+    function cutBand(points, normals, at, gap) {
+        var dense = [], n = points.length / 3, cut = false, g2 = gap * gap
+        function pushPoint(x, y, z, nx, ny, nz) {
+            var dx = x - at[0], dy = y - at[1], dz = z - at[2], inside = dx * dx + dy * dy + dz * dz < g2
+            if (inside) cut = true
+            var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
+            dense.push({p: [x, y, z], n: [nx / l, ny / l, nz / l], inside: inside})
+        }
+        for (var i = 0; i < n; i++) {
+            if (i === 0) { pushPoint(points[0], points[1], points[2], normals[0], normals[1], normals[2]); continue }
+            var a = (i - 1) * 3, b = i * 3
+            var len = Math.sqrt((points[b] - points[a]) * (points[b] - points[a]) + (points[b + 1] - points[a + 1]) * (points[b + 1] - points[a + 1]) +
+                (points[b + 2] - points[a + 2]) * (points[b + 2] - points[a + 2]))
+            var steps = Math.max(1, Math.ceil(len / 0.05))
+            for (var s = 1; s <= steps; s++) {
+                var t = s / steps
+                pushPoint(points[a] + (points[b] - points[a]) * t, points[a + 1] + (points[b + 1] - points[a + 1]) * t,
+                    points[a + 2] + (points[b + 2] - points[a + 2]) * t,
+                    normals[a] + (normals[b] - normals[a]) * t, normals[a + 1] + (normals[b + 1] - normals[a + 1]) * t,
+                    normals[a + 2] + (normals[b + 2] - normals[a + 2]) * t)
+            }
+        }
+        if (!cut) return null
+        var pieces = [], run = []
+        function close() {
+            if (run.length >= 2) {
+                if (arc(run.map(function (q) { return q.p })) >= 0.08) {
+                    var count = Math.min(32, run.length), outPoints = [], outNormals = []
+                    for (var k = 0; k < count; k++) {
+                        var q = run[Math.round(k * (run.length - 1) / (count - 1))]
+                        outPoints.push(q.p[0], q.p[1], q.p[2])
+                        outNormals.push(q.n[0], q.n[1], q.n[2])
+                    }
+                    pieces.push({points: outPoints, normals: outNormals})
+                }
+            }
+            run = []
+        }
+        dense.forEach(function (q) { if (q.inside) close(); else run.push(q) })
+        close()
+        return pieces
+    }
+
+    global.restSkinPath = {version: 5, cutBand: cutBand, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
         decalFrame: decalFrame, coverage: coverage, cutAngle: cutAngle, chainBands: chainBands,
         bandageStrip: bandageStrip, reach: REACH}
 })()

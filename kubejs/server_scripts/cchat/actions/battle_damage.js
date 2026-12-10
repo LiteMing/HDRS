@@ -1,6 +1,6 @@
 // requires: mmdskin
 ;(function () {
-    if (!global.restSkinPath || global.restSkinPath.version !== 4) {
+    if (!global.restSkinPath || global.restSkinPath.version !== 5) {
         console.error('[battle_damage] startup_scripts/skin_paths.js is outdated or missing (/reload does not rerun startup scripts): run /kubejs reload startup_scripts, then /reload; battle damage stays off until then')
         return
     }
@@ -720,7 +720,7 @@
     }
     function fresh(model) {
         var state = {version: 2, model: model, parts: {}, stage: 0, holes: [], injuries: [], bloodStains: [], wraps: [],
-            nextId: 1, nextInjuryId: 1, nextBloodId: 1, nextWrapId: 1}
+            wrapStains: [], nextId: 1, nextInjuryId: 1, nextBloodId: 1, nextWrapId: 1, nextWrapStainId: 1}
         Object.keys(cfg.models[model].parts).forEach(function (id) {
             state.parts[id] = {durability: cfg.models[model].parts[id].maxDurability, hiddenByDamage: false,
                 stage: 0, forced: 0, forceLock: false, forcedAt: 0}
@@ -909,6 +909,16 @@
             state.wraps.push({id: wrapId, points: wrapPoints, normals: wrapNormals, halfWidth: wrapWidth, covers: covers,
                 at: Number(wrapTag.getLong('at')), chain: String(wrapTag.getString('chain')) || wrapId})
         }
+        var savedWrapStains = tag.getList('wrapStains', 10)
+        for (var wrapStainIndex = 0; wrapStainIndex < savedWrapStains.size() && state.wrapStains.length < maxWrapStains; wrapStainIndex++) {
+            var wrapStainTag = savedWrapStains.getCompound(wrapStainIndex), wrapStainId = String(wrapStainTag.getString('id'))
+            var wrapStainCenter = readPoint(wrapStainTag, 'center'), wrapStainRadius = Number(wrapStainTag.getDouble('radius'))
+            var wrapStainAmount = Number(wrapStainTag.getDouble('amount'))
+            if (!/^s[1-9][0-9]{0,9}$/.test(wrapStainId) || !point(wrapStainCenter) || !(wrapStainRadius > 0 && wrapStainRadius <= 2) ||
+                    !(wrapStainAmount > 0 && wrapStainAmount <= 1)) continue
+            state.nextWrapStainId = Math.max(state.nextWrapStainId, Number(wrapStainId.slice(1)) + 1)
+            state.wrapStains.push({id: wrapStainId, center: wrapStainCenter, radius: wrapStainRadius, amount: wrapStainAmount})
+        }
         coverWounds(model, state, gameTime(npc))
         state.stage = calculateStage(model, state)
         return state
@@ -995,6 +1005,16 @@
             wraps.add(row)
         })
         tag.put('wraps', wraps)
+        var wrapStains = new ListTag()
+        ;(state.wrapStains || []).forEach(function (stain) {
+            var row = new Compound()
+            row.putString('id', stain.id)
+            putPoint(row, 'center', stain.center)
+            row.putDouble('radius', stain.radius)
+            row.putDouble('amount', stain.amount)
+            wrapStains.add(row)
+        })
+        tag.put('wrapStains', wrapStains)
         tag.put('ownedMorphs', owned)
         tag.put('ownedHiddenMaterials', ownedMaterials)
         var archive = old.getCompound('archive').copy(), previous = String(old.getString('model'))
@@ -1251,8 +1271,24 @@
                 used++
             })
         })
+        // Blood soaked into the wraps, on top of them (a mottled blotch tinted like blood).
+        ;(entry.state.wrapStains || []).forEach(function (stain) {
+            var normal = woundNormal(entry.config, stain), serial = Number(stain.id.slice(1))
+            wrapMaterials.forEach(function (material) {
+                if (used >= decalLimit) return
+                var decal = {material: material, style: Canvas.DECAL_BRUISE, x: stain.center[0], y: stain.center[1], z: stain.center[2],
+                    rx: stain.radius, ry: stain.radius * 1.25, rz: 0.45, rgb: wrapStainRgb, opacity: clamp(0.35 + 0.55 * stain.amount, 0, 0.92),
+                    jagged: 0.7, seed: wrapStainSeed(serial)}
+                if (normal) decal.normal = normal
+                decals.push(decal)
+                used++
+            })
+        })
         Canvas.setDecalsJson(entry.npc,entry.model,JSON.stringify(decals))
     }
+    // Seeds of wrap stains count down from the top of MmdSkin's 19-bit seed range, away from the wound seeds (id * 13)
+    // the bandage outline selects by.
+    function wrapStainSeed(serial) { return 524287 - (serial % 100000) }
     // The skin normal under a wound (the nearest skin sample's), or null without skin samples. Wounds do not move,
     // so it is looked up once per centre.
     var woundNormals = Object.create(null)
@@ -1581,6 +1617,7 @@
             // Hurt again: healing restarts from here (coverWounds keeps peak at the worst severity).
             nearest.lastHealTick = now
             bleedFrom(state, nearest)
+            damageWraps(state, nearest, center, severity)
             return nearest
         }
         if (state.injuries.length >= maxInjuries) state.injuries.shift()
@@ -1590,7 +1627,40 @@
         injury.peak = injury.severity
         state.injuries.push(injury)
         bleedFrom(state, injury)
+        damageWraps(state, injury, center, severity)
         return injury
+    }
+    // A new wound where wraps lie damages them: cuts, punctures and burns (wounds.bandage.cutBy) part every wrap at the
+    // hit, leaving a gap the size of the wound's narrow side, and a wound that bleeds soaks the wraps around it.
+    var wrapCutBy = Array.isArray(bandageCfg.cutBy) ? bandageCfg.cutBy.map(String) : ['cut', 'puncture', 'burn']
+    var maxWrapStains = Math.floor(clamp(Number(bandageCfg.maxStains) || 64, 1, 256))
+    var wrapStainRgb = finite(bandageCfg.stainRgb) ? Number(bandageCfg.stainRgb) & 0xffffff : 0x7a1420
+    function damageWraps(state, injury, at, severity) {
+        if (!state.wraps || !state.wraps.length || !global.restSkinPath) return
+        var r = decalRadii(injury), gap = clamp(Math.min(r[0], r[1]) * 0.6, 0.12, 0.8), paths = global.restSkinPath
+        var reached = state.wraps.some(function (wrap) { return paths.distanceTo(wrap.points, at) <= wrap.halfWidth + gap })
+        if (!reached) return
+        if (wrapCutBy.indexOf(injury.kind) >= 0) {
+            var kept = []
+            state.wraps.forEach(function (wrap) {
+                var pieces = paths.cutBand(wrap.points, wrap.normals, at, gap)
+                if (!pieces) { kept.push(wrap); return }
+                pieces.forEach(function (piece) {
+                    kept.push({id: 'r' + state.nextWrapId++, points: piece.points, normals: piece.normals, halfWidth: wrap.halfWidth,
+                        covers: wrap.covers.slice(), at: wrap.at, chain: wrap.chain || wrap.id})
+                })
+            })
+            while (kept.length > maxWraps) kept.shift()
+            state.wraps = kept
+        }
+        if (bleedKinds.indexOf(injury.kind) >= 0) {
+            if (!state.wrapStains) state.wrapStains = []
+            if (state.wrapStains.length >= maxWrapStains) state.wrapStains.shift()
+            if (!state.nextWrapStainId) state.nextWrapStainId = 1
+            state.wrapStains.push({id: 's' + state.nextWrapStainId, center: at.slice(),
+                radius: clamp(gap * 2.2, 0.25, 1.2), amount: clamp(0.4 + 0.6 * severity, 0.1, 1)})
+            state.nextWrapStainId++
+        }
     }
     // Cuts and punctures bleed; bruises and burns leave the skin unbroken (wounds.bleedKinds).
     var bleedKinds = Array.isArray(woundCfg.bleedKinds) ? woundCfg.bleedKinds : ['cut', 'puncture']
@@ -2672,6 +2742,10 @@
             if (!finite(injury.peak) || injury.peak < injury.severity) injury.peak = injury.severity
         })
         if (wraps.length) state.wraps = wraps.filter(function (wrap) { return !wrap.covers.length || live[wrap.chain || wrap.id] })
+        // Blood on wraps goes with them.
+        if (state.wrapStains && state.wrapStains.length) state.wrapStains = state.wrapStains.filter(function (stain) {
+            return !!paths && state.wraps.some(function (wrap) { return paths.distanceTo(wrap.points, stain.center) <= wrap.halfWidth + stain.radius })
+        })
     }
     // Lays wraps (bands from wrapPath, or one bandage chain's chainBands) on the NPC in one change. Returns {wraps: ids,
     // covered: ids of the wounds they lie on, wounds: [woundReport] for those after laying them} or null. The oldest

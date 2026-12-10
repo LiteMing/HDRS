@@ -3502,3 +3502,45 @@ test('a sync with the wound cap nearly full stays well under the client 64 KB re
     assert.ok(f.state().injuries.length > 200, 'many wounds: ' + f.state().injuries.length);
     assert.ok(Math.max(...sizes) < 48000, 'sync bytes ' + Math.max(...sizes));
 });
+
+test('a new cut parts the wraps over it and soaks them with blood; a bruise leaves them whole; the blood goes with the wraps', () => {
+    const f = setup();
+    f.advance(5);
+    throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const first = f.state().injuries[0];
+    wrapOver(f, first);
+    const wraps = () => f.npc.data.getCompound('rest:battle_damage').getList('wraps');
+    const before = wraps().size();
+    const lastDecals = () => JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    assert.equal(lastDecals().filter(d => d.style === 2 && d.seed > 400000).length, 0, 'no blood on the fresh wraps');
+    // A bruise does not part them.
+    f.api.addWound(f.npc, {part: 'coat', kind: 'bruise'});
+    assert.equal(wraps().size(), before);
+    // A slash through the same spot cuts them: more, shorter pieces, none passing over the hit.
+    f.api.applyDamage(f.npc, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const at = f.state().injuries.find(w => w.kind === 'cut').center;
+    const list = wraps(), pieces = [];
+    for (let i = 0; i < list.size(); i++) {
+        const row = list.getCompound(i), p = row.getList('points'), pts = [];
+        for (let k = 0; k < p.size(); k++) pts.push(p.getDouble(k));
+        pieces.push(pts);
+    }
+    assert.ok(pieces.length > before, 'parted: ' + before + ' -> ' + pieces.length);
+    assert.ok(pieces.every(pts => pts.length >= 6 && pts.length <= 96));
+    // The cut wound is no longer fully covered.
+    assert.ok(f.state().injuries.find(w => w.kind === 'cut').coverage < 1);
+    // Blood soaks into the wraps there, drawn on top of them.
+    const decals = lastDecals(), stains = decals.filter(d => d.style === 2 && d.seed > 400000);
+    assert.ok(stains.length >= 1, 'a blood stain on the wraps');
+    assert.ok(decals.findIndex(d => d.seed > 400000) > decals.findLastIndex(d => d.style === 6), 'over the strips');
+    assert.equal(stains[0].rgb, 0x7a1420);
+    assert.ok(Math.hypot(stains[0].x - at[0], stains[0].y - at[1], stains[0].z - at[2]) < 0.5);
+    const saved = f.npc.data.getCompound('rest:battle_damage').getList('wrapStains');
+    assert.ok(saved.size() >= 1);
+    // Reloaded, then the wraps come off with clearWounds and take the blood with them.
+    f.s.handlers.scriptUnload(); f.s.reload(); f.advance(1);
+    const api = f.s.global.restBattleDamage;
+    assert.ok(f.npc.data.getCompound('rest:battle_damage').getList('wrapStains').size() >= 1);
+    api.clearWounds(f.npc);
+    assert.equal(f.npc.data.getCompound('rest:battle_damage').getList('wrapStains').size(), 0);
+});

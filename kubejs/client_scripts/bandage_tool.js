@@ -17,7 +17,7 @@
         } catch (ignored) {}
     }
     if (!bus) return
-    if (!paths || paths.version !== 4) {
+    if (!paths || paths.version !== 5) {
         log('error', '[Bandage] startup_scripts/skin_paths.js is outdated or missing: run /kubejs reload startup_scripts; the bandage tool stays off until then')
         return
     }
