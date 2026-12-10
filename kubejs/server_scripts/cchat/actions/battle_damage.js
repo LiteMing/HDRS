@@ -2166,8 +2166,27 @@
         for (var i = 0; i < ids.length; i++) if (entry.config.parts[ids[i]].canInjure !== false) return ids[i]
         return null
     }
-    function developerCenter(entry, part, index) {
+    // Where the index-th developer wound/stain on a part goes. With skin samples, straight in from a cloth sample
+    // (as a hit there wounds, skinSite): snapping each cloth sample to its nearest skin sample put a whole loose
+    // garment's wounds on the same handful of skin points, so they merged and a part stopped at 8-10 wounds.
+    // With `taken`, sites closer than the merge radius to a listed center are skipped so each call adds wounds.
+    function developerCenter(entry, part, index, taken) {
+        var spacing = (Number(woundCfg.mergeRadius) || 0.42) * 1.15, first = null
+        for (var k = 0; k < (taken ? 24 : 1); k++) {
+            var center = developerSite(entry, part, index + k * 7919)
+            if (!first) first = center
+            if (!taken || taken.every(function (c) { return distance2(c, center) >= spacing * spacing })) return center
+        }
+        return first
+    }
+    function developerSite(entry, part, index) {
         var spec = entry.config.parts[part]
+        if (entry.config.skinSurface && spec.surface) {
+            var count = spec.surface.length / 7
+            var cloth = surfaceSample(spec, Math.min(count - 1, Math.floor(radicalInverse(Math.max(1, index), 2) * count)))
+            var through = skinSite(entry.config, cloth.rest, cloth.normal)
+            if (through) return through
+        }
         var center = sampledSurface(spec, index)
         if (Array.isArray(spec.boneRestPos) && spec.boneRestPos.length && point(spec.boneRestPos[0])) {
             var anchor = spec.boneRestPos[index % spec.boneRestPos.length]
@@ -2218,8 +2237,11 @@
         var severity = finite(options.severity) ? clamp(Number(options.severity), 0.05, 1) : 0.75
         var state = JSON.parse(JSON.stringify(entry.state)), oldBlood = JSON.parse(JSON.stringify(state.bloodStains))
         var oldNextBlood = state.nextBloodId, style = {injuryKind:kind, radii:[0.42,0.18,0.12]}
-        for (var i = 0; i < count; i++) addInjury(state, part, developerCenter(entry, part, state.nextInjuryId),
-            style, severity, 1, gameTime(npc))
+        for (var i = 0; i < count; i++) {
+            var taken = state.injuries.filter(function (injury) { return injury.part === part })
+                .map(function (injury) { return injury.center })
+            addInjury(state, part, developerCenter(entry, part, state.nextInjuryId, taken), style, severity, 1, gameTime(npc))
+        }
         if (options.withBlood !== true) { state.bloodStains = oldBlood; state.nextBloodId = oldNextBlood }
         return commit(entry, state, damageWeights(entry))
     }
@@ -2676,10 +2698,21 @@
         try {
             stack = hitter.getMainHandItem()
             if (!stack || stack.isEmpty()) return 'melee'
-            // ItemStack.is is overloaded (TagKey, Item, Holder...); the installed Rhino cannot pick one, so name it.
-            var byTag = stack['is(net.minecraft.tags.TagKey)']
-            for (var i = 0; i < tags.length; i++)
-                if (typeof byTag === 'function' ? stack['is(net.minecraft.tags.TagKey)'](tags[i]) : stack.is(tags[i])) return 'slash'
+            // ItemStack.is is overloaded (TagKey, Item, Holder, Predicate) and the installed Rhino cannot pick one,
+            // even named by signature (the game log still reported the ambiguity). getTags has no overloads: compare
+            // the stack's own tag ids instead.
+            if (typeof stack.getTags === 'function') {
+                var wanted = Object.create(null)
+                tags.forEach(function (tag) { wanted[String(tag.location())] = true })
+                var held = stack.getTags().toArray()
+                // Vanilla streams TagKeys; KubeJS's ItemStack may answer ResourceLocations under the same name.
+                for (var h = 0; h < held.length; h++) {
+                    var id = held[h] && typeof held[h].location === 'function' ? held[h].location() : held[h]
+                    if (wanted[String(id)]) return 'slash'
+                }
+            } else {
+                for (var i = 0; i < tags.length; i++) if (stack.is(tags[i])) return 'slash'
+            }
         } catch (error) { warnOnce('tag', '[battle_damage] melee weapon tag check failed, using item classes: ' + error) }
         // Swords and axes by class too: covers modded blades without the tags, and a tag check Rhino cannot resolve.
         try {

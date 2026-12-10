@@ -320,7 +320,9 @@ class ResourceLocation {
     }
     toString() { return this.id; }
 }
-const heldItem = (...tags) => ({isEmpty: () => tags[0] === undefined, is: key => tags.includes(key.id)});
+// Like the game's ItemStack: `is` is unusable from this Rhino (overloads), so the script reads getTags().
+const heldItem = (...tags) => ({isEmpty: () => tags[0] === undefined, is: () => { throw new Error('ambiguous overload'); },
+    getTags: () => ({toArray: () => tags.map(id => ({location: () => id}))})});
 class ThrownPotion extends Projectile {
     constructor(level, stack) { super([0, 65, 0], [0, 0, 0]); this.level = level; this.stack = stack; }
     getItem() { return this.stack; }
@@ -399,7 +401,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     const classes = new Map(Object.entries({
         KubeJS: {getStartupScriptManager: () => ({firstLoad: true})}, LivingEntity: Living, ServerPlayer: Player,
         Projectile, AbstractArrow: Arrow, ThrownPotion,
-        TagKey: {create: (registry, location) => ({registry, id: String(location)})}, Registries: {ITEM: 'item'},
+        TagKey: {create: (registry, location) => ({registry, id: String(location), location: () => String(location)})}, Registries: {ITEM: 'item'},
         ResourceLocation,
         HashMap, HashSet, ArrayList: ArrayListJava, WeakHashMap: WeakMapJava, Float: {valueOf: Number}, Boolean: {TRUE: true, FALSE: false},
         ThrownPotion,
@@ -1450,6 +1452,18 @@ test('bruises tint their own colour while other wounds keep the blood colour', (
     assert.ok(g.api.addWound(g.npc, {kind: 'cut'}));
     decals = JSON.parse(g.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
     assert.equal(decals.at(-1).rgb, 0x9e1824);
+});
+
+test('repeated developer wounds keep adding wounds instead of merging into a few skin points', () => {
+    for (const [name, part] of [[model, 'coat'], [model, 'obi'], [yuyuko, 'kimono']]) {
+        const f = setup(wearConfig, wearConfig, name), counts = [];
+        for (let i = 0; i < 4; i++) {
+            f.api.addWound(f.npc, {part, kind: 'cut', count: 12});
+            counts.push(f.state().injuries.filter(injury => injury.part === part).length);
+        }
+        assert.ok(counts[0] >= 11, name + ' ' + part + ' first call ' + counts.join(' '));
+        assert.ok(counts[3] >= 36, name + ' ' + part + ' after four calls ' + counts.join(' '));
+    }
 });
 
 test('every wound is drawn on each skin material, oldest first, on the skin normal under it', () => {
