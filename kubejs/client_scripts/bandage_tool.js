@@ -41,6 +41,8 @@
     }
     function rollLeft() {
         var held = mc.player && mc.player.mainHandItem
+        // Creative players do not wear the roll (injury_care.js).
+        try { if (mc.player && mc.player.isCreative()) return Infinity } catch (ignored) {}
         return held ? Math.max(0, Number(held.getMaxDamage()) - Number(held.getDamageValue())) : 0
     }
     function reach() { return Math.min(maxLength, rollLeft() / perUnit) }

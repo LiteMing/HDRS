@@ -576,3 +576,15 @@ test('the bandage works on a model whose parts live in its own folder, not in ba
     g.player.mainHandItem = rollStack(0);
     assert.equal(g.api.contact(g.player, g.npc, {id: 22, item: 'kubejs:bandage'}, {...at, wrap: 'start'}, 10), false);
 });
+
+test('in creative the roll lays a full-length wrap and does not wear', () => {
+    const f = setup(), battle = f.global.restBattleDamage;
+    f.player.isCreative = () => true;
+    f.player.mainHandItem = rollStack(config.wounds.bandage.durability - 1);
+    const drag = {id: 31, item: 'kubejs:bandage'};
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 10);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'}, 12), true);
+    assert.equal(battle.paths[0].maxLength, config.wounds.bandage.maxLength, 'not cut short by the worn roll');
+    assert.equal(f.player.mainHandItem.damage, config.wounds.bandage.durability - 1, 'no wear');
+    assert.equal(f.player.inventory.removed || 0, 0, 'not used up');
+});

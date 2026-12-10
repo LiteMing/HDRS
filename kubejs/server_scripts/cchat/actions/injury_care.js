@@ -51,10 +51,18 @@
         held.setDamageValue(Math.min(next, Number(held.getMaxDamage()) - 1))
         if (brush.saturated(held)) show(player,'刷毛已饱和，将用擦下来的混色上色。右键水源冲洗。')
     }
-    // Bandage left on the held roll, in durability points.
-    function rollLeft(held) { return Math.max(0, Number(held.getMaxDamage()) - Number(held.getDamageValue())) }
+    // Creative players lay wraps without wearing the roll.
+    function creative(player) {
+        try { return typeof player.isCreative === 'function' && !!player.isCreative() } catch (ignored) { return false }
+    }
+    // Bandage left on the held roll, in durability points (unlimited in creative).
+    function rollLeft(held, player) {
+        if (player && creative(player)) return Infinity
+        return Math.max(0, Number(held.getMaxDamage()) - Number(held.getDamageValue()))
+    }
     // Wears the roll by `cost`; a roll worn through is used up. Returns true when it was.
     function useRoll(player, drag, cost) {
+        if (creative(player)) return false
         var held = player.mainHandItem, next = Number(held.getDamageValue()) + cost
         if (next >= Number(held.getMaxDamage())) {
             removeOne(player)
@@ -88,7 +96,7 @@
             show(player, '已选起点，再次左键选择终点，右键取消。')
             return true
         }
-        var start = drag.wrapStart, held = player.mainHandItem, left = rollLeft(held)
+        var start = drag.wrapStart, held = player.mainHandItem, left = rollLeft(held, player)
         if (!start || start.target !== String(npc.uuid) || start.model !== String(sample.model)) {
             show(player, '先左键选择起点。')
             return declined(drag, 'no_start')
