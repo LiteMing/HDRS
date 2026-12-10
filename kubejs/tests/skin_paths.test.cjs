@@ -64,3 +64,11 @@ test('separate skin islands are not bridged, and a band is cut at its length lim
     assert.ok(cut && Math.abs(cut.length - 2) < 0.25, 'cut to about 2: ' + (cut && cut.length));
     assert.ok(paths.distanceTo(cut.points, cut.points.slice(3, 6)) < 1e-9);
 });
+
+test('a bandage strip asks for gap filling only with a positive fillGaps, at most 4', () => {
+    const paths = load();
+    const band = {points: [0, 0, 0, 1, 0, 0], normals: [0, 0, 1, 0, 0, 1]};
+    assert.equal(paths.bandageStrip({fillGaps: 0.1}, 'skin', band, 0.16, 1, 1).fillGaps, 0.1);
+    assert.equal(paths.bandageStrip({fillGaps: 9}, 'skin', band, 0.16, 1, 1).fillGaps, 4);
+    for (const off of [undefined, null, 0, -1, 'x']) assert.equal('fillGaps' in paths.bandageStrip({fillGaps: off}, 'skin', band, 0.16, 1, 1), false);
+});

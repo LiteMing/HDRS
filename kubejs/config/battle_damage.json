@@ -75,7 +75,7 @@
     "contactRadius": 0.72, "skinDepthRadius": 0.7, "cleanerCleanPerUse": 0.14,
     "bandage": {"halfWidth": 0.16, "texture": "rest:textures/surface/bandage.png", "uv": [0, 0, 1, 1], "rgb": 16777215,
       "relief": 1.2, "durability": 64, "perUnit": 4, "maxLength": 8, "maxWraps": 256, "coverMargin": 0.05,
-      "previewOpacity": 0.55}},
+      "previewOpacity": 0.55, "fillGaps": 0.1}},
   "fallbackReach": 1.15,
   "ignoredDamageTypes": ["starve", "in_wall", "fall", "fly_into_wall", "drown", "freeze", "out_of_world", "generic_kill", "outside_border", "cramming", "dry_out"],
   "damageTypes": {

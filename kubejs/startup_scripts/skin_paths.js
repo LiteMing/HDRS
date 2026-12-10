@@ -196,7 +196,9 @@
     }
 
     // The MmdSkin strip decal (style 6) of a bandage band, from battle_damage.json wounds.bandage; the server's
-    // wraps and the client's preview both use it.
+    // wraps and the client's preview both use it. bandage.fillGaps (rest units squared, 0 = off) asks MmdSkin 0.9.59+
+    // to cover the small patches of skin the wraps enclose but miss (between toes, on the side of the instep) in the
+    // wraps' look; older MmdSkin ignores it.
     function bandageStrip(bandage, material, band, halfWidth, seed, opacity) {
         var decal = {material: material, style: 6, points: band.points, pointNormals: band.normals, halfWidth: halfWidth,
             rgb: (Number(bandage.rgb) & 0xffffff) || 0xffffff, opacity: opacity, seed: (seed * 7919) | 0,
@@ -205,6 +207,8 @@
             decal.texture = bandage.texture
             decal.uv = Array.isArray(bandage.uv) && bandage.uv.length === 4 ? bandage.uv : [0, 0, 1, 1]
         }
+        var fill = Number(bandage.fillGaps)
+        if (bandage.fillGaps !== null && isFinite(fill) && fill > 0) decal.fillGaps = Math.min(4, fill)
         return decal
     }
 

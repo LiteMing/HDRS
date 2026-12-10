@@ -77,6 +77,7 @@ test('the bandage tool marks a start on the first pressed frame and previews the
     assert.equal(shown.decals[0].style, 6);
     assert.equal(shown.decals[0].opacity, config.wounds.bandage.previewOpacity);
     assert.equal(shown.decals[0].texture, config.wounds.bandage.texture);
+    assert.equal(shown.decals[0].fillGaps, config.wounds.bandage.fillGaps, 'the preview fills gaps like the laid wraps');
     assert.match(f.tool.hint(session), /再次左键选择终点 · 长 .* · 右键取消起点/);
     // Cursor jitter does not retrace.
     f.tool.onHover(session, npc, {...to, rest: to.rest.map(v => v + 0.01)});

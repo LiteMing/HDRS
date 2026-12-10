@@ -1443,6 +1443,8 @@ test('combat hits stamp blood separately from wound decals, and a wrap lies on t
     assert.equal(strip.texture, config.wounds.bandage.texture);
     assert.deepEqual(strip.uv, config.wounds.bandage.uv);
     assert.equal(strip.halfWidth, config.wounds.bandage.halfWidth);
+    assert.equal(strip.fillGaps, config.wounds.bandage.fillGaps, 'wraps ask MmdSkin to fill the small gaps they enclose');
+    assert.ok(strip.fillGaps > 0 && strip.fillGaps <= 0.15);
     assert.equal(strip.points.length, strip.pointNormals.length);
 });
 
