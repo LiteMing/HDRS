@@ -93,6 +93,11 @@
         [/頭|头|head/, '头部'], [/上半身|upper body|torso/, '上半身'], [/下半身|lower body|pelvis|\bhips?\b/, '下半身']
     ]);
 
+    // Unified garment roles (model semantics) -> the clothing words of the rules above. Roles not listed (outer_top,
+    // sash, accessory) keep the bone-first reading: touching a coat over the chest is the chest.
+    var garmentWords = {sleeve_left: '衣袖', sleeve_right: '衣袖', collar_tie: '领巾', skirt_outer: '裙摆', skirt_inner: '裙摆',
+        headwear: '头饰', footwear: '鞋子', legwear: '袜子', underlayer_chest: '内衣', underlayer_lower: '裤子'};
+
     function matchingPart(name, rules) {
         for (var i = 0; i < rules.length; i++) {
             if (rules[i][0].test(name)) return rules[i][1];
@@ -104,7 +109,10 @@
         if (model && typeof global !== 'undefined' && global.restModelSemantics
                 && typeof global.restModelSemantics.lookupTouch === 'function') {
             var semantic = global.restModelSemantics.lookupTouch(model, material, bone, morph)
-            if (semantic && semantic.part) return semantic.part
+            // A garment the model's semantics name (unified role) speaks the same words as the keyword rules below.
+            var word = semantic && semantic.role && Object.prototype.hasOwnProperty.call(garmentWords, semantic.role) ? garmentWords[semantic.role] : ''
+            if (word) return (semantic.side === 'left' ? '左' : semantic.side === 'right' ? '右' : '') + word
+            if (semantic && semantic.part && !semantic.garment) return semantic.part
         }
         var surface = label(material), joint = label(bone), shape = label(morph);
         var labels = [joint, surface, shape];

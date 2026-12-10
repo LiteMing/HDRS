@@ -10,6 +10,9 @@
     var CLOTHS = 'cotton silk wool leather ribbon wood metal'.split(' ')
     var LAYERS = 'outer inner accessory footwear'.split(' ')
     var SIDES = ['', 'left', 'right']
+    // Neutral Chinese words for the roles, where a garment has no label of its own.
+    var LABELS = {outer_top: '上衣', sleeve_left: '袖', sleeve_right: '袖', collar_tie: '领巾', sash: '腰带', skirt_outer: '外裙',
+        skirt_inner: '内裙', underlayer_chest: '裹胸布', underlayer_lower: '衬裤', legwear: '袜子', footwear: '鞋子', headwear: '头饰', accessory: '饰件'}
     // A repeated role gets a suffix: skirt_outer, skirt_outer#2, ... skirt_outer#9.
     var GARMENT_ID = /^([a-z_]{3,32})(?:#([2-9]))?$/
     var VARIANT_KEY = /^[a-z0-9_]{1,32}$/
@@ -239,6 +242,8 @@
         read = read || readJson
         if (!validModelId(modelId)) return null
         var index = read(CACHE_DIR + '/index.json'), hash = index && own(index.modelToHash, modelId)
+        // A reviewed annotation the pack ships (all-ages models only) is found without an LLM run.
+        if (!validHash(hash)) { var shipped = read(OVERRIDE_DIR + '/index.json'); hash = shipped && own(shipped.modelToHash, modelId) }
         var cached = validHash(hash) ? read(CACHE_DIR + '/' + hash + '.json') : null
         if (cached && cached.pmxSha256 !== hash) cached = null
         var override = validHash(hash) ? read(OVERRIDE_DIR + '/' + hash + '.json') : null
@@ -415,7 +420,7 @@
     }
 
     global.restGarments = {
-        ROLES: ROLES, CLOTHS: CLOTHS, LAYERS: LAYERS, SIDES: SIDES, GARMENT_ID: GARMENT_ID,
+        ROLES: ROLES, CLOTHS: CLOTHS, LAYERS: LAYERS, SIDES: SIDES, GARMENT_ID: GARMENT_ID, LABELS: LABELS,
         cleanText: cleanText, nameOk: nameOk, namesFromSummary: namesFromSummary, namesFromGeometry: namesFromGeometry,
         validateGarments: validateGarments, mergeGarments: mergeGarments, forMmdSkin: forMmdSkin,
         readSemantics: readSemantics, readGeometry: readGeometry, deriveBattleDamage: deriveBattleDamage,

@@ -217,16 +217,40 @@
 
     function lookupTouch(modelId, materialName, boneName) {
         var entry = mergedEntry(getByModel(modelId))
-        if (!entry) return null
+        if (!entry) return garmentTouch(modelId, materialName, boneName)
         var material = entry.materials[String(materialName || '')]
         if (material && (material.role !== 'skin_base' && material.role !== 'other' || !boneName))
             return {part: sidePart(material), sensitive: !!material.sensitive, role: material.role || ''}
+        var worn = garmentTouch(modelId, materialName, boneName)
+        if (worn) return worn
         var bones = entry.boneParts, bone = String(boneName || '')
         if (bones[bone]) return {part: sidePart(bones[bone]), sensitive: !!bones[bone].sensitive, role: ''}
         var prefixes = Object.keys(bones).filter(function (prefix) { return prefix && bone.indexOf(prefix) === 0 })
             .sort(function (a, b) { return b.length - a.length })
         if (prefixes.length) return {part: sidePart(bones[prefixes[0]]), sensitive: !!bones[prefixes[0]].sensitive, role: ''}
         return null
+    }
+
+    // The garment a touched material belongs to (garment semantics, any layer), as a neutral part word. Garments
+    // sharing one material by regions (a kimono and its sleeves) go by the side of the touched bone.
+    var garmentCache = Object.create(null)
+    function garmentTouch(modelId, materialName, boneName) {
+        var lib = garmentsLib(), name = String(materialName || '')
+        if (!lib || !name || !validModelId(modelId)) return null
+        var cached = garmentCache[modelId]
+        if (!cached || cached.revision !== revision) cached = garmentCache[modelId] = {revision: revision, value: lib.readSemantics(modelId)}
+        var garments = cached.value && cached.value.garments
+        if (!garments) return null
+        var holders = Object.keys(garments).filter(function (id) {
+            var g = garments[id]
+            return g && Array.isArray(g.materials) && g.materials.indexOf(name) >= 0 && !(Number(g.confidence) < 0.6)
+        })
+        if (!holders.length) return null
+        var bone = String(boneName || ''), side = /^左/.test(bone) ? 'left' : /^右/.test(bone) ? 'right' : ''
+        var pick = holders.filter(function (id) { return garments[id].region && side && garments[id].side === side })[0] ||
+            holders.filter(function (id) { return !garments[id].region })[0] || holders[0]
+        var g = garments[pick], label = lib.cleanText(g.label || '') || lib.LABELS[g.role] || '衣物'
+        return {part: sidePart({part: label, side: g.side || ''}), sensitive: false, role: g.role, side: g.side || '', garment: true}
     }
 
     function send(player, channel, data) { if (player) player.sendData(channel, data) }
