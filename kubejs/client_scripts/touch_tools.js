@@ -605,6 +605,9 @@
                 try { Guide.drawOverlay() }
                 catch (error) { canvasGuideFailed = true; console.error('[Touch Tools] canvas mark guide draw failed: ' + error) }
             }
+            // Tools with their own overlay (the bandage's wound outline) draw it here; they guard themselves.
+            if (session && session.surfaceTool && session.surfaceTool.draw && screen === e.getScreen())
+                session.surfaceTool.draw(e.getGuiGraphics())
             var surface = global.restClothesMendingSurface
             if (session && session.mending && surface && screen === e.getScreen()) {
                 var graphics = e.getGuiGraphics()

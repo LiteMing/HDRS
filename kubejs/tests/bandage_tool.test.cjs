@@ -11,15 +11,24 @@ const surface = JSON.parse(read('config/battle_damage_surface.json'));
 const model = '博麗霊夢r18·衣装迁移';
 const skinMaterial = config.models[model].skinMaterials[0];
 
-function setup({preview = true} = {}) {
-    const previews = [], cleared = [], tools = Object.create(null);
+function setup({preview = true, guide = false, states = {}} = {}) {
+    const previews = [], cleared = [], tools = Object.create(null), guides = [], overlays = [];
     let shift = false;
     const held = {damage: 0, getMaxDamage: () => config.wounds.bandage.durability, getDamageValue() { return this.damage; }};
     const mc = {player: {mainHandItem: held}};
-    const global = {restSurfaceToolBusClient: {register: (id, tool) => { tools[id] = tool; }}};
+    const global = {restSurfaceToolBusClient: {register: (id, tool) => { tools[id] = tool; }},
+        restBattleDamageClient: {getState: entity => states[entity.uuid] ? JSON.parse(JSON.stringify(states[entity.uuid])) : null}};
     const classes = {
         SurfaceDecalPreviewApi: {set: (npc, m, json) => { previews.push({npc, model: m, decals: JSON.parse(json)}); return 1; },
             clear: (npc, m) => cleared.push({npc, model: m})},
+        SurfaceCutoutGuideApi: {
+            setSurfaceGuide: (npc, m, cutouts, materials, channels, styles, seeds, activeKey, activeMaterials, active) => {
+                guides.push({npc, model: m, cutouts, materials, channels, styles, seeds: [...seeds], activeKey, activeMaterials, active: [...active]});
+                return true;
+            },
+            clear: () => guides.push(null),
+            drawOverlay: () => overlays.push(1)},
+        NearbyMmdEntities: {resolveModelName: () => model},
         Screen: {hasShiftDown: () => shift},
         Minecraft: {getInstance: () => mc}
     };
@@ -28,13 +37,14 @@ function setup({preview = true} = {}) {
         Java: {loadClass(name) {
             const simple = name.split('.').pop();
             if (simple === 'SurfaceDecalPreviewApi' && !preview) throw Error('absent');
+            if (simple === 'SurfaceCutoutGuideApi' && !guide) throw Error('absent');
             return classes[simple];
         }}});
     vm.runInContext(read('startup_scripts/skin_paths.js'), ctx);
     vm.runInContext(read('client_scripts/bandage_tool.js'), ctx);
     const sent = [];
     const context = sample => ({sample, command: (phase, data) => sent.push({phase, ...data})});
-    return {tool: tools.bandage, previews, cleared, sent, context, held, global, setShift: v => { shift = v; }};
+    return {tool: tools.bandage, previews, cleared, sent, context, held, global, guides, overlays, setShift: v => { shift = v; }};
 }
 
 const npc = {uuid: 'npc'};
@@ -119,4 +129,69 @@ test('a start off the skin is refused locally, and without the preview API the t
     assert.equal(f.sent.at(-1).wrap, 'end');
     f.tool.onRelease();
     assert.match(f.tool.hint(session), /左键在皮肤上选择起点/);
+});
+
+test('held, the roll outlines the wounds no wrap covers on the decals battle_damage draws for them', () => {
+    const at = skinSample(0).rest, far = skinSample(40).rest;
+    const injuries = [
+        {id: 'i3', kind: 'cut', center: at, radii: [0.1, 0.1, 0.1], bandaged: false},
+        {id: 'i5', kind: 'puncture', center: far, radii: [0.05, 0.05, 0.05], bandaged: false},
+        {id: 'i7', kind: 'bruise', center: far, radii: [0.2, 0.2, 0.2], bandaged: true}
+    ];
+    const states = {npc: {model, injuries}};
+    const f = setup({guide: true, states}), session = {pressId: 1};
+    // On the first wound: every open wound is selected by its decal seed (id serial * 13), that one active.
+    f.tool.onHover(session, npc, skinSample(0));
+    let g = f.guides.at(-1);
+    assert.equal(g.npc, npc);
+    assert.equal(g.model, model);
+    assert.equal(g.styles, (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4), 'wound styles only, never strips (6)');
+    assert.deepEqual(g.seeds, [39, 65], 'the bandaged wound is not outlined');
+    assert.deepEqual(g.active, [39]);
+    assert.equal(g.cutouts, null);
+    assert.equal(g.channels, 0);
+    assert.match(f.tool.hint(session), /蓝框为未包扎的伤口（2 处）/);
+    f.tool.draw({});
+    assert.equal(f.overlays.length, 1);
+    // Off the actor the outline stays, with nothing active.
+    f.tool.onHover(session, null, null);
+    g = f.guides.at(-1);
+    assert.deepEqual(g.seeds, [39, 65]);
+    assert.deepEqual(g.active, []);
+    // Once the wounds are wrapped the outline goes.
+    injuries.forEach(injury => { injury.bandaged = true; });
+    f.tool.onHover(session, npc, skinSample(0));
+    assert.equal(f.guides.at(-1), null);
+    assert.doesNotMatch(f.tool.hint(session), /蓝框/);
+    f.tool.draw({});
+    assert.equal(f.overlays.length, 1, 'nothing to draw without a guide');
+    injuries[0].bandaged = false;
+    f.tool.onHover(session, npc, skinSample(40));
+    assert.deepEqual(f.guides.at(-1).seeds, [39]);
+    assert.deepEqual(f.guides.at(-1).active, []);
+    // Letting go of the roll clears it.
+    f.tool.onRelease();
+    assert.equal(f.guides.at(-1), null);
+    f.tool.onHover(session, npc, skinSample(0));
+    f.tool.onClear();
+    assert.equal(f.guides.at(-1), null);
+});
+
+test('the wound seeds match what battle_damage.js submits for the wound decals', () => {
+    const server = read('server_scripts/cchat/actions/battle_damage.js');
+    assert.match(server, /seed:\(Number\(injury\.id\.slice\(1\)\)\*13\)\|0/);
+    const client = read('client_scripts/bandage_tool.js');
+    assert.match(client, /Number\(String\(injury\.id\)\.slice\(1\)\) \* 13\) \| 0/);
+});
+
+test('without the MmdSkin surface guide the roll works and shows no outline', () => {
+    const states = {npc: {model, injuries: [{id: 'i1', kind: 'cut', center: skinSample(0).rest, radii: [0.1, 0.1, 0.1], bandaged: false}]}};
+    const f = setup({guide: false, states}), session = {pressId: 1};
+    f.tool.onHover(session, npc, skinSample(0));
+    f.tool.draw({});
+    assert.equal(f.guides.length, 0);
+    assert.equal(f.overlays.length, 0);
+    assert.doesNotMatch(f.tool.hint(session), /蓝框/);
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(0)));
+    assert.equal(f.sent[0].wrap, 'start');
 });
