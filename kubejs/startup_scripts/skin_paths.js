@@ -226,18 +226,42 @@
     // A cut decal's in-plane turn from its seed (surface_canvas_stamp DECAL_CUT: fract(seed * 0.173)).
     function cutAngle(seed) { var t = seed * 0.173; return (t - Math.floor(t) - 0.5) * 0.95 }
 
-    // 48 points spread evenly over the unit disk (sunflower), so each stands for the same share of a wound's area.
-    var DISK = (function () {
-        var out = [], count = 48, golden = 2.399963229728653
+    // What a wound decal draws, sampled as surface_canvas.glsl mmdDecalPreset draws it: points in the decal's scaled
+    // local space (delta = local offset / radius) with the shader's coverage there as weight. Cuts are a thin wavy line
+    // across their x radius, not the whole ellipse; burns, bruises and punctures are round with their own falloff.
+    function smooth(e0, e1, x) { var t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
+    var STYLE = {cut: 1, bruise: 2, burn: 3, puncture: 4}, RADIAL = Object.create(null)
+    function radialSamples(style) {
+        if (RADIAL[style]) return RADIAL[style]
+        var reachOf = style === 3 ? 1.15 : style === 4 ? 0.92 : 1.0, out = [], count = 64, golden = 2.399963229728653
         for (var i = 0; i < count; i++) {
-            var r = Math.sqrt((i + 0.5) / count), a = i * golden
-            out.push(r * Math.cos(a), r * Math.sin(a))
+            var r = Math.sqrt((i + 0.5) / count) * reachOf, a = i * golden, w
+            if (style === 3) w = Math.max(1 - smooth(0.45, 0.9, r), smooth(0.7, 0.9, r) * (1 - smooth(0.9, 1.15, r)) * 0.72)
+            else if (style === 4) w = Math.max(1 - smooth(0.24, 0.55, r), smooth(0.4, 0.62, r) * (1 - smooth(0.62, 0.92, r)) * 0.65)
+            else w = 1 - smooth(0.45, 1, r)
+            if (w > 0.01) out.push(r * Math.cos(a), r * Math.sin(a), w)
+        }
+        return (RADIAL[style] = out)
+    }
+    function cutSamples(seed) {
+        var angle = cutAngle(seed), cos = Math.cos(angle), sin = Math.sin(angle), out = []
+        for (var i = 0; i < 18; i++) {
+            var x = -1 + (i + 0.5) / 9, span = 1 - x * x, taper = 0.09 - 0.06 * Math.abs(x)
+            var mid = 0.12 * Math.sin(x * 3.6 + seed), width = taper + 0.18
+            for (var k = 0; k < 6; k++) {
+                var off = -width + (k + 0.5) * width / 3, line = Math.abs(off)
+                var core = 1 - smooth(taper * 0.55, taper + 0.02, line)
+                var rim = (1 - smooth(taper + 0.015, taper + 0.18, line)) * (1 - core)
+                var w = Math.max(core, rim * 0.35) * span, y = mid + off
+                // The shader turns delta by +angle into line space; back from line space by -angle.
+                if (w > 0.01) out.push(x * cos + y * sin, -x * sin + y * cos, w)
+            }
         }
         return out
-    })()
+    }
     function bandBox(band) {
         if (band.box) return band.box
-        var p = band.points, w = band.halfWidth, box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+        var p = band.points, w = Math.max(band.halfWidth, 0.12), box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
         for (var i = 0; i + 2 < p.length; i += 3) for (var a = 0; a < 3; a++) {
             box[a] = Math.min(box[a], p[i + a] - w)
             box[a + 3] = Math.max(box[a + 3], p[i + a] + w)
@@ -245,13 +269,35 @@
         band.box = box
         return box
     }
+    // Whether a strip draws at p, as surface_canvas.glsl mmdDecalStrip decides: within its half width across the skin
+    // (the distance along the band's normal not counted), on the layer it lies on. Bands without normals: plain distance.
+    function bandCovers(band, p) {
+        var pts = band.points, nrm = band.normals, hw = band.halfWidth
+        if (!nrm || nrm.length !== pts.length) return distanceTo(pts, p) <= hw
+        var slab = Math.max(hw, 0.12)
+        for (var i = 0; i + 5 < pts.length; i += 3) {
+            var ax = pts[i], ay = pts[i + 1], az = pts[i + 2], bx = pts[i + 3] - ax, by = pts[i + 4] - ay, bz = pts[i + 5] - az
+            var l2 = bx * bx + by * by + bz * bz
+            if (l2 < 1e-10) continue
+            var t = Math.max(0, Math.min(1, ((p[0] - ax) * bx + (p[1] - ay) * by + (p[2] - az) * bz) / l2))
+            var nx = nrm[i] * (1 - t) + nrm[i + 3] * t, ny = nrm[i + 1] * (1 - t) + nrm[i + 4] * t, nz = nrm[i + 2] * (1 - t) + nrm[i + 5] * t
+            var nl = Math.sqrt(nx * nx + ny * ny + nz * nz)
+            if (nl < 1e-3) continue
+            var dx = p[0] - ax - bx * t, dy = p[1] - ay - by * t, dz = p[2] - az - bz * t
+            var depth = (dx * nx + dy * ny + dz * nz) / nl
+            if (Math.abs(depth) > slab) continue
+            if (dx * dx + dy * dy + dz * dz - depth * depth < hw * hw) return true
+        }
+        return false
+    }
     /**
-     * The share of a wound's drawn area that bands cover. shape: {center, normal (or null), radii: [rx, ry] as drawn,
-     * angle: in-plane rotation (cuts)}; bands: [{points (flat), halfWidth}]. Returns {fraction 0-1, touched: indices
-     * of the bands that cover any of it}. The area is sampled on the wound's tangent plane.
+     * The share of a wound decal's drawn area that strips cover, weighted as the shader draws it. shape: {center, normal
+     * (or null), radii: [rx, ry] as drawn, kind: cut | bruise | burn | puncture, seed: the decal seed}; bands: [{points,
+     * normals (flat, optional), halfWidth}]. Returns {fraction 0-1, touched: indices of the bands covering any of it}.
+     * Samples lie on the wound's tangent plane.
      */
     function coverage(shape, bands) {
-        var c = shape.center, rx = shape.radii[0], ry = shape.radii[1], reachOf = Math.max(rx, ry)
+        var c = shape.center, rx = shape.radii[0], ry = shape.radii[1], reachOf = Math.max(rx, ry) * 1.15
         var near = [], touched = []
         for (var i = 0; i < bands.length; i++) {
             var box = bandBox(bands[i])
@@ -260,22 +306,23 @@
             near.push(i)
         }
         if (!near.length) return {fraction: 0, touched: touched}
-        var frame = decalFrame(shape.normal), cos = Math.cos(shape.angle || 0), sin = Math.sin(shape.angle || 0)
-        var hits = 0, used = Object.create(null)
-        for (var k = 0; k < DISK.length; k += 2) {
-            var x = DISK[k] * rx, y = DISK[k + 1] * ry, u = x * cos + y * sin, v = -x * sin + y * cos
+        var seed = ((Number(shape.seed) || 0) % 524288 + 524288) % 524288
+        var samples = STYLE[shape.kind] === 1 ? cutSamples(seed) : radialSamples(STYLE[shape.kind] || 2)
+        var frame = decalFrame(shape.normal), total = 0, hit = 0, used = Object.create(null)
+        for (var k = 0; k + 2 < samples.length; k += 3) {
+            var u = samples[k] * rx, v = samples[k + 1] * ry, w = samples[k + 2]
             var p = [c[0] + frame.t[0] * u + frame.b[0] * v, c[1] + frame.t[1] * u + frame.b[1] * v, c[2] + frame.t[2] * u + frame.b[2] * v]
+            total += w
             var covered = false
             for (var j = 0; j < near.length; j++) {
-                var band = bands[near[j]]
-                if (distanceTo(band.points, p) > band.halfWidth) continue
+                if (!bandCovers(bands[near[j]], p)) continue
                 covered = true
                 used[near[j]] = true
             }
-            if (covered) hits++
+            if (covered) hit += w
         }
         Object.keys(used).forEach(function (index) { touched.push(Number(index)) })
-        return {fraction: hits / (DISK.length / 2), touched: touched}
+        return {fraction: total > 0 ? hit / total : 0, touched: touched}
     }
 
     // Length of a flat polyline.
@@ -309,7 +356,7 @@
 
     // Bumped whenever the scripts that use this need something new: /reload does not rerun startup scripts, so they
     // check it and stop with a clear message instead of failing every tick (fix: /kubejs reload startup_scripts).
-    global.restSkinPath = {version: 3, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
+    global.restSkinPath = {version: 4, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
         decalFrame: decalFrame, coverage: coverage, cutAngle: cutAngle, chainBands: chainBands,
         bandageStrip: bandageStrip, reach: REACH}
 })()

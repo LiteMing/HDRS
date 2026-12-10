@@ -1,6 +1,6 @@
 // requires: mmdskin
 ;(function () {
-    if (!global.restSkinPath || global.restSkinPath.version !== 3) {
+    if (!global.restSkinPath || global.restSkinPath.version !== 4) {
         console.error('[battle_damage] startup_scripts/skin_paths.js is outdated or missing (/reload does not rerun startup scripts): run /kubejs reload startup_scripts, then /reload; battle damage stays off until then')
         return
     }
@@ -2641,8 +2641,8 @@
     }
     // A wound's drawn shape on the skin (as syncDecals draws it), for how much of it wraps cover.
     function woundShape(model, injury) {
-        return {center: injury.center, normal: woundNormal(model, injury), radii: decalRadii(injury),
-            angle: injury.kind === 'cut' ? global.restSkinPath.cutAngle((Number(injury.id.slice(1)) * 13) | 0) : 0}
+        return {center: injury.center, normal: woundNormal(model, injury), radii: decalRadii(injury), kind: injury.kind,
+            seed: (Number(injury.id.slice(1)) * 13) | 0}
     }
     function canBandage(injury) { return bandageKinds.indexOf(injury.kind) >= 0 }
     // How fast a wound heals, as a share of the bandaged rate (wounds.bandageHealPerInterval), before any cold
@@ -2682,7 +2682,7 @@
         var state = JSON.parse(JSON.stringify(entry.state)), now = gameTime(npc), covered = [], ids = [], laid = []
         var chain = 'r' + state.nextWrapId
         bands.forEach(function (band) {
-            var alone = [{points: band.points, halfWidth: wrapHalfWidth}]
+            var alone = [{points: band.points, normals: band.normals, halfWidth: wrapHalfWidth}]
             state.injuries.forEach(function (injury) {
                 if (global.restSkinPath.coverage(woundShape(entry.config, injury), alone).fraction <= 0) return
                 if (covered.indexOf(injury.id) < 0) covered.push(injury.id)

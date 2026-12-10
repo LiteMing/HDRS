@@ -72,3 +72,33 @@ test('a bandage strip asks for gap filling only with a positive fillGaps, at mos
     assert.equal(paths.bandageStrip({fillGaps: 9}, 'skin', band, 0.16, 1, 1).fillGaps, 4);
     for (const off of [undefined, null, 0, -1, 'x']) assert.equal('fillGaps' in paths.bandageStrip({fillGaps: off}, 'skin', band, 0.16, 1, 1), false);
 });
+
+test('coverage follows what the wound decal draws: a band along a cut\'s line covers it, one beside the line does not', () => {
+    const paths = load();
+    const seed = 13 * 7, angle = paths.cutAngle(seed), rx = 0.8, ry = 0.9, c = [0, 10, 0];
+    // The cut's wavy centre line in rest space (normal +z: decal x = rest x, decal y = rest y).
+    const line = (shift) => {
+        const points = [], normals = [];
+        for (let i = 0; i <= 30; i++) {
+            const x = -1 + i / 15, y = 0.12 * Math.sin(x * 3.6 + seed) + shift;
+            const dx = x * Math.cos(angle) + y * Math.sin(angle), dy = -x * Math.sin(angle) + y * Math.cos(angle);
+            points.push(c[0] + dx * rx, c[1] + dy * ry, c[2]);
+            normals.push(0, 0, 1);
+        }
+        return {points, normals, halfWidth: 0.16};
+    };
+    const shape = {center: c, normal: [0, 0, 1], radii: [rx, ry], kind: 'cut', seed};
+    const on = paths.coverage(shape, [line(0)]).fraction, beside = paths.coverage(shape, [line(0.7)]).fraction;
+    assert.ok(on > 0.85, 'along the line: ' + on);
+    assert.ok(beside < 0.05, 'beside it: ' + beside);
+    // The old ellipse estimate would have called the band along the line a small share of the wound.
+    // A band's depth along its normal does not count against it (the wound samples lie on a tangent plane).
+    const lifted = line(0);
+    lifted.points = lifted.points.map((v, i) => i % 3 === 2 ? v + 0.1 : v);
+    assert.ok(paths.coverage(shape, [lifted]).fraction > 0.85);
+    // Round wounds: a band through the middle of a burn covers its middle share.
+    const burn = {center: c, normal: [0, 0, 1], radii: [0.5, 0.5], kind: 'burn', seed: 1};
+    const across = {points: [-1, 10, 0, 1, 10, 0], normals: [0, 0, 1, 0, 0, 1], halfWidth: 0.16};
+    const part = paths.coverage(burn, [across]).fraction;
+    assert.ok(part > 0.2 && part < 0.6, 'a band across a burn: ' + part);
+});

@@ -17,7 +17,7 @@
         } catch (ignored) {}
     }
     if (!bus) return
-    if (!paths || paths.version !== 3) {
+    if (!paths || paths.version !== 4) {
         log('error', '[Bandage] startup_scripts/skin_paths.js is outdated or missing: run /kubejs reload startup_scripts; the bandage tool stays off until then')
         return
     }
@@ -124,8 +124,7 @@
         }
         var least = own(decalMin, injury.kind), rx = Number(injury.radii[0]), ry = Number(injury.radii[1])
         if (Array.isArray(least)) { rx = Math.max(rx, Number(least[0]) || 0); ry = Math.max(ry, Number(least[1]) || 0) }
-        return {center: injury.center, normal: normal, radii: [rx, ry],
-            angle: injury.kind === 'cut' ? paths.cutAngle(woundSeed(injury)) : 0}
+        return {center: injury.center, normal: normal, radii: [rx, ry], kind: String(injury.kind), seed: woundSeed(injury)}
     }
     function woundUnder(wounds, rest) {
         if (!Array.isArray(rest)) return null
@@ -293,7 +292,7 @@
         shown = {npc: chain.npc, model: chain.model, rest: here ? here.slice() : null, version: chain.version, live: live ? live.length : 0}
         status = here && !live && chain.length < reach() - 0.05 ? 'no_path' : ''
         if (hovered && hovered.model === chain.model) {
-            var all = bands.concat(live ? [live] : []).map(function (band) { return {points: band.points, halfWidth: halfWidth} })
+            var all = bands.concat(live ? [live] : []).map(function (band) { return {points: band.points, normals: band.normals, halfWidth: halfWidth} })
             hovered.preview = all.length ? paths.coverage(woundShape(chain.model, hovered.injury), all).fraction : null
         }
     }
