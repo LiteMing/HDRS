@@ -428,6 +428,11 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
                 cutouts.push(['clear', e.id, selected, id]);
                 cutoutPatches.delete(String(e.uuid) + '|' + selected + '|' + id);
             },
+            setCloth(model, materials, anchors) {
+                cutouts.push(['cloth', model, Array.from(materials), Array.from(anchors)]);
+                return true;
+            },
+            clearCloths(model) { cutouts.push(['clearCloths', model]); },
             putMaterials(e, selected, id, materials, ...args) {
                 cutouts.push(['put', e.id, selected, id, Array.from(materials), ...args]);
                 cutoutPatches.set(String(e.uuid) + '|' + selected + '|' + id, {entity:e,modelName:selected,keyName:id,
@@ -3008,3 +3013,23 @@ test('cloth a burn cuts loose falls as fragments; what it burns away does not', 
         assert.ok(batch.after.detached.length > 0 && JSON.stringify(batch.before.detached) !== JSON.stringify(batch.after.detached));
     }
 });
+
+test('the client declares every sampled garment as a cloth with its anchor points, and clears them on dispose', () => {
+    const f = setup(wearConfig);
+    const declared = f.cutouts.filter(c => c[0] === 'cloth');
+    for (const [name, data] of Object.entries(realConfig.models)) {
+        const surface = surfaceData.models[name];
+        for (const [id, part] of Object.entries(data.parts)) {
+            if (!surface.parts[id]) continue;
+            const row = declared.find(c => c[1] === name && JSON.stringify(c[2]) === JSON.stringify(part.materials));
+            assert.ok(row, `${name}/${id} is declared`);
+            const anchors = (surface.anchors || {})[id] || [];
+            assert.equal(row[3].length, anchors.length * 3, `${name}/${id} anchor points`);
+            if (anchors.length) assert.deepEqual(row[3].slice(0, 3), surface.parts[id].slice(anchors[0] * 7, anchors[0] * 7 + 3));
+        }
+    }
+    f.c.global.restBattleDamageClient.dispose();
+    const cleared = f.cutouts.filter(c => c[0] === 'clearCloths').map(c => c[1]).sort();
+    assert.deepEqual(cleared, Object.keys(realConfig.models).sort());
+});
+

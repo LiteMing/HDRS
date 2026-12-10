@@ -347,11 +347,11 @@ SurfacePointApi.samples(entity, model, material, count, seed) -> 表面随机点
 | 工具 | 不负责 | 绷带物品（耐久、按长度扣）、左键起点/右键终点/潜行右键取消、同意判定、覆盖到的伤口标记已包扎、LLM 事件上报 |
 | 碎布清理 | 切口按网格三角形算可见性，不连到调用方给的挂点的小岛不画（见 7.7） | 提供各材质的挂点（来自 `battle_damage_surface.json` 的 anchors） |
 
-接口（MmdSkin 0.9.53 起，整合包一次性切换，不保留 24 上限的旧路径）：
+接口（贴花部分为 MmdSkin 0.9.54 起，整合包一次性切换，不保留 24 上限的旧路径）：
 - `SurfaceCanvasApi.setDecals(entity, model, decalsJson)`：每项 `{material, shape, points|center, radii|width, normal, look, texture?, normalStrength?, opacity, jagged, seed}`。
 - `SurfaceCanvasApi.setPreviewDecals(entity, model, decalsJson)`（客户端）。
 - `SurfaceLooks` 注册：`surface_looks.json`（第 3 步的 JSON 注册表，包含贴花外观）。
-- `SurfaceCutoutApi.setAnchors(model, material, restPoints[])`（客户端）。
+- `SurfaceCutoutApi.setCloth(model, materials[], anchorPoints[])`（客户端，0.9.53 已实现，见 7.7）。
 
 ### 7.7 布片残留（"一大片布断开后空中留碎片"）
 
@@ -365,3 +365,5 @@ SurfacePointApi.samples(entity, model, material, count, seed) -> 表面随机点
 
 整合包只需要在客户端启动时把各材质的挂点交给 `SurfaceCutoutApi.setAnchors`。
 
+
+**实现记录（MmdSkin 0.9.53，`b4d54ddc`）**：`SurfaceCutoutIslands` 在工作线程上按着色器同一公式（满尺寸、薄片、锯齿噪声）判定每个三角形是否可见；可见三角形在共享的未切顶点处、或共享边上 1/4、1/2、3/4 任一点未切时相连；连不到挂点的可见小块（无挂点的完整网格块保留最大的一块）用薄片补片盖住，半径取到同一层最近保留布料为止；挨着正在生长的破口的补片沿用它的动画。`forDraw` 返回调用方补片加这些补片，卡通、描边、光影材质与阴影、缝补引导都生效；新结果到达前沿用上一批。离线用灵梦最严重的持续火烧状态（真实网格和破口）复核：悬空布料从衣服的 0.04–0.20% 降到 0.000–0.002%，每次变化 1–6 个补片、5–18 ms（不在渲染线程）。整合包客户端脚本在加载时为每件有布面样点的衣服调用 `setCloth`，挂点取 `battle_damage_surface.json` 的 anchors。

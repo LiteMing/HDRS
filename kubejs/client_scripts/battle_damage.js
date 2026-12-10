@@ -37,6 +37,33 @@
     }
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
     function own(obj,key) { return obj && Object.prototype.hasOwnProperty.call(obj,key) ? obj[key] : null }
+    // MmdSkin 0.9.53 cuts away, at mesh precision, visible cloth the holes sever from where a garment hangs (the
+    // server's sample-based detach misses slivers finer than the sample spacing). Each sampled garment is one cloth:
+    // its materials and the rest points of its anchor samples (none: each intact piece keeps its largest bit).
+    var declaredCloths = []
+    function declareCloths() {
+        if (!cfg.detach || cfg.detach.enabled === false || typeof Cutout.setCloth !== 'function') return
+        var data = surfaces
+        if (!data) {
+            try { data = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
+            catch (unavailable) { return }
+        }
+        Object.keys(cfg.models).forEach(function (name) {
+            var model = cfg.models[name], surface = data && own(data.models,name)
+            if (!surface || !surface.parts) return
+            Object.keys(model.parts).forEach(function (id) {
+                var flat = own(surface.parts,id), materials = model.parts[id].materials
+                if (!Array.isArray(flat) || !Array.isArray(materials) || !materials.length) return
+                var points = []
+                ;(own(surface.anchors || {},id) || []).forEach(function (k) {
+                    if (k % 1 === 0 && k >= 0 && k * 7 + 2 < flat.length) points.push(flat[k * 7],flat[k * 7 + 1],flat[k * 7 + 2])
+                })
+                if (Cutout.setCloth(name,materials,points)) declaredCloths.push(name)
+            })
+        })
+    }
+    try { declareCloths() }
+    catch (error) { console.warn('[battle_damage] Declaring cloths for severed-bit cleanup failed: ' + error) }
     // Same rule as the server: explicit fragments.models, else with fragments.auto every sampled non-wood part.
     var autoSlots = Object.create(null)
     function fragmentSlots(modelName) {
@@ -646,7 +673,12 @@
         var row = entries[String(entity.uuid)]
         return row && row.entity === entity ? JSON.parse(JSON.stringify(row.state)) : null
     }
-    global.restBattleDamageClient = {getState:getState,traceBehindCutout:traceBehindCutout,render:render,dispose:reset}
+    global.restBattleDamageClient = {getState:getState,traceBehindCutout:traceBehindCutout,render:render,dispose:function () {
+        reset()
+        // A reload declares them again; a config without detach then leaves none behind.
+        if (typeof Cutout.clearCloths === 'function') declaredCloths.filter(function (name, i) { return declaredCloths.indexOf(name) === i })
+            .forEach(function (name) { Cutout.clearCloths(name) })
+    }}
     function releaseErosion(id) {
         var view = erosionViews[id]
         if (!view) return
