@@ -329,12 +329,15 @@
         t1 = t1.map(function (v) { return v / l1 })
         var t2 = [n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]]
         var rest = [], normals = [], turn = (frameTick * 0.618 + (hole.seed % 101) * 0.01) % 1
+        // KubeJS Rhino rejects reusing a loop variable that a nested function also names: keep every name unique.
+        var tau = Math.acos(-1) * 2
         for (var i = 0; i < count; i++) {
-            var angle = (turn + i / count) * Math.acos(-1) * 2, d = [0, 1, 2].map(function (k) { return Math.cos(angle) * t1[k] + Math.sin(angle) * t2[k] })
-            var inv = 0
-            for (var k = 0; k < 3; k++) inv += Math.pow(d[k] / hole.radii[k], 2)
+            var angle = (turn + i / count) * tau, ca = Math.cos(angle), sa = Math.sin(angle)
+            var dir = [ca * t1[0] + sa * t2[0], ca * t1[1] + sa * t2[1], ca * t1[2] + sa * t2[2]]
+            var inv = Math.pow(dir[0] / hole.radii[0], 2) + Math.pow(dir[1] / hole.radii[1], 2) + Math.pow(dir[2] / hole.radii[2], 2)
             var reach = scale * Math.sqrt(hole.strength / Math.max(1e-9, inv))
-            for (k = 0; k < 3; k++) { rest.push(hole.center[k] + d[k] * reach); normals.push(n[k]) }
+            rest.push(hole.center[0] + dir[0] * reach, hole.center[1] + dir[1] * reach, hole.center[2] + dir[2] * reach)
+            normals.push(n[0], n[1], n[2])
         }
         return {rest: rest, normals: normals}
     }
@@ -583,7 +586,12 @@
             return
         }
         if (!stage.equals(Stage.AFTER_ENTITIES)) return
-        renderFlames()
+        // Flames are decoration: an error here must never escape the render event (it crashes the client).
+        try { renderFlames() }
+        catch (error) {
+            SurfacePoint = null
+            console.error('[battle_damage] burn flames disabled after an error: ' + error)
+        }
         if (FragmentApi) {
             var debug = cfg.fragments.debug === true, completed = []
             fragmentQueue = fragmentQueue.filter(function (packet) {

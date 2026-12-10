@@ -1679,9 +1679,10 @@
         var spots = [[s[first], s[first + 1], s[first + 2]]]
         while (spots.length < count) {
             var last = spots[spots.length - 1], best = null, score = Infinity
-            for (k = 0; k < s.length; k += 7) {
-                if (e[k / 7] >= band) continue
-                var q = [s[k], s[k + 1], s[k + 2]], step = Math.sqrt(distance2(q, last))
+            // KubeJS Rhino scopes `var` to its loop: a new name, not the k of the loop above.
+            for (var j = 0; j < s.length; j += 7) {
+                if (e[j / 7] >= band) continue
+                var q = [s[j], s[j + 1], s[j + 2]], step = Math.sqrt(distance2(q, last))
                 if (step < spacing * 0.7 || step > spacing * 1.8) continue
                 // Keep walking away from the start, along the edge.
                 if (spots.some(function (taken) { return distance2(taken, q) < spacing * spacing * 0.49 })) continue
