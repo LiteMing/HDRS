@@ -73,7 +73,7 @@
   "wounds": {"maxInjuries": 256, "maxBloodStains": 128, "maxSkinDistance": 1.8, "maxSurfacePatches": 8, "mergeRadius": 0.42,
     "bandageHealIntervalTicks": 1200, "bandageHealPerInterval": 0.025, "potionChance": 0.35,
     "contactRadius": 0.72, "skinDepthRadius": 0.7, "cleanerCleanPerUse": 0.14,
-    "bandageKinds": ["cut", "puncture"], "unaidedHealRate": 0.5,
+    "bandageKinds": ["cut", "puncture"], "openHealRate": 0.25, "unaidedHealRate": 0.5,
     "cold": {"healBonus": 4, "maxTicks": 2400, "gainTicks": 10, "reach": 0.3, "brushGainTicks": 6,
       "items": {"minecraft:snowball": 40, "minecraft:snow_block": 80, "minecraft:ice": 160, "minecraft:packed_ice": 320, "minecraft:blue_ice": 640}},
     "bandage": {"halfWidth": 0.16, "texture": "rest:textures/surface/bandage.png", "uv": [0, 0, 1, 1], "rgb": 16777215,

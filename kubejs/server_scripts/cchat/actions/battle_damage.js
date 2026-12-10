@@ -125,6 +125,8 @@
     // cold compress keeps them cool (wounds.cold: cold items or a wet brush) and slower the more a wrap covers them.
     var bandageKinds = Array.isArray(woundCfg.bandageKinds) ? woundCfg.bandageKinds.map(String) : ['cut', 'puncture']
     var fullHealCoverage = clamp(Number(bandageCfg.fullHealCoverage) || 0.8, 0.05, 1)
+    // An open wound left unbandaged still closes, at wounds.openHealRate of the bandaged rate; wraps speed it up.
+    var openHealRate = finite(woundCfg.openHealRate) ? clamp(Number(woundCfg.openHealRate), 0, 1) : 0.25
     var unaidedHealRate = finite(woundCfg.unaidedHealRate) ? clamp(Number(woundCfg.unaidedHealRate), 0, 4) : 0.5
     var coldCfg = woundCfg.cold && typeof woundCfg.cold === 'object' ? woundCfg.cold : {}
     var coldHealBonus = finite(coldCfg.healBonus) ? clamp(Number(coldCfg.healBonus), 1, 10) : 4
@@ -2648,7 +2650,7 @@
     function healRate(injury) {
         if (!canBandage(injury)) return unaidedHealRate * (1 - wrapPenalty * (injury.coverage || 0))
         var covered = injury.coverage || 0
-        return covered >= fullHealCoverage ? 1 : covered / fullHealCoverage
+        return covered >= fullHealCoverage ? 1 : openHealRate + (1 - openHealRate) * covered / fullHealCoverage
     }
     // Share of the wound already healed: severity drops from its worst (peak) to nothing.
     function healProgress(injury) {

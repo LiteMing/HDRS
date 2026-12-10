@@ -1565,15 +1565,18 @@ test('a cut bleeds along the line its decal is drawn on, in the skin frame', () 
     for (const p of [a, b]) assert.ok(Math.abs((p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2]) < 0.15, 'bleed stays on the skin plane');
 });
 
-test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
+test('open wounds close slowly, wrapped ones at full speed, and healing potion treatment removes one wound but leaves blood', () => {
     const woundConfig = JSON.parse(JSON.stringify(config));
     woundConfig.wounds.potionChance = 1;
     const f = setup(woundConfig);
+    // The heal clock treats game time 0 as unset: start it first.
+    f.advance(5);
     throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
     const injury = f.state().injuries[0];
     const unbandagedSeverity = injury.severity;
     f.advance(1200);
-    assert.equal(f.state().injuries[0].severity, unbandagedSeverity);
+    assert.ok(Math.abs(unbandagedSeverity - f.state().injuries[0].severity - config.wounds.bandageHealPerInterval * config.wounds.openHealRate) < 3e-4,
+        'an unbandaged cut closes at openHealRate');
 
     wrapOver(f, injury);
     const bandagedSeverity = f.state().injuries[0].severity;
@@ -3283,7 +3286,7 @@ test('wraps are saved, come off once their wounds heal or by hand, and clearing 
     assert.equal(wraps(), 0);
 });
 
-test('cuts heal only under wraps; burns and bruises heal on their own, faster cooled and slower wrapped', () => {
+test('cuts heal slowly open and fully under wraps; burns and bruises heal on their own, faster cooled and slower wrapped', () => {
     const near = (a, b, why) => assert.ok(Math.abs(a - b) < 3e-4, why + ': ' + a + ' vs ' + b);
     const per = config.wounds.bandageHealPerInterval, unaided = config.wounds.unaidedHealRate;
     const f = setup();
@@ -3291,7 +3294,7 @@ test('cuts heal only under wraps; burns and bruises heal on their own, faster co
     f.api.addWound(f.npc, {part: 'coat', kind: 'cut'});
     const cut = f.state().injuries[0];
     f.advance(1200);
-    assert.equal(f.state().injuries[0].severity, cut.severity, 'an uncovered cut does not heal');
+    near(cut.severity - f.state().injuries[0].severity, per * config.wounds.openHealRate, 'an uncovered cut heals slowly');
     // The heal clock treats game time 0 as unset: start it first.
     const g = setup();
     g.advance(5);
