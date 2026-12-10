@@ -11,7 +11,7 @@ const read = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
 // severity) pin it by dropping the optional wear block; realConfig keeps the shipped wear model.
 const realConfig = JSON.parse(read('config/battle_damage.json'));
 const config = JSON.parse(JSON.stringify(realConfig));
-delete config.wear;
+delete config.wear; delete config.exitHoles; delete config.blastSoot; delete config.tatter;
 const [model] = Object.keys(config.models);
 const {parts, materialNames} = config.models[model];
 const needle = 'kubejs:sewing_needle';

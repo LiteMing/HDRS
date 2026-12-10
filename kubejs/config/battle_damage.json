@@ -38,6 +38,11 @@
     "ripMaxRadius": 3.0,
     "tearStyle": "melee"
   },
+  "exitHoles": {"kinds": ["puncture"], "minRatio": 0.25, "maxDepth": 2.2, "maxFlesh": 1.2, "scale": 1.25,
+    "jaggedScale": 1.6, "edgeRgb": 12169864, "edgeWidth": 0.2},
+  "blastSoot": {"styles": ["explosion"], "radius": 1.1, "perSeverity": 0.8, "strength": 0.55, "skin": true},
+  "tatter": {"kinds": ["blunt", "snag", "explosion"], "minLoss": 0.35, "band": 0.35, "spacing": 0.28, "count": 3, "snagReach": 1.0, "hitReach": 0.6,
+    "shape": {"radii": [0.16, 0.3, 0.16], "jagged": 0.85, "edgeWidth": 0.16, "edgeRgb": 5917242}},
   "penetrationThreshold": 0.4,
   "detach": {"linkReach": 0.45, "maxPatchRadius": 1.2, "margin": 0.12, "maxPatches": 384},
   "erosion": {

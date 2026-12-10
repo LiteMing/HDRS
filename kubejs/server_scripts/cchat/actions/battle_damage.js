@@ -472,6 +472,10 @@
                 model.parts[id].surface = flat
             var area = surface && surface.areas ? own(surface.areas, id) : null
             if (finite(area) && area > 0) model.parts[id].clothArea = area
+            // Distance of each cloth sample to the nearest free edge (hem, cuff), for edge tatter and snags.
+            var edges = surface && surface.edges ? own(surface.edges, id) : null
+            if (model.parts[id].surface && Array.isArray(edges) && edges.length === model.parts[id].surface.length / 7 && edges.every(finite))
+                model.parts[id].edgeDistance = edges
             var anchors = surface && surface.anchors ? own(surface.anchors, id) : null
             if (model.parts[id].surface && Array.isArray(anchors) && anchors.length) {
                 var count = model.parts[id].surface.length / 7, mask = new Array(count)
@@ -1416,8 +1420,11 @@
             if (!(singleHole && through) && !destroyed && !inStageCut(entry.config, part, row.stage, placement.rest) &&
                     !detached(entry.config, state, id, placement.rest)) {
                 var budget = deficit === null ? undefined : deficit * placement.radiusScale * placement.radiusScale / weightSum
-                var made = addHole(state, part, id, placement.rest, style, severity, wear, placements.length > 1,
-                    placement.radiusScale, budget, visualSeed)
+                // With one hole per hit, a worn garment hit close to its free edge frays there: the hit's own hole
+                // becomes a ragged notch on the hem instead of a row of extra ones.
+                var hem = singleHole && deficit !== null ? hemNotch(entry.config, part, row, placement.rest, style) : null
+                var made = addHole(state, part, id, hem ? hem.rest : placement.rest, hem ? hem.style : style, severity, wear,
+                    placements.length > 1, placement.radiusScale, budget, visualSeed)
                 if (made) credited += wear
                 if (budget !== undefined) leftover += Math.max(0, budget - (made ? made.addedArea || 0 : 0))
             }
@@ -1442,6 +1449,20 @@
         }
         // Still short of the wear: the weakened garment gives way beside the hit too (one tear per hit, no wound),
         // or anywhere on it once the cloth around the hit is used up.
+        // A worn garment frays at its free edge: what this hit leaves short of its wear becomes a row of notches
+        // along the hem. With singleCombatHole the hit's own hole frays instead (hemNotch), one change per hit.
+        var fraying = !singleHole && deficit !== null && tatterCfg && part.edgeDistance && tatterCfg.enabled !== false && frays(style) &&
+            1 - row.durability / part.maxDurability >= (finite(tatterCfg.minLoss) ? tatterCfg.minLoss : 0.35)
+        var frayShort = fraying ? shortfall() : 0
+        if (fraying && frayShort > 0) {
+            var notches = tatterSpots(entry.config, state, part, id, row.stage, placements[0].rest), frayed = tatterStyle()
+            var share = frayShort / Math.max(1, notches.length)
+            notches.forEach(function (spot) {
+                var notch = addHole(state, part, id, spot, frayed, severity, 0, true, 1, share)
+                if (notch) { notch.hole.tatter = true; gained.push({hole: notch.hole, area: notch.addedArea}) }
+            })
+            if (notches.length && !singleHole) leftover = shortfall()
+        }
         if (!singleHole && leftover > 0 && tearNext) {
             var spot = tearSpot(entry.config, state, part, id, row.stage, placements[0].rest)
             if (!spot) {
@@ -1529,6 +1550,183 @@
             if (!open) { best = p; least = d }
         }
         return best
+    }
+
+    // ---- Battle damage P2: exit holes, blast soot, edge tatter. Each needs its optional cfg block. ----
+    var exitCfg = cfg.exitHoles && typeof cfg.exitHoles === 'object' ? cfg.exitHoles : null
+    var sootCfg = cfg.blastSoot && typeof cfg.blastSoot === 'object' ? cfg.blastSoot : null
+    var tatterCfg = cfg.tatter && typeof cfg.tatter === 'object' ? cfg.tatter : null
+    function styleKind(style) {
+        // The wear model's damage kind when it has one, else the style's wound kind (arrow -> puncture).
+        var name = styleName(style), kind = name && wearCfg && wearCfg.styleKinds ? own(wearCfg.styleKinds, name) : null
+        return kind || (style && nonEmptyString(style.injuryKind) ? style.injuryKind : name)
+    }
+    function unit3(v) {
+        var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        return l > 1e-9 ? [v[0] / l, v[1] / l, v[2] / l] : null
+    }
+    // Samples of a flat 7-stride cloud near the ray from origin along dir (unit), as [{t, k}] by t.
+    function alongRay(flat, origin, dir, from, to, width) {
+        var out = []
+        for (var k = 0; k < flat.length; k += 7) {
+            var px = flat[k] - origin[0], py = flat[k + 1] - origin[1], pz = flat[k + 2] - origin[2]
+            var t = px * dir[0] + py * dir[1] + pz * dir[2]
+            if (t <= from || t >= to) continue
+            var ex = px - dir[0] * t, ey = py - dir[1] * t, ez = pz - dir[2] * t
+            if (ex * ex + ey * ey + ez * ez < width * width) out.push({t: t, k: k})
+        }
+        return out.sort(function (a, b) { return a.t - b.t })
+    }
+    // Where a shot that entered this garment at rest leaves it again: the first sample on the far wall (facing
+    // along the shot) within maxDepth. Flesh in between stops it unless it is thin (a limb), at most maxFlesh.
+    function exitPoint(model, part, rest, side) {
+        var dir = unit3([-side[0], -side[1], -side[2]])
+        if (!dir) return null
+        var entry = nearestSample(part, rest), width = surfaceSpacing * 0.5 + 0.15
+        var depth = finite(exitCfg.maxDepth) ? clamp(exitCfg.maxDepth, 0.3, 8) : 2.2
+        var exit = null
+        alongRay(part.surface, entry.rest, dir, 0.15, depth, width).some(function (hit) {
+            var s = part.surface, k = hit.k
+            if (s[k + 3] * dir[0] + s[k + 4] * dir[1] + s[k + 5] * dir[2] < 0.3) return false
+            exit = {t: hit.t, sample: surfaceSample(part, k / 7)}
+            return true
+        })
+        if (!exit) return null
+        if (model.skinSurface) {
+            var flesh = alongRay(model.skinSurface.surface, entry.rest, dir, 0, exit.t, width)
+            var span = flesh.length ? flesh[flesh.length - 1].t - flesh[0].t + surfaceSpacing : 0
+            var maxFlesh = finite(exitCfg.maxFlesh) ? clamp(exitCfg.maxFlesh, 0, 8) : 1.2
+            if (flesh.length && span > maxFlesh) return null
+        }
+        return exit.sample
+    }
+    function exitStyle(style) {
+        var out = Object.create(null)
+        Object.keys(style).forEach(function (key) { out[key] = style[key] })
+        out.jagged = clamp(style.jagged * (finite(exitCfg.jaggedScale) ? exitCfg.jaggedScale : 1.6), 0, 1)
+        if (finite(exitCfg.edgeRgb)) out.edgeRgb = exitCfg.edgeRgb & 0xffffff
+        if (finite(exitCfg.edgeWidth)) out.edgeWidth = clamp(exitCfg.edgeWidth, 0, 0.5)
+        return out
+    }
+    function addExitHole(entry, state, id, style, ratio, severity, placement) {
+        var part = entry.config.parts[id], kinds = Array.isArray(exitCfg.kinds) ? exitCfg.kinds : ['puncture']
+        if (!part.surface || !point(placement.side) || kinds.indexOf(styleKind(style)) < 0) return null
+        if (ratio < (finite(exitCfg.minRatio) ? exitCfg.minRatio : 0.25) || state.parts[id].hiddenByDamage) return null
+        var out = exitPoint(entry.config, part, placement.rest, placement.side)
+        if (!out || inStageCut(entry.config, part, state.parts[id].stage, out.rest) || detached(entry.config, state, id, out.rest)) return null
+        var scale = finite(exitCfg.scale) ? clamp(exitCfg.scale, 0.3, 3) : 1.25
+        var made = addHole(state, part, id, out.rest, exitStyle(style), severity, 0, true, scale)
+        if (made && made.hole) made.hole.exit = true
+        return made
+    }
+    // Soot around a blast on every garment and the skin within reach (rest space, so it crosses materials).
+    function blastSoot(entry, style, placements, severity) {
+        var styles = Array.isArray(sootCfg.styles) ? sootCfg.styles : ['explosion']
+        if (styles.indexOf(styleName(style)) < 0 || !placements.length) return 0
+        var radius = (finite(sootCfg.radius) ? sootCfg.radius : 1.1) * (1 + (finite(sootCfg.perSeverity) ? sootCfg.perSeverity : 0.8) * severity)
+        radius = clamp(radius, 0.1, 4)
+        var strength = clamp((finite(sootCfg.strength) ? sootCfg.strength : 0.55) * (0.6 + 0.4 * severity), 0.05, 1)
+        var channel = finite(Canvas.CHANNEL_SOOT) ? Canvas.CHANNEL_SOOT : 8, brush = finite(Canvas.BRUSH_SPLATTER) ? Canvas.BRUSH_SPLATTER : 1
+        var model = entry.config, stamped = 0
+        placements.forEach(function (placement, i) {
+            var c = placement.rest.slice()
+            // The blast side takes the soot: shift the stamp toward it.
+            var toward = point(placement.side) ? unit3(placement.side) : null
+            if (toward) for (var a = 0; a < 3; a++) c[a] += toward[a] * radius * 0.3
+            var materials = []
+            Object.keys(model.parts).forEach(function (id) {
+                var part = model.parts[id]
+                if (!part.surface || entry.state.parts[id].hiddenByDamage) return
+                if (nearestSample(part, c).distance2 < radius * radius) part.materials.forEach(function (m) { if (materials.indexOf(m) < 0) materials.push(m) })
+            })
+            if (sootCfg.skin !== false && model.skinSurface && nearestSample(model.skinSurface, c).distance2 < radius * radius)
+                (model.woundMaterials || []).forEach(function (m) { if (materials.indexOf(m) < 0) materials.push(m) })
+            var seed = (entry.state.nextId * 7919 + i * 131) | 0
+            materials.forEach(function (material) {
+                Canvas.stampMask(entry.npc, entry.model, material, channel, brush, c[0], c[1], c[2], c[0], c[1], c[2], radius, strength, seed)
+                stamped++
+            })
+        })
+        return stamped
+    }
+    // A row of small ragged notches along the garment's free edge near rest, once it is worn past minLoss.
+    function tatterStyle() {
+        var shape = tatterCfg.shape && typeof tatterCfg.shape === 'object' ? tatterCfg.shape : {}
+        return {styleId: 'tatter', radii: Array.isArray(shape.radii) && shape.radii.length === 3 && shape.radii.every(finite) ? shape.radii : [0.16, 0.3, 0.16],
+            jagged: finite(shape.jagged) ? shape.jagged : 0.85, edgeWidth: finite(shape.edgeWidth) ? shape.edgeWidth : 0.16,
+            edgeRgb: finite(shape.edgeRgb) ? shape.edgeRgb : 0x5a4a3a, strengthBase: 0.3, strengthPerSeverity: 0.5}
+    }
+    function tatterSpots(model, state, part, id, stage, rest) {
+        if (!part.edgeDistance) return []
+        var band = finite(tatterCfg.band) ? clamp(tatterCfg.band, 0.05, 2) : 0.35
+        var spacing = finite(tatterCfg.spacing) ? clamp(tatterCfg.spacing, 0.1, 2) : 0.28
+        var count = finite(tatterCfg.count) ? Math.floor(clamp(tatterCfg.count, 1, 6)) : 3
+        var s = part.surface, e = part.edgeDistance, hit = nearestSample(part, rest)
+        var holes = state.holes.filter(function (hole) { return hole.part === id })
+        function open(p) {
+            return holes.some(function (hole) {
+                var r = Math.max(hole.radii[0], hole.radii[1], hole.radii[2]) * Math.sqrt(hole.strength)
+                return distance2(hole.center, p) < r * r
+            }) || inStageCut(model, part, stage, p)
+        }
+        var first = null, least = Infinity
+        for (var k = 0; k < s.length; k += 7) {
+            if (e[k / 7] >= band) continue
+            var p = [s[k], s[k + 1], s[k + 2]], d = distance2(p, hit.rest)
+            if (d < least && !open(p)) { least = d; first = k }
+        }
+        if (first === null) return []
+        var spots = [[s[first], s[first + 1], s[first + 2]]]
+        while (spots.length < count) {
+            var last = spots[spots.length - 1], best = null, score = Infinity
+            for (k = 0; k < s.length; k += 7) {
+                if (e[k / 7] >= band) continue
+                var q = [s[k], s[k + 1], s[k + 2]], step = Math.sqrt(distance2(q, last))
+                if (step < spacing * 0.7 || step > spacing * 1.8) continue
+                // Keep walking away from the start, along the edge.
+                if (spots.some(function (taken) { return distance2(taken, q) < spacing * spacing * 0.49 })) continue
+                var away = -Math.sqrt(distance2(q, spots[0]))
+                if (away < score && !open(q)) { score = away; best = q }
+            }
+            if (!best) break
+            spots.push(best)
+        }
+        return spots
+    }
+    // Only rough damage frays an edge; blades and arrows cut clean, fire chars.
+    function frays(style) {
+        var kinds = tatterCfg && Array.isArray(tatterCfg.kinds) ? tatterCfg.kinds : ['blunt', 'snag', 'explosion']
+        return kinds.indexOf(styleKind(style)) >= 0 || kinds.indexOf(styleName(style)) >= 0
+    }
+    function worn(part, row) {
+        return tatterCfg && tatterCfg.enabled !== false && part.edgeDistance &&
+            1 - row.durability / part.maxDurability >= (finite(tatterCfg.minLoss) ? tatterCfg.minLoss : 0.35)
+    }
+    // {rest, style} of a notch on the free edge within hitReach of the hit, on a worn garment; else null.
+    function hemNotch(model, part, row, rest, style) {
+        if (!worn(part, row) || !frays(style)) return null
+        var reach = finite(tatterCfg.hitReach) ? clamp(tatterCfg.hitReach, 0, 2) : 0.6
+        var band = finite(tatterCfg.band) ? clamp(tatterCfg.band, 0.05, 2) : 0.35
+        var s = part.surface, e = part.edgeDistance, best = null, least = reach * reach
+        for (var k = 0; k < s.length; k += 7) {
+            if (e[k / 7] >= band) continue
+            var p = [s[k], s[k + 1], s[k + 2]], d2 = distance2(p, rest)
+            if (d2 < least && !inStageCut(model, part, row.stage, p)) { least = d2; best = p }
+        }
+        return best ? {rest: best, style: tatterStyle()} : null
+    }
+    // Snags (cactus, berry bushes) catch the nearest free edge within reach instead of the middle of the cloth.
+    function snagToEdge(part, rest) {
+        var reach = finite(tatterCfg.snagReach) ? clamp(tatterCfg.snagReach, 0, 4) : 1
+        var band = finite(tatterCfg.band) ? clamp(tatterCfg.band, 0.05, 2) : 0.35
+        if (!part.edgeDistance || !(reach > 0)) return rest
+        var s = part.surface, e = part.edgeDistance, best = null, least = reach * reach
+        for (var k = 0; k < s.length; k += 7) {
+            if (e[k / 7] >= band) continue
+            var p = [s[k], s[k + 1], s[k + 2]], d = distance2(p, rest)
+            if (d < least) { least = d; best = p }
+        }
+        return best || rest
     }
     function tear(npc, world, fragments) {
         var p = world || [Number(npc.getX()), Number(npc.getY()) + Number(npc.getBbHeight()) * 0.65, Number(npc.getZ())]
@@ -1722,10 +1920,13 @@
             })
         }
         placements.forEach(function (placement) { placement.side = side })
+        if (tatterCfg && (styleKind(style) === 'snag' || styleName(style) === 'snag') && part.edgeDistance)
+            placements.forEach(function (placement) { placement.rest = snagToEdge(part, placement.rest) })
         burnContext = options.burn && finite(options.burn.at) ? options.burn : null
         var damaged = damagePart(entry, state, id, placements, amount, ratio, style, weights, false, singleHole, options.visualSeed)
         burnContext = null
         if (!damaged) return null
+        if (exitCfg && !explicitCount) addExitHole(entry, state, id, style, ratio, severity, placements[0])
         if (part.penetrateTo && ratio >= cfg.penetrationThreshold) {
             var inner = own(entry.config.parts, part.penetrateTo), factor = cfg.penetrationDamageFactor
             if (inner) {
@@ -1735,7 +1936,9 @@
                 damagePart(entry, state, part.penetrateTo, innerPlacements, amount * factor, ratio * factor, style, weights, true, singleHole)
             }
         }
-        return commit(entry, state, weights, options.world, options)
+        var committed = commit(entry, state, weights, options.world, options)
+        if (committed && sootCfg && !entry.verifying) blastSoot(entry, style, placements, severity)
+        return committed
     }
     function getState(npc) {
         var entry = active(npc)

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Samples the real cloth surface of every battle-damage part for placing holes.
 //
-//   node tools/build_damage_surface.cjs [--spacing 0.2] [--links-only] [--skin-only]
+//   node tools/build_damage_surface.cjs [--spacing 0.2] [--links-only] [--skin-only] [--edges-only]
 //
 // Writes kubejs/config/battle_damage_surface.json:
 //   {version, spacing, models: {<model>: {parts: {<part>: [x, y, z, nx, ny, nz, half, ...]}, areas: {<part>: area}}}}
 // "areas" is the one-sided mesh area of each part in rest units², for sizing holes against the garment.
+// "edges" gives, per part and sample, the distance to the nearest free edge: a mesh boundary of the part (welded by
+// position, so UV seams do not count) that hangs in the air, like a hem or cuff. Boundaries lying on another
+// material (a sleeve sewn to the coat, a collar on the neck) are attached and ignored. Capped at EDGE_CAP.
 // "anchors" lists, per part, the samples where the garment hangs on the body: cloth weighted mostly to bones
 // without a physics body. Cloth that holes cut off from every anchor is missing too (it falls away). A part with no
 // anchors (all physics, or all rigid) keeps its largest piece instead.
@@ -197,6 +200,87 @@ function skinSamples(pmx, name, model) {
     return flat;
 }
 
+const EDGE_CAP = 2, ATTACHED = 0.06;
+function weldKey(p) { return p.map(v => Math.round(v * 1000)).join(','); }
+function segmentDistance(q, a, b) {
+    const ab = sub(b, a), t = Math.max(0, Math.min(1, dot(sub(q, a), ab) / Math.max(1e-12, dot(ab, ab))));
+    return Math.hypot(...sub(q, a.map((v, i) => v + ab[i] * t)));
+}
+// Free boundary segments of one part.
+function freeEdges(pmx, model, part) {
+    const own = new Set(part.materials || []), tris = partTriangles(pmx, part.materials || []);
+    const count = new Map(), seg = new Map();
+    for (const t of tris) for (let k = 0; k < 3; k++) {
+        const a = t.p[k], b = t.p[(k + 1) % 3], ka = weldKey(a), kb = weldKey(b);
+        if (ka === kb) continue;
+        const key = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+        count.set(key, (count.get(key) || 0) + 1);
+        seg.set(key, [a, b]);
+    }
+    const boundary = [];
+    for (const [key, n] of count) if (n === 1) boundary.push(seg.get(key));
+    // Other materials' vertices on a grid, to tell sewn-on boundaries from hanging ones.
+    const cell = 0.25, grid = new Map(), gkey = (x, y, z) => x + ',' + y + ',' + z;
+    for (const m of pmx.materials) {
+        if (own.has(m.name)) continue;
+        for (const id of m.ids) {
+            const p = rest(pmx.vertices[id].position), k = gkey(...p.map(v => Math.floor(v / cell)));
+            if (!grid.has(k)) grid.set(k, []);
+            grid.get(k).push(p);
+        }
+    }
+    const near = q => {
+        const c = q.map(v => Math.floor(v / cell));
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++)
+            for (const p of grid.get(gkey(c[0] + dx, c[1] + dy, c[2] + dz)) || []) if (Math.hypot(...sub(p, q)) < ATTACHED) return true;
+        return false;
+    };
+    const free = boundary.filter(([a, b]) => !(near(a) && near(b)) && !near(a.map((v, i) => (v + b[i]) / 2)));
+    return {boundary: boundary.length, free};
+}
+// Adds data.models[model].edges[part] = [distance per sample]; samples themselves stay as they are.
+function addEdges(data, cfg) {
+    for (const [name, model] of Object.entries(cfg.models)) {
+        const file = path.join(root, model.pmx), entry = data.models[name];
+        if (!entry || !fs.existsSync(file)) continue;
+        const pmx = readPmx(file), edges = {};
+        for (const [id, part] of Object.entries(model.parts)) {
+            const flat = entry.parts[id];
+            if (!flat) continue;
+            const {boundary, free} = freeEdges(pmx, model, part);
+            const cell = 0.5, grid = new Map(), gkey = (x, y, z) => x + ',' + y + ',' + z;
+            free.forEach((s, i) => {
+                const lo = [0, 1, 2].map(a => Math.floor(Math.min(s[0][a], s[1][a]) / cell));
+                const hi = [0, 1, 2].map(a => Math.floor(Math.max(s[0][a], s[1][a]) / cell));
+                for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) {
+                    const k = gkey(x, y, z);
+                    if (!grid.has(k)) grid.set(k, []);
+                    grid.get(k).push(i);
+                }
+            });
+            const out = [];
+            let close = 0;
+            const reach = Math.ceil(EDGE_CAP / cell);
+            for (let k = 0; k < flat.length; k += 7) {
+                const q = flat.slice(k, k + 3), c = q.map(v => Math.floor(v / cell));
+                let best = EDGE_CAP;
+                const seen = new Set();
+                for (let dx = -reach; dx <= reach; dx++) for (let dy = -reach; dy <= reach; dy++) for (let dz = -reach; dz <= reach; dz++)
+                    for (const i of grid.get(gkey(c[0] + dx, c[1] + dy, c[2] + dz)) || []) {
+                        if (seen.has(i)) continue;
+                        seen.add(i);
+                        best = Math.min(best, segmentDistance(q, free[i][0], free[i][1]));
+                    }
+                if (best < 0.35) close++;
+                out.push(Math.round(best * 100) / 100);
+            }
+            edges[id] = out;
+            console.log(`  ${name}/${id}: ${boundary} boundary segments, ${free.length} free, ${close}/${out.length} samples within 0.35`);
+        }
+        entry.edges = edges;
+    }
+}
+
 function main() {
     const cfg = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/battle_damage.json'), 'utf8'));
     const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
@@ -208,6 +292,13 @@ function main() {
             const skin = skinSamples(readPmx(file), name, model);
             if (skin) data.models[name].skin = skin; else delete data.models[name].skin;
         }
+        fs.writeFileSync(target, JSON.stringify(data));
+        console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
+        return;
+    }
+    if (args.includes('--edges-only')) {
+        const data = JSON.parse(fs.readFileSync(target, 'utf8'));
+        addEdges(data, cfg);
         fs.writeFileSync(target, JSON.stringify(data));
         console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
         return;
@@ -259,6 +350,7 @@ function main() {
         if (skin) out.models[name].skin = skin;
     }
     addConnectivity(out, cfg);
+    addEdges(out, cfg);
     fs.writeFileSync(target, JSON.stringify(out));
     console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
 }

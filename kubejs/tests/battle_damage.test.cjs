@@ -12,6 +12,8 @@ const script = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
 const realConfig = JSON.parse(script('config/battle_damage.json'));
 const config = JSON.parse(JSON.stringify(realConfig));
 delete config.wear;
+// P2 effects (exit holes, blast soot, edge tatter) have their own cases below.
+delete config.exitHoles; delete config.blastSoot; delete config.tatter;
 delete config.singleCombatHole;
 const [model] = Object.keys(config.models);
 const baseModel = config.models[model];
@@ -2826,4 +2828,119 @@ test('flames left after stepping out of lava keep burning the hem and open no ho
     const later = f.near.outbox.length;
     f.hurt({type:'on_fire',direct:null,tags:['fire']});
     assert.ok(f.near.outbox.slice(later).some(p => p.channel === channels('probe')), 'a later, unrelated fire hits as before');
+});
+
+// ---- Battle damage P2: exit holes, blast soot, edge tatter ----
+const p2Config = {...config, exitHoles: realConfig.exitHoles, blastSoot: realConfig.blastSoot, tatter: realConfig.tatter, __surface: true};
+function sampleWhere(modelName, id, test) {
+    const flat = surfaceData.models[modelName].parts[id];
+    for (let k = 0; k < flat.length; k += 7) if (test(flat.slice(k, k + 7), k / 7)) return flat.slice(k, k + 7);
+    return null;
+}
+
+test('a strong arrow through a sleeve leaves an exit hole on the far wall, but not through the torso', () => {
+    const sleeve = setup(p2Config);
+    // Side wall of the left sleeve facing outward; the archer stands on that side.
+    const s = sampleWhere(model, 'left_sleeve', q => Math.abs(q[3]) > 0.85);
+    assert.ok(s, 'a side-facing sleeve sample');
+    assert.ok(sleeve.api.applyDamage(sleeve.npc, {part: 'left_sleeve', damage: 8, rest: s.slice(0, 3), style: 'arrow', side: s.slice(3, 6)}));
+    const holes = sleeve.state().holes.filter(h => h.part === 'left_sleeve');
+    assert.equal(holes.length, 2, 'entry and exit');
+    const [entry, exit] = holes;
+    assert.ok(v3.dot(entry.normal, exit.normal) < -0.3, 'the exit is on the opposite wall');
+    assert.ok(Math.hypot(...v3.sub(exit.center, entry.center)) < realConfig.exitHoles.maxDepth + 0.3);
+    assert.ok(exit.jagged > entry.jagged, 'the exit tears more raggedly');
+    // A weak arrow stops in the cloth.
+    const weak = setup(p2Config);
+    weak.api.applyDamage(weak.npc, {part: 'left_sleeve', damage: 2, rest: s.slice(0, 3), style: 'arrow', side: s.slice(3, 6)});
+    assert.equal(weak.state().holes.filter(h => h.part === 'left_sleeve').length, 1);
+    // Chest: the body is in the way.
+    const torso = setup(p2Config);
+    const c = sampleWhere(model, 'coat', q => q[5] > 0.9 && q[1] > 12.5 && q[1] < 14.5 && Math.abs(q[0]) < 0.6);
+    assert.ok(c, 'a front chest sample');
+    torso.api.applyDamage(torso.npc, {part: 'coat', damage: 8, rest: c.slice(0, 3), style: 'arrow', side: c.slice(3, 6)});
+    assert.equal(torso.state().holes.filter(h => h.part === 'coat').length, 1, 'no exit through the torso');
+    // Blades and blows never make one.
+    const cut = setup(p2Config);
+    cut.api.applyDamage(cut.npc, {part: 'left_sleeve', damage: 8, rest: s.slice(0, 3), style: 'melee', side: s.slice(3, 6)});
+    assert.equal(cut.state().holes.filter(h => h.part === 'left_sleeve').length, 1);
+});
+
+test('a blast soots every garment and the skin within reach, on the blast side', () => {
+    const f = setup(p2Config);
+    const c = sampleWhere(model, 'red_skirt', q => q[5] > 0.8);
+    f.canvasCalls.length = 0;
+    assert.ok(f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 6, rest: c.slice(0, 3), style: 'explosion', side: c.slice(3, 6)}));
+    const soot = f.canvasCalls.filter(call => call[0] === 'stampMask' && call[4] === 8);
+    assert.ok(soot.length >= 1, 'soot stamped');
+    const materials = new Set(soot.map(call => call[3]));
+    for (const m of config.models[model].parts.red_skirt.materials) assert.ok(materials.has(m), 'on the skirt: ' + m);
+    const center = soot[0].slice(6, 9);
+    assert.ok(v3.dot(v3.sub(center, c.slice(0, 3)), c.slice(3, 6)) > 0, 'shifted toward the blast');
+    // Other damage leaves no soot; without the block neither does a blast.
+    const g = setup(p2Config);
+    g.canvasCalls.length = 0;
+    g.api.applyDamage(g.npc, {part: 'red_skirt', damage: 6, rest: c.slice(0, 3), style: 'arrow', side: c.slice(3, 6)});
+    assert.equal(g.canvasCalls.filter(call => call[0] === 'stampMask' && call[4] === 8).length, 0);
+    const h = setup(withSurface);
+    h.canvasCalls.length = 0;
+    h.api.applyDamage(h.npc, {part: 'red_skirt', damage: 6, rest: c.slice(0, 3), style: 'explosion', side: c.slice(3, 6)});
+    assert.equal(h.canvasCalls.filter(call => call[0] === 'stampMask' && call[4] === 8).length, 0);
+});
+
+test('a worn garment frays in a row of notches along its free edge, and snags catch the hem', () => {
+    // Without one hole per hit: the tear becomes a row of notches. With it (live): the hit's own hole frays.
+    const cfgWear = {...realConfig, singleCombatHole: false, __surface: true};
+    const f = setup(cfgWear);
+    const edges = surfaceData.models[model].edges.red_skirt, band = realConfig.tatter.band;
+    const flat = surfaceData.models[model].parts.red_skirt, random = seeded(5);
+    for (let i = 0; i < 40 && f.state().parts.red_skirt.durability > 20; i++) {
+        const k = Math.floor(random() * flat.length / 7) * 7;
+        f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 1.5, rest: flat.slice(k, k + 3), style: 'melee'});
+    }
+    const holes = f.state().holes.filter(h => h.part === 'red_skirt');
+    const nearEdge = h => {
+        let best = Infinity, at = -1;
+        for (let k = 0; k < flat.length; k += 7) {
+            const d = Math.hypot(flat[k] - h.center[0], flat[k + 1] - h.center[1], flat[k + 2] - h.center[2]);
+            if (d < best) { best = d; at = k / 7; }
+        }
+        return edges[at] < band + 0.05;
+    };
+    const notched = holes.filter(h => h.jagged === realConfig.tatter.shape.jagged && h.edgeRgb === realConfig.tatter.shape.edgeRgb);
+    assert.ok(notched.length >= 3, 'notches once worn: ' + notched.length + ' of ' + holes.length);
+    assert.ok(notched.every(nearEdge), 'all on the free edge');
+    // Without the tatter block the same wear makes no notches.
+    const plain = setup({...cfgWear, tatter: undefined});
+    const again = seeded(5);
+    for (let i = 0; i < 40 && plain.state().parts.red_skirt.durability > 20; i++) {
+        const k = Math.floor(again() * flat.length / 7) * 7;
+        plain.api.applyDamage(plain.npc, {part: 'red_skirt', damage: 1.5, rest: flat.slice(k, k + 3), style: 'melee'});
+    }
+    assert.equal(plain.state().holes.filter(h => h.jagged === realConfig.tatter.shape.jagged && h.edgeRgb === realConfig.tatter.shape.edgeRgb).length, 0);
+    // Live: hits near the hem of a worn skirt fray it, still one hole per hit.
+    const live = setup({...realConfig, __surface: true});
+    const rnd = seeded(9);
+    let frayedHits = 0;
+    for (let i = 0; i < 60 && live.state().parts.red_skirt.durability > 15; i++) {
+        let k = Math.floor(rnd() * flat.length / 7) * 7;
+        if (i % 2 === 0) for (let j = 0; j < flat.length; j += 7) if (edges[j / 7] < 0.5 && rnd() < 0.02) { k = j; break; }
+        const before = live.state().holes.length;
+        live.api.applyDamage(live.npc, {part: 'red_skirt', damage: 1.5, rest: flat.slice(k, k + 3), style: 'melee'});
+        const after = live.state().holes;
+        assert.ok(after.length - before <= 1, 'one new hole per hit at most');
+        if (after.length > before && after.at(-1).jagged === realConfig.tatter.shape.jagged) {
+            frayedHits++;
+            assert.ok(nearEdge(after.at(-1)));
+        }
+    }
+    assert.ok(frayedHits >= 1, 'hem hits on the worn skirt fray it: ' + frayedHits);
+    // A snag a little above the hem moves onto it.
+    const g = setup(cfgWear);
+    let k0 = -1;
+    for (let k = 0; k < flat.length; k += 7) if (edges[k / 7] > 0.5 && edges[k / 7] < 0.8) { k0 = k; break; }
+    assert.ok(k0 >= 0);
+    g.api.applyDamage(g.npc, {part: 'red_skirt', damage: 3, rest: flat.slice(k0, k0 + 3), style: 'snag'});
+    const snag = g.state().holes.filter(h => h.part === 'red_skirt')[0];
+    assert.ok(snag && nearEdge(snag), 'the snag sits on the hem');
 });
