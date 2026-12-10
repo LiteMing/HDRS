@@ -1330,6 +1330,35 @@ test('unified wound decals map cut, bruise, burn and puncture styles', () => {
     }
 });
 
+test('bruises tint their own colour while other wounds keep the blood colour', () => {
+    const f = setup();
+    assert.ok(f.api.addWound(f.npc, {kind: 'bruise'}));
+    let decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    assert.equal(decals.at(-1).style, 2);
+    assert.equal(decals.at(-1).rgb, 0x5a3f6a);
+    const g = setup();
+    assert.ok(g.api.addWound(g.npc, {kind: 'cut'}));
+    decals = JSON.parse(g.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    assert.equal(decals.at(-1).rgb, 0x9e1824);
+});
+
+test('a model with two skin materials keeps its newest wounds inside the 24-decal canvas budget', () => {
+    const f = setup(config, config, yuyuko);
+    const materials = config.models[yuyuko].woundMaterials;
+    assert.equal(materials.length, 2);
+    for (const part of ['kimono', 'obi', 'skirt', 'hat']) f.api.addWound(f.npc, {part, kind: 'cut', count: 12});
+    const injuries = f.state().injuries;
+    assert.ok(injuries.length > 12, 'needs more wounds than the budget holds, got ' + injuries.length);
+    const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    assert.ok(decals.length <= 24);
+    const seed = injury => (Number(injury.id.slice(1)) * 13) | 0;
+    const shown = new Set(decals.map(decal => decal.seed));
+    const visible = Math.floor(24 / materials.length);
+    injuries.slice(-visible).forEach(injury => assert.ok(shown.has(seed(injury)), 'newest wound ' + injury.id + ' is drawn'));
+    injuries.slice(0, injuries.length - visible).forEach(injury => assert.ok(!shown.has(seed(injury)), 'oldest wound ' + injury.id + ' gives way'));
+    assert.deepEqual(decals.map(decal => decal.seed), [...decals.map(decal => decal.seed)].sort((a, b) => a - b), 'older wounds paint first');
+});
+
 test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
     const woundConfig = JSON.parse(JSON.stringify(config));
     woundConfig.wounds.potionChance = 1;
@@ -2572,4 +2601,24 @@ test('lava can ignite only the skirt hem beyond the entity and eventually hide i
     assert.equal(f.state().parts.red_skirt.durability,0);
     assert.ok(f.state().parts.red_skirt.hidden);
     assert.equal(f.state().holes.length,0);
+});
+
+test('flames left after stepping out of lava keep burning the hem and open no holes', () => {
+    const settings = {...wearConfig,__erosion:true};
+    const f = setup(settings,settings,migrated);
+    let lava = true;
+    f.level.lavaAt = ([x,y]) => lava && x === -1 && y === 64;
+    f.watch(f.near); f.advance(7); f.deliver();
+    assert.ok(f.state().parts.red_skirt.erosion.active > 0);
+    lava = false;
+    f.advance(7); f.deliver();
+    assert.equal(f.state().parts.red_skirt.erosion.active,0);
+    const holes = f.state().holes.length, sent = f.near.outbox.length;
+    for (let i = 0; i < 5; i++) { f.hurt({type:'on_fire',direct:null,tags:['fire']}); f.advance(20); }
+    assert.equal(f.state().holes.length,holes);
+    assert.ok(!f.near.outbox.slice(sent).some(p => p.channel === channels('probe')));
+    f.advance(300);
+    const later = f.near.outbox.length;
+    f.hurt({type:'on_fire',direct:null,tags:['fire']});
+    assert.ok(f.near.outbox.slice(later).some(p => p.channel === channels('probe')), 'a later, unrelated fire hits as before');
 });

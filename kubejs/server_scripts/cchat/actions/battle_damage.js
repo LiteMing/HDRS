@@ -916,19 +916,32 @@
         var entry = refresh(npc)
         return entry && entry.state ? entry : null
     }
+    // SurfaceCanvasApi.setDecals keeps only its first 24 decals, and each wound costs one per wound material.
+    var decalLimit = 24
+    var bruiseRgb = finite(woundCfg.bruiseRgb) ? Number(woundCfg.bruiseRgb) & 0xffffff : 0x5a3f6a
     function syncDecals(entry) {
         if (!entry || !entry.state) return
-        var decals = []
+        var rows = [], kept = [], used = 0, decals = []
         entry.state.injuries.forEach(function (injury) {
             var part = entry.config.parts[injury.part]
-            var materials = entry.config.woundMaterials && entry.config.woundMaterials.length ? entry.config.woundMaterials :
-                part && part.materials ? [part.materials[0]] : []
+            var materials = (entry.config.woundMaterials && entry.config.woundMaterials.length ? entry.config.woundMaterials :
+                part && part.materials ? [part.materials[0]] : []).filter(function (material) { return !!material })
+            if (materials.length) rows.push({injury:injury,materials:materials})
+        })
+        // Keep the newest wounds within the budget, then submit oldest first so newer wounds paint on top.
+        for (var i = rows.length - 1; i >= 0 && used + rows[i].materials.length <= decalLimit; i--) {
+            used += rows[i].materials.length
+            kept.unshift(rows[i])
+        }
+        kept.forEach(function (row) {
+            var injury = row.injury
             var style = injury.bandaged ? Canvas.DECAL_BANDAGE : injury.kind === 'cut' ? Canvas.DECAL_CUT : injury.kind === 'bruise' ? Canvas.DECAL_BRUISE :
                 injury.kind === 'burn' ? Canvas.DECAL_BURN : Canvas.DECAL_PUNCTURE
-            materials.forEach(function (material) {
-                if (!material) return
+            // Only the bruise shader tints by rgb; the others draw their own palette.
+            var rgb = injury.bandaged ? 0xf1e5d1 : injury.kind === 'bruise' ? bruiseRgb : 0x9e1824
+            row.materials.forEach(function (material) {
                 decals.push({material:material,style:style,x:injury.center[0],y:injury.center[1],z:injury.center[2],
-                    rx:injury.radii[0],ry:injury.radii[1],rz:injury.radii[2],rgb:injury.bandaged ? 0xf1e5d1 : 0x9e1824,
+                    rx:injury.radii[0],ry:injury.radii[1],rz:injury.radii[2],rgb:rgb,
                     opacity:injury.bandaged ? 0.98 : Math.min(0.9,0.28+injury.severity*0.62),jagged:0.45,
                     seed:(Number(injury.id.slice(1))*13)|0})
             })
@@ -2184,6 +2197,11 @@
         } catch (unavailable) {}
     }
     function inWater(npc) { return typeof npc.isInWater === 'function' && npc.isInWater() }
+    // Lava leaves an entity alight for a while after it steps out (vanilla 15 s). Those flames belong to the burn.
+    function afterburnUntil(npc, now) {
+        var left = typeof npc.getRemainingFireTicks === 'function' ? Number(npc.getRemainingFireTicks()) : NaN
+        return now + (left > 0 ? left : 300)
+    }
     function contactMask(entry, rule, field, source) {
         var npc = entry.npc, level = npc.level
         if (!BurnBlockPos || !BurnFluids || typeof level.getBlockState !== 'function' ||
@@ -2294,6 +2312,7 @@
             if (complete) destroyed.push(id)
             if (!mask || complete) {
                 delete burning[id]
+                entry.afterburnUntil = water ? 0 : afterburnUntil(entry.npc, now)
                 if (perf) console.info('[battle_damage][erosion] stopped part=' + id + ' water=' + water +
                     ' complete=' + complete + ' progress=' + JSON.stringify(next))
             }
@@ -2318,7 +2337,8 @@
         var damageKey = source.typeHolder().unwrapKey().orElse(null)
         var type = damageKey ? String(damageKey.location().getPath()) : sourceMsgId(source)
         if (!event.isCanceled() && ignite(entry,type,started)) return
-        if (type === 'on_fire' && entry.burning && Object.keys(entry.burning).length) return
+        if (type === 'on_fire' && ((entry.burning && Object.keys(entry.burning).length) ||
+                gameTime(npc) < (entry.afterburnUntil || 0))) return
         var style = damageStyle(source, direct, type)
         if (!style) return
         var ray = impact(npc, direct, style, source)
