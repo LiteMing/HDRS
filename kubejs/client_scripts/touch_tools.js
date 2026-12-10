@@ -108,7 +108,10 @@
     }
     function surfaceSample(hit, folder) {
         var world = hit.worldPosition(), pmx = hit.modelPosition(), rest = hit.restPosition()
-        return {target:String(hit.entityId()), model:String(hit.modelId()), folder:folder,
+        // The bone the hit triangle is weighted to (Item Drag 0.6+), so the server can name the body part touched.
+        var bone = ''
+        try { bone = typeof hit.boneName === 'function' && hit.boneName() ? String(hit.boneName()).slice(0, 64) : '' } catch (ignored) {}
+        return {target:String(hit.entityId()), model:String(hit.modelId()), folder:folder, bone:bone,
             material:Number(hit.material()), materialName:String(hit.materialName() || ''),
             rest:rest ? [rest.x(),rest.y(),rest.z()] : null,
             pmx:[pmx.x(),pmx.y(),pmx.z()], world:[world.x(),world.y(),world.z()]}

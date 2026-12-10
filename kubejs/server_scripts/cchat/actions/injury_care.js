@@ -92,7 +92,8 @@
             return declined(drag, 'not_skin')
         }
         if (action === 'start') {
-            drag.wrapStart = {target: String(npc.uuid), model: String(sample.model), rest: touched.slice()}
+            drag.wrapStart = {target: String(npc.uuid), model: String(sample.model), rest: touched.slice(),
+                where: bodyWord(sample)}
             show(player, '已选起点，再次左键选择终点，右键取消。')
             return true
         }
@@ -114,11 +115,23 @@
         var usedUp = useRoll(player, drag, Math.max(1, Math.min(left, Math.ceil(band.length * perUnit - 1e-6))))
         var covered = laid.covered.length
         var where = covered ? state.injuries.filter(function (injury) { return injury.id === laid.covered[0] })[0] : null
-        var label = where && state.parts[where.part] ? state.parts[where.part].label : ''
+        // Where the wrap lies on the body (the bones under its two ends), not the garment the wound was hit through.
+        var from = start.where, to = bodyWord(sample)
+        var label = from && to && from !== to ? from + '到' + to : from || to ||
+            (where && state.parts[where.part] ? state.parts[where.part].label : '')
         show(player, (covered ? '用绷带缠住了' + (label ? label + '的' : '') + covered + '处伤口。' : '缠上了一段绷带。') +
             (usedUp ? '绷带用完了。' : ''))
         if (covered) report(player, npc, drag, bandage, 'WOUND_BANDAGED', label, Number(npc.level.getTime()))
         return true
+    }
+    // Body-part word of a skin sample from the bone its triangle is weighted to (cchat_pmx_touch_urge.js), '' if none.
+    function bodyWord(sample) {
+        var name = global.cchatPmxBodyPart
+        if (typeof name !== 'function' || !sample || typeof sample.bone !== 'string' || !sample.bone) return ''
+        try {
+            var word = String(name(String(sample.materialName || ''), sample.bone, '', String(sample.model || '')) || '')
+            return /^(?:左|右)?$/.test(word) ? '' : word
+        } catch (ignored) { return '' }
     }
     function report(player, npc, drag, item, outcome, part, gameTick, itemName) {
         if (player === npc || !global.bridgeFeedingFact) return

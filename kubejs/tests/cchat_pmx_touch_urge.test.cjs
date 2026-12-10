@@ -39,7 +39,7 @@ function pmx(semantics, deferred) {
             phase: 'begin', gesture: 'stroke', fromX: 0, fromY: 0, fromZ: 0, toX: .7, toY: 0, toZ: 0, ...fields}))
     }
     return {
-        records, server,
+        records, server, bodyPart: (...args) => global.cchatPmxBodyPart(...args),
         receive: fields => receive(sample(fields)),
         observe: () => JSON.parse(observe(JSON.stringify({npcId: 'npc', serverTick: server.tickCount}))),
         motion: (fields, previous) => global.cchatPmxTouchMotion(sample(fields), previous, server.tickCount),
@@ -269,4 +269,12 @@ test('JEV continuation uses a character-neutral example for EXIT_FIGHT', () => {
     assert.ok(facts.availableActions.includes('EXIT_FIGHT'))
     assert.match(prompt, /别想跑，接招吧！/)
     assert.doesNotMatch(prompt, /御币|灵梦/)
+})
+
+test('care tools name the body part of a skin sample from its bone', () => {
+    const h = pmx()
+    assert.equal(h.bodyPart('肌1', '左足首', ''), '左脚踝')
+    assert.equal(h.bodyPart('肌1', '右ひざ', ''), '右膝盖')
+    assert.equal(h.bodyPart('肌1', '左足', ''), '左大腿')
+    assert.equal(h.bodyPart('肌2', '右ひじ', ''), '右手肘')
 })

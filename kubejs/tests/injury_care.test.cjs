@@ -588,3 +588,22 @@ test('in creative the roll lays a full-length wrap and does not wear', () => {
     assert.equal(f.player.mainHandItem.damage, config.wounds.bandage.durability - 1, 'no wear');
     assert.equal(f.player.inventory.removed || 0, 0, 'not used up');
 });
+
+test('the wrap message names where on the body it lies, from the bones under its two ends', () => {
+    const f = setup();
+    f.global.cchatPmxBodyPart = (material, bone) => ({'左足首': '左脚踝', '左ひざ': '左膝盖'})[bone] || '';
+    f.player.mainHandItem = rollStack(0);
+    const drag = {id: 41, item: 'kubejs:bandage'};
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), bone: '左ひざ', wrap: 'start'}, 10);
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], bone: '左足首', wrap: 'end'}, 12);
+    assert.match(f.messages.at(-1), /左膝盖到左脚踝的1处伤口/);
+    assert.equal(f.facts.at(-1).region, '左膝盖到左脚踝');
+    // Both ends on one part: just that part.
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), bone: '左足首', wrap: 'start'}, 14);
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], bone: '左足首', wrap: 'end'}, 16);
+    assert.match(f.messages.at(-1), /缠住了左脚踝的1处伤口/);
+    // Without bones: the garment label as before.
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'start'}, 18);
+    f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [1, 14, 0], wrap: 'end'}, 20);
+    assert.match(f.messages.at(-1), /外褂的1处伤口/);
+});

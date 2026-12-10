@@ -591,6 +591,7 @@
         if (global.cchatPmxTouchMotion === motion) delete global.cchatPmxTouchMotion;
         if (global.cchatPmxTouchResolve === resolveTouch) delete global.cchatPmxTouchResolve;
         if (global.cchatPmxTouchConsumeGesture === consumeGesture) delete global.cchatPmxTouchConsumeGesture;
+        if (global.cchatPmxBodyPart === bodyPart) delete global.cchatPmxBodyPart;
         Body.unregister(id);
         bodies = Object.create(null);
     });
@@ -598,5 +599,7 @@
     global.cchatPmxTouchMotion = motion;
     global.cchatPmxTouchResolve = resolveTouch;
     global.cchatPmxTouchConsumeGesture = consumeGesture;
+    // Body-part word for a material + bone (+ morph) of a model, e.g. 肌1 + 左足首 -> 左脚踝. Used by care tools.
+    global.cchatPmxBodyPart = bodyPart;
     Body.register(id, receive);
 })();
