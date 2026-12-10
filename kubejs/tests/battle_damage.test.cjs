@@ -1445,24 +1445,44 @@ test('bruises tint their own colour while other wounds keep the blood colour', (
     assert.equal(decals.at(-1).rgb, 0x9e1824);
 });
 
-test('a model with two skin materials keeps its newest wounds inside the 24-decal canvas budget', () => {
-    const f = setup(config, config, yuyuko);
+test('every wound is drawn on each skin material, oldest first, on the skin normal under it', () => {
+    const surfaced = {...config, __surface: true}, f = setup(surfaced, surfaced, yuyuko);
     const materials = config.models[yuyuko].woundMaterials;
     assert.equal(materials.length, 2);
     for (const part of ['kimono', 'obi', 'skirt', 'hat']) f.api.addWound(f.npc, {part, kind: 'cut', count: 12});
     const injuries = f.state().injuries;
-    assert.ok(injuries.length > 12, 'needs more wounds than the budget holds, got ' + injuries.length);
+    assert.ok(injuries.length > 24, 'more wounds than the old 24-decal budget, got ' + injuries.length);
     const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
-    assert.ok(decals.length <= 24);
-    const seed = injury => (Number(injury.id.slice(1)) * 13) | 0;
-    const shown = new Set(decals.map(decal => decal.seed));
-    const visible = Math.floor(24 / materials.length);
-    injuries.slice(-visible).forEach(injury => assert.ok(shown.has(seed(injury)), 'newest wound ' + injury.id + ' is drawn'));
-    injuries.slice(0, injuries.length - visible).forEach(injury => assert.ok(!shown.has(seed(injury)), 'oldest wound ' + injury.id + ' gives way'));
+    assert.equal(decals.length, injuries.length * materials.length, 'no wound gives way');
     assert.deepEqual(decals.map(decal => decal.seed), [...decals.map(decal => decal.seed)].sort((a, b) => a - b), 'older wounds paint first');
+    const skin = surfaceData.models[yuyuko].skin;
+    for (const decal of decals) {
+        assert.ok(Array.isArray(decal.normal) && decal.normal.length === 3, 'each wound carries the skin normal');
+        // Stored rounded in the surface data; MmdSkin normalizes it.
+        assert.ok(Math.abs(Math.hypot(...decal.normal) - 1) < 0.03);
+        // It is the normal of the nearest skin sample.
+        let best = 0, least = Infinity;
+        for (let k = 0; k < skin.length; k += 7) {
+            const d = (skin[k] - decal.x) ** 2 + (skin[k + 1] - decal.y) ** 2 + (skin[k + 2] - decal.z) ** 2;
+            if (d < least) { least = d; best = k; }
+        }
+        assert.deepEqual(decal.normal, skin.slice(best + 3, best + 6));
+    }
 });
 
-test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
+test('a cut bleeds along the line its decal is drawn on, in the skin frame', () => {
+    const surfaced = {...config, __surface: true}, f = setup(surfaced, surfaced, yuyuko);
+    f.api.addWound(f.npc, {part: 'kimono', kind: 'cut', count: 1, withBlood: true});
+    const injury = f.state().injuries.at(-1);
+    const decal = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]).at(-1);
+    const n = decal.normal;
+    // The first bleed stroke runs along the cut: its ends lie in the skin plane through the wound centre.
+    f.advance(60);
+    const stroke = f.canvasCalls.find(call => call[0] === 'stampMask' && call[4] === 2 && (call[6] !== call[9] || call[7] !== call[10]));
+    assert.ok(stroke, 'the cut bleeds along a line');
+    const a = stroke.slice(6, 9), b = stroke.slice(9, 12), c = injury.center;
+    for (const p of [a, b]) assert.ok(Math.abs((p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2]) < 0.15, 'bleed stays on the skin plane');
+});test('only bandaged wounds shrink with game time, and healing potion treatment removes one wound but leaves blood', () => {
     const woundConfig = JSON.parse(JSON.stringify(config));
     woundConfig.wounds.potionChance = 1;
     const f = setup(woundConfig);

@@ -76,7 +76,7 @@
   "edgeReach": 0.65,
   "mending": {"partReach": 0.65, "holeMinimumReach": 0.65, "holeReachScale": 1.45,
     "holeMendPerPmxUnit": 0.20, "partMendPerPmxUnit": 30, "groupTouch": 1.0, "groupSlowdown": 0.5},
-  "wounds": {"maxInjuries": 24, "maxBloodStains": 24, "maxSkinDistance": 1.8, "maxSurfacePatches": 8, "mergeRadius": 0.42,
+  "wounds": {"maxInjuries": 256, "maxBloodStains": 128, "maxSkinDistance": 1.8, "maxSurfacePatches": 8, "mergeRadius": 0.42,
     "bandageHealIntervalTicks": 1200, "bandageHealPerInterval": 0.025, "potionChance": 0.35,
     "contactRadius": 0.72, "skinDepthRadius": 0.7, "cleanerCleanPerUse": 0.14},
   "fallbackReach": 1.15,

@@ -81,8 +81,10 @@
     }
     var stageHysteresis = finite(cfg.stageHysteresis) ? clamp(cfg.stageHysteresis, 0, 0.3) : 0.06
     var woundCfg = cfg.wounds || {}
-    var maxInjuries = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxInjuries) || 24)))
-    var maxBloodStains = Math.floor(Math.max(1, Math.min(24, Number(woundCfg.maxBloodStains) || 24)))
+    // MmdSkin 0.9.54 draws every decal through a rest-space grid; these are gameplay budgets, not render limits.
+    var maxInjuries = Math.floor(clamp(Number(woundCfg.maxInjuries) || 256, 1, 4096))
+    // Blood is a canvas stroke; MmdSkin keeps at most 128 per channel, merging close ones.
+    var maxBloodStains = Math.floor(clamp(Number(woundCfg.maxBloodStains) || 128, 1, 128))
     var occupied = 0, pendingByTarget = Object.create(null)
     var optionalMorphApi = Object.create(null)
 
@@ -972,8 +974,8 @@
         var entry = refresh(npc)
         return entry && entry.state ? entry : null
     }
-    // SurfaceCanvasApi.setDecals keeps only its first 24 decals, and each wound costs one per wound material.
-    var decalLimit = 24
+    // Decals one entity may submit (MmdSkin keeps the newest 4096); wounds times wound materials.
+    var decalLimit = 4096
     var bruiseRgb = finite(woundCfg.bruiseRgb) ? Number(woundCfg.bruiseRgb) & 0xffffff : 0x5a3f6a
     // Smallest decal [rx, ry] per wound kind. The skin canvas has about 32-39 texels per PMX unit, and the cut
     // shader draws its line at 3-9% of ry, so a slash-sized ry (~0.1) gave a sub-texel line and a puncture core of
@@ -989,10 +991,10 @@
                 part && part.materials ? [part.materials[0]] : []).filter(function (material) { return !!material })
             if (materials.length) rows.push({injury:injury,materials:materials})
         })
-        // Keep the newest wounds within the budget, then submit oldest first so newer wounds paint on top.
-        for (var i = rows.length - 1; i >= 0 && used + rows[i].materials.length <= decalLimit; i--) {
+        // Every wound (maxInjuries bounds them), oldest first so newer wounds paint on top.
+        for (var i = 0; i < rows.length && used + rows[i].materials.length <= decalLimit; i++) {
             used += rows[i].materials.length
-            kept.unshift(rows[i])
+            kept.push(rows[i])
         }
         kept.forEach(function (row) {
             var injury = row.injury
@@ -1000,15 +1002,35 @@
                 injury.kind === 'burn' ? Canvas.DECAL_BURN : Canvas.DECAL_PUNCTURE
             // Only the bruise shader tints by rgb; the others draw their own palette.
             var rgb = injury.bandaged ? 0xf1e5d1 : injury.kind === 'bruise' ? bruiseRgb : 0x9e1824
-            var drawn = decalRadii(injury), rx = drawn[0], ry = drawn[1]
+            var drawn = decalRadii(injury), rx = drawn[0], ry = drawn[1], normal = woundNormal(entry.config, injury)
             row.materials.forEach(function (material) {
-                decals.push({material:material,style:style,x:injury.center[0],y:injury.center[1],z:injury.center[2],
+                var decal = {material:material,style:style,x:injury.center[0],y:injury.center[1],z:injury.center[2],
                     rx:rx,ry:ry,rz:injury.radii[2],rgb:rgb,
                     opacity:injury.bandaged ? 0.98 : Math.min(0.9,0.28+injury.severity*0.62),jagged:0.45,
-                    seed:(Number(injury.id.slice(1))*13)|0})
+                    seed:(Number(injury.id.slice(1))*13)|0}
+                // On the skin's own surface frame, so a wound keeps its shape on a side-facing arm or flank.
+                if (normal) decal.normal = normal
+                decals.push(decal)
             })
         })
         Canvas.setDecalsJson(entry.npc,entry.model,JSON.stringify(decals))
+    }
+    // The skin normal under a wound (the nearest skin sample's), or null without skin samples. Wounds do not move,
+    // so it is looked up once per centre.
+    var woundNormals = Object.create(null)
+    function woundNormal(model, injury) {
+        if (!model.skinSurface || !point(injury.center)) return null
+        var key = model.pmx + '|' + injury.center.join(',')
+        if (!(key in woundNormals)) woundNormals[key] = nearestSample(model.skinSurface, injury.center).normal
+        return woundNormals[key]
+    }
+    // MmdSkin's decal frame for a surface normal: x along the horizontal tangent, y towards up on the surface.
+    function decalFrame(n) {
+        var t = [n[2], 0, -n[0]]
+        if (t[0] * t[0] + t[2] * t[2] < 0.09) t = [1 - n[0] * n[0], -n[1] * n[0], -n[2] * n[0]]
+        var length = Math.sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2])
+        t = t.map(function (v) { return v / length })
+        return {t: t, b: [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]]}
     }
     function decalRadii(injury) {
         var least = !injury.bandaged && own(decalMin, injury.kind), rx = injury.radii[0], ry = injury.radii[1]
@@ -1017,12 +1039,16 @@
     }
     // Where the blood comes from, matching the decal: a cut's line (surface_canvas_stamp DECAL_CUT rotates by
     // fract(seed * 0.173) and runs along its x radius), a puncture's centre.
-    function bleedShape(injury) {
+    function bleedShape(model, injury) {
         var r = decalRadii(injury), c = injury.center, seed = (Number(injury.id.slice(1)) * 13) | 0
         if (injury.kind !== 'cut') return {kind: injury.kind, a: c.slice(), b: c.slice(), size: Math.max(r[0], r[1]), seed: seed}
         var t = seed * 0.173, angle = (t - Math.floor(t) - 0.5) * 0.95
         var dx = r[0] * Math.cos(angle) * 0.8, dy = -r[1] * Math.sin(angle) * 0.8
-        return {kind: 'cut', a: [c[0] - dx, c[1] - dy, c[2]], b: [c[0] + dx, c[1] + dy, c[2]], size: r[1], seed: seed}
+        // In the wound's surface frame when it has one (as the decal is drawn), else in the rest xy plane.
+        var n = woundNormal(model, injury), frame = n ? decalFrame(n) : {t: [1, 0, 0], b: [0, 1, 0]}
+        var off = [0, 1, 2].map(function (a) { return frame.t[a] * dx + frame.b[a] * dy })
+        return {kind: 'cut', a: [c[0] - off[0], c[1] - off[1], c[2] - off[2]], b: [c[0] + off[0], c[1] + off[1], c[2] + off[2]],
+            size: r[1], seed: seed}
     }
     // Blood seeps from the wound over wounds.bleed.intervalTicks x 5: the wound's line or point darkens and widens
     // over three stamps, while one or two trickles run down from it over four. Each stamp is one canvas stroke, so a
@@ -1340,7 +1366,7 @@
         if (bleedKinds.indexOf(injury.kind) < 0) return null
         var stain = addBloodStain(state, injury.part, injury.center, injury.radii)
         // Transient: commit turns it into a seep animation along this wound's drawn shape, then drops it.
-        stain.bleed = bleedShape(injury)
+        stain.bleed = {injury: injury}
         return stain
     }
     function addHole(state, part, id, rest, style, severity, wear, separate, radiusScale, budget, visualSeed) {
@@ -1966,7 +1992,7 @@
         previous.bloodStains.forEach(function (stain) { previousBlood[stain.id] = stain.amount })
         state.bloodStains.forEach(function (stain) {
             var changed = previousBlood[stain.id] === undefined || previousBlood[stain.id] !== stain.amount
-            if (stain.bleed) { if (changed) startBleed(entry, stain, stain.bleed); delete stain.bleed }
+            if (stain.bleed) { if (changed) startBleed(entry, stain, bleedShape(entry.config, stain.bleed.injury)); delete stain.bleed }
             else if (changed) stampBlood(entry,stain)
         })
         if (torn.length || raised.length) tear(entry.npc, world, debris)
