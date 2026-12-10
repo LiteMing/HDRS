@@ -1083,6 +1083,10 @@
         return value
     }
     function readOnly(value) { return immutable(JSON.parse(JSON.stringify(value))) }
+    function compactInjury(injury) {
+        var r = function (v) { return Math.round(v * 1000) / 1000 }
+        return {id: injury.id, kind: injury.kind, center: injury.center.map(r), radii: injury.radii.map(r), bandaged: !!injury.bandaged}
+    }
     function sync(entry, recipients, resetCutouts, view, fragments, impactId) {
         var target = entry.npc, now = tick(target)
         if (!recipients) { recipients = viewers(target); entry.lastSync = now }
@@ -1092,6 +1096,11 @@
         var holes = state ? state.holes : []
         if (state) state.holes = holes.map(packHole)
         if (state) state.fills = state.fills.map(packHole)
+        // Clients only outline open wounds (bandage tool): they get id, kind, shape and whether it is bandaged,
+        // rounded. Blood draws on the canvas, so stains stay server-side. At the wound cap the full rows came near
+        // the client's 64 KB read limit.
+        if (state) state.injuries = state.injuries.map(compactInjury)
+        if (state) state.bloodStains = []
         var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
             model: entry.model, tick: now, holeFormat: 3, state: state}
         if (erosionRules(entry.model)) packet.clock = gameTime(target)

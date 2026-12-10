@@ -117,8 +117,15 @@ for (const [name, expected] of Object.entries(calibration)) {
 
 
 // Sync packets carry holes as positional rows (format 2); materials come from the client's part config.
+// The client's view of a snapshot: wounds only as id, kind, rounded shape and bandaged; stains stay server-side.
+function clientWounds(value) {
+    const q = v => Math.round(v * 1000) / 1000;
+    value.injuries = value.injuries.map(w => ({id: w.id, kind: w.kind, center: w.center.map(q), radii: w.radii.map(q), bandaged: !!w.bandaged}));
+    value.bloodStains = [];
+    return value;
+}
 function wire(state) {
-    const value = plain(state), q = v => Math.round(v * 1000) / 1000;
+    const value = clientWounds(plain(state)), q = v => Math.round(v * 1000) / 1000;
     value.holes = value.holes.map(h => [h.id, h.part, ...h.center, ...h.radii, h.strength, h.jagged, h.edgeWidth,
         h.edgeRgb, h.seed, h.wear, ...(h.normal || [0, 0, 0]).map(q), h.normal ? q(h.half) : 0]);
     return value;
@@ -1321,7 +1328,7 @@ test('wear-back restores every torn garment, recomputes stage, saves NBT and kee
     assert.ok(damageStageMorphs.every(morph => !weights.get(morph)));
     assert.deepEqual(plain(f.state().holes), otherHoles);
     f.deliver();
-    assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc)), plain(f.state()));
+    assert.deepEqual(plain(f.c.global.restBattleDamageClient.getState(f.npc)), clientWounds(plain(f.state())));
     f.s.handlers.scriptUnload();
     f.s.reload();
     assert.deepEqual(plain(f.state().holes), otherHoles.map(hole => ({...hole,
@@ -3379,4 +3386,24 @@ test('a model moved to its own folder (rest.model_data.json) loads through the s
     const rest = surfaceData.models[migrated].parts.red_skirt.slice(0, 3);
     for (const f of [a, b]) f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 3, rest, style: 'slash'});
     assert.deepEqual(plain(a.state().holes), plain(b.state().holes));
+});
+test('wound ids and decal seeds keep the contract the bandage outline relies on (w<serial>, seed = serial * 13)', () => {
+    const f = setup(wearConfig, wearConfig, model);
+    f.api.addWound(f.npc, {part: 'coat', kind: 'cut', count: 3});
+    const injuries = f.state().injuries;
+    assert.ok(injuries.length >= 3);
+    for (const injury of injuries) assert.match(injury.id, /^w\d+$/);
+    const decals = JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]);
+    const seeds = new Set(decals.map(d => d.seed));
+    for (const injury of injuries) assert.ok(seeds.has((Number(injury.id.slice(1)) * 13) | 0), injury.id);
+});
+
+test('a sync with the wound cap nearly full stays well under the client 64 KB read limit', () => {
+    const f = setup(wearConfig, wearConfig, model);
+    f.watch(f.near); f.advance(1);
+    for (const part of ['coat', 'red_skirt', 'obi', 'white_skirt', 'left_sleeve', 'right_sleeve']) for (let i = 0; i < 4; i++) f.api.addWound(f.npc, {part, kind: 'cut', count: 12, withBlood: true});
+    f.advance(1);
+    const sizes = f.near.outbox.filter(p => p.channel === channels('sync')).map(p => p.value.json ? p.value.json.length : JSON.stringify(p.value).length);
+    assert.ok(f.state().injuries.length > 200, 'many wounds: ' + f.state().injuries.length);
+    assert.ok(Math.max(...sizes) < 48000, 'sync bytes ' + Math.max(...sizes));
 });

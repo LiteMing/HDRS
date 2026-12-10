@@ -134,9 +134,9 @@ test('a start off the skin is refused locally, and without the preview API the t
 test('held, the roll outlines the wounds no wrap covers on the decals battle_damage draws for them', () => {
     const at = skinSample(0).rest, far = skinSample(40).rest;
     const injuries = [
-        {id: 'i3', kind: 'cut', center: at, radii: [0.1, 0.1, 0.1], bandaged: false},
-        {id: 'i5', kind: 'puncture', center: far, radii: [0.05, 0.05, 0.05], bandaged: false},
-        {id: 'i7', kind: 'bruise', center: far, radii: [0.2, 0.2, 0.2], bandaged: true}
+        {id: 'w3', kind: 'cut', center: at, radii: [0.1, 0.1, 0.1], bandaged: false},
+        {id: 'w5', kind: 'puncture', center: far, radii: [0.05, 0.05, 0.05], bandaged: false},
+        {id: 'w7', kind: 'bruise', center: far, radii: [0.2, 0.2, 0.2], bandaged: true}
     ];
     const states = {npc: {model, injuries}};
     const f = setup({guide: true, states}), session = {pressId: 1};
@@ -185,7 +185,7 @@ test('the wound seeds match what battle_damage.js submits for the wound decals',
 });
 
 test('without the MmdSkin surface guide the roll works and shows no outline', () => {
-    const states = {npc: {model, injuries: [{id: 'i1', kind: 'cut', center: skinSample(0).rest, radii: [0.1, 0.1, 0.1], bandaged: false}]}};
+    const states = {npc: {model, injuries: [{id: 'w1', kind: 'cut', center: skinSample(0).rest, radii: [0.1, 0.1, 0.1], bandaged: false}]}};
     const f = setup({guide: false, states}), session = {pressId: 1};
     f.tool.onHover(session, npc, skinSample(0));
     f.tool.draw({});

@@ -89,13 +89,13 @@
         return dx * dx + dy * dy + dz * dz > 0.04 * 0.04
     }
 
-    // A wound's decal seed, as battle_damage.js syncDecals sets it from the wound id ('i' + serial).
+    // A wound's decal seed, as battle_damage.js syncDecals sets it from the wound id ('w' + serial, addInjury).
     function woundSeed(injury) { return (Number(String(injury.id).slice(1)) * 13) | 0 }
     function openWounds(npc, model) {
         var battle = global.restBattleDamageClient, state = battle && battle.getState(npc)
         if (!state || state.model !== model || !Array.isArray(state.injuries)) return []
         return state.injuries.filter(function (injury) {
-            return injury && !injury.bandaged && /^i\d+$/.test(String(injury.id))
+            return injury && !injury.bandaged && /^w\d+$/.test(String(injury.id))
         })
     }
     function woundUnder(wounds, rest) {
