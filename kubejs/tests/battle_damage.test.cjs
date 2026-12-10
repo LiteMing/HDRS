@@ -328,6 +328,12 @@ class ThrownPotion extends Projectile {
     getItem() { return this.stack; }
     getBoundingBox() { return {inflate: radius => ({radius})}; }
 }
+// Semantics and geometry sidecars (LLM cache, author model.semantics.json, model.geometry.json) a config may pass
+// as __sidecars: {path: object}; nothing else exists.
+function sidecarFile(sidecars, file) {
+    const value = sidecars && Object.hasOwn(sidecars, file) ? sidecars[file] : null;
+    return value ? JSON.stringify(value) : null;
+}
 function setup(configOverride = config, clientConfig = configOverride, modelName = model, materialApi = true,
         styledOverlayApiAvailable = true) {
     let serial = 0;
@@ -499,7 +505,9 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         Object.defineProperty(rhinoMath, 'PI', {value: undefined});
         const ctx = vm.createContext({global, console: logger, Math: rhinoMath,
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
-            JsonIO: {readString: file => String(file).includes('battle_damage_erosion') && configOverride.__erosion
+            JsonIO: {readString: file => /model_semantics|^3d-skin\//.test(String(file))
+                ? sidecarFile((client ? clientConfig : configOverride).__sidecars, String(file))
+                : String(file).includes('battle_damage_erosion') && configOverride.__erosion
                 ? script('config/battle_damage_erosion.json') : String(file).includes('battle_damage_regions')
                 ? JSON.stringify((client ? clientConfig : configOverride).__regions || {})
                 : String(file).includes('battle_damage_surface')
@@ -518,6 +526,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         });
         vm.runInContext(script('startup_scripts/battle_damage_events.js'), ctx);
         vm.runInContext(script('startup_scripts/skin_paths.js'), ctx);
+        vm.runInContext(script('startup_scripts/model_garments.js'), ctx);
         function reload() {
             vm.runInContext(script(client ? 'client_scripts/battle_damage.js' : 'server_scripts/cchat/actions/battle_damage.js'), ctx);
         }
@@ -3206,4 +3215,142 @@ test('wraps are saved, come off once their wounds heal or by hand, and clearing 
     wrapOver(f, fresh, api);
     api.clearWounds(f.npc);
     assert.equal(wraps(), 0);
+});
+
+// ---- parts derived from garment semantics + geometry sidecar (no hand config) ----
+// The Yuyuko fixture stands in for an LLM annotation (written from the PMX summary); the geometry sidecar comes
+// from tools/build_garment_geometry.cjs. The kimono material is split into the torso and both long sleeves.
+const {buildGeometry} = require('../../tools/build_garment_geometry.cjs');
+const yuyukoSemantics = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/model_semantics/yuyuko.semantics.json'), 'utf8'));
+let yuyukoGeometryCache = null;
+function yuyukoGeometry() {
+    if (!yuyukoGeometryCache) yuyukoGeometryCache = plain(buildGeometry(readPmx(path.join(root, realConfig.models[yuyuko].pmx)),
+        yuyukoSemantics, {modelId: yuyuko, pmxSha256: yuyukoSemantics.pmxSha256, pmxPath: realConfig.models[yuyuko].pmx}));
+    return yuyukoGeometryCache;
+}
+function derivedConfig(base = config, semantics = yuyukoSemantics) {
+    const value = structuredClone(base);
+    delete value.models[yuyuko];
+    value.__sidecars = {
+        'kubejs/config/model_semantics_cache/index.json': {schemaVersion: 1, modelToHash: {[yuyuko]: semantics.pmxSha256}},
+        ['kubejs/config/model_semantics_cache/' + semantics.pmxSha256 + '.json']: semantics,
+        ['3d-skin/EntityPlayer/' + yuyuko + '/model.geometry.json']: yuyukoGeometry()
+    };
+    return value;
+}
+const legacy = {kimono: 'outer_top', obi: 'sash', skirt: 'skirt_outer', hat: 'headwear'};
+
+test('derived Yuyuko: one normalizer, unified ids, geometry and tuning equal to the hand config where they mean the same', () => {
+    const geometry = yuyukoGeometry(), hand = config.models[yuyuko];
+    assert.deepEqual(geometry.materialNames, hand.materialNames);
+    assert.deepEqual(geometry.restBounds, hand.restBounds);
+    assert.deepEqual(geometry.skinBounds, hand.skinBounds);
+    assert.equal(geometry.fallbackHeight, hand.fallbackHeight);
+    for (const [old, id] of Object.entries(legacy)) {
+        if (old === 'kimono') continue;
+        for (const field of ['restBounds', 'fallbackCenter', 'fallbackSections', 'weightedBones'])
+            assert.deepEqual(geometry.garments[id][field], hand.parts[old][field], id + '.' + field);
+    }
+    // The kimono material is three garments: the torso keeps the torso anchors, each sleeve is the arm's subtree.
+    assert.deepEqual(geometry.garments.outer_top.anchorBones, hand.parts.kimono.anchorBones);
+    assert.deepEqual(geometry.garments.outer_top.bone, hand.parts.kimono.bone);
+    assert.equal(geometry.garments.outer_top.vertexCount + geometry.garments.sleeve_left.vertexCount +
+        geometry.garments.sleeve_right.vertexCount, measure(readPmx(path.join(root, hand.pmx)), ['着物']).vertexCount);
+    const f = setup(derivedConfig(), derivedConfig(), yuyuko), state = f.api.getState(f.npc);
+    assert.deepEqual(Object.keys(state.parts).sort(),
+        ['footwear', 'headwear', 'outer_top', 'sash', 'skirt_outer', 'sleeve_left', 'sleeve_right']);
+    assert.equal(state.parts.sash.durability, hand.parts.obi.maxDurability);
+    assert.equal(state.parts.skirt_outer.durability, hand.parts.skirt.maxDurability);
+    assert.equal(state.parts.headwear.durability, hand.parts.hat.maxDurability);
+    assert.equal(state.parts.sleeve_left.durability, 80);
+    // Below the confidence threshold a garment only renders: it is no part.
+    const unsure = structuredClone(yuyukoSemantics);
+    unsure.garments.footwear.confidence = 0.4;
+    const g = setup(derivedConfig(config, unsure), derivedConfig(config, unsure), yuyuko);
+    assert.equal(Object.hasOwn(g.api.getState(g.npc).parts, 'footwear'), false);
+    // A model without semantics or geometry is not bound.
+    const none = structuredClone(config);
+    delete none.models[yuyuko];
+    const h = setup(none, none, yuyuko);
+    assert.equal(h.api.getState(h.npc), null);
+});
+
+test('derived Yuyuko destruction hides sash, skirt and hat materials; the kimono and its sleeves stay visible', () => {
+    const settings = derivedConfig(), f = setup(settings, settings), npc = new Villager(f.level, 8, yuyuko, 0, 0);
+    f.mobs.push(npc);
+    for (const [old, id] of [['hat', 'headwear'], ['obi', 'sash'], ['skirt', 'skirt_outer']]) {
+        const result = f.api.applyDamage(npc, {part: id, damage: 120});
+        assert.equal(result.parts[id].hiddenByDamage, true, id);
+        for (const material of config.models[yuyuko].parts[old].materials) assert.equal(npc.hiddenMaterials.has(material), true, material);
+    }
+    for (const id of ['outer_top', 'sleeve_left']) {
+        f.api.applyDamage(npc, {part: id, damage: 120});
+        assert.equal(f.api.getState(npc).parts[id].durability, 0, id);
+        assert.equal(f.api.getState(npc).parts[id].hiddenByDamage, false, id);
+    }
+    assert.equal(npc.hiddenMaterials.has('着物'), false);
+    assert.equal(f.api.getState(npc).parts.sleeve_right.durability, 80);
+    // Geta come off through their hide morph.
+    f.api.applyDamage(npc, {part: 'footwear', damage: 200});
+    assert.equal(f.api.getState(npc).parts.footwear.hiddenByDamage, true);
+    assert.equal(npc.weights.get(yuyuko).get('裸足'), 1);
+    f.api.repairAll(npc);
+    assert.equal(npc.hiddenMaterials.size, 0);
+});
+
+test('derived Yuyuko: a burn on the right sleeve at the shoulder seam drops that sleeve; the torso and the left sleeve stay', () => {
+    const settings = derivedConfig({...realConfig}), surfaced = {...settings, __surface: true};
+    const f = setup(surfaced, surfaced, yuyuko);
+    // Samples on the right sleeve just below the shoulder seam (x < -1.3: the right arm's side).
+    const flat = surfaceData.models[yuyuko].parts.kimono, seam = [];
+    for (let k = 0; k < flat.length; k += 7) if (flat[k] < -1.3 && flat[k] > -2.4 && flat[k + 1] > 15.2) seam.push(flat.slice(k, k + 3));
+    assert.ok(seam.length > 10, seam.length + ' seam samples');
+    seam.sort((a, b) => a[2] - b[2]);
+    for (let i = 0; i < 6; i++) {
+        const at = (i + 1) * 20, rest = seam[Math.floor(i * (seam.length - 1) / 5)];
+        f.api.applyDamage(f.npc, {part: 'sleeve_right', damage: 1, rest, style: 'fire', burn: {at, duration: 18}});
+    }
+    const state = f.state(), fills = state.fills || [];
+    assert.ok(state.holes.length > 0 && state.holes.every(h => h.part === 'sleeve_right'));
+    assert.ok(fills.some(h => h.part === 'sleeve_right' && h.center[1] < 11), 'the hanging furisode falls');
+    assert.equal(fills.some(h => h.part === 'sleeve_left'), false, 'the left sleeve stays');
+    assert.equal(fills.some(h => h.part === 'outer_top'), false, 'the torso stays');
+    // The client derives the same parts when the first sync arrives, and declares the shared kimono cloth once,
+    // with the torso anchors.
+    f.watch(f.near); f.advance(1); f.deliver();
+    const cloths = f.cutouts.filter(c => c[0] === 'cloth' && c[1] === yuyuko && c[2].includes('着物'));
+    assert.equal(cloths.length, 1);
+    assert.equal(cloths[0][3].length, surfaceData.models[yuyuko].anchors.kimono.length * 3);
+});
+
+test('old saves with Yuyuko\'s hand part ids load into the unified ids of the derived parts', () => {
+    const f = setup(config, config, yuyuko), hand = config.models[yuyuko];
+    f.api.applyDamage(f.npc, {part: 'obi', damage: 30});
+    f.api.applyDamage(f.npc, {part: 'hat', damage: 120});
+    // A hole on the kimono out on the left long sleeve, one on the chest.
+    const sleeve = hand.parts.kimono.fallbackSections[0], chest = [0, 15.5, 1.2];
+    f.api.applyDamage(f.npc, {part: 'kimono', damage: 4, rest: [sleeve[3] - 0.3, sleeve[1] + 0.5, (sleeve[2] + sleeve[5]) / 2]});
+    f.api.applyDamage(f.npc, {part: 'kimono', damage: 4, rest: chest});
+    f.api.addWound(f.npc, {part: 'kimono', kind: 'cut', count: 1});
+    const before = f.state();
+    const settings = derivedConfig(), g = setup(settings, settings, yuyuko);
+    g.npc.data = f.npc.data.copy();
+    const after = g.api.getState(g.npc);
+    assert.equal(after.parts.sash.durability, before.parts.obi.durability);
+    assert.equal(after.parts.headwear.durability, 0);
+    assert.equal(after.parts.headwear.hiddenByDamage, true);
+    assert.equal(after.parts.outer_top.durability, before.parts.kimono.durability);
+    assert.equal(after.holes.length, before.holes.length);
+    const byId = Object.fromEntries(after.holes.map(h => [h.id, h.part]));
+    const old = before.holes.filter(h => h.part === 'kimono');
+    assert.ok(old.some(h => h.center[0] > 3) && old.some(h => Math.abs(h.center[0]) < 1), JSON.stringify(old.map(h => h.center)));
+    // Kimono holes go to the member under them: out on the left arm to the left sleeve, on the chest to the torso.
+    for (const h of old) {
+        if (h.center[0] > 3) assert.equal(byId[h.id], 'sleeve_left', JSON.stringify(h.center));
+        else if (h.center[0] < -3) assert.equal(byId[h.id], 'sleeve_right', JSON.stringify(h.center));
+        else if (Math.abs(h.center[0]) < 1) assert.equal(byId[h.id], 'outer_top', JSON.stringify(h.center));
+    }
+    assert.ok(after.holes.every(h => h.part !== 'kimono' && h.part !== 'obi' && h.part !== 'hat'));
+    assert.equal(after.injuries.length, before.injuries.length);
+    assert.ok(after.injuries.every(w => Object.hasOwn(after.parts, w.part)));
 });

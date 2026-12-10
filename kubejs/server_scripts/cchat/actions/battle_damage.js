@@ -39,10 +39,34 @@
         try { erosionData = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_erosion.json'))).models }
         catch (missing) {}
     }
-    function erosionRule(model, part) {
-        return cfg.erosion && own(own(cfg.erosion.models,model),part)
+    // Explicit erosion.models[<model>] wins; a model derived from semantics takes erosion.byRole.
+    function erosionRules(model) {
+        if (!cfg.erosion) return null
+        var explicit = own(cfg.erosion.models, model), derived = own(cfg.models, model)
+        return explicit || (derived && derived.derived ? derived.erosionRules || null : null)
     }
-    function erosionField(model, part) { return own(own(erosionData,model),part) }
+    function erosionRule(model, part) { return own(erosionRules(model), part) }
+    function erosionField(model, part) {
+        var fields = own(erosionData,model), m = own(cfg.models, model), p = m && own(m.parts, part)
+        // A garment split out of a shared material has no field of its own (the field covers the whole material).
+        if (p && p.split) return null
+        return own(fields, sidecarKey(fields, m, part))
+    }
+    // Sidecars (surface, regions, erosion) are keyed by part id; a derived part also finds data written under its
+    // legacy id (kimono for outer_top) until the generators write unified ids (design step 4).
+    function sidecarKey(table, model, id) {
+        if (own(table, id)) return id
+        var part = model && own(model.parts, id), aliases = part && part.aliases
+        if (Array.isArray(aliases)) for (var i = 0; i < aliases.length; i++) if (own(table, aliases[i])) return aliases[i]
+        // A split member reads its group's shared cloth.
+        if (part && part.split) for (var j = 0; j < part.split.members.length; j++) {
+            var other = own(model.parts, part.split.members[j])
+            if (own(table, part.split.members[j])) return part.split.members[j]
+            if (other && Array.isArray(other.aliases))
+                for (var k = 0; k < other.aliases.length; k++) if (own(table, other.aliases[k])) return other.aliases[k]
+        }
+        return id
+    }
     // Cloth fragment slots per part. An explicit fragments.models entry wins; with fragments.auto every part that has
     // cloth samples flies from its own material slots (fragments.skipCloths, wood and metal by default, excepted).
     var autoSlots = Object.create(null)
@@ -57,7 +81,7 @@
         var skip = Array.isArray(f.skipCloths) ? f.skipCloths : ['wood', 'metal']
         if (model && surface && surface.parts && Array.isArray(model.materialNames)) Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id], cloth = part.cloth || (cfg.wear && own(cfg.wear.partCloth, id))
-            if (!own(surface.parts, id) || skip.indexOf(cloth) >= 0) return
+            if (!part.surface && !own(surface.parts, sidecarKey(surface.parts, model, id)) || skip.indexOf(cloth) >= 0) return
             var list = []
             model.materialNames.forEach(function (name, i) { if ((part.materials || []).indexOf(name) >= 0) list.push(i) })
             if (list.length) (slots || (slots = {}))[id] = list
@@ -305,7 +329,9 @@
     function detachment(model, state, id) {
         var part = model.parts[id], row = state.parts[id]
         if (!detachCfg || !part.surface || !row || row.hiddenByDamage) return null
-        var holes = state.holes.filter(function (hole) { return hole.part === id }), stage = row.stage || 0
+        // Garments split out of one material are one cloth: a sibling's hole cuts this member's samples too.
+        var group = part.split ? part.split.members : null
+        var holes = state.holes.filter(function (hole) { return hole.part === id || !!group && group.indexOf(hole.part) >= 0 }), stage = row.stage || 0
         if (!holes.length) return null
         var key = stage + '|' + JSON.stringify(holes.map(function (h) { return [h.id, h.center, h.radii, h.strength, h.normal, h.half || 0] }))
         var cached = part.detachCache || (part.detachCache = [])
@@ -446,8 +472,10 @@
         return result
     }
     // Only the configured material allowlist may be passed to SurfaceCutoutApi.
-    Object.keys(cfg.models).forEach(function (name) {
-        var model = cfg.models[name], materialPart = Object.create(null), skinMaterials = model.skinMaterials
+    // One normalizer for every model: explicit battle_damage.json models[...] at load, and models derived from
+    // garment semantics + geometry sidecar (modelConfig) when they are first bound.
+    function normalizeModel(name, model) {
+        var materialPart = Object.create(null), materialParts = Object.create(null), skinMaterials = model.skinMaterials
         var wearRulePart = Object.create(null)
         if (!Array.isArray(skinMaterials) || !skinMaterials.every(function (material) { return typeof material === 'string' }))
             throw new Error('[battle_damage] Expected skinMaterials to be an array of strings for ' + name)
@@ -469,6 +497,7 @@
                 (!Array.isArray(model.clothesProfileIds) || !model.clothesProfileIds.every(nonEmptyString)))
             throw new Error('[battle_damage] Expected clothesProfileIds to be an array of non-empty strings for ' + name)
         model.materialPart = materialPart
+        model.materialParts = materialParts
         model.wearRulePart = wearRulePart
         Object.keys(model.garmentVariantParts || {}).forEach(function (partId) {
             var part = own(model.parts, partId), variant = model.garmentVariantParts[partId]
@@ -482,6 +511,8 @@
                 throw new Error('[battle_damage] Part cannot set both hideMorph and hideMaterials: ' + name + '/' + id)
             if (part.hideMaterials === true && (!Array.isArray(part.materials) || !part.materials.length))
                 throw new Error('[battle_damage] hideMaterials requires non-empty materials: ' + name + '/' + id)
+            if (part.split && (part.hideMaterials === true || !Array.isArray(part.split.members) || part.split.members.indexOf(id) < 0))
+                throw new Error('[battle_damage] A garment split out of a shared material cannot hide it: ' + name + '/' + id)
             var rule = nonEmptyString(part.wearRuleId) ? part.wearRuleId :
                 nonEmptyString(model.wearRulePrefix) ? model.wearRulePrefix + id : null
             if (rule) {
@@ -489,7 +520,16 @@
                 wearRulePart[rule] = id
             }
             part.materials.forEach(function (material) {
-                if (skinMaterials.indexOf(material) >= 0 || materialPart[material])
+                var previous = materialPart[material]
+                // Garments split out of one material by regions share it: the member without a region owns it by
+                // default, splitOwner picks the member by position.
+                if (previous && skinMaterials.indexOf(material) < 0 && part.split && model.parts[previous].split &&
+                        part.split.members.indexOf(previous) >= 0) {
+                    (materialParts[material] || (materialParts[material] = [previous])).push(id)
+                    if (!part.split.region) materialPart[material] = id
+                    return
+                }
+                if (skinMaterials.indexOf(material) >= 0 || previous)
                     throw new Error('[battle_damage] Unsafe or duplicate clothing material ' + name + '/' + material)
                 materialPart[material] = id
             })
@@ -498,23 +538,38 @@
         // Skin samples of the wound materials: a wound lands on the skin under the hit, not on a box guess.
         var skin = surface && own(surface, 'skin')
         if (Array.isArray(skin) && skin.length >= 7 && skin.length % 7 === 0 && skin.every(finite)) model.skinSurface = {surface: skin}
+        var splitOwnersByKey = Object.create(null)
         Object.keys(model.parts).forEach(function (id) {
-            var flat = surface && surface.parts && own(surface.parts, id)
-            if (Array.isArray(flat) && flat.length >= 7 && flat.length % 7 === 0 && flat.every(finite))
-                model.parts[id].surface = flat
-            var area = surface && surface.areas ? own(surface.areas, id) : null
-            if (finite(area) && area > 0) model.parts[id].clothArea = area
+            var key = sidecarKey(surface && surface.parts, model, id), split = model.parts[id].split
+            var flat = surface && surface.parts && own(surface.parts, key)
+            var keep = null
+            if (Array.isArray(flat) && flat.length >= 7 && flat.length % 7 === 0 && flat.every(finite)) {
+                if (split && global.restGarments) {
+                    var owners = splitOwnersByKey[key] || (splitOwnersByKey[key] = global.restGarments.splitOwners(flat, model.parts, split.members))
+                    keep = []
+                    owners.forEach(function (owner, k) { if (owner === id) keep.push(k) })
+                    var sliced = []
+                    keep.forEach(function (k) { for (var c = 0; c < 7; c++) sliced.push(flat[k * 7 + c]) })
+                    flat = sliced.length ? sliced : null
+                }
+                if (flat) model.parts[id].surface = flat
+            }
+            var area = surface && surface.areas ? own(surface.areas, key) : null
+            if (finite(area) && area > 0) model.parts[id].clothArea = keep ? area * keep.length / (own(surface.parts, key).length / 7) : area
             // Distance of each cloth sample to the nearest free edge (hem, cuff), for edge tatter and snags.
-            var edges = surface && surface.edges ? own(surface.edges, id) : null
+            var edges = surface && surface.edges ? own(surface.edges, key) : null
+            if (keep && Array.isArray(edges)) edges = keep.map(function (k) { return edges[k] })
             if (model.parts[id].surface && Array.isArray(edges) && edges.length === model.parts[id].surface.length / 7 && edges.every(finite))
                 model.parts[id].edgeDistance = edges
-            var anchors = surface && surface.anchors ? own(surface.anchors, id) : null
+            var anchors = surface && surface.anchors ? own(surface.anchors, key) : null
+            if (keep && model.parts[id].surface) anchors = splitAnchors(model, id, key, keep, anchors, splitOwnersByKey[key], own(surface.parts, key))
             if (model.parts[id].surface && Array.isArray(anchors) && anchors.length) {
                 var count = model.parts[id].surface.length / 7, mask = new Array(count)
                 anchors.forEach(function (k) { if (k % 1 === 0 && k >= 0 && k < count) mask[k] = true })
                 model.parts[id].anchorMask = mask
             }
-            var graph = surface && surfaceData.linkReach === linkReach && surface.connectivity ? own(surface.connectivity,id) : null
+            // A split member rebuilds its links over its own samples (clothLinks).
+            var graph = !keep && surface && surfaceData.linkReach === linkReach && surface.connectivity ? own(surface.connectivity,key) : null
             if (graph && model.parts[id].surface && Array.isArray(graph.links) && Array.isArray(graph.piece) &&
                     Array.isArray(graph.seeded) && graph.links.length === flat.length / 7 && graph.piece.length === graph.links.length)
                 model.parts[id].links = graph
@@ -525,8 +580,9 @@
         var regions = own(stageRegions, name)
         model.partStages = false
         model.stageCell = regions && finite(regions.cell) && regions.cell > 0 ? regions.cell : 0.25
-        if (regions && regions.parts && typeof regions.parts === 'object') Object.keys(regions.parts).forEach(function (id) {
-            var part = own(model.parts, id), row = regions.parts[id], stages = model.damageStageThresholds.length
+        if (regions && regions.parts && typeof regions.parts === 'object') Object.keys(regions.parts).forEach(function (regionId) {
+            var id = own(model.parts, regionId) ? regionId : own(model.partAliases, regionId) || regionId
+            var part = own(model.parts, id), row = regions.parts[regionId], stages = model.damageStageThresholds.length
             if (!part || !row || !Array.isArray(row.morphs) || row.morphs.length !== stages || !row.morphs.every(nonEmptyString) ||
                     !Array.isArray(row.cells) || row.cells.length !== stages)
                 throw new Error('[battle_damage] Invalid stage region for ' + name + '/' + id)
@@ -541,11 +597,85 @@
             })
             model.partStages = true
         })
-    })
+        return model
+    }
+    // Anchors of a garment split out of a shared cloth: the body keeps the shared anchors it owns; a member with a
+    // region hangs from the seam, its samples within link reach of another member's (a sleeve from the shoulder).
+    // Indices are into the member's own samples.
+    function splitAnchors(model, id, key, keep, anchors, owners, flat) {
+        var position = Object.create(null)
+        keep.forEach(function (k, i) { position[k] = i })
+        if (!model.parts[id].split.region) {
+            return Array.isArray(anchors) ? anchors.filter(function (k) { return position[k] !== undefined }).map(function (k) { return position[k] }) : null
+        }
+        var others = []
+        owners.forEach(function (owner, k) { if (owner !== id) others.push(k) })
+        var grid = sampleGrid(flat, linkReach, function (k) { return owners[k] !== id }), r2 = linkReach * linkReach, seam = []
+        keep.forEach(function (k, i) {
+            var near = false
+            nearby(grid, linkReach, flat, k, linkReach, function (j) {
+                if (near) return
+                var dx = flat[j * 7] - flat[k * 7], dy = flat[j * 7 + 1] - flat[k * 7 + 1], dz = flat[j * 7 + 2] - flat[k * 7 + 2]
+                if (dx * dx + dy * dy + dz * dz < r2) near = true
+            })
+            if (near) seam.push(i)
+        })
+        return seam
+    }
+    // The member of a split group that owns a point of the shared cloth (the nearest of their samples).
+    function splitOwner(model, id, rest) {
+        var part = own(model.parts, id)
+        if (!part || !part.split || !point(rest)) return id
+        var best = id, least = Infinity
+        part.split.members.forEach(function (member) {
+            var other = own(model.parts, member), hit = other && nearestSurface(other, rest)
+            if (hit && hit.distance2 < least) { least = hit.distance2; best = member }
+        })
+        return best
+    }
+    // Part of a model for a material a client ray hit, by position when garments share the material.
+    function materialOwner(model, material, rest) {
+        var id = own(model.materialPart, material)
+        return id && own(model.materialParts, material) ? splitOwner(model, id, rest) : id
+    }
+    Object.keys(cfg.models).forEach(function (name) { normalizeModel(name, cfg.models[name]) })
+    // Models without an explicit entry: derived from garment semantics (LLM cache, pack override, author sidecar)
+    // plus the geometry sidecar of tools/build_garment_geometry.cjs, through the same normalizer.
+    var deriveCfg = cfg.derive && typeof cfg.derive === 'object' ? cfg.derive : null, deriveTried = Object.create(null)
+    function modelConfig(name) {
+        if (!name) return null
+        var explicit = own(cfg.models, name)
+        if (explicit || !deriveCfg || deriveCfg.enabled === false || !global.restGarments) return explicit
+        var semanticsApi = global.restModelSemantics
+        var revision = semanticsApi && typeof semanticsApi.revision === 'function' ? Number(semanticsApi.revision()) : 0
+        var now = Date.now(), tried = deriveTried[name]
+        if (tried && tried.revision === revision && now - tried.at < 60000) return null
+        deriveTried[name] = {revision: revision, at: now}
+        try {
+            var lib = global.restGarments, semantics = lib.readSemantics(name)
+            var geometry = semantics && lib.readGeometry(name, semantics.pmxSha256)
+            var result = lib.deriveBattleDamage(name, semantics, geometry, deriveCfg)
+            if (!result.model) {
+                if (semantics) console.info('[battle_damage] ' + name + ' has semantics but no derived parts: ' + result.errors.slice(0, 4).join('; '))
+                return null
+            }
+            var model = JSON.parse(JSON.stringify(result.model))
+            if (cfg.erosion) model.erosionRules = lib.erosionRulesByRole(model, cfg.erosion.byRole)
+            if (model.erosionRules) model.erosionRules = JSON.parse(JSON.stringify(model.erosionRules))
+            normalizeModel(name, model)
+            cfg.models[name] = model
+            console.info('[battle_damage] Derived ' + name + ' from garment semantics: ' + Object.keys(model.parts).join(',') +
+                (result.errors.length ? ' (dropped: ' + result.errors.slice(0, 4).join('; ') + ')' : ''))
+            return model
+        } catch (error) {
+            console.warn('[battle_damage] Could not derive ' + name + ': ' + error)
+            return null
+        }
+    }
 
     function boundModel(npc) {
         var model = boundModelId(npc)
-        return own(cfg.models, model) ? model : null
+        return modelConfig(model) ? model : null
     }
     function boundModelId(npc) {
         var binding = Models.getState(npc)
@@ -644,9 +774,22 @@
         state.nextId = Math.max(1, Number(tag.getInt('nextId')))
         state.nextInjuryId = Math.max(1, Number(tag.getInt('nextInjuryId')) || 1)
         state.nextBloodId = Math.max(1, Number(tag.getInt('nextBloodId')) || 1)
+        // Saves from before a model's parts got unified ids (kimono -> outer_top) read under the legacy id; rows
+        // on a material now split by regions go to the member under their position.
+        function savedPartKey(id) {
+            if (savedParts.contains(id, 10)) return id
+            var aliases = model.parts[id].aliases || []
+            for (var a = 0; a < aliases.length; a++) if (savedParts.contains(aliases[a], 10)) return aliases[a]
+            return null
+        }
+        function partOf(savedId, rest) {
+            var id = own(model.parts, savedId) ? savedId : own(model.partAliases, savedId)
+            return id ? splitOwner(model, id, rest) : null
+        }
         Object.keys(model.parts).forEach(function (id) {
-            if (!savedParts.contains(id, 10)) return
-            var saved = savedParts.getCompound(id), part = model.parts[id], row = state.parts[id]
+            var savedKey = savedPartKey(id)
+            if (!savedKey) return
+            var saved = savedParts.getCompound(savedKey), part = model.parts[id], row = state.parts[id]
             var d = Number(saved.getDouble('durability'))
             if (finite(d)) row.durability = durability(d, part.maxDurability)
             var burn = String(saved.getString('erosion'))
@@ -680,8 +823,8 @@
         }
         var holes = tag.getList('holes', 10)
         for (var i = 0; i < holes.size() && state.holes.length < maxHoles; i++) {
-            var hole = holes.getCompound(i), partId = String(hole.getString('part')), part = own(model.parts, partId)
-            var id = String(hole.getString('id')), c = readPoint(hole, 'center'), r = readPoint(hole, 'radii')
+            var hole = holes.getCompound(i), c = readPoint(hole, 'center'), partId = partOf(String(hole.getString('part')), c)
+            var part = partId && own(model.parts, partId), id = String(hole.getString('id')), r = readPoint(hole, 'radii')
             var strength = Number(hole.getDouble('strength'))
             if (!part || !/^h[1-9][0-9]{0,9}$/.test(id) || used[id] ||
                 !point(c) || !point(r) || !r.every(function (n) { return n > 0 && n <= 6 }) || !(strength > 0 && strength <= 1)) continue
@@ -696,9 +839,10 @@
         }
         var savedInjuries = tag.getList('injuries', 10), usedInjuries = Object.create(null)
         for (var j = 0; j < savedInjuries.size() && state.injuries.length < maxInjuries; j++) {
-            var injury = savedInjuries.getCompound(j), injuryPartId = String(injury.getString('part'))
-            var injuryPart = own(model.parts, injuryPartId), injuryId = String(injury.getString('id'))
-            var injuryCenter = readPoint(injury, 'center'), injuryRadii = readPoint(injury, 'radii')
+            var injury = savedInjuries.getCompound(j), injuryCenter = readPoint(injury, 'center')
+            var injuryPartId = partOf(String(injury.getString('part')), injuryCenter)
+            var injuryPart = injuryPartId && own(model.parts, injuryPartId), injuryId = String(injury.getString('id'))
+            var injuryRadii = readPoint(injury, 'radii')
             var severity = Number(injury.getDouble('severity'))
             var injuryKind = String(injury.getString('kind'))
             if (!injuryPart || !/^w[1-9][0-9]{0,9}$/.test(injuryId) || usedInjuries[injuryId] ||
@@ -712,10 +856,11 @@
         }
         var savedBlood = tag.getList('bloodStains', 10), usedBlood = Object.create(null)
         for (var k = 0; k < savedBlood.size() && state.bloodStains.length < maxBloodStains; k++) {
-            var stain = savedBlood.getCompound(k), stainPartId = String(stain.getString('part'))
-            var stainId = String(stain.getString('id')), stainCenter = readPoint(stain, 'center'), stainRadii = readPoint(stain, 'radii')
+            var stain = savedBlood.getCompound(k), stainCenter = readPoint(stain, 'center')
+            var stainPartId = partOf(String(stain.getString('part')), stainCenter)
+            var stainId = String(stain.getString('id')), stainRadii = readPoint(stain, 'radii')
             var amount = Number(stain.getDouble('amount'))
-            if (!own(model.parts, stainPartId) || !/^b[1-9][0-9]{0,9}$/.test(stainId) || usedBlood[stainId] ||
+            if (!stainPartId || !own(model.parts, stainPartId) || !/^b[1-9][0-9]{0,9}$/.test(stainId) || usedBlood[stainId] ||
                     !point(stainCenter) || !point(stainRadii) || !stainRadii.every(function (n) { return n > 0 && n <= 6 }) ||
                     !(amount > 0 && amount <= 1)) continue
             usedBlood[stainId] = true
@@ -947,7 +1092,7 @@
         if (state) state.fills = state.fills.map(packHole)
         var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
             model: entry.model, tick: now, holeFormat: 3, state: state}
-        if (cfg.erosion && own(cfg.erosion.models,entry.model)) packet.clock = gameTime(target)
+        if (erosionRules(entry.model)) packet.clock = gameTime(target)
         if (resetCutouts === true) packet.resetCutouts = true
         if (impactId) packet.impactId = impactId
         var json = JSON.stringify(packet), size = utf8Length(json)
@@ -2897,7 +3042,7 @@
         return best || near
     }
     function fromSurface(entry, report, weights) {
-        var id = entry.config.materialPart[report.materialName]
+        var id = materialOwner(entry.config, report.materialName, report.rest)
         if (id && !hidden(entry, entry.state, id, weights)) return {part: id, rest: report.rest}
         var best = null
         Object.keys(entry.config.parts).forEach(function (partId) {
@@ -3000,7 +3145,7 @@
     }
     function ignite(entry, source, eventTime, hemsOnly) {
         if (source !== 'hot_floor' && source !== 'lava') return null
-        var rules = cfg.erosion && own(cfg.erosion.models,entry.model)
+        var rules = erosionRules(entry.model)
         if (!rules || inWater(entry.npc)) return null
         var weights = damageWeights(entry), now = gameTime(entry.npc), burning = entry.burning
         // Magma under the feet burns the soles while a floor garment with an erosion field still stands; once it is
@@ -3215,8 +3360,9 @@
                 message.materialName.length > 128 || typeof message.boneName !== 'string' || message.boneName.length > 128 ||
                 !finite(message.materialIndex) || message.materialIndex % 1 !== 0 || message.materialIndex < 0 ||
                 (model.materialNames && model.materialNames[message.materialIndex] !== message.materialName)) return
-            var partId = model.materialPart[message.materialName]
-            var bounds = partId ? model.parts[partId].restBounds : model.restBounds
+            var partId = own(model.materialPart, message.materialName)
+            // A material shared by split garments may be hit anywhere on the whole cloth.
+            var bounds = partId && !own(model.materialParts, message.materialName) ? model.parts[partId].restBounds : model.restBounds
             if (bounds && distance2(inside(message.rest, bounds, 0.08), message.rest) > 0.000001) return
             var along = lerp(probe.ray.slice(0, 3), probe.ray.slice(3), message.fraction)
             if (distance2(along, message.world) > 0.05 * 0.05) return
@@ -3276,7 +3422,7 @@
             if (!entry.model) { delete entries[id]; return }
             if (entry.burning) advanceErosion(entry)
             if (entry.bleeding) advanceBleeding(entry, gameTime(npc))
-            if (cfg.erosion && (now + Number(npc.getId())) % 6 === 0 && own(cfg.erosion.models,entry.model))
+            if (cfg.erosion && (now + Number(npc.getId())) % 6 === 0 && erosionRules(entry.model))
                 ignite(entry,'lava',perf ? Date.now() : 0,true)
             if (advanceHealing(entry, gameTime(npc))) return
             if (now - entry.lastSync >= cfg.syncIntervalTicks) sync(entry)

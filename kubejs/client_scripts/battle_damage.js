@@ -45,33 +45,89 @@
     }
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
     function own(obj,key) { return obj && Object.prototype.hasOwnProperty.call(obj,key) ? obj[key] : null }
+    // Sidecars are keyed by part id; a part derived from garment semantics also finds data under its legacy id,
+    // and a garment split out of a shared material reads its group's cloth (same rule as the server).
+    function sidecarKey(table, model, id) {
+        if (own(table,id)) return id
+        var part = model && own(model.parts,id), aliases = part && part.aliases
+        if (Array.isArray(aliases)) for (var i = 0; i < aliases.length; i++) if (own(table,aliases[i])) return aliases[i]
+        if (part && part.split) for (var j = 0; j < part.split.members.length; j++) {
+            var member = part.split.members[j], other = own(model.parts,member)
+            if (own(table,member)) return member
+            if (other && Array.isArray(other.aliases))
+                for (var k = 0; k < other.aliases.length; k++) if (own(table,other.aliases[k])) return other.aliases[k]
+        }
+        return id
+    }
+    function keyed(table, modelName, id) {
+        var model = own(cfg.models,modelName)
+        return own(table, model ? sidecarKey(table,model,id) : id)
+    }
+    // A sidecar key back to the part it belongs to (legacy id -> unified id for derived models).
+    function partForKey(model, key) { return model && own(model.parts,key) ? key : model && own(model.partAliases,key) }
     // MmdSkin 0.9.53 cuts away, at mesh precision, visible cloth the holes sever from where a garment hangs (the
     // server's sample-based detach misses slivers finer than the sample spacing). Each sampled garment is one cloth:
     // its materials and the rest points of its anchor samples (none: each intact piece keeps its largest bit).
     var declaredCloths = []
+    function surfaceFile() {
+        if (surfaces) return surfaces
+        try { return JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
+        catch (unavailable) { return null }
+    }
+    function declareModelCloths(name, data) {
+        var model = cfg.models[name], surface = data && own(data.models,name), done = Object.create(null)
+        if (!surface || !surface.parts) return
+        Object.keys(model.parts).forEach(function (id) {
+            // Garments split out of one material are one cloth: declared once, with the shared anchors.
+            var key = sidecarKey(surface.parts,model,id)
+            if (done[key]) return
+            done[key] = true
+            var flat = own(surface.parts,key), materials = model.parts[id].materials
+            if (!Array.isArray(flat) || !Array.isArray(materials) || !materials.length) return
+            var points = []
+            ;(own(surface.anchors || {},key) || []).forEach(function (k) {
+                if (k % 1 === 0 && k >= 0 && k * 7 + 2 < flat.length) points.push(flat[k * 7],flat[k * 7 + 1],flat[k * 7 + 2])
+            })
+            if (Cutout.setCloth(name,materials,points)) declaredCloths.push(name)
+        })
+    }
     function declareCloths() {
         if (!cfg.detach || cfg.detach.enabled === false || typeof Cutout.setCloth !== 'function') return
-        var data = surfaces
-        if (!data) {
-            try { data = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
-            catch (unavailable) { return }
-        }
-        Object.keys(cfg.models).forEach(function (name) {
-            var model = cfg.models[name], surface = data && own(data.models,name)
-            if (!surface || !surface.parts) return
-            Object.keys(model.parts).forEach(function (id) {
-                var flat = own(surface.parts,id), materials = model.parts[id].materials
-                if (!Array.isArray(flat) || !Array.isArray(materials) || !materials.length) return
-                var points = []
-                ;(own(surface.anchors || {},id) || []).forEach(function (k) {
-                    if (k % 1 === 0 && k >= 0 && k * 7 + 2 < flat.length) points.push(flat[k * 7],flat[k * 7 + 1],flat[k * 7 + 2])
-                })
-                if (Cutout.setCloth(name,materials,points)) declaredCloths.push(name)
-            })
-        })
+        var data = surfaceFile()
+        if (!data) return
+        Object.keys(cfg.models).forEach(function (name) { declareModelCloths(name,data) })
     }
     try { declareCloths() }
     catch (error) { log('warn','[battle_damage] Declaring cloths for severed-bit cleanup failed: ' + error) }
+    // Models without an explicit entry, derived from garment semantics + geometry sidecar like on the server.
+    var deriveTried = Object.create(null)
+    function modelConfig(name) {
+        var explicit = own(cfg.models,name)
+        if (explicit || !name || !cfg.derive || cfg.derive.enabled === false || !global.restGarments) return explicit
+        var now = Date.now(), tried = deriveTried[name]
+        if (tried && now - tried < 60000) return null
+        deriveTried[name] = now
+        try {
+            var lib = global.restGarments, semantics = lib.readSemantics(name)
+            var geometry = semantics && lib.readGeometry(name,semantics.pmxSha256)
+            var result = lib.deriveBattleDamage(name,semantics,geometry,cfg.derive)
+            if (!result.model) return null
+            var model = JSON.parse(JSON.stringify(result.model))
+            if (cfg.erosion) {
+                var rules = lib.erosionRulesByRole(model,cfg.erosion.byRole)
+                if (rules) model.erosionRules = JSON.parse(JSON.stringify(rules))
+            }
+            cfg.models[name] = model
+            if (cfg.detach && cfg.detach.enabled !== false && typeof Cutout.setCloth === 'function') declareModelCloths(name,surfaceFile())
+            log('info','[battle_damage] Derived ' + name + ' from garment semantics: ' + Object.keys(model.parts).join(','))
+            return model
+        } catch (error) { log('warn','[battle_damage] Could not derive ' + name + ': ' + error); return null }
+    }
+    function erosionRules(modelName) {
+        if (!cfg.erosion) return null
+        var explicit = own(cfg.erosion.models,modelName), model = own(cfg.models,modelName)
+        return explicit || (model && model.derived ? model.erosionRules || null : null)
+    }
     // Same rule as the server: explicit fragments.models, else with fragments.auto every sampled non-wood part.
     var autoSlots = Object.create(null)
     function fragmentSlots(modelName) {
@@ -81,11 +137,11 @@
         if (explicit) return explicit
         if (f.auto !== true) return null
         if (Object.prototype.hasOwnProperty.call(autoSlots,modelName)) return autoSlots[modelName]
-        var model = own(cfg.models,modelName), surface = surfaces && own(surfaces.models,modelName), slots = null
+        var model = modelConfig(modelName), surface = surfaces && own(surfaces.models,modelName), slots = null
         var skip = Array.isArray(f.skipCloths) ? f.skipCloths : ['wood','metal']
         if (model && surface && surface.parts && Array.isArray(model.materialNames)) Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id], cloth = part.cloth || (cfg.wear && own(cfg.wear.partCloth,id))
-            if (!own(surface.parts,id) || skip.indexOf(cloth) >= 0) return
+            if (!own(surface.parts,sidecarKey(surface.parts,model,id)) || skip.indexOf(cloth) >= 0) return
             var list = []
             model.materialNames.forEach(function (name,i) { if ((part.materials || []).indexOf(name) >= 0) list.push(i) })
             if (list.length) (slots || (slots = {}))[id] = list
@@ -194,7 +250,7 @@
     }
     function applySync(packet, animate) {
         if (!matches(packet)) return
-        var entity = entityFor(packet), model = own(cfg.models,packet.model), state = packet.state
+        var entity = entityFor(packet), model = modelConfig(packet.model), state = packet.state
         var id = packet.targetUuid, old = entries[id]
         if (!entity) { clearPreview(id,false); return }
         if (old && old.entity === entity && packet.tick < old.tick) return
@@ -210,7 +266,7 @@
                 if (preview.after.all) batch.before.all = true
                 if (preview.mask && Array.isArray(batch.before.patches)) batch.before.patches.push(preview.mask)
                 var regionModel = own(fragmentRegions,packet.model)
-                var region = regionModel && own(regionModel.parts,batch.part)
+                var region = regionModel && keyed(regionModel.parts,packet.model,batch.part)
                 if (region && preview.after.stage > batch.before.stage)
                     batch.previewCells = region.cells[preview.after.stage-1]
             })
@@ -401,7 +457,7 @@
     }
     function receiveProbe(event) {
         var probe = read(event,2400)
-        if (!matches(probe) || !own(cfg.models,probe.model) || !vector(probe.ray,6) || queue.length >= 32) return
+        if (!matches(probe) || !modelConfig(probe.model) || !vector(probe.ray,6) || queue.length >= 32) return
         probe.receivedAt = Date.now()
         probe.expires = frameTick + cfg.probeTimeoutTicks
         queue.push(probe)
@@ -483,7 +539,7 @@
     }
     var cellSets = Object.create(null)
     function stageCells(modelId, part, stage) {
-        var model = own(fragmentRegions,modelId), region = model && own(model.parts,part)
+        var model = own(fragmentRegions,modelId), region = model && keyed(model.parts,modelId,part)
         var key = modelId + '/' + part + '/' + stage
         if (!(stage > 0) || !region || !region.cells[stage-1]) return null
         if (!cellSets[key]) {
@@ -528,7 +584,7 @@
             jagged:style.jagged,edgeWidth:style.edgeWidth,edgeRgb:style.edgeRgb})}
     }
     function paintImpact(probe, hit) {
-        var id = probe.targetUuid, entry = entries[id], model = own(cfg.models,probe.model)
+        var id = probe.targetUuid, entry = entries[id], model = modelConfig(probe.model)
         if (!entry || entry.model !== probe.model || entry.entity !== entityFor(probe) || previews[id] || !hit ||
             !surfaces || !number(probe.damage) || !number(probe.seed)) return
         var modelSlots = fragmentSlots(probe.model), surface = own(surfaces.models,probe.model)
@@ -538,7 +594,8 @@
             return def && def.materials.indexOf(hit.materialName) >= 0
         })[0]
         var row = part && own(entry.state.parts,part), def = row && model.parts[part]
-        var samples = part && own(surface.parts,part)
+        // A garment split out of a shared material has no samples of its own here: the server answers it.
+        var samples = part && !(def && def.split) && keyed(surface.parts,probe.model,part)
         if (!row || row.hidden || !Array.isArray(samples) || !samples.length) return
         var styleId = probe.style, style = own(cfg.styles,styleId)
         if (typeof style === 'string') { styleId = style; style = own(cfg.styles,styleId) }
@@ -550,7 +607,7 @@
         var durability = Math.max(0,row.durability-ratio*baseWear*(number(factor) ? Math.max(0,Math.min(4,factor)) : 1))
         if (durability >= row.durability) return
         var loss = 1-durability/row.maxDurability, stage = row.stage || 0, nextStage = stage
-        var region = own(fragmentRegions,probe.model), stagePart = region && own(region.parts,part)
+        var region = own(fragmentRegions,probe.model), stagePart = region && keyed(region.parts,probe.model,part)
         var thresholds = def.stageThresholds || model.damageStageThresholds || []
         var entity = entry.entity, owner = 'rest:battle_damage/preview/' + probe.token, morphs = []
         var holes = entry.state.holes.filter(function (hole) { return hole.part === part && entry.applied[hole.id] })
@@ -573,10 +630,11 @@
             }
             var cells = stageCells(probe.model,part,nextStage), cell = region && region.cell
             var curve = wear && (def.areaCurve || wear.areaCurve), sizing = null
-            if (curve && curve.length >= 2 && surface.areas && number(surface.areas[part])) {
+            var area = surface.areas && keyed(surface.areas,probe.model,part)
+            if (curve && curve.length >= 2 && number(area)) {
                 var target = targetShare(curve,loss), present = openArea(samples,cells,cell,holes.concat(fills))
                 var styleLimit = own(wear.styleMaxScale,style.styleId || styleId)
-                sizing = {area:Math.max(0,target-present)*surface.areas[part],
+                sizing = {area:Math.max(0,target-present)*area,
                     minScale:number(wear.minHoleScale) ? wear.minHoleScale : 0.6,
                     maxScale:number(styleLimit) ? styleLimit : 2.2,
                     maxRadius:number(wear.ripMaxRadius) ? Math.max(cfg.mergeMaxRadius || 1.6,Math.min(6,wear.ripMaxRadius)) : 3}
@@ -695,10 +753,11 @@
     }
     function localTime() { return Number(level.getTime()) }
     function setErosion(id, entity, packet) {
-        var fields = own(erosionFields,packet.model), field = own(fields,packet.part)
-        var defs = own(cfg.erosion.models,packet.model), rule = own(defs,packet.part)
-        var edge = rule && own(cfg.erosion.edges,rule.edge), model = own(cfg.models,packet.model)
-        if (!field || !edge || !model || !own(model.parts,packet.part) || !vector(packet.progress,field.contacts.length)) return
+        var model = modelConfig(packet.model), def = model && own(model.parts,packet.part)
+        var fields = own(erosionFields,packet.model), field = def && def.split ? null : keyed(fields,packet.model,packet.part)
+        var defs = erosionRules(packet.model), rule = own(defs,packet.part)
+        var edge = rule && own(cfg.erosion.edges,rule.edge)
+        if (!field || !edge || !model || !def || !vector(packet.progress,field.contacts.length)) return
         var existing = erosionViews[id]
         if (existing && (existing.model !== packet.model || existing.entity !== entity)) {
             releaseErosion(id)
@@ -735,7 +794,9 @@
         if (!state || !state.parts) return
         var fields = own(erosionFields,packet.model)
         if (!fields) return
-        Object.keys(fields).forEach(function (part) {
+        var fieldModel = own(cfg.models,packet.model)
+        Object.keys(fields).forEach(function (key) {
+            var part = partForKey(fieldModel,key) || key
             var row = own(state.parts,part), current = erosionViews[id], previous = current && own(current.parts,part)
             if (row && row.erosion) {
                 setErosion(id,entity,{model:packet.model,part:part,progress:row.erosion.progress,
@@ -762,7 +823,7 @@
             return batch && batch.before && batch.after && !batch.before.all
         })
         batches.forEach(function (batch) {
-            var part = model && model.parts && own(model.parts,batch.part)
+            var part = model && model.parts && keyed(model.parts,packet.model,batch.part)
             if (part && part.cells) {
                 batch.cell = model.cell
                 var cells = part.cells[batch.before.stage - 1]

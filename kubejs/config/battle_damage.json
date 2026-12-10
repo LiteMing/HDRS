@@ -52,6 +52,10 @@
     "edges": {
       "fire": {"dark": 1576456, "low": 15675152, "high": 16771974, "fringe": 0.12, "width": 0.052, "flow": 3.8, "glow": 0.94}
     },
+    "byRole": {
+      "footwear": {"contact": "floor", "duration": 84, "cell": 0.18, "edge": "fire"},
+      "skirt_outer": {"contact": "lava", "duration": 152, "cell": 0.25, "edge": "fire"}
+    },
     "models": {
       "博麗霊夢r18·衣装迁移": {
         "shoes": {"contact": "floor", "duration": 84, "cell": 0.18, "edge": "fire"},
@@ -101,6 +105,23 @@
     "slash": {"radii": [1.2, 0.13, 0.3], "jagged": 0.12, "edgeWidth": 0.08, "edgeRgb": 3808794, "strengthBase": 0.32, "strengthPerSeverity": 0.6, "surfaceSlash": true, "extraSegmentSeverity": 0.65, "injuryKind": "cut"},
     "melee": {"radii": [0.5, 0.46, 0.48], "jagged": 0.9, "edgeWidth": 0.3, "edgeRgb": 9404784, "strengthBase": 0.34, "strengthPerSeverity": 0.58, "injuryKind": "bruise"},
     "snag": {"radii": [0.3, 0.16, 0.22], "jagged": 0.7, "edgeWidth": 0.12, "edgeRgb": 7035450, "strengthBase": 0.26, "strengthPerSeverity": 0.5, "injuryKind": "cut"}
+  },
+  "derive": {
+    "enabled": true,
+    "confidence": 0.6,
+    "layers": {"outer": "outer", "inner": "inner", "accessory": "outer", "footwear": "outer"},
+    "maxDurability": {"default": 100,
+      "byRole": {"outer_top": 100, "sleeve_left": 80, "sleeve_right": 80, "collar_tie": 65, "sash": 90, "skirt_outer": 120, "skirt_inner": 100,
+        "underlayer_chest": 120, "underlayer_lower": 120, "legwear": 90, "footwear": 75, "headwear": 65, "accessory": 60},
+      "byCloth": {"ribbon": 65, "leather": 130, "metal": 150}},
+    "areaCurve": {"byRole": {}, "byCloth": {}},
+    "canInjure": {"byRole": {"headwear": false, "footwear": false, "accessory": false}},
+    "stageWeight": {"byRole": {"footwear": 0, "headwear": 0, "accessory": 0}},
+    "labels": {"outer_top": "上衣", "sleeve_left": "左袖", "sleeve_right": "右袖", "collar_tie": "领巾", "sash": "腰带", "skirt_outer": "外裙",
+      "skirt_inner": "内裙", "underlayer_chest": "裹胸布", "underlayer_lower": "衬裤", "legwear": "袜", "footwear": "鞋", "headwear": "头饰", "accessory": "饰件"},
+    "legacyPartIds": {"coat": "outer_top", "kimono": "outer_top", "scarf": "collar_tie", "obi": "sash", "left_sleeve": "sleeve_left",
+      "right_sleeve": "sleeve_right", "red_skirt": "skirt_outer", "skirt": "skirt_outer", "white_skirt": "skirt_inner", "sarashi": "underlayer_chest",
+      "drawers": "underlayer_lower", "bow": "headwear", "hat": "headwear", "shoes": "footwear"}
   },
   "models": {
     "博麗霊夢 ver3.00 · 触摸与战损": {
