@@ -40,6 +40,17 @@
   },
   "penetrationThreshold": 0.4,
   "detach": {"linkReach": 0.45, "maxPatchRadius": 1.2, "margin": 0.12, "maxPatches": 384},
+  "erosion": {
+    "edges": {
+      "fire": {"dark": 1576456, "low": 15675152, "high": 16771974, "fringe": 0.12, "width": 0.052, "flow": 3.8, "glow": 0.94}
+    },
+    "models": {
+      "博麗霊夢r18·衣装迁移": {
+        "shoes": {"contact": "floor", "duration": 84, "cell": 0.18, "edge": "fire"},
+        "red_skirt": {"contact": "lava", "duration": 152, "cell": 0.25, "edge": "fire", "materials": ["红外裙"]}
+      }
+    }
+  },
   "fragments": {
     "immediate": true,
     "models": {

@@ -1651,6 +1651,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - `cchat/actions/battle_damage.js` 在穿回时收紧领巾、腰带或袖子。穿回因战损脱落的衣物会补满其耐久并更新战损档位和客户端状态。手动拆卸的衣物穿回后仍可缝补原有破口。木屐通过 PMX 形态键穿回。
 
 - r18 追踪客户端收到命中通知后，用当前 PMX 姿态计算临时破口。`client_scripts/battle_damage.js` 在同一世界帧应用破口并调用 MmdSkin `ClothFragmentApi` 发射原尺寸、原 UV 飞片。服务端结算耐久和存档，正式同步校正切口并扣除已飞出的布面。袖子双面共用一批，断布按连通区域脱落，归零按剩余布面出片。配置见 `docs/battle-damage-v2-design.md`。
+- r18 的岩浆块和岩浆烧蚀由 `cchat/actions/battle_damage.js` 确认接触、耐久和存档。`client_scripts/battle_damage.js` 收到点火通知后直接驱动 MmdSkin `SurfaceErosionApi`。配置位于 `battle_damage.json` 的 `erosion` 块，鞋底与裙摆的连续遮罩由 `tools/build_damage_erosion.cjs` 从布面连通图生成。
 
 - 2026-12-08，拆下衣物时将部件耐久和破口快照写入物品的 `rest_garment_damage` NBT。穿回时校验变体与耐久上限，恢复对应部件的耐久和破口并重算战损档位。蝴蝶结继续发放独立发带物品，只额外携带同一格式的战损快照。
 - `kubejs/tests/reimu_clothes_items.test.cjs` 直接验证运行目录中的装备绑定、独立 PMX、真实穿戴区域及九组物品映射。`run_cchat_checks.ps1 -BattleDamageOnly` 另用安装版 Rhino 编译登记脚本，并检查安装版 MmdSkin 的装备 API。

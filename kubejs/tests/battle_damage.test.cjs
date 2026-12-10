@@ -342,7 +342,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     const far = new Player(level, 2, null, 2, 0);
     const near = new Player(level, 3, null, 1, 0);
     mobs.push(npc, far, near);
-    const clientOutbound = [], fragmentDraws = [];
+    const clientOutbound = [], fragmentDraws = [], erosionDraws = [];
     const clientPlayer = {sendData: (channel, {json}) => clientOutbound.push({channel, value: JSON.parse(json)})};
     function weights(entity, selected) {
         if (!entity.weights.has(selected)) entity.weights.set(selected, new HashMap());
@@ -463,6 +463,24 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         setOwned(e, morph, weight, owner) { morphWrites.push(['preview',e,morph,weight,owner]); return true; },
         releaseOwned(e, owner) { morphWrites.push(['releasePreview',e,owner]); return true; }
     });
+    if (configOverride.__erosion) {
+        level.getBlockState = pos => ({getBlock: () => ({builtInRegistryHolder: () => ({key: () => ({
+            location: () => level.magmaAt?.(pos) ? 'minecraft:magma_block' : 'minecraft:stone'
+        })})})});
+        level.getFluidState = pos => ({getType: () => ({isSame: fluid => fluid === 'lava' && level.lavaAt?.(pos)}),
+            getHeight: () => 1});
+        npc.isInWater = () => !!npc.wet;
+        classes.set('BlockPos',{containing: (x,y,z) => [x,y,z].map(Math.floor)});
+        classes.set('Fluids',{LAVA:'lava'});
+        classes.set('SurfaceErosionApi',{
+            defineField: () => true,
+            set(entity, model, field, materials, progress, rates, active) {
+                erosionDraws.push({entity, model, field, materials:plain(materials), progress:plain(progress), rates:plain(rates), active});
+                return true;
+            },
+            clear(entity, model, materials) { erosionDraws.push({entity, model, clear:plain(materials)}); }
+        });
+    }
     function context(client) {
         const handlers = {}, global = {};
         const on = (name, fn) => { handlers[name] = fn; };
@@ -471,7 +489,8 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         Object.defineProperty(rhinoMath, 'PI', {value: undefined});
         const ctx = vm.createContext({global, console: logger, Math: rhinoMath,
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
-            JsonIO: {readString: file => String(file).includes('battle_damage_regions')
+            JsonIO: {readString: file => String(file).includes('battle_damage_erosion') && configOverride.__erosion
+                ? script('config/battle_damage_erosion.json') : String(file).includes('battle_damage_regions')
                 ? JSON.stringify((client ? clientConfig : configOverride).__regions || {})
                 : String(file).includes('battle_damage_surface')
                     ? surfaceFile((client ? clientConfig : configOverride).__surface)
@@ -533,7 +552,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
     }
     return {npc, near, far, mobs, level, s, c, hurt, advance, watch, unwatch, render, deliver, report,
         wear, transitionListeners, morphWrites, weights, cutouts, cutoutPatches, rayCalls, rayHits, clientOutbound, sounds, particles, verifyLogs,
-        overlays, canvasCalls, fragmentDraws, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
+        overlays, canvasCalls, fragmentDraws, erosionDraws, api: s.global.restBattleDamage, state: (e = npc) => s.global.restBattleDamage.getState(e)};
 }
 
 test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest anchor and grouped material array', () => {
@@ -2509,4 +2528,48 @@ test('without the detach block only the holes are cut', () => {
     const plain = {...wearConfig};
     delete plain.detach;
     assert.equal(wornRing(plain).f.state().fills.length, 0);
+});
+
+test('single-shoe ignition displays immediately, and water persists only the burned side', () => {
+    const settings = {...wearConfig,__erosion:true};
+    const f = setup(settings,settings,migrated);
+    f.level.magmaAt = ([x,y]) => x === -1 && y === 63;
+    f.watch(f.near); f.advance(1); f.deliver();
+    const max = f.state().parts.shoes.maxDurability;
+    f.hurt({type:'hot_floor',direct:null,tags:['fire']});
+    assert.equal(f.state().parts.shoes.durability,max);
+    assert.ok(!f.near.outbox.some(p => p.channel === channels('probe')));
+    f.deliver();
+    assert.deepEqual(f.erosionDraws.at(-1).progress,[0,-1,-1,-1]);
+    assert.equal(f.erosionDraws.at(-1).active,1);
+    f.advance(44); f.deliver();
+    assert.ok(f.state().parts.shoes.durability < max);
+    const before = f.state().parts.shoes.erosion.progress[0];
+    f.npc.wet = true;
+    f.advance(1); f.deliver();
+    const stopped = plain(f.state().parts.shoes.erosion);
+    assert.equal(stopped.active,0);
+    assert.deepEqual(stopped.progress,[before,-1]);
+    assert.equal(f.erosionDraws.at(-1).active,0);
+    f.advance(23);
+    f.s.handlers.scriptUnload(); f.s.reload(); f.watch(f.near); f.advance(1);
+    assert.deepEqual(plain(f.state().parts.shoes.erosion),stopped);
+    f.s.global.restBattleDamage.repairAll(f.npc); f.advance(1); f.deliver();
+    assert.equal(f.state().parts.shoes.erosion,undefined);
+    assert.deepEqual(f.erosionDraws.at(-1).clear,['靴']);
+});
+
+test('lava can ignite only the skirt hem beyond the entity and eventually hide it', () => {
+    const settings = {...wearConfig,__erosion:true};
+    const f = setup(settings,settings,migrated);
+    f.level.lavaAt = ([x,y]) => x === -1 && y === 64;
+    f.watch(f.near); f.advance(7); f.deliver();
+    const row = f.state().parts.red_skirt;
+    assert.ok(row.erosion.active > 0 && row.erosion.active < 15);
+    assert.ok(f.erosionDraws.at(-1).materials.includes('红外裙'));
+    assert.equal(f.state().parts.shoes.erosion,undefined);
+    f.advance(170);
+    assert.equal(f.state().parts.red_skirt.durability,0);
+    assert.ok(f.state().parts.red_skirt.hidden);
+    assert.equal(f.state().holes.length,0);
 });

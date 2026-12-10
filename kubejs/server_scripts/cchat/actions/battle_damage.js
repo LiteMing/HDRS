@@ -34,6 +34,23 @@
     function utf8Length(text) { return unescape(encodeURIComponent(text)).length }
     // Positional hole row for the wire; the client restores materials from its own part config.
     // Format 3 appends the cloth normal and the cut half-thickness (0 for a whole-ellipsoid hole).
+    var erosionData = {}
+    if (cfg.erosion) {
+        try { erosionData = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_erosion.json'))).models }
+        catch (missing) {}
+    }
+    function erosionRule(model, part) {
+        return cfg.erosion && own(own(cfg.erosion.models,model),part)
+    }
+    function erosionField(model, part) { return own(own(erosionData,model),part) }
+    function readErosion(model, part, value, maxWear) {
+        var field = erosionField(model,part)
+        if (!field || !value || value.id !== field.id || !Array.isArray(value.progress) ||
+                value.progress.length !== field.contacts.length || !value.progress.every(function (p) {
+                    return finite(p) && p >= -1 && p <= 1
+                }) || !finite(value.wear) || value.wear < 0 || value.wear > maxWear) return null
+        return value
+    }
     function packHole(hole) {
         var n = hole.normal || [0, 0, 0], q = function (v) { return Math.round(v * 1000) / 1000 }
         return [hole.id, hole.part, hole.center[0], hole.center[1], hole.center[2], hole.radii[0], hole.radii[1],
@@ -47,7 +64,7 @@
     var occupied = 0, pendingByTarget = Object.create(null)
     var optionalMorphApi = Object.create(null)
 
-    function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
+    function own(obj, key) { return obj && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
     function clamp(v, min, max) { return Math.max(min, Math.min(max, v)) }
     function durability(v, max) { return max - v < 1e-8 ? max : clamp(v, 0, max) }
     function finite(v) { return typeof v === 'number' && isFinite(v) }
@@ -513,7 +530,7 @@
     // Durability stage with hysteresis: rise at a threshold, fall only once loss drops a margin below it.
     function partStage(model, part, row) {
         var thresholds = part.stageThresholds || model.damageStageThresholds
-        var loss = 1 - row.durability / part.maxDurability, up = 0, previous = Math.floor(row.stage) || 0
+        var loss = 1 - Math.min(part.maxDurability, row.durability + (row.erosion ? row.erosion.wear : 0)) / part.maxDurability, up = 0, previous = Math.floor(row.stage) || 0
         thresholds.forEach(function (threshold, i) { if (loss >= threshold) up = i + 1 })
         var stage = up
         if (up < previous) {
@@ -564,6 +581,13 @@
             var saved = savedParts.getCompound(id), part = model.parts[id], row = state.parts[id]
             var d = Number(saved.getDouble('durability'))
             if (finite(d)) row.durability = durability(d, part.maxDurability)
+            var burn = String(saved.getString('erosion'))
+            if (burn) {
+                try {
+                    var restored = readErosion(name,id,JSON.parse(burn),part.maxDurability)
+                    if (restored) row.erosion = restored
+                } catch (invalid) {}
+            }
             row.hiddenByDamage = canHidePart(part) && row.durability === 0 && saved.getBoolean('hiddenByDamage')
             if (part.stageMorphs) {
                 var stages = stageCount(model)
@@ -648,6 +672,7 @@
             var row = state.parts[id], part = new Compound()
             part.putDouble('durability', row.durability)
             part.putBoolean('hiddenByDamage', row.hiddenByDamage)
+            if (row.erosion) part.putString('erosion', JSON.stringify(row.erosion))
             if (entry.config.parts[id].stageMorphs) {
                 part.putInt('stage', row.stage || 0)
                 part.putInt('forced', row.forced || 0)
@@ -791,6 +816,11 @@
             var part = model.parts[id], row = state.parts[id], isHidden = hidden(entry, state, id, weights, hiddenMats)
             parts[id] = {label: part.label, layer: part.layer, durability: row.durability, maxDurability: part.maxDurability,
                 hiddenByDamage: row.hiddenByDamage, hidden: isHidden, fallbackCenter: part.fallbackCenter}
+            if (!isHidden && row.erosion && erosionRule(entry.model,id)) {
+                var fire = entry.burning && entry.burning[id]
+                parts[id].erosion = {id:row.erosion.id,progress:row.erosion.progress,
+                    active:fire ? fire.mask : 0, rate:fire ? fire.rate : 0}
+            }
             if (part.stageMorphs) {
                 parts[id].stage = row.stage || 0
                 parts[id].forced = row.forced || 0
@@ -821,6 +851,7 @@
         if (state) state.fills = state.fills.map(packHole)
         var packet = {entityId: Number(target.getId()), targetUuid: String(target.uuid), dimension: dimension(target),
             model: entry.model, tick: now, holeFormat: 3, state: state}
+        if (cfg.erosion && own(cfg.erosion.models,entry.model)) packet.clock = gameTime(target)
         if (resetCutouts === true) packet.resetCutouts = true
         if (impactId) packet.impactId = impactId
         var json = JSON.stringify(packet), size = utf8Length(json)
@@ -862,6 +893,7 @@
         }
         if (entry.model !== name || entry.dimension !== dim) {
             entry.generation++
+            entry.burning = null
             entry.dimension = dim
             entry.model = name
             entry.config = name ? cfg.models[name] : null
@@ -1623,6 +1655,7 @@
             return carried
         })
         var item = {version: 1, variant: variant, maxDurability: part.maxDurability, durability: row.durability, holes: holes}
+        if (row.erosion) item.erosion = row.erosion
         var json = JSON.stringify(item)
         // Item NBT strings are capped at 65535 bytes; keep the newest holes that fit.
         while (holes.length && utf8Length(json) > garmentBudget) {
@@ -1654,13 +1687,15 @@
                 strength: hole.strength, jagged: hole.jagged, edgeWidth: hole.edgeWidth,
                 edgeRgb: hole.edgeRgb, seed: hole.seed | 0, wear: hole.wear}, hole.normal, hole.half))
         }
-        return {durability: saved.durability, holes: holes}
+        return {durability: saved.durability, holes: holes, erosion:readErosion(entry.model,id,saved.erosion,part.maxDurability)}
     }
     function applyGarmentDamage(entry, id, raw, weights) {
         var saved = decodeGarmentDamage(entry, id, raw)
         if (!saved) return false
         var state = JSON.parse(JSON.stringify(entry.state)), part = entry.config.parts[id]
         state.parts[id] = {durability: saved.durability, hiddenByDamage: false}
+        if (entry.burning) delete entry.burning[id]
+        if (saved.erosion) state.parts[id].erosion = saved.erosion
         state.holes = state.holes.filter(function (hole) { return hole.part !== id })
         saved.holes.forEach(function (hole) {
             if (state.holes.length >= maxHoles) state.holes.shift()
@@ -1848,10 +1883,11 @@
         var weights = damageWeights(entry)
         if (hidden(entry, entry.state, id, weights)) return null
         var state = JSON.parse(JSON.stringify(entry.state)), row = state.parts[id]
-        var loss = part.maxDurability - row.durability
+        var remaining = part.maxDurability - (row.erosion ? row.erosion.wear : 0)
+        var loss = remaining - row.durability
         if (loss <= 0 && !state.holes.some(function (h) { return h.part === id })) return null
         var fraction = loss > 0 ? Math.max(0, 1 - amount / loss) : 0
-        row.durability = Math.min(part.maxDurability, row.durability + amount)
+        row.durability = Math.min(remaining, row.durability + amount)
         state.holes = state.holes.filter(function (hole) {
             if (hole.part !== id) return true
             if (fraction * hole.strength < 0.0001) return false
@@ -1865,7 +1901,10 @@
         if (!entry) return null
         var state = JSON.parse(JSON.stringify(entry.state))
         Object.keys(state.parts).forEach(function (id) {
-            if (!state.parts[id].hiddenByDamage) state.parts[id].durability = entry.config.parts[id].maxDurability
+            if (!state.parts[id].hiddenByDamage) {
+                state.parts[id].durability = entry.config.parts[id].maxDurability
+                delete state.parts[id].erosion
+            }
         })
         state.holes = state.holes.filter(function (hole) { return state.parts[hole.part].hiddenByDamage })
         var result = commit(entry, state, damageWeights(entry))
@@ -1877,8 +1916,11 @@
         if (!entry) return null
         var state = fresh(entry.model)
         state.nextId = entry.state.nextId
+        var oldBurning = entry.burning
+        entry.burning = null
         var result = commit(entry, state, Morphs.getMorphWeights(npc, entry.model))
         if (result) entry.generation++
+        else entry.burning = oldBurning
         return result
     }
 
@@ -2134,6 +2176,139 @@
                 ' settleMs=' + (Date.now() - started))
         }
     }
+    var BurnBlockPos = null, BurnFluids = null
+    if (cfg.erosion) {
+        try {
+            BurnBlockPos = Java.loadClass('net.minecraft.core.BlockPos')
+            BurnFluids = Java.loadClass('net.minecraft.world.level.material.Fluids')
+        } catch (unavailable) {}
+    }
+    function inWater(npc) { return typeof npc.isInWater === 'function' && npc.isInWater() }
+    function contactMask(entry, rule, field, source) {
+        var npc = entry.npc, level = npc.level
+        if (!BurnBlockPos || !BurnFluids || typeof level.getBlockState !== 'function' ||
+                (source === 'hot_floor' && rule.contact !== 'floor')) return 0
+        var angle = Number(npc.yBodyRot) * PI / 180, cos = Math.cos(angle), sin = Math.sin(angle)
+        var scale = Number(npc.getBbHeight()) / entry.config.fallbackHeight
+        var base = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
+        var mask = 0
+        field.contacts.forEach(function (points, i) {
+            var touches = points.some(function (p) {
+                var x = base[0] + (p[0] * cos - p[2] * sin) * scale
+                var z = base[2] + (p[0] * sin + p[2] * cos) * scale
+                var y = source === 'hot_floor' ? Math.floor(base[1] + 0.002) - 1 : base[1] + p[1] * scale + 0.025
+                var pos = BurnBlockPos.containing(x,y,z)
+                if (source === 'hot_floor')
+                    return String(level.getBlockState(pos).getBlock().builtInRegistryHolder().key().location()) === 'minecraft:magma_block'
+                var fluid = level.getFluidState(pos)
+                return fluid.getType().isSame(BurnFluids.LAVA) && y <= Math.floor(y) + Number(fluid.getHeight(level,pos))
+            })
+            if (touches) mask |= 1 << i
+        })
+        return mask
+    }
+    function burnPacket(entry, id, state, fire, eventTime) {
+        var packet = {entityId:Number(entry.npc.getId()),targetUuid:String(entry.npc.uuid),model:entry.model,
+            dimension:entry.dimension,part:id,progress:state.progress,active:fire.mask,
+            rate:fire.rate,tick:tick(entry.npc),clock:gameTime(entry.npc)}
+        if (perf && eventTime) packet.started = eventTime
+        viewers(entry.npc).forEach(function (player) { send(player,'erosion',packet) })
+    }
+    function ignite(entry, source, eventTime, hemsOnly) {
+        if (source !== 'hot_floor' && source !== 'lava') return null
+        var rules = cfg.erosion && own(cfg.erosion.models,entry.model)
+        if (!rules || inWater(entry.npc)) return null
+        var weights = damageWeights(entry), now = gameTime(entry.npc), burning = entry.burning
+        var handled = source === 'hot_floor' && !!BurnBlockPos && !!BurnFluids && Object.keys(rules).some(function (id) {
+            return rules[id].contact === 'floor' && !!erosionField(entry.model,id)
+        }), started = []
+        Object.keys(rules).forEach(function (id) {
+            var rule = rules[id], field = erosionField(entry.model,id), row = entry.state.parts[id]
+            if (!field || !row || (hemsOnly && rule.contact !== 'lava') || hidden(entry,entry.state,id,weights)) return
+            var fire = burning && burning[id]
+            if (fire && hemsOnly) return
+            var mask = contactMask(entry,rule,field,source)
+            if (!mask) return
+            handled = true
+            if (!burning) burning = entry.burning = Object.create(null)
+            if (fire) { fire.source = source; return }
+            var state = row.erosion || {id:field.id,progress:field.contacts.map(function () { return -1 }),wear:0}
+            state.progress.forEach(function (value,i) {
+                if (value >= 1) mask &= ~(1 << i)
+                else if ((mask & (1 << i)) && value < 0) state.progress[i] = 0
+            })
+            if (!mask) return
+            row.erosion = state
+            fire = burning[id] = {source:source,mask:mask,rate:1/Math.max(20,Number(rule.duration) || 100),
+                sent:now,updated:now}
+            started.push(id)
+            burnPacket(entry,id,state,fire,eventTime)
+        })
+        if (perf && started.length) console.info('[battle_damage][erosion] ignited=' + started.join(',') +
+            ' source=' + source + ' notifyMs=' + (eventTime ? Date.now()-eventTime : 0))
+        return handled
+    }
+    function erosionShare(field,progress) {
+        var rows = field.coverage, count = rows[0].length, missing = 0
+        var limits = progress.map(function (p) { return (p*0.9-0.035)*255 })
+        for (var i = 0; i < count; i++) {
+            for (var channel = 0; channel < rows.length; channel++) {
+                if (rows[channel][i] < limits[channel]) { missing++; break }
+            }
+        }
+        return missing / count
+    }
+    function advanceErosion(entry) {
+        if (!entry.burning) return
+        var now = gameTime(entry.npc), burning = entry.burning, changed = false, destroyed = []
+        Object.keys(burning).forEach(function (id) {
+            var fire = burning[id], row = entry.state.parts[id], state = row.erosion
+            var part = entry.config.parts[id], field = erosionField(entry.model,id), rule = erosionRule(entry.model,id)
+            if (!state || !field || hidden(entry,entry.state,id,damageWeights(entry))) { delete burning[id]; return }
+            var water = inWater(entry.npc)
+            if (now <= fire.updated && !water) return
+            var mask = water ? 0 : contactMask(entry,rule,field,fire.source)
+            var next = state.progress.map(function (value,i) {
+                // Contact governs progress. When stepping away, the last front stays where it stopped.
+                if (value >= 1) { mask &= ~(1 << i); return value }
+                return mask & (1 << i) ? Math.min(1,Math.max(0,value)+fire.rate*Math.min(2,Math.max(0,now-fire.updated))) : value
+            })
+            var complete = rule.contact === 'floor' ? next.every(function (x) { return x >= 1 }) :
+                next.some(function (x) { return x >= 1 })
+            var update = !mask || mask !== fire.mask || complete || now-fire.sent >= 10
+            fire.updated = now
+            if (update) {
+                var before = Math.min(0.97,erosionShare(field,fire.lastWear || state.progress))
+                var after = Math.min(0.97,erosionShare(field,next))
+                var loss = row.durability*Math.max(0,after-before)/Math.max(0.03,1-before)
+                row.durability = Math.max(0.001,row.durability-loss)
+                state.wear = Math.min(part.maxDurability-row.durability,state.wear+loss)
+                fire.lastWear = next
+                fire.mask = complete ? 0 : mask
+                fire.sent = now
+                changed = true
+            }
+            if (!fire.lastWear) fire.lastWear = state.progress
+            state.progress = next
+            if (update) burnPacket(entry,id,state,fire)
+            if (complete) destroyed.push(id)
+            if (!mask || complete) {
+                delete burning[id]
+                if (perf) console.info('[battle_damage][erosion] stopped part=' + id + ' water=' + water +
+                    ' complete=' + complete + ' progress=' + JSON.stringify(next))
+            }
+        })
+        if (destroyed.length) {
+            var state = JSON.parse(JSON.stringify(entry.state))
+            destroyed.forEach(function (id) {
+                state.parts[id].durability = 0
+                state.parts[id].hiddenByDamage = canHidePart(entry.config.parts[id])
+                state.holes = state.holes.filter(function (hole) { return hole.part !== id })
+            })
+            commit(entry,state,damageWeights(entry))
+        } else if (changed) save(entry)
+        if (!Object.keys(burning).length) entry.burning = null
+    }
     function damage(event) {
         if (!(Number(event.getAmount()) > 0)) return
         var started = perf ? Date.now() : 0
@@ -2142,6 +2317,8 @@
         var source = event.getSource(), direct = sourceDirect(source)
         var damageKey = source.typeHolder().unwrapKey().orElse(null)
         var type = damageKey ? String(damageKey.location().getPath()) : sourceMsgId(source)
+        if (!event.isCanceled() && ignite(entry,type,started)) return
+        if (type === 'on_fire' && entry.burning && Object.keys(entry.burning).length) return
         var style = damageStyle(source, direct, type)
         if (!style) return
         var ray = impact(npc, direct, style, source)
@@ -2258,6 +2435,9 @@
             if (npc.isRemoved()) { delete entries[id]; return }
             var entry = refresh(npc)
             if (!entry.model) { delete entries[id]; return }
+            if (entry.burning) advanceErosion(entry)
+            if (cfg.erosion && (now + Number(npc.getId())) % 6 === 0 && own(cfg.erosion.models,entry.model))
+                ignite(entry,'lava',perf ? Date.now() : 0,true)
             if (advanceHealing(entry, gameTime(npc))) return
             if (now - entry.lastSync >= cfg.syncIntervalTicks) sync(entry)
         })

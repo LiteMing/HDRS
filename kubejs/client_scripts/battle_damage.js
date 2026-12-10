@@ -23,6 +23,13 @@
             }
         }
     }
+    var Erosion = null, erosionFields = {}, erosionViews = Object.create(null), uploadedFields = Object.create(null)
+    if (cfg.erosion) {
+        try {
+            Erosion = Java.loadClass('com.shiroha.mmdskin.api.SurfaceErosionApi')
+            erosionFields = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_erosion.json'))).models
+        } catch (unavailable) { Erosion = null }
+    }
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
     function own(obj,key) { return obj && Object.prototype.hasOwnProperty.call(obj,key) ? obj[key] : null }
     function number(n) { return typeof n === 'number' && isFinite(n) }
@@ -38,6 +45,7 @@
         return level
     }
     function reset() {
+        Object.keys(erosionViews).forEach(function (id) { releaseErosion(id) })
         Object.keys(previews).forEach(function (id) { clearPreview(id,false) })
         Object.keys(entries).forEach(function (id) { if (entries[id].model) Cutout.clearModel(entries[id].entity,entries[id].model) })
         entries = Object.create(null); queue = []; fragmentQueue = []; pendingViews = []
@@ -129,6 +137,7 @@
         var id = packet.targetUuid, old = entries[id]
         if (!entity) { clearPreview(id,false); return }
         if (old && old.entity === entity && packet.tick < old.tick) return
+        if (Erosion) applyErosionSnapshot(packet,entity)
         var preview = previews[id], matched = preview && preview.token === packet.impactId
         if (preview && (matched || packet.resetCutouts === true || !state ||
                 preview.model !== packet.model || preview.entity !== entity ||
@@ -453,6 +462,71 @@
         return row && row.entity === entity ? JSON.parse(JSON.stringify(row.state)) : null
     }
     global.restBattleDamageClient = {getState:getState,traceBehindCutout:traceBehindCutout,render:render,dispose:reset}
+    function releaseErosion(id) {
+        var view = erosionViews[id]
+        if (!view) return
+        Erosion.clear(view.entity,view.model,null)
+        delete erosionViews[id]
+    }
+    function localTime() { return Number(level.getTime()) }
+    function setErosion(id, entity, packet) {
+        var fields = own(erosionFields,packet.model), field = own(fields,packet.part)
+        var defs = own(cfg.erosion.models,packet.model), rule = own(defs,packet.part)
+        var edge = rule && own(cfg.erosion.edges,rule.edge), model = own(cfg.models,packet.model)
+        if (!field || !edge || !model || !own(model.parts,packet.part) || !vector(packet.progress,field.contacts.length)) return
+        var existing = erosionViews[id]
+        if (existing && (existing.model !== packet.model || existing.entity !== entity)) {
+            releaseErosion(id)
+            existing = null
+        }
+        var previous = existing && own(existing.parts,packet.part)
+        if (previous && packet.tick < previous.tick) return
+        var stats = cfg.erosion.debug === true, at = stats ? Date.now() : 0
+        if (!uploadedFields[field.id]) {
+            var p = field.origin, n = field.size
+            if (!Erosion.defineField(field.id,p[0],p[1],p[2],field.step,n[0],n[1],n[2],field.arrival)) return
+            uploadedFields[field.id] = true
+        }
+        var material = rule.materials || model.parts[packet.part].materials
+        var wet = entity.isInWater(), requested = packet.active | 0
+        var active = wet ? 0 : requested, rate = number(packet.rate) ? packet.rate : 0
+        var elapsed = Math.max(0,Math.min(12,localTime()-(number(packet.clock) ? packet.clock : localTime())))
+        var progress = [-1,-1,-1,-1], rates = [0,0,0,0]
+        packet.progress.forEach(function (p,i) {
+            rates[i] = (active & (1 << i)) !== 0 ? rate : 0
+            progress[i] = Math.min(1,p+rates[i]*elapsed)
+        })
+        if (!Erosion.set(entity,packet.model,field.id,material,progress,rates,active,
+                edge.dark,edge.low,edge.high,edge.fringe,edge.width,edge.flow,edge.glow)) return
+        if (!existing) existing = erosionViews[id] = {model:packet.model,entity:entity,parts:Object.create(null)}
+        existing.parts[packet.part] = {tick:packet.tick,at:localTime(),active:active,rate:rate,progress:progress.slice(0,packet.progress.length),
+            materials:material,pending:wet && requested ? packet : null}
+        if (at && packet.started) console.info('[battle_damage][erosion] local part=' + packet.part +
+            ' active=' + active + ' notifyToPreviewMs=' + (Date.now()-packet.started) + ' setupMs=' + (Date.now()-at))
+    }
+    function applyErosionSnapshot(packet,entity) {
+        var id = packet.targetUuid, view = erosionViews[id], state = packet.state
+        if (view && (view.model !== packet.model || view.entity !== entity || !state)) releaseErosion(id)
+        if (!state || !state.parts) return
+        var fields = own(erosionFields,packet.model)
+        if (!fields) return
+        Object.keys(fields).forEach(function (part) {
+            var row = own(state.parts,part), current = erosionViews[id], previous = current && own(current.parts,part)
+            if (row && row.erosion) {
+                setErosion(id,entity,{model:packet.model,part:part,progress:row.erosion.progress,
+                    active:row.erosion.active,rate:row.erosion.rate,clock:packet.clock,tick:packet.tick})
+            } else if (previous && packet.tick >= previous.tick) {
+                Erosion.clear(entity,packet.model,previous.materials)
+                delete current.parts[part]
+            }
+        })
+    }
+    if (Erosion) NetworkEvents.dataReceived(channel+'erosion',function (event) {
+        var packet = read(event,2000)
+        if (!matches(packet)) return
+        var entity = entityFor(packet)
+        if (entity) setErosion(packet.targetUuid,entity,packet)
+    })
     NetworkEvents.dataReceived(channel+'sync',receiveSync)
     NetworkEvents.dataReceived(channel+'probe',receiveProbe)
     function queueFragments(packet) {
@@ -479,9 +553,24 @@
             started:effect.started, receivedAt:packet.receivedAt, preview:packet.preview,
             cutFrame:renderFrame, expires:frameTick+1})
     }
+    function tickErosion(id) {
+        var view = erosionViews[id], entity = view.entity
+        if (entity.isRemoved() || level.getEntity(entity.getId()) !== entity) { releaseErosion(id); return }
+        Object.keys(view.parts).forEach(function (part) {
+            var burn = view.parts[part], elapsed = localTime()-burn.at
+            var wet = entity.isInWater()
+            if (burn.pending && !wet && elapsed < 24) { setErosion(id,entity,burn.pending); return }
+            if (!burn.active || (!wet && elapsed < 24)) return
+            var progress = burn.progress.map(function (value,i) {
+                return burn.active & (1 << i) ? Math.min(1,value+burn.rate*Math.max(0,elapsed)) : value
+            })
+            setErosion(id,entity,{model:view.model,part:part,progress:progress,active:0,rate:0,tick:burn.tick})
+        })
+    }
     ClientEvents.tick(function () {
         frameTick++
         if (!world()) return
+        Object.keys(erosionViews).forEach(tickErosion)
         queue=queue.filter(function (probe) { return probe.expires>frameTick })
         Object.keys(previews).forEach(function (id) {
             var preview = previews[id]
