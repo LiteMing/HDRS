@@ -1,0 +1,220 @@
+# Surface API 通用化：上游原语 → 整合包玩法（设计稿）
+
+战损切口、血迹、污渍、伤口、涂鸦、湿润、雨水、热痕、烟熏、烧蚀、飞片，在 MmdSkin 里其实都是同一件事：**在模型表面某处，按某种形状写入某个量，再在着色器里按某种规则显示**。现在上游把每种玩法单独做成了一套 API、通道和着色器分支。本稿给出通用化方案：MmdSkin 只提供原语，玩法的含义全部由整合包 JSON 声明。
+
+关联文档：`model-semantics-adapter-design.md`（三层架构：识别层 → LLM 转译 → 玩法层）。本稿是其中"MmdSkin 只提供通用原语"这一条在表面效果上的具体落地。
+
+## 1. 现状
+
+源码核对基于 MmdSkin 0.9.49（`93a32927`）。
+
+### 1.1 玩法与 API 对照
+
+| 玩法 | 整合包调用 | 坐标空间 | 存储 | 上游写死的内容 |
+|---|---|---|---|---|
+| 衣服破口 | `SurfaceCutoutApi.putMaterials`（19 参数版带法线与半厚度） | 静止坐标 | 每材质补丁表 + 静止坐标索引网格（`SurfaceCutoutGrid`，RGBA16，每格 ≤4 个） | 椭球 + 噪声边、边缘带颜色与宽度、薄片切法 |
+| 档位切口 | 形态键（UV 移到 `damage-atlas` 透明区） | 模型 UV 形态 | 模型本身 | 无（纯模型数据） |
+| 血迹 | `stampMask(CHANNEL_BLOOD, BRUSH_*)` | UV 画布 | 遮罩层 0/1 的 G 通道 | 血色渐变、湿亮边、AA 阈值 |
+| 污渍 | `stampMask(CHANNEL_DIRT)`、`setAmbientDirt` / `depositAmbientDirt`（`*` 全身高度带） | UV 画布 | 遮罩层 R；全身污渍是高度带参数 | 泥土色、颗粒噪声、面部跳过 |
+| 热痕 | `stampHeat` | UV 画布 | 遮罩层 B，逐帧衰减 | 粉红色调、衰减速度 |
+| 烟熏 | `stampMask(CHANNEL_SOOT)` | UV 画布 | 遮罩层 A | 炭灰色、混合比例 |
+| 伤口、绷带 | `setDecals` / `setDecalsJson`（每模型 ≤24） | 静止坐标参数 → 烘焙进 UV | 贴花层 4/5 | 5 个样式分支（切口、淤青、烧伤、穿刺、绷带），各带写死的形状与配色 |
+| 涂鸦颜料 | `stampPaint`（`BRUSH_PEN` 等） | UV 画布 | 颜料层 2/3（预乘 RGBA） | 硬边阈值 |
+| 湿润水膜 | `stampFluid`（op 5） | UV 画布 | 水膜层 6/7，80 tick 衰减 | 光泽噪声、衰减曲线 |
+| 雨水遮罩、泼水 | `SurfaceWeatherMaskApi.stroke` / `douse`（每模型 ≤32 笔，水 ≤16 处） | 静止坐标 | uniform 数组 | 雨滴着色、20 秒保持 + 60 秒风干 |
+| 烧蚀动画 | `SurfaceErosionApi.defineField` + `set` | 静止坐标 | 到达场 3D 纹理（每体素 4 通道，≤32 个场） | 焦黑 → 红橙 → 亮点的三段渐变、流动噪声、发光 |
+| 衣服飞片 | `ClothFragmentApi.emit` | 静止坐标 + 原 UV | CPU 粒子 + 临时网格 | 重力、翻滚、8 tick 淡出 |
+
+### 1.2 UV 画布的层
+
+每个材质一张 512² RGBA8 纹理数组。为了兼容左右半身镜像共用 UV 的模型，每组都按 rest x 正负分左右两层：
+
+| 层 | 组 | 内容 | 本轮状态 |
+|---|---|---|---|
+| 0 / 1 | 遮罩 | R 污渍、G 血、B 热、A 烟熏 | 只有全身污渍的材质：只分配这 2 层，256²（0.5 MiB） |
+| 2 / 3 | 颜料 | 预乘 RGBA | 有内容时才扩到 8 层 |
+| 4 / 5 | 贴花 | 伤口、绷带烘焙结果 | 同上 |
+| 6 / 7 | 水膜 | 预乘 RGBA，逐帧衰减 | 同上 |
+
+着色器用 `mmdSurfaceCanvasFlags` 的 1 / 2 / 4 / 8 四个位决定采样哪几组。
+
+### 1.3 问题
+
+- **每种玩法一套 API**：切口、烧蚀、雨水、画布各自管理存储、同步、uniform 和着色器宏。新增一种效果（比如结冰、魔法纹）要在上游加一套新代码。
+- **含义写死在上游**：通道 R/G/B/A 被固定成污渍、血、热、烟熏；贴花样式和配色写死在 `surface_canvas_stamp.frag.glsl`；血和污渍的配色写死在 `surface_canvas.glsl`。整合包想改血色都得改 MmdSkin。
+- **显存**：本轮之前 HUD 是 Canvas 85 张、188 MB，主要来自"全身污渍给所有材质分配 8 层"。0.9.47–0.9.49 已改为按内容分配，并把只有污渍的画布降到 256²，预估降到 50 MB 以内。剩余的浪费主要有两块：非镜像材质也分左右两层；贴花占用 2 整层。
+
+## 2. 原则
+
+1. **MmdSkin 只提供原语**：静止坐标场、UV 画布、形状、混合方式、渐变色带、噪声、衰减、粒子网格。源码里不出现"血""污渍""切口""伤口"等任何玩法概念。
+2. **玩法含义全部由整合包 JSON 声明**：通道名、类型、配色、混合方式、衰减方式、形状参数。
+3. **两种坐标空间各司其职**，不强行合并（见 3.1）。
+4. **旧 API 保留**：作为注册表里的预置通道继续可用，整合包按自己的节奏迁移。
+
+## 3. 目标架构
+
+### 3.1 两种坐标空间
+
+| | 静止坐标场 | UV 画布 |
+|---|---|---|
+| 适合 | 平滑、贴合布面、跨材质的大范围量：切口、烧蚀到达时间、湿润、热、雨水 | 高频细节：颜料、贴花细节、污渍颗粒、血迹边缘 |
+| 分辨率 | 按体素或解析形状，与 UV 无关 | 512² 起，受 UV 密度限制（皮肤约 32–39 像素 / PMX 单位） |
+| 优点 | 不受档位 UV 形态和镜像 UV 影响；可以跨材质连续（一个洞同时切开衣服和里衬） | 细节精度高，缝合线、涂鸦这类可以画得很细 |
+| 存储 | 每模型一份 | 每材质一份（目标：每模型一张图集，见 4.3） |
+
+**为什么不把静止坐标场全部并进 UV 画布**：
+- **档位形态会移动 UV**：战损档位把顶点 UV 移进 `damage-atlas` 的透明区，画在 UV 上的切口会跟着漂移、拉伸。
+- **左右镜像共用 UV**：很多模型左右袖、左右腿共用同一块 UV。只打左袖，右袖同位置也会出现破洞。现在画布靠"按 rest x 分左右两层"规避，这正是层数翻倍的原因。
+- **跨材质连续**：一个洞要同时切开外层和里衬、外侧和内侧材质，静止坐标天然连续，UV 却是各材质各自独立的。
+- **薄片切法依赖法线**：切口只切法线方向 ±half 的那一层布，这个计算只能在静止坐标里做。
+
+### 3.2 静止坐标场 API（统一切口、烧蚀、雨水、湿润、热）
+
+```
+SurfaceFieldApi.register(channelId, FieldSpec)        // 启动时，由整合包注册表驱动
+SurfaceFieldApi.putShape(entity, model, channelId, key, Shape)   // 解析形状：椭球/胶囊/球，可带法线薄片
+SurfaceFieldApi.putVolume(entity, model, channelId, fieldId, Volume) // 体素场：到达时间、湿度等
+SurfaceFieldApi.setState(entity, model, channelId, key, float[] params, long startTick, float[] rates)
+SurfaceFieldApi.clear(entity, model, channelId, key|null)
+```
+
+- 存储统一用现在的**静止坐标索引网格**：每格 ≤4 个形状编号，形状参数存在 RGBA32F 表里。切口、雨水、泼水、热都换成这一套，省掉各自独立的 uniform 数组。
+- 体素场沿用 `SurfaceErosionApi` 的 3D 纹理和 4 通道到达时间。
+- `FieldSpec.effect` 决定着色器怎么用这个场：`discard`（切口）、`tint`（湿润变暗、热变红）、`edgeBand`（烧蚀边缘）、`gloss`（雨水光泽）。
+
+### 3.3 UV 画布 API（颜料、贴花细节、颗粒）
+
+```
+SurfaceCanvasApi.stamp(entity, model, material, channelId, Shape, strength, rgb, seed)
+SurfaceCanvasApi.erase(entity, model, material, channelMask, Shape, strength)
+SurfaceCanvasApi.band(entity, model, channelId, yMin, yMax, amount, seed)   // 现在的全身污渍
+```
+
+- 存储层按注册表**动态打包**：标量通道 4 个一组装进一层 RGBA，彩色通道单独占一层（预乘 RGBA）。
+- 层数只按实际出现的通道分配（本轮的"按内容分配"推广到所有通道）。
+
+### 3.4 通道注册表（整合包 JSON）
+
+示例：`kubejs/config/surface_channels.json`，启动时下发到 MmdSkin。
+
+```json
+{
+  "blood":  {"space": "uv", "type": "scalar", "blend": "max",
+             "palette": [[0.0, "#8a0a12"], [0.95, "#3d0408"]], "noise": {"freq": 28, "amp": 0.2},
+             "rim": {"width": 0.14, "darken": 0.28}, "decay": null, "skip": ["facial"]},
+  "dirt":   {"space": "uv", "type": "scalar", "blend": "add", "palette": [[0, "#56452e"]],
+             "noise": {"freq": 38, "amp": 0.14}, "skip": ["facial", "hair"]},
+  "heat":   {"space": "field", "type": "scalar", "effect": "tint", "palette": [[0, "#ff7a75"]], "decay": {"perTick": 0.008}},
+  "paint":  {"space": "uv", "type": "color", "blend": "over", "edge": "hard"},
+  "wet":    {"space": "field", "type": "scalar", "effect": "gloss", "decay": {"holdTicks": 400, "fadeTicks": 1200}},
+  "cutout": {"space": "field", "type": "shape", "effect": "discard", "edgeBand": true},
+  "burn":   {"space": "field", "type": "volume", "effect": "edgeBand",
+             "palette": [[0, "#180806"], [0.6, "#ef2a10"], [1, "#ffe9a6"]], "flow": 3.8, "glow": 0.94}
+}
+```
+
+| 字段 | 取值 | 说明 |
+|---|---|---|
+| `space` | `uv` / `field` | 存储空间 |
+| `type` | `scalar` / `color` / `shape` / `volume` | 标量 4 个打包一层；彩色单独一层；形状进索引网格；体素进 3D 纹理 |
+| `blend` | `add` / `max` / `over` / `multiply` / `subtract` | 盖印时的混合方式，对应 GL 混合函数 |
+| `palette` | 渐变色带 `[位置, 颜色]` | 着色器按通道值查色带，≤4 个色标 |
+| `noise` | `freq`、`amp` | 静止坐标噪声扰动边缘 |
+| `decay` | `perTick` / `holdTicks + fadeTicks` / `null` | 在 GPU 上衰减，或定时清除 |
+| `skip` | `facial` / `hair` / 材质名 | 不给这些材质分配画布 |
+| `effect` | `discard` / `tint` / `edgeBand` / `gloss` | 只用于 field |
+
+上游不认识这些名字。`blood`、`dirt` 只是整合包自己起的字符串。
+
+### 3.5 形状原语（替代写死的贴花分支）
+
+| 形状 | 参数 | 现在对应的写死分支 |
+|---|---|---|
+| `segment` | 两端点、半宽、两端渐细 | 切口 DECAL_CUT、血痕流淌（本轮 BRUSH_SOFT 线段） |
+| `disc` | 中心、半径、软边 | 穿刺 DECAL_PUNCTURE、淤青 DECAL_BRUISE |
+| `ring` | 内外半径 | 烧伤 DECAL_BURN 的焦边 |
+| `roundRect` | 半尺寸、圆角、旋转 | 绷带 DECAL_BANDAGE |
+| `ellipsoid` | 三轴半径、可选法线薄片 | 衣服切口 |
+
+所有形状都有公共修饰参数：`jagged`（噪声边幅度）、`seed`、`core/rim` 两段的颜色或通道值、`opacity`。
+
+整合包的"伤口样式"变成**形状 + 修饰参数的组合**。比如切口 = `segment` + 深红核心 + 浅红外沿 + 轻噪声边；绷带 = `roundRect` + 米白 + 织纹噪声。这些组合写在 `battle_damage.json` 里，上游只执行。
+
+### 3.6 着色器
+
+两种做法：
+
+| 做法 | 优点 | 缺点 |
+|---|---|---|
+| A. 统一参数化分支（推荐先做） | 一份着色器；通道按 `channelCount × {palette, blend, noise}` 的 uniform 数组循环 | 循环次数受上限约束（标量 ≤8、彩色 ≤4、形状/体素各 1 组） |
+| B. 由注册表生成 GLSL | 每个通道一个专用分支，无多余开销 | 注册表一变就要重新编译着色器；Iris 光影包补丁要跟着变 |
+
+先做 A，开销上限固定；等通道数确实超出上限再考虑 B。形状原语用 `switch(shapeKind)` 统一分支，最多 5 个 case，代替现在的 5 个贴花专用分支。
+
+## 4. 显存扁平化
+
+| # | 措施 | 状态 | 预估效果 |
+|---|---|---|---|
+| 1 | 按内容分配层数；只有污渍时只要 2 层 256²；面部和头发跳过全身污渍 | 已做（0.9.47–0.9.49） | 188 MB → 约 50 MB 以内（HUD 实测待确认） |
+| 2 | 左右两层只给镜像 UV 材质：加载时检测 UV 是否被 rest x>0 和 x<0 的三角形共用，非镜像材质每组只要 1 层 | 子任务实现中（0.9.50） | 非镜像材质画布再减半 |
+| 3 | 伤口、绷带改为着色器实时计算：用静止坐标索引网格（或 24 个以内的 uniform），在片元里按形状原语画出来，不再烘焙进第 4/5 层 | 子任务实现中（0.9.50） | 每张满层画布省 2/8；改伤口不用再重画画布 |
+| 4 | 按模型合并图集：一个模型一张 2048² 图集，只给盖印过的 UV 区域分配 64² 图块，用间接表映射 | 待做 | 一般战斗只碰到几个部位，预计每模型 ≤4 MiB；纹理数从几十张降到 1 张，绑定次数同步下降 |
+| 5 | 通道打包：标量通道 4 个一层，按注册表实际用到的通道动态排布 | 待做（随注册表） | 没用到烟熏、热的整合包就不分配这两个通道 |
+
+措施 4 的代价：盖印时要先查、再分配图块；跨图块的笔画要拆开盖。片元着色器多一次间接表查找，代价是 1 次 `texelFetch`。
+
+## 5. 兼容与迁移
+
+### 5.1 旧 API 保留为预置通道
+
+| 旧 API | 映射到 |
+|---|---|
+| `stampMask(CHANNEL_DIRT/BLOOD/SOOT)` | 预置 uv 通道 `legacy.dirt` / `legacy.blood` / `legacy.soot` |
+| `stampHeat` | 预置 field 通道 `legacy.heat` |
+| `stampPaint` / `stampFluid` | 预置 `legacy.paint` / `legacy.wet` |
+| `setDecals` / `setDecalsJson` | 预置的 5 个形状组合，参数与现在的着色器公式一致 |
+| `SurfaceCutoutApi.put*` | 预置 field 通道 `legacy.cutout` |
+| `SurfaceErosionApi.*` | 预置 volume 通道 `legacy.erosion` |
+| `SurfaceWeatherMaskApi.*` | 预置 field 通道 `legacy.rain` / `legacy.water` |
+
+整合包注册了同名通道时，以整合包为准；没注册时，预置通道的视觉与现在完全一致。
+
+### 5.2 迁移步骤（每步单独可上线）
+
+| 步 | 内容 | 验收 |
+|---|---|---|
+| 1 | 措施 2、3：镜像检测、贴花实时计算 | HUD 显存下降；伤口视觉与 0.9.49 一致 |
+| 2 | 上游内部引入通道注册表，旧 API 全部改走预置通道；整合包无需改动 | 全部现有测试通过；画面逐像素与上一版一致（GL 测试） |
+| 3 | 开放 `surface_channels.json`；整合包先把血、污渍配色和伤口样式移到 JSON | 改 JSON 就能改血色和伤口形状，不必重新编译 MmdSkin |
+| 4 | 静止坐标场统一：切口、雨水、泼水、热改走索引网格 | 光影包下雨水和切口仍正常；uniform 数组删除 |
+| 5 | 按模型合并图集（措施 4） | 纹理数和显存达到预估；旧画布快照可读 |
+| 6 | 删除旧常量的写死含义，只保留兼容映射 | 上游源码里不再有玩法名词 |
+
+### 5.3 与三层架构的衔接
+
+- **识别层（MmdSkin）**：本稿的场、画布、形状、注册表执行器都属于这一层，不涉及玩法。
+- **转译与适配层（整合包）**：`surface_channels.json` 和 `battle_damage.json` 的伤口样式组合，与衣物语义一样放在整合包。模型语义里的材质角色（`skin_base`、`garment`、`hair`）可以直接作为通道 `skip` / `only` 的筛选条件，取代现在按 `faceShading`、`isAlphaHair` 写死的判断。
+- **玩法层（脚本）**：只调用 `stamp(channelId, shape)` 和 `putShape(channelId, shape)`，不再碰 `CHANNEL_*`、`DECAL_*` 常量。
+- 两份设计稿的迁移可以交错进行。本稿第 2 步（上游内部注册表）不依赖语义层，可以先做。
+
+## 6. 性能预算与风险
+
+### 6.1 预算
+
+| 项目 | 上限 | 依据 |
+|---|---|---|
+| 每个片元的通道循环 | 标量 ≤8、彩色 ≤4 | 现在固定 4 个标量 + 颜料 + 贴花 + 水膜，基本持平 |
+| 形状网格每格 | ≤4 个形状 | 与现有切口网格相同，开销与形状总数无关 |
+| 采样器单元 | 画布图集 1 + 间接表 1 + 场网格 2 + 体素 1 = 5 个 | 现在：画布 1、切口网格 2、烧蚀 1、雨水 0（uniform）= 4 个 |
+| 盖印 | 每笔 1 次绘制 | 与现在相同；跨图块时 ≤4 次 |
+
+### 6.2 风险
+
+| 风险 | 说明 | 对策 |
+|---|---|---|
+| Iris 光影包采样器单元 | 光影包本身占用大量单元。现在切口和烧蚀已经在找空闲单元，找不到就退回 24 洞 uniform 循环 | 新增的间接表和体素场沿用"找空闲单元，找不到就降级"的做法；降级时贴花回退为烘焙 |
+| 着色器分支数 | 参数化循环和 `switch` 在低端显卡上可能拖慢片元 | 上限固定；`mmdSurfaceCanvasFlags == 0` 时整段跳过（现在已经这么做） |
+| 旧存档画布快照 | `SurfaceCanvasSavedData` 存的是笔画回放（`m`、`c`、`b`、`op`…），`c` 是旧通道位 | 读档时把旧 `c` 位映射到 `legacy.*` 通道；新格式加版本号，旧客户端遇到新版本就全量重建 |
+| 注册表不一致 | 服务端和客户端的 `surface_channels.json` 不同 | 登录时由服务端下发注册表及其哈希；不一致时以服务端为准 |
+| 图集碎片 | 长时间战斗后图块越来越碎 | 缝补或清洗后回收图块；碎片超过阈值时在空闲帧整理 |
+| 视觉回归 | 统一公式后与旧着色器有细微差别 | 第 2 步用 GL 测试逐像素对比 24 洞、贴花、血迹的现有场景 |
