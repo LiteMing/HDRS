@@ -2093,7 +2093,10 @@
         try {
             stack = hitter.getMainHandItem()
             if (!stack || stack.isEmpty()) return 'melee'
-            for (var i = 0; i < tags.length; i++) if (stack.is(tags[i])) return 'slash'
+            // ItemStack.is is overloaded (TagKey, Item, Holder...); the installed Rhino cannot pick one, so name it.
+            var byTag = stack['is(net.minecraft.tags.TagKey)']
+            for (var i = 0; i < tags.length; i++)
+                if (typeof byTag === 'function' ? stack['is(net.minecraft.tags.TagKey)'](tags[i]) : stack.is(tags[i])) return 'slash'
         } catch (error) { warnOnce('tag', '[battle_damage] melee weapon tag check failed, using item classes: ' + error) }
         // Swords and axes by class too: covers modded blades without the tags, and a tag check Rhino cannot resolve.
         try {
