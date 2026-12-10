@@ -216,3 +216,5 @@ debug/
 # Model semantics LLM cache: local runtime data for any loaded model (including non-all-ages ones). Ship a reviewed
 # annotation as kubejs/config/model_semantics_overrides/<pmx sha256>.json or the model's own model.semantics.json.
 kubejs/config/model_semantics_cache/
+# Models whose data was moved into their own folder (tools/export_model_sidecars.cjs): local list, never shipped.
+kubejs/config/model_sidecars.local.json

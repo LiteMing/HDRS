@@ -6,7 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.calibrate_pmx_interactions import Bone, joint_for, rig_for
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tools.calibrate_pmx_interactions import Bone, joint_for, rig_for  # noqa: E402
+from pack_files import read_config  # noqa: E402  (models moved to their own folder are merged in)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +32,7 @@ class CalibratePmxInteractionsTest(unittest.TestCase):
         return run
 
     def test_reference_models(self):
-        profiles = json.loads((CONFIG / 'feeding_mouths.json').read_text(encoding='utf-8'))
+        profiles = read_config('feeding_mouths.json')
         for model, skin in EXPECTED.items():
             with self.subTest(model=model):
                 result = json.loads(self.run_cli('--model', MODELS / model, '--verify').stdout)

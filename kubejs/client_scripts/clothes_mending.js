@@ -19,6 +19,8 @@
     try { Guide = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCutoutGuideApi') }
     catch (e) { Guide = null }
     var mc = Minecraft.getInstance(), config = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    if (global.restModelSidecars) config = global.restModelSidecars.merge('battle_damage.json', config)
     var labels = [], hover = '', message = null, tracked = '', guideFailureLogged = false
     var frameFailureLogged = false, labelFailureLogged = false
     var guideColor = (235 << 24) | 0x8ad4ff, activeColor = (235 << 24) | 0xd6f6ff

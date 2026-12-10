@@ -8,6 +8,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pack_files import read_config  # noqa: E402  (models moved to their own folder are merged in)
 MODELS = {
     '不思幻式灵梦r18改': ('博麗 霊夢【不思議の幻想郷】ver3.00 R18 edit by 近卫坦克第四师.pmx', {'身体': 32427}, 'D'),
     '博麗霊夢 ver3.00 · 触摸与战损': ('model.pmx', {'肌': 7938}, ''),
@@ -267,8 +270,8 @@ def verify_material(model, material, mesh, names, dirt, massage):
 
 def verify():
     config_dir = ROOT / 'kubejs/config'
-    skin_cfg = json.loads((config_dir / 'skin_care.json').read_text(encoding='utf-8'))
-    massage_cfg = json.loads((config_dir / 'massage_regions.json').read_text(encoding='utf-8'))
+    skin_cfg = read_config('skin_care.json')
+    massage_cfg = read_config('massage_regions.json')
     assert set(skin_cfg['models']) == set(massage_cfg['models']) == set(MODELS)
     assert skin_cfg['overlayLimit'] == 16
     for model, (file, counts, suffix) in MODELS.items():

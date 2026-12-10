@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
-const surface = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/battle_damage_surface.json'), 'utf8'));
+const surface = require('./pack_files.cjs').readJson('config/battle_damage_surface.json');
 
 function load() {
     const global = {};

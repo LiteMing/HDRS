@@ -6,7 +6,8 @@ const {test} = require('node:test');
 const {readPmx, measure} = require('./battle_damage_pmx.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const script = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
+// Configs come through pack_files.cjs: models moved to their own folder (rest.model_data.json) are merged in.
+const script = require('./pack_files.cjs').read;
 // Cases written against the original wear rule (durabilityPerReference per reference damage, hole size from
 // severity) pin it by dropping the optional wear block; realConfig keeps the shipped wear model.
 const realConfig = JSON.parse(script('config/battle_damage.json'));
@@ -44,7 +45,8 @@ const calibration = {
         skirt: ['スカート1', 'スカート2', 'スカート3', 'スカート4', 'スカート5'], hat: ['帽子1', '帽子2', '帽子3', 'Dreamcast']}}
 };
 
-assert.deepEqual(Object.keys(config.models), Object.keys(calibration));
+// A model moved to its own folder (rest.model_data.json) is merged after the pack's own models.
+assert.deepEqual(Object.keys(config.models).sort(), Object.keys(calibration).sort());
 for (const [name, expected] of Object.entries(calibration)) {
     test(`real PMX, morph and wear calibration for ${name}`, () => {
         const data = config.models[name];
@@ -505,7 +507,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         Object.defineProperty(rhinoMath, 'PI', {value: undefined});
         const ctx = vm.createContext({global, console: logger, Math: rhinoMath,
             Java: {loadClass(name) { const result = classes.get(name.split(/[.$]/).pop()); assert.ok(result, name); return result; }},
-            JsonIO: {readString: file => /model_semantics|^3d-skin\//.test(String(file))
+            JsonIO: {readString: file => /model_semantics|model_sidecars|^3d-skin\//.test(String(file))
                 ? sidecarFile((client ? clientConfig : configOverride).__sidecars, String(file))
                 : String(file).includes('battle_damage_erosion') && configOverride.__erosion
                 ? script('config/battle_damage_erosion.json') : String(file).includes('battle_damage_regions')
@@ -527,6 +529,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
         vm.runInContext(script('startup_scripts/battle_damage_events.js'), ctx);
         vm.runInContext(script('startup_scripts/skin_paths.js'), ctx);
         vm.runInContext(script('startup_scripts/model_garments.js'), ctx);
+        vm.runInContext(script('startup_scripts/model_sidecars.js'), ctx);
         function reload() {
             vm.runInContext(script(client ? 'client_scripts/battle_damage.js' : 'server_scripts/cchat/actions/battle_damage.js'), ctx);
         }
@@ -3353,4 +3356,27 @@ test('old saves with Yuyuko\'s hand part ids load into the unified ids of the de
     assert.ok(after.holes.every(h => h.part !== 'kimono' && h.part !== 'obi' && h.part !== 'hat'));
     assert.equal(after.injuries.length, before.injuries.length);
     assert.ok(after.injuries.every(w => Object.hasOwn(after.parts, w.part)));
+});
+
+test('a model moved to its own folder (rest.model_data.json) loads through the same normalizer as a pack entry', t => {
+    const file = path.join(root, '3d-skin/EntityPlayer', migrated, 'rest.model_data.json');
+    if (!fs.existsSync(file)) return t.skip('the model folder has no sidecar on this machine');
+    const raw = name => JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config', name), 'utf8'));
+    const pack = raw('battle_damage.json'), surface = raw('battle_damage_surface.json');
+    // The all-ages pack names no other model.
+    assert.equal(Object.hasOwn(pack.models, migrated), false);
+    assert.equal(Object.hasOwn(surface.models, migrated), false);
+    delete pack.wear; delete pack.exitHoles; delete pack.blastSoot; delete pack.tatter; delete pack.singleCombatHole;
+    const sidecar = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // Geometry is keyed by unified ids in the sidecar.
+    assert.ok(sidecar.sections['battle_damage_surface.json'].models.parts.skirt_outer);
+    pack.__surface = surface;
+    pack.__sidecars = {'kubejs/config/model_sidecars.local.json': {models: [migrated]},
+        ['3d-skin/EntityPlayer/' + migrated + '/rest.model_data.json']: sidecar};
+    const merged = {...config, __surface: true};
+    const a = setup(pack, pack, migrated), b = setup(merged, merged, migrated);
+    assert.deepEqual(Object.keys(a.api.getState(a.npc).parts), Object.keys(b.api.getState(b.npc).parts));
+    const rest = surfaceData.models[migrated].parts.red_skirt.slice(0, 3);
+    for (const f of [a, b]) f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 3, rest, style: 'slash'});
+    assert.deepEqual(plain(a.state().holes), plain(b.state().holes));
 });

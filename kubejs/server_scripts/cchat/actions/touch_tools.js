@@ -19,6 +19,9 @@
     try { Pose = Java.loadClass('net.minecraft.world.entity.Pose') } catch (missing) { Pose = null }
     var channel = 'rest:feeding_'
     var profiles = JsonIO.read('kubejs/config/feeding_mouths.json')
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    if (global.restModelSidecars && global.restModelSidecars.models().length)
+        profiles = global.restModelSidecars.merge('feeding_mouths.json', JSON.parse(String(JsonIO.readString('kubejs/config/feeding_mouths.json'))))
     var mouthGrace = 5, mouthEdge = 1.2
     var epoch = String(UUID.randomUUID())
     var users = Object.create(null), cold = true, retired = false

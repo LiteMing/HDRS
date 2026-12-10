@@ -4,7 +4,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const vm = require('node:vm')
 
-const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
+const {read} = require('./pack_files.cjs')
 const id = n => '91910000-0000-4000-8000-' + String(n).padStart(12, '0')
 const MODEL = '博麗霊夢 ver3.00 · 触摸与战损'
 

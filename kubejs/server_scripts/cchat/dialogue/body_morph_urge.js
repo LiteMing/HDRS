@@ -19,6 +19,8 @@
     var eventProducerId = 'rest:body_morph_event'
     var stateProducerId = 'rest:body_morph_state'
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/body_morph_urge.json')))
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    if (global.restModelSidecars) cfg = global.restModelSidecars.merge('body_morph_urge.json', cfg)
     var rules = cfg.rules || {}
     var modelStates = cfg.models || {}
     var approvalTimeoutMs = Number(cfg.approvalTimeoutMs) || 15000

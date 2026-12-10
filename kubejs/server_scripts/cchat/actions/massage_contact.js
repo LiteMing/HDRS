@@ -3,6 +3,11 @@
 ;(function () {
     var json = String(JsonIO.readString('kubejs/config/massage_regions.json'))
     var config = JSON.parse(json)
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    if (global.restModelSidecars && global.restModelSidecars.models().length) {
+        config = global.restModelSidecars.merge('massage_regions.json', config)
+        json = JSON.stringify(config)
+    }
     if (!config.models || !config.ball) throw Error('Invalid massage_regions.json')
     var Models = Java.loadClass('com.shiroha.mmdskin.api.ModelStateApi')
     function vector(a,limit) {

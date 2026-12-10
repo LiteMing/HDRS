@@ -13,7 +13,9 @@
     var Stage = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
     var ArrayList = Java.loadClass('java.util.ArrayList')
     var mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance()
-    var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    function sidecars(file, value) { return global.restModelSidecars && value ? global.restModelSidecars.merge(file, value) : value }
+    var cfg = sidecars('battle_damage.json', JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json'))))
     var channel = 'rest:battle_damage_', entries = Object.create(null), queue = [], level = null, frameTick = 0
     var FragmentApi = null, fragmentQueue = [], pendingViews = [], fragmentRegions = {}, renderFrame = 0
     var surfaces = null, MorphPreview = null, nextCuts = [], previews = Object.create(null)
@@ -24,14 +26,14 @@
         try { FragmentApi = Java.loadClass('com.shiroha.mmdskin.api.ClothFragmentApi') }
         catch (unavailable) {}
         if (FragmentApi) {
-            try { fragmentRegions = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_regions.json'))) || {} }
+            try { fragmentRegions = sidecars('battle_damage_regions.json', JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_regions.json'))) || {}) }
             catch (unavailable) {}
             if (cfg.fragments.immediate === true) {
                 try { MorphPreview = Java.loadClass('com.shiroha.mmdskin.api.ModelMorphPreviewApi') }
                 catch (unavailable) {}
             }
             if (cfg.fragments.immediate === true || cfg.fragments.auto === true) {
-                try { surfaces = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
+                try { surfaces = sidecars('battle_damage_surface.json', JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json')))) }
                 catch (unavailable) {}
             }
         }
@@ -40,7 +42,7 @@
     if (cfg.erosion) {
         try {
             Erosion = Java.loadClass('com.shiroha.mmdskin.api.SurfaceErosionApi')
-            erosionFields = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_erosion.json'))).models
+            erosionFields = sidecars('battle_damage_erosion.json', JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_erosion.json')))).models
         } catch (unavailable) { Erosion = null }
     }
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
@@ -71,7 +73,7 @@
     var declaredCloths = []
     function surfaceFile() {
         if (surfaces) return surfaces
-        try { return JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
+        try { return sidecars('battle_damage_surface.json', JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json')))) }
         catch (unavailable) { return null }
     }
     function declareModelCloths(name, data) {

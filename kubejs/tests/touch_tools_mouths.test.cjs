@@ -6,7 +6,7 @@ const {test} = require('node:test')
 const vm = require('node:vm')
 
 const root = path.resolve(__dirname, '../..')
-const read = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8')
+const {read} = require('./pack_files.cjs')
 const profiles = JSON.parse(read('config/feeding_mouths.json'))
 const reimu = '博麗霊夢 ver3.00 · 触摸与战损'
 const referenceReimu = '不思幻式灵梦r18改'

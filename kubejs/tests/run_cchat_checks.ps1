@@ -36,6 +36,12 @@ if ($BattleDamageOnly) {
         'startup_scripts/surface_brush_state.js',
         'startup_scripts/reimu_clothes_items.js',
         'startup_scripts/model_garments.js',
+        'startup_scripts/model_sidecars.js',
+        'server_scripts/body_contact_sleeve_permissions.js',
+        'server_scripts/cchat/dialogue/cchat_pmx_touch_urge.js',
+        'server_scripts/cchat/dialogue/body_morph_urge.js',
+        'server_scripts/cchat/actions/massage_contact.js',
+        'server_scripts/cchat/actions/skin_care.js',
         'server_scripts/cchat/actions/model_semantics.js',
         'client_scripts/model_semantics.js'
     )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })

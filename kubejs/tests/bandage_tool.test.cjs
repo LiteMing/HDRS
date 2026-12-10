@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
-const read = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
+const {read} = require('./pack_files.cjs');
 const config = JSON.parse(read('config/battle_damage.json'));
 const surface = JSON.parse(read('config/battle_damage_surface.json'));
 const model = '博麗霊夢r18·衣装迁移';

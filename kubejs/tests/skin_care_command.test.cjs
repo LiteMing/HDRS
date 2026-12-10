@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
-const config = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/skin_care.json'), 'utf8'));
+const config = require('./pack_files.cjs').readJson('config/skin_care.json');
 const model = '博麗霊夢 ver3.00 · 触摸与战损';
 
 class Living {}

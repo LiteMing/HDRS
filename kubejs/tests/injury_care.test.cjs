@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
-const config = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/battle_damage.json'), 'utf8'));
+const config = require('./pack_files.cjs').readJson('config/battle_damage.json');
 const modelId = '博麗霊夢 ver3.00 · 触摸与战损';
 const model = config.models[modelId];
 

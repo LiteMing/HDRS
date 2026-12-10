@@ -11,6 +11,8 @@
     var Screen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
     var mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance()
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    if (global.restModelSidecars) cfg = global.restModelSidecars.merge('battle_damage.json', cfg)
     var bandage = cfg.wounds && cfg.wounds.bandage || {}
     var perUnit = Math.max(0.1, Number(bandage.perUnit) || 4), maxLength = Math.max(0.5, Number(bandage.maxLength) || 8)
     var halfWidth = Math.max(0.04, Math.min(0.6, Number(bandage.halfWidth) || 0.16))
@@ -23,7 +25,10 @@
     function graph(model) {
         if (own(graphs, model) !== null) return graphs[model]
         if (!surfaces) {
-            try { surfaces = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
+            try {
+                surfaces = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json')))
+                if (global.restModelSidecars) surfaces = global.restModelSidecars.merge('battle_damage_surface.json', surfaces)
+            }
             catch (unavailable) { surfaces = {models: {}} }
         }
         var data = own(surfaces.models, model), skin = data && data.skin

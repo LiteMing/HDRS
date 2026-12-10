@@ -14,7 +14,7 @@ const runtimePath = base + 'wishes/cchat_wish_runtime.js'
 const clientPath = 'client_scripts/cchat_wishes_client.js'
 const keyPath = 'startup_scripts/cchat_wishes_keybind.js'
 const spellCardEvent = 'dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent'
-const read = file => fs.readFileSync(path.join(kubejs, file), 'utf8')
+const {read} = require('./pack_files.cjs')
 const createEngine = require(path.join(kubejs, corePath))
 const config = () => JSON.parse(read(configPath))
 const plain = value => JSON.parse(JSON.stringify(value))

@@ -4,10 +4,12 @@ const path = require('node:path')
 const vm = require('node:vm')
 const {test} = require('node:test')
 
-const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
+const {read} = require('./pack_files.cjs')
 const config = JSON.parse(read('config/skin_care.json'))
 const massage = JSON.parse(read('config/massage_regions.json'))
-const [original, alternate, sanae, yuyuko] = Object.keys(config.models)
+// By name: a model whose data lives in its own folder is merged after the pack's models (pack_files.cjs).
+const [original, alternate, sanae, yuyuko] = ['不思幻式灵梦r18改', '博麗霊夢 ver3.00 · 触摸与战损', '宝改-早苗', '宝改-幽々子']
+for (const name of [original, alternate, sanae, yuyuko]) if (!config.models[name]) throw new Error('skin_care.json has no ' + name)
 const zones = Object.keys(config.models[original].regions)
 const dirtZones = model => Object.keys({...config.models[model].regions, ...config.models[model].garments})
 const uuid = '137e872d-a64c-4bd2-9616-bb295085e6b2'

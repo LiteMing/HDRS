@@ -6,7 +6,7 @@ const {test} = require('node:test');
 const {readPmx} = require('./battle_damage_pmx.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const read = file => fs.readFileSync(path.join(root, 'kubejs', file), 'utf8');
+const {read} = require('./pack_files.cjs');
 // Cases written against the original wear rule (durabilityPerReference per reference damage, hole size from
 // severity) pin it by dropping the optional wear block; realConfig keeps the shipped wear model.
 const realConfig = JSON.parse(read('config/battle_damage.json'));

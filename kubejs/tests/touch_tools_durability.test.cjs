@@ -6,7 +6,7 @@ const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
 const script = fs.readFileSync(path.join(root, 'kubejs/server_scripts/cchat/actions/touch_tools.js'), 'utf8');
-const profileConfig = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/feeding_mouths.json'), 'utf8'));
+const profileConfig = require('./pack_files.cjs').readJson('config/feeding_mouths.json');
 const npcId = '71790000-0000-4000-8000-000000000002';
 
 class Tag {

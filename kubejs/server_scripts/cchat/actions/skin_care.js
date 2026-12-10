@@ -9,6 +9,8 @@
     var waterType = Java.loadClass('net.minecraftforge.common.ForgeMod').WATER_TYPE.get()
     var Blocks = Java.loadClass('net.minecraftforge.registries.ForgeRegistries')
     var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/skin_care.json')))
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    if (global.restModelSidecars) cfg = global.restModelSidecars.merge('skin_care.json', cfg)
     var mudHeight = Number(cfg.mudHeight) || 1.0
     var tracked = Object.create(null), nextScan = 0
     var nbtKey = 'rest:surface_care'

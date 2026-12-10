@@ -21,7 +21,9 @@
     var ListTag = Java.loadClass('net.minecraft.nbt.ListTag')
     var DoubleTag = Java.loadClass('net.minecraft.nbt.DoubleTag')
     var StringTag = Java.loadClass('net.minecraft.nbt.StringTag')
-    var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
+    // Models whose data lives in their own folder (rest.model_data.json, see startup_scripts/model_sidecars.js).
+    function sidecars(file, value) { return global.restModelSidecars ? global.restModelSidecars.merge(file, value) : value }
+    var cfg = sidecars('battle_damage.json', JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json'))))
     var channel = 'rest:battle_damage_', nbtKey = 'rest:battle_damage'
     var PI = Math.acos(-1)
     var perf = cfg.fragments && cfg.fragments.debug === true
@@ -36,7 +38,7 @@
     // Format 3 appends the cloth normal and the cut half-thickness (0 for a whole-ellipsoid hole).
     var erosionData = {}
     if (cfg.erosion) {
-        try { erosionData = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_erosion.json'))).models }
+        try { erosionData = sidecars('battle_damage_erosion.json', JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_erosion.json')))).models }
         catch (missing) {}
     }
     // Explicit erosion.models[<model>] wins; a model derived from semantics takes erosion.byRole.
@@ -158,7 +160,7 @@
         try {
             var raw = JsonIO.readString('kubejs/config/battle_damage_regions.json')
             var value = raw ? JSON.parse(String(raw)) : null
-            return value && typeof value === 'object' ? value : {}
+            return value && typeof value === 'object' ? sidecars('battle_damage_regions.json', value) : {}
         } catch (error) { return {} }
     }
     // Per-part stage morphs and their rest-space cut cells, written by tools/split_damage_stages.py.
@@ -167,7 +169,7 @@
         try {
             var raw = JsonIO.readString('kubejs/config/battle_damage_surface.json')
             var value = raw ? JSON.parse(String(raw)) : null
-            return value && value.version === 1 && value.models && typeof value.models === 'object' ? value : null
+            return value && value.version === 1 && value.models && typeof value.models === 'object' ? sidecars('battle_damage_surface.json', value) : null
         } catch (error) { return null }
     }
     // Samples of the real cloth surface per part, flat [x, y, z, nx, ny, nz, half, ...] in rest space,
@@ -2764,7 +2766,7 @@
 
     function onWear(fact) {
         var rule = String(fact.get('ruleId')), model = String(fact.get('model'))
-        var modelCfg = own(cfg.models, model)
+        var modelCfg = modelConfig(model)
         if (!modelCfg || !Array.isArray(modelCfg.clothesProfileIds) ||
                 modelCfg.clothesProfileIds.indexOf(String(fact.get('profileId'))) < 0 ||
                 String(fact.get('gesture')) !== 'item_use') return
@@ -3380,7 +3382,9 @@
         potionTreat: potionTreat, repairDamaged: repairDamaged, repairAll: repairAll,
         addBlood: addBlood, clearBlood: clearBlood, addWound: addWound, clearWounds: clearWounds,
         // Story floor for per-part stages: stage = max(durability stage, floor). lock keeps it through mending.
-        forceStage: forceStage, clearForcedStage: clearForcedStage
+        forceStage: forceStage, clearForcedStage: clearForcedStage,
+        // A model's normalized part config (explicit, from its folder's sidecar, or derived from garment semantics).
+        modelConfig: modelConfig
     }
     function arrival(npc) {
         if (npc instanceof Living) arrivals[String(npc.uuid)] = npc
