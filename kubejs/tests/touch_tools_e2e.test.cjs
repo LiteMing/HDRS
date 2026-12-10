@@ -182,14 +182,17 @@ function world({sleeping = false, raining = false} = {}) {
             getMaxDamage: () => 96, getDamageValue: () => 0, setDamageValue() {}, isDamageableItem: () => true, ...extra};
         tool.contact({getAction: () => 'START', getSession: () => 7, getStack: () => held.stack});
     }
+    function contactTick(hit, pressed, pressId) {
+        tool.contact({getAction: () => 'TICK', getSession: () => 7, getStack: () => held.stack, getBlockHit: () => null,
+            getSurface: () => hit, getTick: () => serverTick, getProbe: () => null,
+            isPressed: () => pressed, getPressId: () => pressId, getGuideDepth: () => -1,
+            getStroke: () => ({size: () => pressed ? 1 : 0, get: () => hit})});
+        render();
+    }
     function stroke(hits, pressId = 1) {
         for (const hit of hits) {
             serverTick++;
-            tool.contact({getAction: () => 'TICK', getSession: () => 7, getStack: () => held.stack, getBlockHit: () => null,
-                getSurface: () => hit, getTick: () => serverTick, getProbe: () => null,
-                isPressed: () => true, getPressId: () => pressId, getGuideDepth: () => -1,
-                getStroke: () => ({size: () => 1, get: () => hit})});
-            render();
+            contactTick(hit, true, pressId);
         }
     }
     const runServer = (ticks = 1) => { for (let i = 0; i < ticks; i++) { serverTick++; serverTicks.forEach(fn => fn({server})); } };
@@ -199,8 +202,15 @@ function world({sleeping = false, raining = false} = {}) {
         material: () => model.materialNames.indexOf(model.skinMaterials[0]), materialName: () => model.skinMaterials[0],
         restPosition: () => new Vec3(...skin.slice(index * 7, index * 7 + 3)),
         modelPosition: () => new Vec3(...skin.slice(index * 7, index * 7 + 3)), worldPosition: () => new Vec3(...sleeveWorld)});
+    function hover(hit, ticks, pressId = 0) {
+        for (let i = 0; i < ticks; i++) {
+            runServer();
+            clientTick();
+            contactTick(hit, false, pressId);
+        }
+    }
     const use = hit => tool.use({getSession: () => 7, getSurface: () => hit});
-    return {pick, stroke, hitAt, skinHit, skin, use, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, runServer, tracking,
+    return {pick, stroke, hover, hitAt, skinHit, skin, use, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, runServer, tracking,
         water: serverGlobal.restSurfaceWater, npc, release: () => tool.contact({getAction: () => 'RELEASE',
         getSession: () => 7, getStack: () => held.stack, getSurface: () => null})};
 }
@@ -296,10 +306,22 @@ test('a dry brush gains wetness only on wet spots, and wet spots clean more stro
     assert.ok(wet > dry + .2, `wet ${wet} vs dry ${dry}`);
 });
 
-test('the bandage roll: a left press on the skin starts a wrap and a second one lays it on the server', () => {
+test('the server expires a bandage drag once Item Drag stops sending ticks', () => {
+    const w = world();
+    w.pick('kubejs:bandage');
+    w.runServer(41);
+    assert.ok(w.logs.some(line => line.includes('item=kubejs:bandage end=timeout')));
+    w.stroke([w.skinHit(0)]);
+    assert.ok(w.logs.some(line => line.includes('phase=sample reason=no_drag')));
+});
+
+test('the bandage roll survives hovering before and between the two presses', () => {
     const w = world();
     w.pick('kubejs:bandage', {getMaxDamage: () => damageConfig.wounds.bandage.durability});
+    w.hover(w.skinHit(0), 100);
     w.stroke([w.skinHit(0)]);
+    w.hover(w.skinHit(3), 100, 1);
+    assert.equal(w.effects.length, 0, 'hovering sends no treatment samples');
     w.stroke([w.skinHit(3)], 2);
     const traced = w.effects.find(e => e[0] === 'wrapPath');
     assert.ok(traced, w.logs.join('\n'));

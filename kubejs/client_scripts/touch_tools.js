@@ -23,6 +23,7 @@
     var owner = 'rest:feeding', channel = 'rest:feeding_', mc = Minecraft.getInstance()
     var epoch = '', profiles, massage, containers = [], screen, drag, seatMode = false, nextId = Date.now(), clientTick = 0
     var mouthGrace = 0, mouthEdge = 1
+    var dragHeartbeatTicks = 20
     var massageError = false, labelError = false, released = null
     var peers = Object.create(null), actor, lastHello = -100
     function read(e) { return JSON.parse(String(e.data.getString('json'))) }
@@ -40,6 +41,7 @@
         m.seq = ++drag.seq
         if (drag.stats && phase === 'sample') drag.stats.sent++
         send(m)
+        drag.lastSent = clientTick
         return m.seq
     }
     function clearFace() {
@@ -317,6 +319,8 @@
             drag.strokeSegment++
             return
         }
+        // A press tool can hover for several seconds without sending a work sample.
+        if (phase === 'TICK' && clientTick - drag.lastSent >= dragHeartbeatTicks) command('idle')
         if (phase === 'TICK' && !drag.filling) {
             drag.pressApi = typeof event.isPressed === 'function'
             drag.pressed = drag.pressApi ? !!event.isPressed() : true
@@ -345,7 +349,6 @@
             if (!drag.pendingSample) {
                 if (block && drag.target) { command('reset'); drag.target = drag.core = null }
                 update(null)
-                if (clientTick % 20 === 0) command('idle')
             }
         }
     }
@@ -455,11 +458,10 @@
         }
         return sent
     }
-    function missWork(idle) {
+    function missWork() {
         if (drag.pressed) drag.strokeSegment++
         if (drag.target) command('miss')
         drag.target = null
-        if (idle && clientTick % 20 === 0) command('idle')
     }
     // Canvas channels a cleaning tool can still remove: 1 dirt, 2 blood, 16 paint.
     function markChannels(session) {
@@ -543,7 +545,7 @@
         if (!sendWork(event, workHits(hit), !!tool.traceBehindCutout, function (npc, surface, sample) {
             context.sample = sample
             tool.onFrame(event,drag,npc,surface,context)
-        })) missWork(false)
+        })) missWork()
     }
     function seat(phase,e) {
         if (!epoch || drag || !screen || screen!==mc.screen || e.getScreen()!==screen

@@ -341,6 +341,7 @@
             return
         }
         drag.last = now
+        if (m.phase === 'idle') return
         if (m.phase === 'block_hover') {
             var tool = drag.surfaceTool
             var available = !!(tool && tool.containerRefill && tool.canRefill && tool.canRefill(player,m.pos,m.world))
@@ -578,11 +579,13 @@
             var drag = users[id].drag
             if (!drag) return
             var p = users[id].player, stack = p.mainHandItem
-            if (now - drag.last > 40 || !p.isAlive() || p.isSpectator() || p.level !== drag.level
+            var expired = now - drag.last > 40
+            if (expired || !p.isAlive() || p.isSpectator() || p.level !== drag.level
                     || Number(p.inventory.selected) !== drag.slot
                     || !sameDraggedStack(stack,drag.stack)) {
                 if (p.level === drag.level) endPath(p, drag)
                 users[id].drag = null
+                logToolSummary(drag, expired ? 'timeout' : 'invalidated')
             } else if (!Stacks.isSameItemSameTags(stack, drag.stack)) {
                 drag.stack = stack.copyWithCount(1)
             }

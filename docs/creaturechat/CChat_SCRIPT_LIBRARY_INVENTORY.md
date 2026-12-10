@@ -1661,6 +1661,7 @@ Java 33 项、Node 134 项、安装版 Rhino 53 生产脚本编译及生命周�
 - `cchat/actions/battle_damage.js` 将伤口、绷带标记与血污分别保存在 `rest:battle_damage` NBT v2。已有 v1 耐久与破口数据会在实体绑定时迁移。战斗命中根据斩击、钝击、火焰和穿刺类型生成皮肤伤口与独立血污，衣物破口仍由既有战损接口处理。绷带伤口每 1200 游戏刻减少 0.025 严重度并缩小覆盖范围，完全愈合时同步移除绷带。
 - `startup_scripts/injury_care_items.js` 注册可合成绷带和唯一的 96 耐久清洁刷，刷毛位于模型底面。海绵不处理血污。清洁刷每次有效擦拭损失 1 点耐久，拖动物品在水源方块上右键会恢复耐久。瞬间治疗药水每次有 35% 概率随机移除一处伤口，独立血污会保留。
 - `cchat/actions/injury_care.js` 通过连续表面笔画包扎伤口或调用 `SurfaceCanvasApi.eraseMask` 擦除泥污、血污与颜料。擦拭命中内容后才消耗清洁刷耐久，右键水源会重置耐久。`cchat/actions/battle_damage.js` 将活动伤口和绷带提交到统一贴花 API，并将战斗血污写入 Canvas 血污通道。
+- 绷带用两次左键分别选择起点和终点。活跃的 Item Drag 拖拽在悬停且无操作时，每 20 tick 发送一次空闲消息，服务端保留已选起点。没有后续拖拽消息时，服务端会在 40 tick 后回收会话，并记录表面工具的超时汇总。
 - `startup_scripts/graffiti_brush.js`、`cchat/actions/graffiti_brush.js` 和 `client_scripts/graffiti_brush.js` 注册可自由拖画的涂鸦画笔，副手染料提供绘制颜色。客户端笔刷使用五参数 ItemDrag 回调，F8 底部显示实时颜色。清洁刷和涂鸦画笔通过 `work_ends/` 与 F8 `setWorldReceiver` 沿角色表面引导，物品提示说明操作方式。
 - `cchat/actions/battle_damage.js` 的 OP 2 `/cchat_script battle_damage blood|wound` 子命令可按目标模型的可伤部位创建或清除血污和伤口，开发用伤口默认不伴随血污。`cchat/actions/skin_care.js` 的 OP 2 `/cchat_script skin_care` 子命令可查看、设置或清除皮肤与衣物分区脏污；两组命令均支持目标参数和按目标模型动态补全。
 - MmdSkin `SurfaceCanvasApi` 接收血污和颜料笔迹、环境脏污、热痕及伤口与绷带贴花。`kubejs/tests/injury_care.test.cjs` 与 `battle_damage.test.cjs` 覆盖持久化、伤口类型、绷带愈合、清洁刷耐久和水源恢复。`run_cchat_checks.ps1 -BattleDamageOnly` 编译相关脚本并核对安装版统一表面 API。
