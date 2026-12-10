@@ -3,7 +3,7 @@
   "modpack": "归家之梦ReSt",
   "minecraft_version": "1.20.1",
   "loader": "forge",
-  "updated_at": "2026-12-10T17:22:30+08:00",
+  "updated_at": "2026-12-10T17:23:39+08:00",
   "mods": {
     "creaturechat": {
       "jar": "creaturechat-forge-1.4.0-dev+29+1.20.1.jar",
@@ -39,12 +39,12 @@
       ]
     },
     "itemdrag": {
-      "jar": "item-drag-interaction-0.6.3.jar",
-      "version": "0.6.3",
-      "bytes": 72931,
-      "sha256": "8afcbef755e6053ca4e0e6a450c21d259f76ed039b2ca209993308dbe392530a",
+      "jar": "item-drag-interaction-0.6.4.jar",
+      "version": "0.6.4",
+      "bytes": 73471,
+      "sha256": "64e30e9a6c15abfc80038ee0cc6766326862ece498941621c1ea9a7a24e73063",
       "source_repo": "D:/IdeaProjects/item-drag-interaction",
-      "source_commit": "40a00ed",
+      "source_commit": "504173c",
       "owned_scripts": [
         "kubejs/startup_scripts/body_contact_item_wear_events.js",
         "kubejs/client_scripts/body_contact_item_wear.js"
