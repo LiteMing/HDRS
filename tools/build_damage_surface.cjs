@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Samples the real cloth surface of every battle-damage part for placing holes.
 //
-//   node tools/build_damage_surface.cjs [--spacing 0.2] [--links-only]
+//   node tools/build_damage_surface.cjs [--spacing 0.2] [--links-only] [--skin-only]
 //
 // Writes kubejs/config/battle_damage_surface.json:
 //   {version, spacing, models: {<model>: {parts: {<part>: [x, y, z, nx, ny, nz, half, ...]}, areas: {<part>: area}}}}
@@ -186,9 +186,32 @@ function addConnectivity(data, cfg) {
     }
 }
 
+// Skin under the clothes, for placing wounds. Same sampler and layout as cloth, without a thickness.
+function skinSamples(pmx, name, model) {
+    const tris = partTriangles(pmx, model.woundMaterials || []);
+    if (!tris.length) { console.warn(`  ${name}/skin: no triangles`); return null; }
+    const q2 = v => Math.round(v * 100) / 100, flat = [];
+    const samples = samplePart(tris, [...(name + '/skin')].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7));
+    for (const {p, n} of samples) flat.push(...p.map(q2), ...n.map(q2), 0);
+    console.log(`  ${name}/skin: ${tris.length} tris, ${samples.length} samples`);
+    return flat;
+}
+
 function main() {
     const cfg = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/battle_damage.json'), 'utf8'));
     const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
+    if (args.includes('--skin-only')) {
+        const data = JSON.parse(fs.readFileSync(target, 'utf8'));
+        for (const [name, model] of Object.entries(cfg.models)) {
+            const file = path.join(root, model.pmx);
+            if (!data.models[name] || !fs.existsSync(file)) { console.warn(`skip ${name}`); continue; }
+            const skin = skinSamples(readPmx(file), name, model);
+            if (skin) data.models[name].skin = skin; else delete data.models[name].skin;
+        }
+        fs.writeFileSync(target, JSON.stringify(data));
+        console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
+        return;
+    }
     if (args.includes('--links-only')) {
         const data = JSON.parse(fs.readFileSync(target, 'utf8'));
         addConnectivity(data, cfg);
@@ -232,6 +255,8 @@ function main() {
             areas[id] = Math.round(tris.reduce((sum, t) => sum + t.area, 0) * 100) / 100;
         }
         out.models[name] = {parts, areas, anchors};
+        const skin = skinSamples(pmx, name, model);
+        if (skin) out.models[name].skin = skin;
     }
     addConnectivity(out, cfg);
     fs.writeFileSync(target, JSON.stringify(out));

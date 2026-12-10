@@ -18,6 +18,8 @@
             if (cfg.fragments.immediate === true) {
                 try { MorphPreview = Java.loadClass('com.shiroha.mmdskin.api.ModelMorphPreviewApi') }
                 catch (unavailable) {}
+            }
+            if (cfg.fragments.immediate === true || cfg.fragments.auto === true) {
                 try { surfaces = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json'))) }
                 catch (unavailable) {}
             }
@@ -32,6 +34,27 @@
     }
     if (global.restBattleDamageClient) global.restBattleDamageClient.dispose()
     function own(obj,key) { return obj && Object.prototype.hasOwnProperty.call(obj,key) ? obj[key] : null }
+    // Same rule as the server: explicit fragments.models, else with fragments.auto every sampled non-wood part.
+    var autoSlots = Object.create(null)
+    function fragmentSlots(modelName) {
+        var f = cfg.fragments
+        if (!f) return null
+        var explicit = own(f.models,modelName)
+        if (explicit) return explicit
+        if (f.auto !== true) return null
+        if (Object.prototype.hasOwnProperty.call(autoSlots,modelName)) return autoSlots[modelName]
+        var model = own(cfg.models,modelName), surface = surfaces && own(surfaces.models,modelName), slots = null
+        var skip = Array.isArray(f.skipCloths) ? f.skipCloths : ['wood','metal']
+        if (model && surface && surface.parts && Array.isArray(model.materialNames)) Object.keys(model.parts).forEach(function (id) {
+            var part = model.parts[id], cloth = part.cloth || (cfg.wear && own(cfg.wear.partCloth,id))
+            if (!own(surface.parts,id) || skip.indexOf(cloth) >= 0) return
+            var list = []
+            model.materialNames.forEach(function (name,i) { if ((part.materials || []).indexOf(name) >= 0) list.push(i) })
+            if (list.length) (slots || (slots = {}))[id] = list
+        })
+        autoSlots[modelName] = slots
+        return slots
+    }
     function number(n) { return typeof n === 'number' && isFinite(n) }
     function vector(v,n) { return Array.isArray(v) && v.length === n && v.every(number) }
     function vec(p) { return [Number(p.x()),Number(p.y()),Number(p.z())] }
@@ -111,7 +134,7 @@
     function receiveSync(event) {
         var packet = read(event,65535)
         if (!matches(packet)) return
-        if (FragmentApi && own(cfg.fragments.models,packet.model)) {
+        if (FragmentApi && fragmentSlots(packet.model)) {
             packet.receivedAt = Date.now()
             if (pendingViews.length >= 64) applySync(pendingViews.shift(),false)
             pendingViews.push(packet)
@@ -317,7 +340,7 @@
         var id = probe.targetUuid, entry = entries[id], model = own(cfg.models,probe.model)
         if (!entry || entry.model !== probe.model || entry.entity !== entityFor(probe) || previews[id] || !hit ||
             !surfaces || !number(probe.damage) || !number(probe.seed)) return
-        var modelSlots = own(cfg.fragments.models,probe.model), surface = own(surfaces.models,probe.model)
+        var modelSlots = fragmentSlots(probe.model), surface = own(surfaces.models,probe.model)
         if (!modelSlots || !surface) return
         var part = Object.keys(modelSlots).filter(function (name) {
             var def = own(model.parts,name)

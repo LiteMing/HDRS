@@ -53,6 +53,7 @@
   },
   "fragments": {
     "immediate": true,
+    "auto": true,
     "models": {
       "博麗霊夢r18·衣装迁移": {
         "scarf": [36],

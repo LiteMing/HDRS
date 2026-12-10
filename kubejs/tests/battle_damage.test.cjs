@@ -2395,6 +2395,66 @@ test('r18 fragments come from newly removed physical cloth and a burst excludes 
     }
 });
 
+test('without an explicit slot list every sampled garment of the all-ages Reimu flies from its own material slots', () => {
+    const settings = {...wearConfig, __regions: regions};
+    assert.equal(realConfig.fragments.auto, true);
+    assert.ok(!realConfig.fragments.models[model], 'the all-ages model relies on derived slots');
+    const def = realConfig.models[model];
+    const slotsOf = id => def.materialNames.map((name, i) => def.parts[id].materials.includes(name) ? i : -1).filter(i => i >= 0);
+    for (const id of ['coat', 'left_sleeve', 'red_skirt']) {
+        const f = setup(settings, settings, model);
+        f.watch(f.near);
+        const flat = surfaceData.models[model].parts[id];
+        let batch = null;
+        for (let i = 0; i < 6 && !batch; i++) {
+            f.near.outbox.length = 0;
+            f.api.applyDamage(f.npc, {part: id, damage: 6, rest: flat.slice(Math.floor((i + .5) * flat.length / 42) * 7).slice(0, 3),
+                style: 'slash', motion: [0.2, 0, 0.1]});
+            batch = f.near.outbox.find(p => p.channel === channels('sync') && p.value.fragments)?.value.fragments.batches.find(b => b.part === id);
+        }
+        assert.ok(batch, id + ' emits fragments');
+        assert.deepEqual(batch.slots, slotsOf(id), id);
+    }
+    const f = setup(settings, settings, model);
+    f.watch(f.near); f.near.outbox.length = 0;
+    const shoes = surfaceData.models[model].parts.shoes;
+    f.api.applyDamage(f.npc, {part: 'shoes', damage: 300, rest: shoes.slice(0, 3), style: 'slash'});
+    assert.ok(!f.near.outbox.some(p => p.value.fragments?.batches.some(b => b.part === 'shoes')), 'wooden clogs never fly as cloth');
+});
+
+test('a hit on Yuyuko\'s skirt at leg height wounds the leg behind it, not the chest', () => {
+    const settings = {...wearConfig};
+    const skirt = surfaceData.models[yuyuko].parts.skirt, skin = surfaceData.models[yuyuko].skin;
+    assert.ok(skin.length > 7 * 500, 'skin samples are generated');
+    // Front of the skirt over the legs: low, near the middle, and the frontmost cloth there.
+    let front = null;
+    for (let k = 0; k < skirt.length; k += 7) {
+        const [x, y, z] = skirt.slice(k, k + 3);
+        if (y > 3 && y < 6 && Math.abs(x) < 1.2 && (!front || z > front[2])) front = [x, y, z];
+    }
+    const f = setup(settings, settings, yuyuko);
+    f.api.applyDamage(f.npc, {part: 'skirt', damage: 4, style: 'arrow', rest: front, side: [0, 0, 1]});
+    const wound = f.state().injuries.at(-1);
+    assert.ok(wound, 'the leg is wounded');
+    assert.ok(wound.center[1] < 7, 'wound at leg height, got y=' + wound.center[1]);
+    let onSkin = false;
+    for (let k = 0; k < skin.length && !onSkin; k += 7) onSkin = Math.hypot(...skin.slice(k, k + 3).map((v, i) => v - wound.center[i])) < 0.02;
+    assert.ok(onSkin, 'wound centre is a skin sample');
+    assert.ok(Math.abs(wound.center[0] - front[0]) < 1.5, 'the leg behind the hit, not the far side');
+
+    // The flared hem out at the side covers no skin along the shot or beside it: the cloth tears, the body is unhurt.
+    let side = null;
+    for (let k = 0; k < skirt.length; k += 7) {
+        const [x, y, z] = skirt.slice(k, k + 3);
+        if (y < 3 && (!side || Math.abs(x) > Math.abs(side[0]))) side = [x, y, z];
+    }
+    const g = setup(settings, settings, yuyuko);
+    const before = g.state().parts.skirt.durability;
+    g.api.applyDamage(g.npc, {part: 'skirt', damage: 4, style: 'arrow', rest: side, side: [0, 0, 1]});
+    assert.ok(g.state().parts.skirt.durability < before);
+    assert.equal(g.state().injuries.length, 0);
+});
+
 test('a combat fragment event follows displacement after the damage event', () => {
     const settings = {...wearConfig, __regions: regions};
     const f = setup(settings,settings,migrated);

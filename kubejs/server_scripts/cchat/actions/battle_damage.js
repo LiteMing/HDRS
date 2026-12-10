@@ -43,6 +43,28 @@
         return cfg.erosion && own(own(cfg.erosion.models,model),part)
     }
     function erosionField(model, part) { return own(own(erosionData,model),part) }
+    // Cloth fragment slots per part. An explicit fragments.models entry wins; with fragments.auto every part that has
+    // cloth samples flies from its own material slots (fragments.skipCloths, wood and metal by default, excepted).
+    var autoSlots = Object.create(null)
+    function fragmentSlots(modelName) {
+        var f = cfg.fragments
+        if (!f) return null
+        var explicit = own(f.models, modelName)
+        if (explicit) return explicit
+        if (f.auto !== true) return null
+        if (Object.prototype.hasOwnProperty.call(autoSlots, modelName)) return autoSlots[modelName]
+        var model = own(cfg.models, modelName), surface = surfaceData && own(surfaceData.models, modelName), slots = null
+        var skip = Array.isArray(f.skipCloths) ? f.skipCloths : ['wood', 'metal']
+        if (model && surface && surface.parts && Array.isArray(model.materialNames)) Object.keys(model.parts).forEach(function (id) {
+            var part = model.parts[id], cloth = part.cloth || (cfg.wear && own(cfg.wear.partCloth, id))
+            if (!own(surface.parts, id) || skip.indexOf(cloth) >= 0) return
+            var list = []
+            model.materialNames.forEach(function (name, i) { if ((part.materials || []).indexOf(name) >= 0) list.push(i) })
+            if (list.length) (slots || (slots = {}))[id] = list
+        })
+        autoSlots[modelName] = slots
+        return slots
+    }
     function readErosion(model, part, value, maxWear) {
         var field = erosionField(model,part)
         if (!field || !value || value.id !== field.id || !Array.isArray(value.progress) ||
@@ -441,6 +463,9 @@
             })
         })
         var surface = surfaceData && own(surfaceData.models, name)
+        // Skin samples of the wound materials: a wound lands on the skin under the hit, not on a box guess.
+        var skin = surface && own(surface, 'skin')
+        if (Array.isArray(skin) && skin.length >= 7 && skin.length % 7 === 0 && skin.every(finite)) model.skinSurface = {surface: skin}
         Object.keys(model.parts).forEach(function (id) {
             var flat = surface && surface.parts && own(surface.parts, id)
             if (Array.isArray(flat) && flat.length >= 7 && flat.length % 7 === 0 && flat.every(finite))
@@ -1062,6 +1087,24 @@
         hit.t = best.t
         return hit
     }
+    // Where a hit on the clothes wounds the body: the first skin behind it along the shot (through the hollow of a
+    // flared skirt, up to wounds.shotReach), then skin right beside it (wounds.skinSnapReach). Without a shot
+    // direction (developer hits), the nearest skin within maxSkinDistance. Nothing reachable, no wound.
+    function skinSite(model, rest, side) {
+        var skin = model.skinSurface
+        var reach = finite(woundCfg.maxSkinDistance) ? Math.max(0, Number(woundCfg.maxSkinDistance)) : 1.8
+        var length = point(side) ? Math.sqrt(distance2(side, [0, 0, 0])) : 0
+        if (length > 1e-6) {
+            var u = side.map(function (v) { return v / length })
+            var shot = finite(woundCfg.shotReach) ? Math.max(0, Number(woundCfg.shotReach)) : 8
+            var through = raySurface(skin, rest.map(function (v, i) { return v + u[i] * 0.5 }),
+                rest.map(function (v, i) { return v - u[i] * shot }))
+            if (through) return through.rest
+            reach = finite(woundCfg.skinSnapReach) ? Math.max(0, Number(woundCfg.skinSnapReach)) : 0.45
+        }
+        var near = nearestSample(skin, rest, length > 1e-6 ? side : null)
+        return near.distance2 <= reach * reach ? near.rest : null
+    }
     function nearestSurface(part, rest, side) {
         if (part.surface) return nearestSample(part, rest, side)
         var best = null
@@ -1273,7 +1316,10 @@
             }
             if (part.canInjure === false) return
             var woundCenter = placement.rest
-            if (entry.config.skinBounds) {
+            if (entry.config.skinSurface) {
+                woundCenter = skinSite(entry.config, placement.rest, placement.side)
+                if (!woundCenter) return
+            } else if (entry.config.skinBounds) {
                 var clamped = inside(placement.rest, entry.config.skinBounds, 0)
                 var maxDistance = finite(woundCfg.maxSkinDistance) ? Math.max(0, Number(woundCfg.maxSkinDistance)) : Infinity
                 if (Math.sqrt(distance2(placement.rest, clamped)) > maxDistance) return
@@ -1395,7 +1441,7 @@
         return {all:false, stage:row.stage || 0, patches:patches, detached:detachedPatches}
     }
     function fragmentEffect(entry, before, after, effect) {
-        var slotsByPart = own(cfg.fragments.models, entry.model)
+        var slotsByPart = fragmentSlots(entry.model)
         if (!slotsByPart) return
         var npc = entry.npc, batches = []
         Object.keys(slotsByPart).forEach(function (id) {
@@ -1463,7 +1509,7 @@
         entry.state = state
         save(entry)
         var view = snapshot(entry), debris = null
-        if (effect && cfg.fragments && cfg.fragments.models) {
+        if (effect && fragmentSlots(entry.model)) {
             try { debris = fragmentEffect(entry, previous, state, effect) }
             catch (error) { console.warn('[battle_damage] Cloth fragments: ' + error) }
         }
@@ -1565,12 +1611,13 @@
                 return {rest: point, radiusScale: 1}
             })
         }
+        placements.forEach(function (placement) { placement.side = side })
         if (!damagePart(entry, state, id, placements, amount, ratio, style, weights, false, singleHole, options.visualSeed)) return null
         if (part.penetrateTo && ratio >= cfg.penetrationThreshold) {
             var inner = own(entry.config.parts, part.penetrateTo), factor = cfg.penetrationDamageFactor
             if (inner) {
                 var innerPlacements = placements.map(function (placement) {
-                    return {rest: nearestSurface(inner, placement.rest, side).rest, radiusScale: placement.radiusScale}
+                    return {rest: nearestSurface(inner, placement.rest, side).rest, radiusScale: placement.radiusScale, side: side}
                 })
                 damagePart(entry, state, part.penetrateTo, innerPlacements, amount * factor, ratio * factor, style, weights, true, singleHole)
             }
@@ -1594,6 +1641,7 @@
             var anchor = spec.boneRestPos[index % spec.boneRestPos.length]
             center = [center[0] + (anchor[0] - center[0]) * 0.35, center[1], center[2] + (anchor[2] - center[2]) * 0.35]
         }
+        if (entry.config.skinSurface) return nearestSample(entry.config.skinSurface, center).rest
         return entry.config.skinBounds ? inside(center, entry.config.skinBounds, 0) : center
     }
     function addBlood(npc, options) {
@@ -2353,7 +2401,7 @@
             model: entry.model, dimension: entry.dimension, ray: ray.from.concat(ray.to), damage: Number(event.getAmount()),
             style: style, fallbackPart: hint && hint.part, fallbackRest: hint && hint.rest, tick: tick(npc)}
         var full = occupied >= 256 || (pendingByTarget[probe.targetUuid] || 0) >= 8
-        if (cfg.singleCombatHole === true && cfg.fragments && cfg.fragments.immediate === true && own(cfg.fragments.models,entry.model)) {
+        if (cfg.singleCombatHole === true && cfg.fragments && cfg.fragments.immediate === true && fragmentSlots(entry.model)) {
             probe.visual = true
             probe.seed = parseInt(probe.token.slice(0,8),16) | 0
             probe.position = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
