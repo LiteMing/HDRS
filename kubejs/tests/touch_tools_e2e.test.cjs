@@ -182,12 +182,12 @@ function world({sleeping = false, raining = false} = {}) {
             getMaxDamage: () => 96, getDamageValue: () => 0, setDamageValue() {}, isDamageableItem: () => true, ...extra};
         tool.contact({getAction: () => 'START', getSession: () => 7, getStack: () => held.stack});
     }
-    function stroke(hits) {
+    function stroke(hits, pressId = 1) {
         for (const hit of hits) {
             serverTick++;
             tool.contact({getAction: () => 'TICK', getSession: () => 7, getStack: () => held.stack, getBlockHit: () => null,
                 getSurface: () => hit, getTick: () => serverTick, getProbe: () => null,
-                isPressed: () => true, getPressId: () => 1, getGuideDepth: () => -1,
+                isPressed: () => true, getPressId: () => pressId, getGuideDepth: () => -1,
                 getStroke: () => ({size: () => 1, get: () => hit})});
             render();
         }
@@ -296,17 +296,19 @@ test('a dry brush gains wetness only on wet spots, and wet spots clean more stro
     assert.ok(wet > dry + .2, `wet ${wet} vs dry ${dry}`);
 });
 
-test('the bandage roll: a left press on the skin starts a wrap and a right click there lays it on the server', () => {
+test('the bandage roll: a left press on the skin starts a wrap and a second one lays it on the server', () => {
     const w = world();
     w.pick('kubejs:bandage', {getMaxDamage: () => damageConfig.wounds.bandage.durability});
     w.stroke([w.skinHit(0)]);
-    assert.equal(w.use(w.skinHit(3)), true, 'the right click is the tool\'s, not the item\'s own use');
+    w.stroke([w.skinHit(3)], 2);
     const traced = w.effects.find(e => e[0] === 'wrapPath');
     assert.ok(traced, w.logs.join('\n'));
     assert.deepEqual([...traced[1]], w.skin.slice(0, 3));
     assert.deepEqual([...traced[2]], w.skin.slice(21, 24));
     assert.ok(w.effects.some(e => e[0] === 'wrap'));
     assert.ok(!w.logs.some(line => /dropped|ERROR/.test(line)), w.logs.join('\n'));
+    // A right click is the tool's (it drops a start), not the item's own use.
+    assert.equal(w.use(w.skinHit(3)), true, 'the right click is the tool\'s, not the item\'s own use');
     // Without a tool that takes right clicks, they stay the item's own.
     w.pick('kubejs:sewing_needle');
     assert.equal(w.use(w.skinHit(3)), false);
