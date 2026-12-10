@@ -119,13 +119,13 @@ CChat 中的 `reimu`（作息、背包、对话）是角色身份，不是模型
 
 每步单独可上线，显式配置始终兼容。
 
-| 步 | 内容 | 验收 |
-|---|---|---|
-| 1 | 词表 + 衣物级格式，`model_semantics.js` 校验扩到 `garments` | 单测覆盖白名单、注入、成环、置信度 |
-| 2 | battle_damage 增加"语义→部件"推导，无显式配置时启用 | 幽々子去掉手写配置后测试仍过 |
-| 3 | 对 ver3.00、r18、幽々子跑 LLM 标注，与手写配置逐项对比出准确率报告；达标后把 r18 手写配置移到其模型目录 sidecar | 部件分组、内外层、形态键用途准确率 |
-| 4 | `tools/` 生成器按统一 id 输出并写 sidecar，不再写整合包配置 | 三个模型几何与现有逐字节等价（仅改键名） |
-| 5 | 改写 `body_contact_sleeve_permissions.js` 与 `cchat_pmx_touch_urge.js` 读语义；清空整合包配置中的模型名键 | 全年龄发布包内无非全年龄模型数据 |
+| 步 | 内容 | 验收 | 状态 |
+|---|---|---|---|
+| 1 | 词表 + 衣物级格式，`model_semantics.js` 校验扩到 `garments` | 单测覆盖白名单、注入、成环、置信度 | 已完成（见 §9） |
+| 2 | battle_damage 增加"语义→部件"推导，无显式配置时启用 | 幽々子去掉手写配置后测试仍过 | 已完成（离线验证） |
+| 3 | 对 ver3.00、r18、幽々子跑 LLM 标注，与手写配置逐项对比出准确率报告；达标后把 r18 手写配置移到其模型目录 sidecar | 部件分组、内外层、形态键用途准确率 | 工具已完成；真实 LLM 标注待游戏内跑 |
+| 4 | `tools/` 生成器按统一 id 输出并写 sidecar，不再写整合包配置 | 三个模型几何与现有逐字节等价（仅改键名） | 进行中 |
+| 5 | 改写 `body_contact_sleeve_permissions.js` 与 `cchat_pmx_touch_urge.js` 读语义；清空整合包配置中的模型名键 | 全年龄发布包内无非全年龄模型数据 | 进行中 |
 
 ## 8. 风险
 
@@ -133,3 +133,30 @@ CChat 中的 `reimu`（作息、背包、对话）是角色身份，不是模型
 - 统一 id 改名影响旧存档：读档时按旧部件 id → 统一 id 的映射迁移破洞与耐久，旧 NBT 仍可读入。
 - 一件衣物跨多材质、或一个材质含多件衣物（共用贴图）：后者不拆，标为一件并降低置信度。
 - 几何 sidecar 与 PMX 不一致：sidecar 记录 PMX 哈希，不匹配即不用并提示重跑工具。
+
+## 9. 实施状态与已定事项（2026-12-10）
+
+**已定**
+
+- 重复角色加后缀 `#2`…`#9`（`skirt_outer#2`）；衣物 id 必须等于其 role 或 role#N。battle_damage 指令的 part 参数需带引号输入含 `#` 的 id。
+- 置信度门槛 0.6，可在 `battle_damage.json` 的 `derive.confidence` 改。缺省或越界的 confidence 视为 0。
+- 调参表：`derive.maxDurability` / `areaCurve` / `canInjure` / `stageWeight` 按 `byRole` → `byCloth` → `default` 取值；`wear.cloths` 不变；`wear.partCloth` 只服务显式旧配置（推导部件用语义 `cloth`）。
+- 烧蚀按角色：`erosion.byRole`（`footwear` → floor，`skirt_outer` → lava）；显式 `erosion.models[<模型>]` 仍优先。
+- 通用 `kubejs:garment` 物品仍暂缓；推导出的模型没有穿脱规则（`clothesProfileIds`、`wearRulePrefix`）。
+- **一材质多衣物**（幽々子 `着物` 含躯干和两只长袖）：衣物可带 `region: {bones, minWeight}`，即该材质中对 `bones` 及其子骨骼蒙皮权重和 ≥ `minWeight`（默认 0.5）的顶点属于这件衣物；共用材质的几件衣物中至多一件不带 region（它取剩余部分，即“布体”）。共用材质的衣物不能用 `hideMaterials`（只能靠形态键隐藏）。这取代了 §8 “后者不拆”的旧结论。
+- 与浮空碎布修复（`anchorBones`，d018f9e）的衔接：共用材质的几件衣物在玩法上是独立部件（各自耐久、破洞），在布料上仍是同一块布：布体保留它拥有的躯干锚点；带 region 的衣物从“缝线”挂起（与其他成员相距不超过 `detach.linkReach` 的样本为锚点）；同组任一成员的破洞也会切开本成员的样本，所以在肩部烧断的袖子整片掉落。客户端对整块共用布只声明一次 `setCloth`（躯干锚点），与 MmdSkin 0.9.53+ 的网格级清理一致。几何由 `tools/build_garment_geometry.cjs` 写出（每个成员顶点的静止空间格子），不改 `build_damage_surface.cjs` 与 MmdSkin。
+- 作者 sidecar：模型目录 `model.semantics.json` 保持 `schemaVersion: 1`（MmdSkin 只认 1），`garments` 作为附加块；整合包缓存里的完整文档为 `schemaVersion: 2`，发给 MmdSkin 的是去掉 `garments` 的 v1 视图。无需改 MmdSkin。
+- LLM 缓存 `kubejs/config/model_semantics_cache/` 改为 git 忽略的本地运行数据（任何加载过的模型都会进来，包括非全年龄模型）；审核过的标注以 `kubejs/config/model_semantics_overrides/<PMX sha256>.json`（整合包覆盖）或模型目录 `model.semantics.json`（作者）发布。
+- 摘要预算会先丢“其他”面板的形态键（衣物的隐藏/战损形态键多在此）：手动标注时客户端从已加载实体读取全部形态键名（`DigitalHumanApi.getAvailableMorphNames`）一并上送，校验同样接受。
+
+**各层现状**
+
+| 层 | 文件 | 做什么 |
+|---|---|---|
+| 词表与校验 | `kubejs/startup_scripts/model_garments.js` | 统一词表、`validateGarments`、三层合并、v1 视图、读语义/几何、`deriveBattleDamage`、拆分样本归属；服务端、客户端、离线工具共用 |
+| LLM 转译 | `kubejs/server_scripts/cchat/actions/model_semantics.js` | 提示词要求输出 `garments`；按摘要（+形态键名）校验；缓存 v2；`/cchat_script model_semantics annotate [self\|"<模型文件夹>"] [force]`、`status`、`inspect` |
+| 几何 | `tools/build_garment_geometry.cjs` | PMX + 语义 → 模型目录 `model.geometry.json`（按统一 id，记录 PMX 哈希） |
+| 适配 | `battle_damage.js`（服务端/客户端） | 无显式 `models[<模型>]` 时由语义 + 几何推导，同一归一化函数；旧部件 id 经 `derive.legacyPartIds` 映射（sidecar 与旧存档 NBT） |
+| 对比 | `tools/compare_semantics.cjs` | 标注 vs 手写配置：分组、内外层、穿透、衣料、统一 id、形态键用途 → `scratch/semantics_reports/` |
+
+**游戏内待做（步 3）**：OP 身份，看着绑定该模型的实体执行 `/cchat_script model_semantics annotate force`（或对自己的模型 `annotate self force`），`status` 显示衣物数后，离线执行 `node tools/compare_semantics.cjs --model "<模型文件夹>"`。
