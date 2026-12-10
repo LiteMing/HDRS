@@ -5,7 +5,8 @@
   "cooldownMs": 30000,
   "maxAutoPerHour": 12,
   "maxSummaryBytes": 12000,
-  "maxOutputBytes": 24000,
-  "maxTokens": 4096,
-  "timeoutSeconds": 45
+  "maxOutputBytes": 48000,
+  "maxMorphNameBytes": 6000,
+  "maxTokens": 8192,
+  "timeoutSeconds": 90
 }
