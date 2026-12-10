@@ -44,8 +44,8 @@
     // The drawn size of a wound decal (battle_damage.js decalRadii), for which wound the cursor is on.
     var decalMin = cfg.wounds && cfg.wounds.decalMinRadii && typeof cfg.wounds.decalMinRadii === 'object' ?
         cfg.wounds.decalMinRadii : {cut: [0.45, 0.9], puncture: [0.28, 0.28]}
-    // Kinds that need a bandage (battle_damage.js healRate); bruises heal on their own and get no outline.
-    var bandageKinds = cfg.wounds && Array.isArray(cfg.wounds.bandageKinds) ? cfg.wounds.bandageKinds.map(String) : ['cut', 'burn', 'puncture']
+    // Kinds that need a bandage (battle_damage.js healRate); burns and bruises are cooled instead (cold compress).
+    var bandageKinds = cfg.wounds && Array.isArray(cfg.wounds.bandageKinds) ? cfg.wounds.bandageKinds.map(String) : ['cut', 'puncture']
     var fullHealCoverage = Math.max(0.05, Math.min(1, Number(bandage.fullHealCoverage) || 0.8))
     var surfaces = null, graphs = Object.create(null)
     // chain: the connection points being laid {npc, model, nodes: rest points, segments: traced bands between them,
@@ -55,8 +55,9 @@
     var AUTO_SPACING = Math.max(0.2, Number(bandage.autoSpacing) || 0.5)
     // guided: the actor whose open wounds are outlined {npc, model, count}.
     var guided = null, guideFailed = false
-    // hovered: the wound needing a bandage under the cursor {injury, preview: share the previewed wrap alone covers}.
+    // hovered: the wound under the cursor {injury, model, preview: share the previewed wrap alone covers}.
     var hovered = null
+    var KIND_WORDS = {cut: '割伤', puncture: '刺伤', burn: '烫伤', bruise: '瘀伤'}
 
     function own(obj, key) { return obj && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
     function graph(model) {
@@ -100,12 +101,16 @@
 
     // A wound's decal seed, as battle_damage.js syncDecals sets it from the wound id ('w' + serial, addInjury).
     function woundSeed(injury) { return (Number(String(injury.id).slice(1)) * 13) | 0 }
-    function careWounds(npc, model) {
+    function allWounds(npc, model) {
         var battle = global.restBattleDamageClient, state = battle && battle.getState(npc)
         if (!state || state.model !== model || !Array.isArray(state.injuries)) return []
-        return state.injuries.filter(function (injury) {
-            return injury && /^w\d+$/.test(String(injury.id)) && bandageKinds.indexOf(String(injury.kind)) >= 0
-        })
+        return state.injuries.filter(function (injury) { return injury && /^w\d+$/.test(String(injury.id)) })
+    }
+    function bandageable(injury) { return bandageKinds.indexOf(String(injury.kind)) >= 0 }
+    function careWounds(npc, model) { return allWounds(npc, model).filter(bandageable) }
+    // Burns and bruises: the cold compress's wounds.
+    function coldWounds(npc, model) {
+        return allWounds(npc, model).filter(function (injury) { return !bandageable(injury) })
     }
     function openWounds(npc, model) {
         return careWounds(npc, model).filter(function (injury) { return !injury.bandaged })
@@ -140,11 +145,12 @@
         guided = null
         try { Guide.clear() } catch (ignored) {}
     }
-    // Outlines the actor's wounds no wrap covers; the one under the cursor (rest) is active.
-    function updateGuide(npc, model, rest) {
+    // Outlines the given wounds of the actor (default: the ones a bandage should still cover); the one under the
+    // cursor (rest) is active.
+    function updateGuide(npc, model, rest, pick) {
         if (!Guide || guideFailed) return
         if (!npc || !model) { clearGuide(); return }
-        var wounds = openWounds(npc, model)
+        var wounds = (pick || openWounds)(npc, model)
         if (!wounds.length) { clearGuide(); return }
         var under = woundUnder(wounds, rest)
         try {
@@ -269,11 +275,7 @@
         // Off any actor the outline stays on the last one, with nothing active.
         var target = npc || (guided && guided.npc)
         updateGuide(target, modelOf(target, npc ? sample : null), npc && sample ? sample.rest : null)
-        var hoverModel = npc ? modelOf(npc, sample) : ''
-        var under = npc && sample ? woundUnder(careWounds(npc, hoverModel), sample.rest) : null
-        if (!under) hovered = null
-        else if (!hovered || hovered.injury.id !== under.id) hovered = {injury: under, model: hoverModel, preview: null}
-        else hovered.injury = under
+        hoverWound(npc, sample, allWounds)
         if (!chain || !Preview) return
         // By UUID: Rhino can hand out two wrappers for one entity.
         var here = npc && sample && String(npc.uuid) === String(chain.npc.uuid) && sample.model === chain.model && onSkin(sample) ? sample.rest : null
@@ -306,11 +308,12 @@
         return size + ' · 左键加点 · 右键确认 · Shift+右键收回上一段' + outlined
     }
     // The wound under the cursor, as the server last synced it (覆盖 = share of it under wraps, 愈合 = share healed),
-    // and while previewing, the share this wrap alone would cover.
+    // and while previewing, the share this wrap alone would cover. Burns and bruises say to cool them instead.
     function careHint() {
         if (!hovered) return ''
         var injury = hovered.injury, cover = Math.round(100 * (Number(injury.coverage) || 0))
-        var text = ' · 这处伤口 覆盖 ' + cover + '% · 愈合 ' + Math.round(100 * (Number(injury.heal) || 0)) + '%'
+        if (!bandageable(injury)) return ' · 这处' + kindWord(injury) + ' 愈合 ' + percent(injury.heal) + '% · 不用包扎，缠了反而好得慢，用冰或湿刷冷敷'
+        var text = ' · 这处' + kindWord(injury) + ' 覆盖 ' + cover + '% · 愈合 ' + percent(injury.heal) + '%'
         if (chain && hovered.preview !== null) text += '（这一段盖住 ' + Math.round(100 * hovered.preview) + '%）'
         else if (cover < Math.round(100 * fullHealCoverage)) text += '（盖满 ' + Math.round(100 * fullHealCoverage) + '% 全速愈合）'
         return text
@@ -320,8 +323,50 @@
         hovered = null
         clearGuide()
     }
+    function kindWord(injury) { return own(KIND_WORDS, String(injury.kind)) || '伤口' }
+    function percent(value) { return Math.round(100 * (Number(value) || 0)) }
+    function hoverWound(npc, sample, pick) {
+        var hoverModel = npc ? modelOf(npc, sample) : ''
+        var under = npc && sample ? woundUnder(pick(npc, hoverModel), sample.rest) : null
+        if (!under) hovered = null
+        else if (!hovered || hovered.injury.id !== under.id) hovered = {injury: under, model: hoverModel, preview: null}
+        else hovered.injury = under
+    }
+
+    // Cold items (wounds.cold.items) held to burns and bruises: they are outlined (the one under the cursor active), and
+    // the hint says how far it has healed and how long it stays cool (injury_care.js coldContact does the cooling).
+    var coldItems = cfg.wounds && cfg.wounds.cold && cfg.wounds.cold.items || {}
+    function coolLeft(injury) {
+        var until = Number(injury.cooledUntil) || 0, now = 0
+        try { now = Number(mc.level.getGameTime()) } catch (ignored) { return 0 }
+        return Math.max(0, Math.round((until - now) / 20))
+    }
+    function coldHint() {
+        var outlined = guided ? ' · 蓝框为可冷敷的烫伤和瘀伤（' + guided.count + ' 处）' : ' · 这里没有烫伤或瘀伤'
+        var here = ''
+        if (hovered) {
+            var left = coolLeft(hovered.injury)
+            here = ' · 这处' + kindWord(hovered.injury) + ' 愈合 ' + percent(hovered.injury.heal) + '%' + (left ? ' · 还能凉 ' + left + ' 秒' : ' · 没在冷敷')
+        }
+        return '按住左键冷敷，冷敷时愈合更快' + here + outlined
+    }
+    function coldHover(session, npc, sample) {
+        var target = npc || (guided && guided.npc)
+        updateGuide(target, modelOf(target, npc ? sample : null), npc && sample ? sample.rest : null, coldWounds)
+        hoverWound(npc, sample, coldWounds)
+    }
+    function coldFrame(event, session, npc, hit, context) {
+        if (context && context.sample && context.command) context.command('sample', context.sample)
+    }
+    function coldRelease() {
+        hovered = null
+        clearGuide()
+    }
 
     bus.register('bandage', {id: 'bandage', match: function (id) { return id === 'kubejs:bandage' },
         allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
         hint: hint, onFrame: onFrame, onPressEnd: onPressEnd, onHover: onHover, onUse: onUse, draw: draw, onClear: release, onRelease: release})
+    bus.register('cold_compress', {id: 'cold_compress', match: function (id) { return Object.prototype.hasOwnProperty.call(coldItems, id) },
+        allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
+        hint: coldHint, onFrame: coldFrame, onHover: coldHover, draw: draw, onClear: coldRelease, onRelease: coldRelease})
 })()

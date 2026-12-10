@@ -438,9 +438,7 @@ test('server and client tool registries recognize only the cleaning-brush ID', (
     assert.equal(clientDescriptor.match('kubejs:cleaning_brush'), true)
     assert.equal(clientDescriptor.match('kubejs:blood_cleaner'), false)
     assert.equal(clientDescriptor.match('kubejs:graffiti_brush'), false)
-    // Cold items are their own tool on both sides.
-    assert.equal(clientTools.cold_compress.match('minecraft:ice'), true)
-    assert.equal(clientTools.cold_compress.match('minecraft:stone'), false)
+    // Cold items are their own tool (the client side lives in bandage_tool.js, with the wound outline).
     assert.equal(f.surfaceTools.cold_compress.match('minecraft:snowball'), true)
 });
 

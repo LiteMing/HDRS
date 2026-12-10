@@ -44,7 +44,7 @@ function setup({preview = true, guide = false, states = {}} = {}) {
     vm.runInContext(read('client_scripts/bandage_tool.js'), ctx);
     const sent = [];
     const context = sample => ({sample, command: (phase, data) => sent.push({phase, ...data})});
-    return {tool: tools.bandage, previews, cleared, sent, context, held, global, guides, overlays, setShift: v => { shift = v; }};
+    return {tool: tools.bandage, cold: tools.cold_compress, mc, previews, cleared, sent, context, held, global, guides, overlays, setShift: v => { shift = v; }};
 }
 
 const npc = {uuid: 'npc'};
@@ -234,4 +234,27 @@ test('without the MmdSkin surface guide the roll works and shows no outline', ()
     assert.doesNotMatch(f.tool.hint(session), /蓝框/);
     f.tool.onFrame(null, session, npc, null, f.context(skinSample(0)));
     assert.equal(f.sent[0].wrap, 'node');
+});
+
+test('burns and bruises are not outlined for the bandage; its hint says to cool them, and the cold compress outlines them', () => {
+    const at = skinSample(0).rest, far = skinSample(40).rest;
+    const injuries = [
+        {id: 'w2', kind: 'burn', center: at, radii: [0.2, 0.2, 0.2], bandaged: false, heal: 0.3, cooledUntil: 1200},
+        {id: 'w4', kind: 'cut', center: far, radii: [0.1, 0.1, 0.1], bandaged: false, coverage: 0, heal: 0}
+    ];
+    const f = setup({guide: true, states: {npc: {model, injuries}}}), session = {pressId: 1};
+    f.mc.level = {getGameTime: () => 1000};
+    f.tool.onHover(session, npc, skinSample(0));
+    assert.deepEqual(f.guides.at(-1).seeds, [52], 'only the cut is outlined for the bandage');
+    assert.match(f.tool.hint(session), /这处烫伤 愈合 30% · 不用包扎.*冷敷/);
+    f.tool.onRelease();
+    assert.equal(f.cold.match('minecraft:ice'), true);
+    assert.equal(f.cold.match('kubejs:bandage'), false);
+    f.cold.onHover(session, npc, skinSample(0));
+    const g = f.guides.at(-1);
+    assert.deepEqual(g.seeds, [26], 'the cold compress outlines the burn');
+    assert.deepEqual(g.active, [26]);
+    assert.match(f.cold.hint(session), /这处烫伤 愈合 30% · 还能凉 10 秒 · 蓝框为可冷敷的烫伤和瘀伤（1 处）/);
+    f.cold.onRelease();
+    assert.equal(f.guides.at(-1), null);
 });

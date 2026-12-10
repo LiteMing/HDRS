@@ -21,12 +21,6 @@
             var percent = Math.round(100 * (mode.wet || 0))
             return (mode.key === 'wet' ? '湿刷清洁 · 会打湿表面' : '清洁 · 可擦干水渍')+' · 湿润 '+percent+'% · 右键水源蘸水'
         },onFrame:sample})
-    // Cold items held to burns and bruises cool them so they heal faster (injury_care.js coldContact).
-    var damageCfg = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json')))
-    var coldItems = (damageCfg.wounds && damageCfg.wounds.cold && damageCfg.wounds.cold.items) || {}
-    bus.register('cold_compress',{id:'cold_compress',match:function (id) { return Object.prototype.hasOwnProperty.call(coldItems, id) },
-        allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
-        hint:function () { return '按住左键冷敷烫伤或瘀伤 · 冷敷时愈合更快，冰比雪球耐用' },onFrame:sample})
     bus.register('skin_sponge',{id:'skin_sponge',sponge:true,match:function (id) {
         return id === 'minecraft:sponge' || id === 'minecraft:wet_sponge'
     },allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
