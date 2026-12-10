@@ -512,7 +512,7 @@ function setup(configOverride = config, clientConfig = configOverride, modelName
             vm.runInContext(script(client ? 'client_scripts/battle_damage.js' : 'server_scripts/cchat/actions/battle_damage.js'), ctx);
         }
         reload();
-        return {handlers, global, reload};
+        return {handlers, global, reload, classes};
     }
     const s = context(false), c = context(true);
     function hurt({entity = npc, damage = 1, type = 'arrow', direct = new Arrow([0, 65.39, .3], [0, 0, -1]),
@@ -587,6 +587,50 @@ test('fire keeps spreading from where it caught, and clients grow the burn with 
     const second = puts().slice(before).map(c => c[8]);
     assert.ok(second.length > 3 && second[0] >= caught.radii[0] - 1e-6, 'it grows on from the earlier size, not from a spark');
     assert.ok(!f.near.outbox.some(p => p.channel === channels('sync') && p.value.fragments), 'no cloth flies off a burn');
+});
+
+test('with MmdSkin 0.9.52 a burn is put once and animated by the shader, and flames follow its front', () => {
+    const f = setup();
+    const animations = [], flames = [], pointCalls = [];
+    f.c.global.restBurnFlames = {update: (key, points, heat) => flames.push({key, points, heat}), stop: key => flames.push({key, stop: true})};
+    const api = f.c.classes.get('SurfaceCutoutApi');
+    api.animate = (e, model, key, growFrom, growTicks, coolTicks, low, high, glow) => {
+        animations.push({key, growFrom, growTicks, coolTicks, low, high, glow});
+        return true;
+    };
+    f.c.classes.set('SurfacePointApi', {worldPoints(e, model, rest, normals) {
+        pointCalls.push({rest: Array.from(rest), normals: Array.from(normals)});
+        const out = [];
+        for (let i = 0; i < rest.length; i += 3) out.push(rest[i] / 10, rest[i + 1] / 10, rest[i + 2] / 10, 0, 0, 1);
+        return out;
+    }});
+    f.c.reload();
+    f.watch(f.near); f.advance(1); f.deliver();
+    const fire = () => f.hurt({type: 'in_fire', direct: null, tags: ['fire']});
+    fire(); f.advance(7); f.deliver();
+    const caught = f.state().holes.find(h => h.edgeRgb === config.styles.fire.edgeRgb), key = 'rest:battle_damage/' + caught.id;
+    const puts = () => f.cutouts.filter(c => c[0] === 'put' && c[3] === key);
+    assert.equal(animations.length, 1, 'one animation per fire step');
+    assert.equal(animations[0].key, key);
+    assert.ok(animations[0].growFrom > 0 && animations[0].growFrom < 0.5, 'from a spark: ' + animations[0].growFrom);
+    assert.ok(animations[0].glow > 0 && animations[0].growTicks >= 1);
+    assert.equal(puts().length, 1, 'put once, at the final size');
+    assert.ok(Math.abs(puts()[0][8] - caught.radii[0]) < 1e-9);
+    for (let i = 0; i < 12; i++) { f.advance(1); f.render(); }
+    assert.equal(puts().length, 1, 'no per-tick re-puts while it grows');
+    assert.ok(pointCalls.length >= 6, 'front points requested each tick: ' + pointCalls.length);
+    // Front points lie on the hole's edge at the shown size, in its cloth plane.
+    const n = caught.normal || [0, 0, 1];
+    for (let i = 0; i < pointCalls[0].rest.length; i += 3) {
+        const d = [0, 1, 2].map(k => pointCalls[0].rest[i + k] - caught.center[k]);
+        assert.ok(Math.abs(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) < 1e-6, 'in the cloth plane');
+        const e = d.reduce((s, v, k) => s + (v / caught.radii[k]) ** 2, 0);
+        assert.ok(e < caught.strength + 1e-6 && e > 0, 'inside the final edge');
+    }
+    assert.ok(flames.some(row => row.key && row.points && row.points.length && row.heat === 1), 'flames get world points');
+    for (let i = 0; i < 40; i++) f.advance(1);
+    f.render();
+    assert.ok(flames.some(row => row.stop), 'flames stop when the burn has cooled');
 });
 
 test('nearest tracking client probes AFTER_ENTITIES and returns an exact rest anchor and grouped material array', () => {

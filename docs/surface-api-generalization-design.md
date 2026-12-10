@@ -202,6 +202,11 @@ SurfacePointApi.samples(entity, model, material, count, seed) -> 表面随机点
 
 整合包用法（以燃烧为例）：服务端给出起火点和蔓延参数 → MmdSkin 着色器画焦黑推进和余焰边 → 客户端每隔几 tick 在蔓延前沿附近取几个静止坐标点，经 `worldPoint` 换成世界坐标和法线，交给 Photon 发射火苗/火星/烟（沿法线喷出）。熄火后着色器保留焦痕，Photon 发射器停止。
 
+**已实现（MmdSkin 0.9.52 `d8b51b31` + ReSt）**：
+- `SurfaceCutoutApi.animate(entity, model, key, growFrom, growTicks, coolTicks, glowLow, glowHigh, glow)`：破口在着色器里按时间从 growFrom 倍长到原大小（缓出），边缘噪声固定在布上，所以是沿同一条参差轮廓推进；生长期间边缘带变宽并有流动的余焰（写入与烧蚀相同的发光输出，卡通和光影都有），之后 coolTicks 内冷却成焦黑。补丁列表和索引网格在播放期间不变。只有网格路径播放，24 洞回退直接显示最终大小。
+- `SurfacePointApi.worldPoints(entity, model, rest[], restNormals[])`：静止坐标点 → 当前帧世界坐标和法线（最近三角形重心插值，法线提示优先选朝向一致的那层布），在 AFTER_ENTITIES 之后调用。
+- 整合包：`battle_damage.js` 每次火伤只 put 一次最终大小并 animate；每 tick 在当前大小的边缘（破口所在布面平面内）取 4 个点，经 `worldPoints` 交给 `battle_damage_fire_photon.js`（火苗、火星、烟三个 Photon 发射器，沿前沿轮换位置，热度降低时变稀）。旧版 MmdSkin 自动退回每 tick 重画。参数在 `erosion.spread.flames`。
+
 好处：MmdSkin 只多一个通用的“表面点 → 世界”接口；火焰外观的大部分调参（颜色曲线、粒子寿命、烟的浓度）在 Photon 的 fx 资源里改，不用重编 MmdSkin。待定：Photon 发射器是每次新建还是按实体常驻、跟随骨骼（Photon 支持挂到实体上，需要确认能否每帧改发射位置）。
 
 ## 5. 兼容与迁移

@@ -9,6 +9,9 @@
     var channel = 'rest:battle_damage_', entries = Object.create(null), queue = [], level = null, frameTick = 0
     var FragmentApi = null, fragmentQueue = [], pendingViews = [], fragmentRegions = {}, renderFrame = 0
     var surfaces = null, MorphPreview = null, nextCuts = [], previews = Object.create(null)
+    // MmdSkin 0.9.52: SurfacePointApi maps a rest point to this frame's world position for flames on a burn front.
+    var SurfacePoint = null
+    try { SurfacePoint = Java.loadClass('com.shiroha.mmdskin.api.SurfacePointApi') } catch (unavailable) {}
     if (cfg.fragments) {
         try { FragmentApi = Java.loadClass('com.shiroha.mmdskin.api.ClothFragmentApi') }
         catch (unavailable) {}
@@ -197,7 +200,7 @@
         })
         Object.keys(burns).forEach(function (key) {
             var burn = burns[key]
-            if (burn.target === id && !nextCutouts.some(function (hole) { return hole.id === burn.to.id })) delete burns[key]
+            if (burn.target === id && !nextCutouts.some(function (hole) { return hole.id === burn.to.id })) { stopFlames(key); delete burns[key] }
         })
         if (!resetCutouts) {
             var present = Object.create(null)
@@ -222,13 +225,30 @@
             ' removed=' + removed + ' incoming=' + holes.length + ' applied=' + Object.keys(applied).length)
     }
     // erosion.spread: a fire hole grows from its previous size (or a spark) to the synced size over the time until
-    // the next fire damage, re-put once per client tick. The edge glows ember while it spreads, then cools to char.
+    // the next fire damage. The edge glows ember while it spreads, then cools to char. MmdSkin 0.9.52 plays this in
+    // the shader from one put and SurfaceCutoutApi.animate (no per-tick patch changes); older builds re-put per tick.
+    // While it spreads, global.restBurnFlames (battle_damage_fire_photon.js) gets flame points along the front.
     var spread = cfg.erosion && cfg.erosion.spread && typeof cfg.erosion.spread === 'object' ? cfg.erosion.spread : null
     var fireEdge = cfg.erosion && cfg.erosion.edges && cfg.erosion.edges.fire || {}
     var emberLow = spread && number(spread.emberRgb) ? spread.emberRgb : number(fireEdge.low) ? fireEdge.low : 0xef2e10
     var emberHigh = number(fireEdge.high) ? fireEdge.high : 0xffeb86
     var coolTicks = spread && number(spread.coolTicks) ? Math.max(0, spread.coolTicks) : 12
     var burns = Object.create(null), maxBurns = 8
+    var shaderBurns = true
+    try { shaderBurns = typeof Cutout.animate === 'function' } catch (missing) { shaderBurns = false }
+    var emberGlow = number(fireEdge.glow) ? Math.max(0, Math.min(4, fireEdge.glow)) : 0.9
+    function holeKey(hole) { return 'rest:battle_damage/' + hole.id }
+    // Linear scale between two holes' areas (two largest radii and strength), for the shader's start size.
+    function areaScale(from, to) {
+        var a = from.radii.slice().sort(function (x, y) { return y - x }), b = to.radii.slice().sort(function (x, y) { return y - x })
+        var ratio = (a[0] * a[1] * from.strength) / Math.max(1e-6, b[0] * b[1] * to.strength)
+        return Math.max(0.05, Math.min(1, Math.sqrt(ratio)))
+    }
+    // Size shown at this tick by an animated burn (same ease-out as the shader).
+    function shownScale(burn) {
+        var t = Math.max(0, Math.min(1, (frameTick - burn.start) / burn.duration))
+        return burn.growFrom + (1 - burn.growFrom) * (1 - (1 - t) * (1 - t))
+    }
     function mixRgb(a,b,t) {
         var c = function (s) { return Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) }
         return (c(16) << 16) | (c(8) << 8) | c(0)
@@ -236,13 +256,33 @@
     function startBurn(target, entity, model, hole, previous, fire) {
         if (!spread) return false
         var key = target + '/' + hole.id, running = burns[key], from = null
-        if (running) from = running.shown
+        if (running) from = running.animated ?
+            {radii: running.to.radii.map(function (r) { return r * shownScale(running) }), strength: running.to.strength} : running.shown
         else if (previous) { try { from = JSON.parse(previous) } catch (ignored) {} }
         if (!from || !Array.isArray(from.radii)) from = {radii: hole.radii.map(function (r) { return r * 0.15 }), strength: hole.strength}
         if (!running && Object.keys(burns).length >= maxBurns) return false
-        burns[key] = {target:target, entity:entity, model:model, from:{radii:from.radii.slice(), strength:from.strength}, to:hole,
+        var burn = {target:target, entity:entity, model:model, from:{radii:from.radii.slice(), strength:from.strength}, to:hole,
             start:frameTick - Math.max(0, fire.elapsed), duration:Math.max(4, fire.duration), shown:from}
-        return burnFrame(burns[key]) !== null
+        if (shaderBurns) {
+            burn.growFrom = areaScale(from, hole)
+            // The shader starts now; skip what the server says has already elapsed.
+            var remaining = Math.max(1, burn.duration - Math.max(0, fire.elapsed))
+            try {
+                if (putHole(entity, model, hole) && Cutout.animate(entity, model, holeKey(hole), burn.growFrom, remaining,
+                        coolTicks, emberLow, emberHigh, emberGlow)) {
+                    burn.animated = true
+                    burn.start = frameTick
+                    burn.duration = remaining
+                    burns[key] = burn
+                    return true
+                }
+            } catch (error) {
+                shaderBurns = false
+                console.warn('[battle_damage] SurfaceCutoutApi.animate unavailable (needs MmdSkin 0.9.52), burns redraw per tick: ' + error)
+            }
+        }
+        burns[key] = burn
+        return burnFrame(burn) !== null
     }
     // Returns true when finished, false while running, null when the cutout could not be put.
     function burnFrame(burn) {
@@ -264,9 +304,60 @@
     function tickBurns() {
         Object.keys(burns).forEach(function (key) {
             var burn = burns[key]
-            if (burn.entity.isRemoved()) { delete burns[key]; return }
+            if (burn.entity.isRemoved()) { stopFlames(key); delete burns[key]; return }
+            if (burn.animated) {
+                if (frameTick - burn.start >= burn.duration + coolTicks) { stopFlames(key); delete burns[key] }
+                return
+            }
             var done = burnFrame(burn)
-            if (done !== false) { if (done) putHole(burn.entity, burn.model, burn.to); delete burns[key] }
+            if (done !== false) { if (done) putHole(burn.entity, burn.model, burn.to); stopFlames(key); delete burns[key] }
+        })
+    }
+    // Flame points on the burn front: around the hole's edge in its cloth plane, mapped to this frame's world
+    // positions. Once per tick per burn while it spreads; the effect itself lives in battle_damage_fire_photon.js.
+    var flameCfg = spread && spread.flames && typeof spread.flames === 'object' ? spread.flames : {}
+    var flamePoints = number(flameCfg.points) ? Math.max(1, Math.min(8, Math.floor(flameCfg.points))) : 4
+    function stopFlames(key) {
+        var flames = global.restBurnFlames
+        if (flames && typeof flames.stop === 'function') { try { flames.stop(key) } catch (error) {} }
+    }
+    function frontPoints(burn, count) {
+        var hole = burn.to, n = hole.normal || [0, 0, 1], scale = burn.animated ? shownScale(burn) : 1
+        var helper = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]
+        var t1 = [n[1] * helper[2] - n[2] * helper[1], n[2] * helper[0] - n[0] * helper[2], n[0] * helper[1] - n[1] * helper[0]]
+        var l1 = Math.sqrt(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]) || 1
+        t1 = t1.map(function (v) { return v / l1 })
+        var t2 = [n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]]
+        var rest = [], normals = [], turn = (frameTick * 0.618 + (hole.seed % 101) * 0.01) % 1
+        for (var i = 0; i < count; i++) {
+            var angle = (turn + i / count) * Math.acos(-1) * 2, d = [0, 1, 2].map(function (k) { return Math.cos(angle) * t1[k] + Math.sin(angle) * t2[k] })
+            var inv = 0
+            for (var k = 0; k < 3; k++) inv += Math.pow(d[k] / hole.radii[k], 2)
+            var reach = scale * Math.sqrt(hole.strength / Math.max(1e-9, inv))
+            for (k = 0; k < 3; k++) { rest.push(hole.center[k] + d[k] * reach); normals.push(n[k]) }
+        }
+        return {rest: rest, normals: normals}
+    }
+    function renderFlames() {
+        var flames = global.restBurnFlames
+        if (!SurfacePoint || !flames || typeof flames.update !== 'function') return
+        Object.keys(burns).forEach(function (key) {
+            var burn = burns[key], age = frameTick - burn.start
+            if (burn.flameTick === frameTick) return
+            burn.flameTick = frameTick
+            // Flames while spreading, thinning out over the first half of the cooling.
+            var heat = age < burn.duration ? 1 : Math.max(0, 1 - (age - burn.duration) / Math.max(1, coolTicks * 0.5))
+            if (heat <= 0) { stopFlames(key); return }
+            var front = frontPoints(burn, flamePoints), world = null
+            try { world = SurfacePoint.worldPoints(burn.entity, burn.model, front.rest, front.normals) }
+            catch (error) { SurfacePoint = null; console.warn('[battle_damage] SurfacePointApi failed, no burn flames: ' + error); return }
+            if (!world) return
+            var points = []
+            for (var i = 0; i + 5 < world.length; i += 6) {
+                if (!(world[i] === world[i])) continue
+                points.push([world[i], world[i + 1], world[i + 2], world[i + 3], world[i + 4], world[i + 5]])
+            }
+            try { flames.update(key, points, heat) } catch (error) { console.warn('[battle_damage] burn flames: ' + error) }
         })
     }
     function receiveProbe(event) {
@@ -492,6 +583,7 @@
             return
         }
         if (!stage.equals(Stage.AFTER_ENTITIES)) return
+        renderFlames()
         if (FragmentApi) {
             var debug = cfg.fragments.debug === true, completed = []
             fragmentQueue = fragmentQueue.filter(function (packet) {

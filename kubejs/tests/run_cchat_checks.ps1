@@ -23,6 +23,7 @@ if ($BattleDamageOnly) {
         'server_scripts/cchat/actions/surface_tool_bus.js',
         'server_scripts/body_contact_decision.js',
         'client_scripts/battle_damage.js',
+        'client_scripts/battle_damage_fire_photon.js',
         'client_scripts/touch_tools.js',
         'client_scripts/clothes_mending.js',
         'client_scripts/surface_tool_bus.js',

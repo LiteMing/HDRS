@@ -41,7 +41,8 @@
   "penetrationThreshold": 0.4,
   "detach": {"linkReach": 0.45, "maxPatchRadius": 1.2, "margin": 0.12, "maxPatches": 384},
   "erosion": {
-    "spread": {"durationTicks": 18, "linkTicks": 40, "coolTicks": 12},
+    "spread": {"durationTicks": 18, "linkTicks": 40, "coolTicks": 12,
+      "flames": {"points": 4, "lift": 0.035, "flameRate": 1.5, "flameSize": 0.07, "sparkRate": 0.35, "smokeRate": 0.4, "smokeSize": 0.16, "smokeEvery": 3}},
     "edges": {
       "fire": {"dark": 1576456, "low": 15675152, "high": 16771974, "fringe": 0.12, "width": 0.052, "flow": 3.8, "glow": 0.94}
     },
