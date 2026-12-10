@@ -20,6 +20,14 @@
         affect = Java.loadClass('vibe.liteming.voicechat.client.ClientEmotionRuntime')
         Vad = Java.loadClass('vibe.liteming.voicechat.emotion.VadVector')
     }
+    // ApricityUI can replace the console with one lacking error/info; a log line must never throw in a render event.
+    function log(level, message) {
+        try {
+            var c = console
+            if (c && typeof c[level] === 'function') c[level](message)
+            else if (c && typeof c.log === 'function') c.log(message)
+        } catch (ignored) {}
+    }
     var owner = 'rest:feeding', channel = 'rest:feeding_', mc = Minecraft.getInstance()
     var epoch = '', profiles, massage, containers = [], screen, drag, seatMode = false, nextId = Date.now(), clientTick = 0
     var mouthGrace = 0, mouthEdge = 1
@@ -491,7 +499,7 @@
             canvasGuide = npc
         } catch (error) {
             canvasGuideFailed = true
-            console.error('[Touch Tools] canvas mark guide failed: ' + error)
+            log('error', '[Touch Tools] canvas mark guide failed: ' + error)
             clearCanvasGuide()
         }
     }
@@ -514,7 +522,7 @@
                 massageSample = global.restMassageSurface.frame(e,session,massage,npc,hit,clientTick,guideAlpha(session))
             } catch (error) {
                 massageError = true
-                console.error('[PMX Massage] render failed: '+error)
+                log('error', '[PMX Massage] render failed: '+error)
                 global.restMassageSurface.clear()
             }
         }
@@ -578,7 +586,7 @@
     }
     if (global.restFeedingClient) {
         try { global.restFeedingClient.clear() }
-        catch (error) { console.error('[Touch Tools] previous handler cleanup failed: ' + error) }
+        catch (error) { log('error', '[Touch Tools] previous handler cleanup failed: ' + error) }
     }
     var tool = global.restFeedingClient = {
         press:function(e){return seat('press',e)}, contact:contact,
@@ -606,7 +614,7 @@
             var session = drag || released
             if (canvasGuide && screen === e.getScreen()) {
                 try { Guide.drawOverlay() }
-                catch (error) { canvasGuideFailed = true; console.error('[Touch Tools] canvas mark guide draw failed: ' + error) }
+                catch (error) { canvasGuideFailed = true; log('error', '[Touch Tools] canvas mark guide draw failed: ' + error) }
             }
             // Tools with their own overlay (the bandage's wound outline) draw it here; they guard themselves.
             if (session && session.surfaceTool && session.surfaceTool.draw && screen === e.getScreen())
@@ -636,7 +644,7 @@
                     gui.drawWordWrap(mc.font,Text.of(hint),12,screen.height-39,screen.width-24,-1)
                 } catch (error) {
                     labelError = true
-                    console.error('[PMX Massage] label failed: '+error)
+                    log('error', '[PMX Massage] label failed: '+error)
                 }
             }
             return seat('draw',e)
@@ -645,8 +653,8 @@
         failed:false, fail:function(method,error) {
             if (tool.failed) return
             tool.failed=true
-            console.error('[Touch Tools] '+method+' failed: '+error)
-            try { tool.clear() } catch (cleanup) { console.error('[Touch Tools] cleanup failed: '+cleanup) }
+            log('error', '[Touch Tools] '+method+' failed: '+error)
+            try { tool.clear() } catch (cleanup) { log('error', '[Touch Tools] cleanup failed: '+cleanup) }
         }
     }
     NetworkEvents.dataReceived(channel+'offer', function (event) {
