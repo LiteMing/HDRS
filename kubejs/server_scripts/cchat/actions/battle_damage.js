@@ -179,9 +179,14 @@
         var factor = kind ? own(part.wearCloth, kind) : null
         return finite(factor) ? clamp(factor, 0, 4) : 1
     }
-    // Target share of the garment that is open at this durability loss, per areaCurve (or the part's own).
-    function targetCoverage(part, loss) {
-        var curve = Array.isArray(part.areaCurve) ? part.areaCurve : areaCurve
+    // Per damage kind, e.g. fire: linear, so a burn eats the garment as it wears and little is left when it falls.
+    var kindCurves = Object.create(null)
+    if (wearCfg && wearCfg.areaCurves && typeof wearCfg.areaCurves === 'object') Object.keys(wearCfg.areaCurves).forEach(function (kind) {
+        if (validCurve(wearCfg.areaCurves[kind])) kindCurves[kind] = wearCfg.areaCurves[kind]
+    })
+    // Target share of the garment that is open at this durability loss, per areaCurve (or the part's own, or kind's).
+    function targetCoverage(part, loss, kind) {
+        var curve = Array.isArray(part.areaCurve) ? part.areaCurve : kind && own(kindCurves, kind) ? kindCurves[kind] : areaCurve
         if (!curve) return null
         if (loss <= curve[0][0]) return curve[0][1]
         for (var i = 1; i < curve.length; i++) {
@@ -1323,9 +1328,13 @@
             var name = styleName(style)
             sizing = {area:budget,maxRadius:ripCap,minScale:finite(wearCfg.minHoleScale) ? wearCfg.minHoleScale : 0.6,
                 maxScale:wearCfg.styleMaxScale && finite(own(wearCfg.styleMaxScale,name)) ? own(wearCfg.styleMaxScale,name) : 2.2}
+            // A burn front is as large as the fire needs, up to ripMaxRadius, not one ember's size.
+            if (burnContext) sizing.maxScale = burnCap / Math.max(style.radii[0], style.radii[1], style.radii[2])
         }
         var shape = global.restBattleDamageHoleShape(style,severity,radiusScale,sizing)
         if (!shape) return null
+        // Burnt cloth is gone almost to the edge of the scorch: burns cut deep (high strength).
+        if (burnContext) shape.strength = Math.max(shape.strength, finite(wearCfg && wearCfg.burnStrength) ? clamp(wearCfg.burnStrength, 0.1, 0.98) : 0.9)
         var radii = shape.radii, strength = shape.strength
         var cloth = null
         if (part.surface) {
@@ -1348,6 +1357,13 @@
         })
         if (nearest) {
             var before = holeArea(nearest.radii, nearest.strength)
+            if (burnContext && budget !== undefined) {
+                // A spreading burn widens about where it caught by the area this hit should open.
+                growBurn(nearest, budget)
+                nearest.wear = Math.min(part.maxDurability, nearest.wear + wear)
+                markBurn(nearest)
+                return {addedArea: Math.max(0, holeArea(nearest.radii, nearest.strength) - before), hole: nearest}
+            }
             // Under the wear model a merge never shrinks a rip already widened past mergeMaxRadius.
             Object.assign(nearest,global.restBattleDamageMergedHole(nearest,rest,shape,mergeMaxRadius,budget !== undefined))
             if (part.surface) {
@@ -1380,6 +1396,75 @@
         hole.burnAt = burnContext.at
         hole.burnFor = burnContext.duration
     }
+    // The hole addHole would merge a hit at rest into (same garment, within mergeRadius), or null.
+    function mergeTarget(state, id, rest) {
+        var reach = finite(cfg.mergeRadius) ? cfg.mergeRadius : 0.45, best = null, least = reach * reach
+        state.holes.forEach(function (hole) {
+            if (hole.part !== id) return
+            var d = distance2(hole.center, rest)
+            if (d <= least) { least = d; best = hole }
+        })
+        return best
+    }
+    // A burn front stays small enough to lie on curved cloth (a wide flat disc leaves the garment's slab and opens
+    // nothing more); the fire then creeps on as a new front beside it.
+    var burnCap = wearCfg && finite(wearCfg.burnMaxRadius) ? clamp(wearCfg.burnMaxRadius, 0.3, ripCap) : Math.min(1.5, ripCap)
+    function cappedRadii(radii, scale) { return radii.map(function (r) { return Math.min(burnCap, r * scale) }) }
+    // Planar area a burn can still add by widening (each axis stops at ripMaxRadius).
+    function burnRoom(hole) {
+        return Math.max(0, holeArea(cappedRadii(hole.radii, burnCap / Math.min(hole.radii[0], hole.radii[1], hole.radii[2])), hole.strength) -
+            holeArea(hole.radii, hole.strength))
+    }
+    function growBurn(hole, area) {
+        var now = holeArea(hole.radii, hole.strength), goal = now + Math.max(0, area)
+        var lo = 1, hi = burnCap / Math.max(1e-6, Math.min(hole.radii[0], hole.radii[1], hole.radii[2]))
+        if (holeArea(cappedRadii(hole.radii, hi), hole.strength) <= goal) { hole.radii = cappedRadii(hole.radii, hi); return }
+        for (var step = 0; step < 24; step++) {
+            var mid = (lo + hi) / 2
+            if (holeArea(cappedRadii(hole.radii, mid), hole.strength) < goal) lo = mid; else hi = mid
+        }
+        hole.radii = cappedRadii(hole.radii, hi)
+    }
+    // Unburnt cloth just outside a burn front, on the same wall. Among those, the spot nearest the middle of the
+    // whole burn wins (a little upward, as flames climb): the scorch grows as one patch instead of running round a
+    // skirt in a ring, which would sever the hem and drop it all at once.
+    function creepSpot(model, state, part, id, stage, front, anchorsOnly, avoid) {
+        var s = part.surface, n = front.normal, stride = Math.max(1, Math.ceil(s.length / 7 / 1200)) * 7
+        var burnt = state.holes.filter(function (hole) { return hole.part === id && finite(hole.burnAt) }), middle = front.center
+        if (burnt.length) middle = [0, 1, 2].map(function (a) {
+            return burnt.reduce(function (sum, hole) { return sum + hole.center[a] }, 0) / burnt.length
+        })
+        var foot = Math.max(front.radii[0], front.radii[1], front.radii[2]) * Math.sqrt(front.strength)
+        var holes = state.holes.filter(function (hole) { return hole.part === id }), best = null, score = Infinity
+        var near = foot * 0.75, far = near === 0 ? Infinity : foot + 3
+        if (part.lowestY === undefined) {
+            part.lowestY = Infinity
+            for (var yk = 1; yk < s.length; yk += 7) part.lowestY = Math.min(part.lowestY, s[yk])
+        }
+        var low = part.lowestY
+        for (var k = 0; k < s.length; k += stride) {
+            var p = [s[k], s[k + 1], s[k + 2]], d = Math.sqrt(distance2(p, front.center))
+            if (d < near || d > far) continue
+            if (n && s[k + 3] * n[0] + s[k + 4] * n[1] + s[k + 5] * n[2] < 0.2) continue
+            // Leave where the garment hangs (waistband, straps) for last: burning through it would drop the
+            // whole garment at once, long before its wear says so.
+            if (part.anchorMask && part.anchorMask[k / 7] && !anchorsOnly) continue
+            if (avoid && avoid.some(function (tried) { return distance2(tried, p) < 0.36 })) continue
+            if (inStageCut(model, part, stage, p)) continue
+            var open = false
+            for (var i = 0; i < holes.length && !open; i++) open = insideHole(holes[i], p[0], p[1], p[2])
+            if (open || detached(model, state, id, p)) continue
+            // Lowest cloth first, near the burn: what is burnt then lies below what is left, so nothing above it
+            // is cut loose; the scorch climbs up the garment as it wears.
+            var value = 0.35 * Math.sqrt(distance2(p, middle)) + (p[1] - low)
+            if (value < score) { score = value; best = p }
+        }
+        if (best) return best
+        // Everything around this front is burnt: jump to the nearest unburnt cloth of the garment, the hanging
+        // band only when nothing else is left.
+        if (near !== 0) return creepSpot(model, state, part, id, stage, {center: front.center, normal: null, radii: [0, 0, 0], strength: 0}, false, avoid)
+        return anchorsOnly || !part.anchorMask ? null : creepSpot(model, state, part, id, stage, front, true, avoid)
+    }
     // Holes still growing from fire: [id, duration, elapsed] so a client can join mid-way.
     function burningHoles(entry, state) {
         if (!spreadCfg) return []
@@ -1407,7 +1492,7 @@
         if (!destroyed && !(singleHole && through) && areaSizing(part)) {
             var lossNow = 1 - row.durability / part.maxDurability
             row.stage = entry.config.partStages && part.stageMorphs && !row.hiddenByDamage ? partStage(entry.config, part, row) : row.stage
-            targetNow = targetCoverage(part, lossNow)
+            targetNow = targetCoverage(part, lossNow, styleKind(style))
             deficit = Math.max(0, targetNow - coverage(entry.config, state, id)) * part.clothArea
             placements.forEach(function (placement) { weightSum += placement.radiusScale * placement.radiusScale })
         }
@@ -1423,9 +1508,54 @@
                 // With one hole per hit, a worn garment hit close to its free edge frays there: the hit's own hole
                 // becomes a ragged notch on the hem instead of a row of extra ones.
                 var hem = singleHole && deficit !== null ? hemNotch(entry.config, part, row, placement.rest, style) : null
-                var made = addHole(state, part, id, hem ? hem.rest : placement.rest, hem ? hem.style : style, severity, wear,
-                    placements.length > 1, placement.radiusScale, budget, visualSeed)
-                if (made) credited += wear
+                var spot = hem ? hem.rest : placement.rest, apart = placements.length > 1
+                // A spreading burn grows in place up to ripMaxRadius; past that the fire creeps on beside it, so
+                // the burnt share keeps pace with the wear instead of stalling at one capped hole.
+                if (burnContext && budget !== undefined && !hem) {
+                    var front = mergeTarget(state, id, spot)
+                    // Only once the front cannot widen any further; until then it grows (growBurn).
+                    if (front && burnRoom(front) < Math.min(budget, 1) * 0.5) {
+                        var creep = creepSpot(entry.config, state, part, id, row.stage, front)
+                        if (creep) { spot = creep; apart = true }
+                    }
+                }
+                var burning = burnContext && budget !== undefined
+                var kept = burning ? JSON.stringify({holes: state.holes, nextId: state.nextId}) : null
+                var made = addHole(state, part, id, spot, hem ? hem.style : style, severity, wear,
+                    apart, placement.radiusScale, budget, visualSeed)
+                // A burn step that severs a hanging piece (it falls) and jumps past the wear is undone; the spread
+                // below tries elsewhere, so the piece burns away bit by bit instead.
+                if (burning && made && coverage(entry.config, state, id) > targetNow + 0.08) {
+                    var back = JSON.parse(kept)
+                    state.holes = back.holes
+                    state.nextId = back.nextId
+                    made = {hole: mergeTarget(state, id, spot) || {center: spot, normal: null, radii: [0, 0, 0], strength: 0}, undone: true}
+                }
+                if (made && !made.undone) credited += wear
+                // Burns have no instant client cut, so one fire hit may spread to a few new fronts until the burnt
+                // share has caught up with the wear (the single-hole rule is for predicted combat hits).
+                if (burning && made && made.hole) {
+                    var spreadMax = finite(wearCfg.burnSpreadPerHit) ? Math.floor(clamp(wearCfg.burnSpreadPerHit, 0, 8)) : 3
+                    var edge = made.hole, avoid = [], tries = 0
+                    for (var spread = 0; spread < spreadMax && tries < 6; tries++) {
+                        var missing = shortfall()
+                        if (missing < 0.25) break
+                        var next = creepSpot(entry.config, state, part, id, row.stage, edge, false, avoid)
+                        if (!next) break
+                        var lit = addHole(state, part, id, next, style, severity, 0, true, 1, missing)
+                        if (!lit || !lit.hole) { avoid.push(next); continue }
+                        // A front that would sever a hanging piece (it falls) and jump past the wear is undone and
+                        // tried elsewhere; the piece burns away bit by bit instead.
+                        if (coverage(entry.config, state, id) > targetNow + 0.08) {
+                            state.holes = state.holes.filter(function (hole) { return hole !== lit.hole })
+                            avoid.push(next)
+                            continue
+                        }
+                        gained.push({hole: lit.hole, area: lit.addedArea})
+                        edge = lit.hole
+                        spread++
+                    }
+                }
                 if (budget !== undefined) leftover += Math.max(0, budget - (made ? made.addedArea || 0 : 0))
             }
             if (part.canInjure === false) return

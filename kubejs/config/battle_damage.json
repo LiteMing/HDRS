@@ -29,6 +29,7 @@
       "red_skirt": "cotton", "white_skirt": "silk", "bow": "ribbon", "shoes": "wood", "drawers": "cotton", "sarashi": "cotton",
       "kimono": "silk", "skirt": "silk", "hat": "cotton"},
     "areaCurve": [[0, 0], [0.25, 0.08], [0.55, 0.2], [0.82, 0.35], [1, 0.45]],
+    "areaCurves": {"fire": [[0, 0], [1, 0.95]]},
     "minHoleScale": 0.6,
     "styleMaxScale": {"projectile": 1.8, "arrow": 1.6, "danmaku": 1.5, "fire": 2.8, "explosion": 2.8, "magic": 2.4,
       "slash": 2.5, "melee": 2.2, "snag": 1.4},
@@ -47,7 +48,7 @@
   "detach": {"linkReach": 0.45, "maxPatchRadius": 1.2, "margin": 0.12, "maxPatches": 384},
   "erosion": {
     "spread": {"durationTicks": 18, "linkTicks": 40, "coolTicks": 12,
-      "flames": {"points": 4, "lift": 0.035, "flameRate": 1.5, "flameSize": 0.07, "sparkRate": 0.35, "smokeRate": 0.4, "smokeSize": 0.16, "smokeEvery": 3}},
+      "flames": {"enabled": false, "points": 4, "lift": 0.02, "flameRate": 2, "flameSize": 0.055, "sparkRate": 0.5, "sparkSize": 0.016, "smokeRate": 0.35, "smokeSize": 0.2, "smokeEvery": 2}},
     "edges": {
       "fire": {"dark": 1576456, "low": 15675152, "high": 16771974, "fringe": 0.12, "width": 0.052, "flow": 3.8, "glow": 0.94}
     },

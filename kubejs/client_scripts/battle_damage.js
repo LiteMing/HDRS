@@ -233,7 +233,7 @@
     var emberLow = spread && number(spread.emberRgb) ? spread.emberRgb : number(fireEdge.low) ? fireEdge.low : 0xef2e10
     var emberHigh = number(fireEdge.high) ? fireEdge.high : 0xffeb86
     var coolTicks = spread && number(spread.coolTicks) ? Math.max(0, spread.coolTicks) : 12
-    var burns = Object.create(null), maxBurns = 8
+    var burns = Object.create(null), maxBurns = 24
     var shaderBurns = true
     try { shaderBurns = typeof Cutout.animate === 'function' } catch (missing) { shaderBurns = false }
     var emberGlow = number(fireEdge.glow) ? Math.max(0, Math.min(4, fireEdge.glow)) : 0.9
@@ -343,7 +343,8 @@
     }
     function renderFlames() {
         var flames = global.restBurnFlames
-        if (!SurfacePoint || !flames || typeof flames.update !== 'function') return
+        // Off by default: vanilla already shows the entity on fire; the burn itself is the shader's ember edge.
+        if (flameCfg.enabled !== true || !SurfacePoint || !flames || typeof flames.update !== 'function') return
         Object.keys(burns).forEach(function (key) {
             var burn = burns[key], age = frameTick - burn.start
             if (burn.flameTick === frameTick) return

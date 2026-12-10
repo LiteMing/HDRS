@@ -592,7 +592,9 @@ test('fire keeps spreading from where it caught, and clients grow the burn with 
 });
 
 test('with MmdSkin 0.9.52 a burn is put once and animated by the shader, and flames follow its front', () => {
-    const f = setup();
+    const flamesOn = structuredClone(config);
+    flamesOn.erosion.spread.flames.enabled = true;
+    const f = setup(flamesOn);
     const animations = [], flames = [], pointCalls = [];
     f.c.global.restBurnFlames = {update: (key, points, heat) => flames.push({key, points, heat}), stop: key => flames.push({key, stop: true})};
     const api = f.c.classes.get('SurfaceCutoutApi');
@@ -2269,7 +2271,8 @@ test('probe timeouts and unobserved hits take the first real cloth along the sho
 // ---- Wear model 2.0 (P1): cloth × damage kind, and the open share of a garment following its wear ----
 const wearConfig = {...realConfig, __surface: true};
 function openShare(f, id, modelName = model) {
-    const flat = surfaceData.models[modelName].parts[id], holes = f.state().holes.filter(h => h.part === id);
+    // Holes plus the patches that cut away cloth they severed (it falls off), as the client draws them.
+    const flat = surfaceData.models[modelName].parts[id], holes = [...f.state().holes, ...(f.state().fills || [])].filter(h => h.part === id);
     let open = 0;
     for (let k = 0; k < flat.length; k += 7) {
         const p = flat.slice(k, k + 3);
@@ -2307,8 +2310,11 @@ test('cloth and damage kind set how many hits a garment takes, and the legacy ru
 });
 
 test('the open share of a garment follows its wear on every cloth, size and damage kind', () => {
-    const target = loss => loss <= .25 ? loss / .25 * .08 : loss <= .55 ? .08 + (loss - .25) / .3 * .12 :
+    // Fire follows its own linear curve (wear.areaCurves.fire); everything else the shared areaCurve.
+    const shared = loss => loss <= .25 ? loss / .25 * .08 : loss <= .55 ? .08 + (loss - .25) / .3 * .12 :
         loss <= .82 ? .2 + (loss - .55) / .27 * .15 : .35 + (loss - .82) / .18 * .1;
+    const fireCurve = realConfig.wear.areaCurves.fire;
+    const target = (loss, style) => style === 'fire' ? fireCurve[0][1] + (fireCurve[1][1] - fireCurve[0][1]) * loss : shared(loss);
     for (const [id, style, dmg] of [['coat', 'arrow', 4], ['coat', 'melee', 6], ['coat', 'slash', 6], ['white_skirt', 'fire', 1],
         ['shoes', 'melee', 6], ['red_skirt', 'arrow', 4], ['scarf', 'slash', 6]]) {
         // Very large garments catch up over more hits; the scarf has only ~50 samples.
@@ -2316,10 +2322,10 @@ test('the open share of a garment follows its wear on every cloth, size and dama
         for (const [loss, open] of run.curve) {
             if (loss >= 1) continue;
             // A cut across a narrow ribbon (the scarf, ~50 samples) can sever its tail in one hit.
-            assert.ok(open <= target(loss) + (area < 5 ? 0.15 : 0.1), `${id}/${style}: ${(open * 100).toFixed(1)}% open at ${(loss * 100).toFixed(0)}% wear`);
+            assert.ok(open <= target(loss, style) + (area < 5 ? 0.15 : 0.1), `${id}/${style}: ${(open * 100).toFixed(1)}% open at ${(loss * 100).toFixed(0)}% wear`);
         }
         const late = at(run, .8);
-        if (late[0] < 1) assert.ok(late[1] >= target(late[0]) * (loose ? 0.6 : 0.7),
+        if (late[0] < 1) assert.ok(late[1] >= target(late[0], style) * (loose ? 0.6 : 0.7),
             `${id}/${style}: only ${(late[1] * 100).toFixed(1)}% open at ${(late[0] * 100).toFixed(0)}% wear`);
     }
 });
@@ -2943,4 +2949,33 @@ test('a worn garment frays in a row of notches along its free edge, and snags ca
     g.api.applyDamage(g.npc, {part: 'red_skirt', damage: 3, rest: flat.slice(k0, k0 + 3), style: 'snag'});
     const snag = g.state().holes.filter(h => h.part === 'red_skirt')[0];
     assert.ok(snag && nearEdge(snag), 'the snag sits on the hem');
+});
+
+test('a spreading burn eats the garment in step with its wear, a few fronts per hit, and little is left when it falls', () => {
+    for (const id of ['coat', 'red_skirt', 'shoes', 'white_skirt']) {
+        const f = setup(wearConfig), flat = surfaceData.models[model].parts[id];
+        const max = realConfig.models[model].parts[id].maxDurability, curve = [];
+        let front = null, last = null;
+        for (let tick = 1; tick < 400 && !f.state().parts[id].hiddenByDamage; tick++) {
+            const before = new Map(f.state().holes.map(h => [h.id, JSON.stringify([h.center, h.radii, h.strength])]));
+            const rest = front ? front.center : flat.slice(Math.floor(flat.length / 14) * 7, Math.floor(flat.length / 14) * 7 + 3);
+            const at = tick * 20;
+            f.api.applyDamage(f.npc, {part: id, damage: 1, rest, style: 'fire', burn: {at, duration: 18}});
+            const state = f.state();
+            if (state.parts[id].hiddenByDamage) break;
+            const changed = state.holes.filter(h => before.get(h.id) !== JSON.stringify([h.center, h.radii, h.strength]));
+            // Burns skip the instant client cut, so a hit may spread to a few new fronts (burnSpreadPerHit + 1).
+            assert.ok(changed.length <= 4, `${id}: one fire hit changed ${changed.length} holes`);
+            front = state.holes.find(h => h.part === id && h.burnAt === at) || front;
+            last = [1 - state.parts[id].durability / max, openShare(f, id)];
+            curve.push(last);
+        }
+        assert.ok(f.state().parts[id].hiddenByDamage, `${id} burns away`);
+        for (const [loss, open] of curve) {
+            assert.ok(open <= 0.95 * loss + 0.12, `${id}: ${(open * 100).toFixed(0)}% burnt at ${(loss * 100).toFixed(0)}% wear`);
+            if (loss >= 0.4) assert.ok(open >= 0.55 * loss, `${id}: only ${(open * 100).toFixed(0)}% burnt at ${(loss * 100).toFixed(0)}% wear`);
+        }
+        assert.ok(last[1] >= 0.6, `${id}: ${(last[1] * 100).toFixed(0)}% burnt just before it falls`);
+        console.log('burn', id, 'hits', curve.length, 'last', last.map(v => v.toFixed(2)).join('/'), 'holes', f.state().holes.length);
+    }
 });
