@@ -119,3 +119,29 @@ test('cutBand parts a band around a hit, keeps both sides, and leaves bands it d
     // A hit at the very end only trims it.
     assert.equal(paths.cutBand(points, normals, [1, 0, 0], 0.3).length, 1);
 });
+
+test('coverage follows a limb\'s curve: a cut around an arm under a wrap around it is covered, beyond the silhouette counts for nothing', () => {
+    const paths = load();
+    // A vertical cylinder of radius 0.4 sampled every ~0.1 (7 numbers per sample: position, outward normal, 0).
+    const radius = 0.4, skin = [];
+    for (let y = -1.5; y <= 1.5001; y += 0.1) for (let k = 0; k < 26; k++) {
+        const a = k / 26 * Math.PI * 2, nx = Math.cos(a), nz = Math.sin(a);
+        skin.push(radius * nx, y, radius * nz, nx, 0, nz, 0);
+    }
+    // A wrap once around at y = 0, on the skin.
+    const points = [], normals = [];
+    for (let k = 0; k <= 26; k++) {
+        const a = k / 26 * Math.PI * 2;
+        points.push(radius * Math.cos(a), 0, radius * Math.sin(a));
+        normals.push(Math.cos(a), 0, Math.sin(a));
+    }
+    const wrap = {points, normals, halfWidth: 0.16};
+    // A cut facing +x, running horizontally (the decal's x axis): wider than the arm, so its ends wrap round it.
+    const cut = {center: [radius, 0, 0], normal: [1, 0, 0], radii: [0.8, 0.1], kind: 'cut', seed: 0};
+    const flat = paths.coverage(cut, [wrap]).fraction;
+    const curved = paths.coverage({...cut, skin, depth: 0.5}, [wrap]).fraction;
+    assert.ok(curved >= 0.9, `on the skin: ${curved.toFixed(2)}`);
+    assert.ok(flat < curved - 0.1, `the tangent plane misses the ends: ${flat.toFixed(2)} vs ${curved.toFixed(2)}`);
+    const away = {points: points.map((v, i) => i % 3 === 1 ? v + 1 : v), normals, halfWidth: 0.16};
+    assert.equal(paths.coverage({...cut, skin, depth: 0.5}, [away]).fraction, 0);
+});

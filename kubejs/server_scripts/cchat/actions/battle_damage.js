@@ -1,6 +1,6 @@
 // requires: mmdskin
 ;(function () {
-    if (!global.restSkinPath || global.restSkinPath.version !== 5) {
+    if (!global.restSkinPath || global.restSkinPath.version !== 6) {
         console.error('[battle_damage] startup_scripts/skin_paths.js is outdated or missing (/reload does not rerun startup scripts): run /kubejs reload startup_scripts, then /reload; battle damage stays off until then')
         return
     }
@@ -2711,8 +2711,10 @@
     }
     // A wound's drawn shape on the skin (as syncDecals draws it), for how much of it wraps cover.
     function woundShape(model, injury) {
+        // With the skin it is drawn on and its depth radius, so coverage follows the skin's curve (skin_paths coverage).
         return {center: injury.center, normal: woundNormal(model, injury), radii: decalRadii(injury), kind: injury.kind,
-            seed: (Number(injury.id.slice(1)) * 13) | 0}
+            seed: (Number(injury.id.slice(1)) * 13) | 0, skin: model.skinSurface ? model.skinSurface.surface : null,
+            depth: Number(injury.radii[2]) || 0}
     }
     function canBandage(injury) { return bandageKinds.indexOf(injury.kind) >= 0 }
     // How fast a wound heals, as a share of the bandaged rate (wounds.bandageHealPerInterval), before any cold

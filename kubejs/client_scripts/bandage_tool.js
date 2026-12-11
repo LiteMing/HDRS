@@ -17,7 +17,7 @@
         } catch (ignored) {}
     }
     if (!bus) return
-    if (!paths || paths.version !== 5) {
+    if (!paths || paths.version !== 6) {
         log('error', '[Bandage] startup_scripts/skin_paths.js is outdated or missing: run /kubejs reload startup_scripts; the bandage tool stays off until then')
         return
     }
@@ -124,7 +124,8 @@
         }
         var least = own(decalMin, injury.kind), rx = Number(injury.radii[0]), ry = Number(injury.radii[1])
         if (Array.isArray(least)) { rx = Math.max(rx, Number(least[0]) || 0); ry = Math.max(ry, Number(least[1]) || 0) }
-        return {center: injury.center, normal: normal, radii: [rx, ry], kind: String(injury.kind), seed: woundSeed(injury)}
+        return {center: injury.center, normal: normal, radii: [rx, ry], kind: String(injury.kind), seed: woundSeed(injury),
+            skin: g ? g.flat : null, depth: Number(injury.radii[2]) || 0}
     }
     function woundUnder(wounds, rest) {
         if (!Array.isArray(rest)) return null

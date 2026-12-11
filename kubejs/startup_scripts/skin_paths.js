@@ -294,7 +294,10 @@
      * The share of a wound decal's drawn area that strips cover, weighted as the shader draws it. shape: {center, normal
      * (or null), radii: [rx, ry] as drawn, kind: cut | bruise | burn | puncture, seed: the decal seed}; bands: [{points,
      * normals (flat, optional), halfWidth}]. Returns {fraction 0-1, touched: indices of the bands covering any of it}.
-     * Samples lie on the wound's tangent plane.
+     * With shape.skin (flat skin samples, 7 per sample) each sample moves along the normal onto the skin, where the
+     * shader draws it (on an arm the ends of a long cut lie well behind the tangent plane), takes the shader's depth
+     * fade over shape.depth (the decal's z radius), and counts for nothing where no skin lies under it (past the
+     * arm's silhouette the decal draws nothing). Without skin, samples lie on the tangent plane.
      */
     function coverage(shape, bands) {
         var c = shape.center, rx = shape.radii[0], ry = shape.radii[1], reachOf = Math.max(rx, ry) * 1.15
@@ -309,9 +312,17 @@
         var seed = ((Number(shape.seed) || 0) % 524288 + 524288) % 524288
         var samples = STYLE[shape.kind] === 1 ? cutSamples(seed) : radialSamples(STYLE[shape.kind] || 2)
         var frame = decalFrame(shape.normal), total = 0, hit = 0, used = Object.create(null)
+        var under = shape.normal && shape.skin ? skinUnder(shape, reachOf) : null
         for (var k = 0; k + 2 < samples.length; k += 3) {
             var u = samples[k] * rx, v = samples[k + 1] * ry, w = samples[k + 2]
             var p = [c[0] + frame.t[0] * u + frame.b[0] * v, c[1] + frame.t[1] * u + frame.b[1] * v, c[2] + frame.t[2] * u + frame.b[2] * v]
+            if (under) {
+                var s = under(p)
+                if (s === null) continue
+                p = [p[0] + shape.normal[0] * s.depth, p[1] + shape.normal[1] * s.depth, p[2] + shape.normal[2] * s.depth]
+                w *= s.fade
+                if (w <= 0.01) continue
+            }
             total += w
             var covered = false
             for (var j = 0; j < near.length; j++) {
@@ -323,6 +334,41 @@
         }
         Object.keys(used).forEach(function (index) { touched.push(Number(index)) })
         return {fraction: total > 0 ? hit / total : 0, touched: touched}
+    }
+
+    // For a wound with skin: p (on its tangent plane) -> {depth along the normal to the skin under it, fade} or null
+    // when no skin lies under p. Skin samples facing the wound's side within reach; of those beside the line through p
+    // along the normal, the layer nearest the plane (the far side of a limb is not where the decal shows).
+    var UNDER = 0.3
+    function skinUnder(shape, reachOf) {
+        var c = shape.center, n = shape.normal, f = shape.skin, rz = Number(shape.depth), near = [], range = reachOf + 0.6
+        for (var i = 0; i + 6 < f.length; i += 7) {
+            var dx = f[i] - c[0], dy = f[i + 1] - c[1], dz = f[i + 2] - c[2]
+            if (dx * dx + dy * dy + dz * dz > range * range) continue
+            if (f[i + 3] * n[0] + f[i + 4] * n[1] + f[i + 5] * n[2] < 0.1) continue
+            near.push(dx, dy, dz, dx * n[0] + dy * n[1] + dz * n[2])
+        }
+        return function (p) {
+            var px = p[0] - c[0], py = p[1] - c[1], pz = p[2] - c[2], best = Infinity
+            var lats = []
+            for (var j = 0; j < near.length; j += 4) {
+                var s = near[j + 3], ex = near[j] - n[0] * s - px, ey = near[j + 1] - n[1] * s - py, ez = near[j + 2] - n[2] * s - pz
+                var lat = Math.sqrt(ex * ex + ey * ey + ez * ez)
+                if (lat >= UNDER) continue
+                lats.push(lat, s)
+                if (Math.abs(s) < Math.abs(best)) best = s
+            }
+            if (best === Infinity) return null
+            var sum = 0, weight = 0
+            for (var q = 0; q < lats.length; q += 2) {
+                if (Math.abs(lats[q + 1] - best) > 0.2) continue
+                var wq = UNDER - lats[q]
+                sum += lats[q + 1] * wq; weight += wq
+            }
+            var depth = weight > 0 ? sum / weight : best, fade = 1
+            if (rz > 0) fade = 1 - smooth(0.55, 1, (depth / rz) * (depth / rz))
+            return {depth: depth, fade: fade}
+        }
     }
 
     // Length of a flat polyline.
@@ -404,7 +450,7 @@
         return pieces
     }
 
-    global.restSkinPath = {version: 5, cutBand: cutBand, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
+    global.restSkinPath = {version: 6, cutBand: cutBand, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
         decalFrame: decalFrame, coverage: coverage, cutAngle: cutAngle, chainBands: chainBands,
         bandageStrip: bandageStrip, reach: REACH}
 })()
