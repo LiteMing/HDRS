@@ -42,6 +42,7 @@ if ($BattleDamageOnly) {
         'server_scripts/cchat/dialogue/body_morph_urge.js',
         'server_scripts/cchat/actions/massage_contact.js',
         'server_scripts/cchat/actions/skin_care.js',
+        'server_scripts/cchat/actions/model_semantics_rules.js',
         'server_scripts/cchat/actions/model_semantics.js',
         'client_scripts/model_semantics.js'
     )) { Get-Item -LiteralPath (Join-Path $ScriptsRoot $script) })
