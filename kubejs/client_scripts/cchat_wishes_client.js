@@ -8,7 +8,12 @@
     var Minecraft, GLFW, I18n, ResourceLocation, KeyPrompt, ModularUI, ModularUIGuiContainer, IUIHolder, WidgetGroup, ScrollGroup
     var LabelWidget, ButtonWidget, ColorRectTexture, TextTexture, ResourceTexture, ResourceBorderTexture, ImageWidget, GuiTextureGroup
     var ready = false, loadFailed = false, screen = null, scroll = null
-    var renderedTab = 0, tab = 0, offsets = [0, 0, 0], selectedNpc = ''
+    // offsets: scroll per view: 0 my wishes, 1 companions, 2-4 the shop's sub-pages (common, upgrades, milestones).
+    var renderedView = 0, tab = 0, shopPage = 0, offsets = [0, 0, 0, 0, 0], selectedNpc = ''
+    // Where each unlock pool (cchat_wishes.json unlock_pools) is discovered, as cchat_wish_runtime.js rolls it.
+    var poolSources = {danmaku: '弹幕对战结束或使用符卡时', bond_affection: '与伙伴好感达到 40 后相处时',
+        bond_trust: '与伙伴信赖达到 30 后相处时', bond_mood: '伙伴心情很好时相处', mobility_walk: '步行远行或探索新地点时',
+        mobility_flight: '能飞行时'}
     var snapshot = null, snapshotAge = 0, rebuildAt = Infinity, toast = '', toastTicks = 0
     var pendingAction = null, pendingRebuild = false, pendingClose = false, pendingOpen = false, wasDown = false
     var initialSynced = false, promptCacheKey = '', promptCache = null, promptGroup = 'cchat_wishes'
@@ -148,6 +153,11 @@
     }
     function empty(parent, text) { label(card(parent, 0, false), 10, 20, text, sepia) }
     function seconds(ticks) { return Math.max(0, Math.ceil(ticks / 20)) }
+    // "x 分钟后" from a minute up, "x 秒后" below it.
+    function waitText(secondsLeft) {
+        if (secondsLeft >= 60) return t('wait_minutes', '%s 分钟后', [Math.ceil(secondsLeft / 60)])
+        return t('wait_seconds', '%s 秒后', [secondsLeft])
+    }
     function timeLeft(deadline) {
         var ticks = deadline - snapshot.serverTick
         if (ticks > snapshotAge) rebuildAt = Math.min(rebuildAt, ticks)
@@ -186,6 +196,18 @@
                 tooltip(cancelBtn, t('cancel_hint', '放弃这项心愿'))
             }
         })
+        renderMemories(parent, Math.max(1, active.length) * (CARD_H + 6))
+    }
+    function renderMemories(parent, y) {
+        if (!(snapshot.memories || []).length) return
+        label(parent, 10, y + 3, t('memories', '心愿回忆'), vermilion)
+        y += 17
+        snapshot.memories.slice().reverse().forEach(function (entry) {
+            var row = card(parent, y, false, 24)
+            label(row, 10, 8, fit(entry.id ? wishText(entry, false) : entry.title, 270), ink)
+            rightLabel(row, 354, 8, (entry.points > 0 ? '+' : '') + entry.points, bronze)
+            y += 28
+        })
     }
     function renderNpcWishes(parent, entries) {
         if (!entries.length) { empty(parent, t('npc_empty', '附近暂时没有伙伴心愿')); return }
@@ -222,9 +244,37 @@
         if (entry.unit === '%') return (amount > 0 ? '+' : '') + Math.round(amount * 10000) / 100 + '%'
         return (amount > 0 ? '+' : '') + amount.toFixed(1)
     }
+    // The redemption whose cooldown ends first, {entry, seconds}, or null when none is cooling down.
+    function nextCooldown() {
+        var best = null
+        ;(snapshot.redemptions || []).forEach(function (entry) {
+            var left = timeLeft(snapshot.serverTick + entry.cooldownRemainingSeconds * 20)
+            if (left > 0 && (!best || left < best.seconds)) best = {entry: entry, seconds: left}
+        })
+        return best
+    }
+    // The shop's fixed bar above its scroll area: sub-page tabs on the left, points and the soonest cooldown on the right.
+    function renderShopBar(parent) {
+        ;[t('section_common', '常用兑换'), t('section_upgrades', '永久加成'), t('milestones', '累计里程碑')].forEach(function (name, index) {
+            plate(parent, 20 + index * 74, 72, 70, 17, name, index === shopPage ? 'tab_active' : 'tab_idle', null, function () {
+                if (index !== shopPage) { shopPage = index; pendingRebuild = true }
+            })
+        })
+        var soon = nextCooldown()
+        var right = t('bar_points', '心愿点 %s', [snapshot.points])
+        if (soon) right += ' · ' + t('bar_next', '%s %s', [fit(wishText(soon.entry, false), 70), waitText(soon.seconds)])
+        // Tabs end at x 238; the right text stays clear of them (full text in the tooltip when cut).
+        var shown = rightLabel(parent, 386, 77, fit(right, 145), bronze)
+        if (fit(right, 145) !== right) tooltip(shown, right)
+    }
     function renderShop(parent, active) {
-        label(parent, 10, 3, t('section_common', '常用兑换'), vermilion)
-        var y = 17
+        if (shopPage === 1) renderUpgrades(parent)
+        else if (shopPage === 2) renderMilestones(parent)
+        else renderRedemptions(parent, active)
+    }
+    function renderRedemptions(parent, active) {
+        if (!(snapshot.redemptions || []).length) { empty(parent, t('empty', '这一页暂时留白')); return }
+        var y = 0
         ;(snapshot.redemptions || []).forEach(function (entry) {
             var row = card(parent, y, false)
             label(row, 10, 7, fit(wishText(entry, false), 270), ink)
@@ -233,19 +283,20 @@
             var cooldown = timeLeft(snapshot.serverTick + entry.cooldownRemainingSeconds * 20)
             var full = entry.requiresWishSlot && active.length >= snapshot.maxActive &&
                 !active.some(function (wish) { return wish.claimed })
-            var unavailable = cooldown ? t('cooldown', '冷却 %s 秒', [cooldown]) :
+            var unavailable = cooldown ? waitText(cooldown) :
                 !entry.affordable ? t('insufficient', '点数不足') : full ? t('full', '心愿已满') : ''
             if (unavailable) plate(row, 284, 16, 70, 20, unavailable, 'btn_muted')
-            else plate(row, 292, 16, 62, 20, t('redeem', '兑换'), 'btn_gold', 'btn_gold_hover',
+            else plate(row, 284, 16, 70, 20, t('redeem_cost', '−%s 兑换', [entry.cost]), 'btn_gold', 'btn_gold_hover',
                 function () { queue('redeem', entry.id) })
             y += CARD_H + 6
         })
+    }
+    function renderUpgrades(parent) {
+        var y = 0
         var unlocked = snapshot.permanentUpgrades || [], locked = snapshot.lockedUpgradeCount || 0
-        if (unlocked.length + locked > 0) {
-            label(parent, 10, y + 3, t('section_upgrades', '永久加成'), vermilion)
-            rightLabel(parent, 356, y + 3, t('discovered', '已发现 %s / %s', [unlocked.length, unlocked.length + locked]), sepia)
-            y += 17
-        }
+        if (unlocked.length + locked === 0) { empty(parent, t('empty', '这一页暂时留白')); return }
+        label(parent, 10, 3, t('discovered', '已发现 %s / %s', [unlocked.length, unlocked.length + locked]), sepia)
+        y = 17
         unlocked.forEach(function (entry) {
             var row = card(parent, y, entry.maxed, 62)
             label(row, 10, 7, fit(wishText(entry, false), 256), ink)
@@ -263,36 +314,38 @@
                 function () { queue('upgrade', entry.id) })
             y += 68
         })
-        if (locked > 0) {
+        if (locked <= 0) return
+        label(parent, 10, y + 3, t('section_undiscovered', '尚未发现'), vermilion)
+        y += 17
+        var pools = snapshot.lockedUpgradePools
+        // An older server sends only the count: one line naming every source.
+        if (!Array.isArray(pools) || !pools.length) {
             var hint = card(parent, y, false, 32)
             detail(hint, 10, 6, t('discovery_hint', '继续体验弹幕对战、飞行与伙伴相处，可随机解锁更多永久加成'), 344)
             detail(hint, 10, 18, t('undiscovered', '（尚有 %s 项未发现）', [locked]), 344)
-            y += 38
+            return
         }
-        if ((snapshot.milestones || []).length) {
-            label(parent, 10, y + 3, t('milestones', '累计里程碑'), vermilion)
-            y += 17
-            snapshot.milestones.forEach(function (entry) {
-                var row = card(parent, y, entry.unlocked, 24)
-                label(row, 10, 8, fit(local(entry.id.replace(/^rest:/, 'cchat_wishes.'), entry.label), 243), ink)
-                var text = entry.unlocked ? t('completed', '已达成') : t('cost', '%s 心愿点', [entry.requiredTotalPoints])
-                rightLabel(row, 354, 8, text, entry.unlocked ? jade : sepia)
-                y += 28
-            })
-        }
-        if ((snapshot.memories || []).length) {
-            label(parent, 10, y + 3, t('memories', '心愿回忆'), vermilion)
-            y += 17
-            snapshot.memories.slice().reverse().forEach(function (entry) {
-                var row = card(parent, y, false, 24)
-                label(row, 10, 8, fit(entry.id ? wishText(entry, false) : entry.title, 270), ink)
-                rightLabel(row, 354, 8, (entry.points > 0 ? '+' : '') + entry.points, bronze)
-                y += 28
-            })
-        }
+        pools.forEach(function (row) {
+            var line = card(parent, y, false, 24)
+            var source = t('pool_' + row.pool, poolSources[row.pool] || t('pool_other', '其他玩法中'))
+            detail(line, 10, 8, t('pool_line', '%s随机解锁 · 尚有 %s 项', [source, row.count]), 344)
+            y += 28
+        })
     }
+    function renderMilestones(parent) {
+        if (!(snapshot.milestones || []).length) { empty(parent, t('empty', '这一页暂时留白')); return }
+        var y = 0
+        snapshot.milestones.forEach(function (entry) {
+            var row = card(parent, y, entry.unlocked, 24)
+            label(row, 10, 8, fit(local(entry.id.replace(/^rest:/, 'cchat_wishes.'), entry.label), 243), ink)
+            var text = entry.unlocked ? t('completed', '已达成') : t('cost', '%s 心愿点', [entry.requiredTotalPoints])
+            rightLabel(row, 354, 8, text, entry.unlocked ? jade : sepia)
+            y += 28
+        })
+    }
+    function viewIndex() { return tab === 2 ? 2 + shopPage : tab }
     function rememberScroll() {
-        if (scroll) offsets[renderedTab] = scroll.getScrollYOffset()
+        if (scroll) offsets[renderedView] = scroll.getScrollYOffset()
     }
     function buildScreen(mc) {
         try {
@@ -334,7 +387,10 @@
                     queue(tab === 0 ? 'draw' : 'sync')
                 })
             if (wait && !snapshot.refreshed) tooltip(refresh, t('cooldown', '冷却 %s 秒', [wait]))
-            scroll = new ScrollGroup(18, 72, 372, 154)
+            // The shop keeps a fixed bar (sub-pages, points, soonest cooldown) above its scroll area.
+            var shopBar = snapshot && tab === 2
+            if (shopBar) renderShopBar(main)
+            scroll = shopBar ? new ScrollGroup(18, 93, 372, 133) : new ScrollGroup(18, 72, 372, 154)
             scroll.setClientSideWidget()
             scroll.setScrollable(true)
             scroll.setDraggable(false)
@@ -344,9 +400,9 @@
             else if (tab === 0) renderPlayerWishes(scroll, active)
             else if (tab === 1) renderNpcWishes(scroll, npcs)
             else renderShop(scroll, active)
-            renderedTab = tab
+            renderedView = viewIndex()
             scroll.computeMax()
-            scroll.setScrollYOffset(Math.min(offsets[tab], Math.max(0, scroll.getWidgetBottomHeight() - scroll.getSize().height)))
+            scroll.setScrollYOffset(Math.min(offsets[renderedView], Math.max(0, scroll.getWidgetBottomHeight() - scroll.getSize().height)))
             main.addWidget(scroll)
             label(main, 46, 229, fit(toast || t('footer', '按 [ 键随时翻阅心愿手账 · /cchat_script wishes'), 316), footerInk)
             ui.initWidgets()
@@ -427,8 +483,8 @@
     ClientEvents.tick(function () {
         if (!Client.player) {
             screen = scroll = snapshot = null
-            snapshotAge = tab = toastTicks = 0
-            offsets = [0, 0, 0]
+            snapshotAge = tab = shopPage = renderedView = toastTicks = 0
+            offsets = [0, 0, 0, 0, 0]
             selectedNpc = toast = promptCacheKey = ''
             promptCache = null
             pendingAction = null

@@ -955,6 +955,8 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     assert.deepEqual([scroll().width, scroll().height, scroll().background], [372, 154, undefined])
     assert.deepEqual(scroll().children.slice(0, 4).map(row => [row.width, row.height, row.y]),
         [[364, 52, 0], [364, 52, 58], [364, 52, 116], [364, 52, 174]])
+    // Wish memories close the player's own page now.
+    assert.ok(scroll().children.some(widget => widget.text === '心愿回忆' && widget.color === 0xffa83228))
     held = false
     tick()
     press('领取奖励')
@@ -982,16 +984,32 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     press('心愿兑换')
     assert.equal(mc.screen, companionsPage)
     tick()
-    const shop = mc.screen
-    scroll().offset = 42
-    const labels = all().filter(widget => widget.text)
-    assert.deepEqual(labels.filter(widget => ['常用兑换', '永久加成', '累计里程碑', '心愿回忆'].includes(widget.text))
-        .map(widget => [widget.text, widget.shadow, widget.color]),
-    ['常用兑换', '永久加成', '累计里程碑', '心愿回忆'].map(text => [text, false, 0xffa83228]))
-    assert.equal(scroll().children[1].children[0].text, '灵光一闪')
+    // The shop: a fixed bar (sub-pages, points, the soonest cooldown) above a shorter scroll area.
+    const shopScroll = () => all().find(widget => widget.y === 93 && widget.x === 18)
+    assert.deepEqual([shopScroll().width, shopScroll().height], [372, 133])
+    assert.ok(!all().some(widget => widget.y === 72 && widget.x === 18 && widget.width === 372), 'no full-height scroll in the shop')
+    assert.ok(all().some(widget => widget.caption === '常用兑换' && widget.y === 72))
+    assert.ok(all().some(widget => widget.text?.startsWith('心愿点 30') && widget.y === 77), 'points stay above the scroll')
+    // Common redemptions only: no upgrades, milestones or memories mixed in.
+    shopScroll().offset = 42
+    let labels = all().filter(widget => widget.text)
+    assert.equal(shopScroll().children[0].children[0].text, '灵光一闪')
+    assert.ok(!labels.some(widget => ['轻步生风', '心愿回忆', '已发现 4 / 8'].includes(widget.text)))
+    press('−25 兑换')
+    assert.equal(sent.length, 3)
+    tick()
+    assert.deepEqual(sent[3], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
+    // Upgrades: what is found, then where the rest are found, by unlock pool.
+    press('永久加成')
+    tick()
+    labels = all().filter(widget => widget.text)
     assert.ok(labels.some(widget => widget.text === '已发现 4 / 8'))
     assert.ok(labels.some(widget => widget.text === 'Lv.2 / 2'))
-    assert.ok(labels.some(widget => widget.text === '（尚有 4 项未发现）'))
+    assert.ok(labels.some(widget => widget.text === '尚未发现' && widget.color === 0xffa83228))
+    assert.deepEqual(snapshot.lockedUpgradePools.map(row => row.pool), ['danmaku', 'bond_affection', 'bond_trust'])
+    assert.ok(labels.some(widget => widget.text === '弹幕对战结束或使用符卡时随机解锁 · 尚有 2 项'))
+    assert.ok(labels.some(widget => widget.text === '与伙伴好感达到 40 后相处时随机解锁 · 尚有 1 项'))
+    assert.ok(labels.some(widget => widget.text === '与伙伴信赖达到 30 后相处时随机解锁 · 尚有 1 项'))
     assert.ok(labels.some(widget => widget.text === '轻步生风' && widget.shadow === false && widget.color === 0xff3a1f16))
     assert.ok(labels.some(widget => widget.text === '当前 0%% · 下一级 +3%% · +3%%/级' && widget.color === 0xff6b4c35))
     assert.ok(labels.some(widget => widget.text === '当前 +1.0 · +0.5/级'))
@@ -999,21 +1017,27 @@ test('illustrated journal uses all thirteen assets, switches tabs, and defers cl
     assert.ok(labels.some(widget => widget.text === '已达上限' && widget.color === 0xff2f6b48))
     assert.ok(labels.some(widget => widget.text === '点数不足'))
     assert.ok(!labels.some(widget => ['擦弹领悟', '缩点见微', '心意相通', '言出必行'].includes(widget.text)))
-    const upgradeCard = title => scroll().children.find(row => row.children.some(widget => widget.text === title))
+    const upgradeCard = title => shopScroll().children.find(row => row.children.some(widget => widget.text === title))
     assert.match(upgradeCard('弹幕初火').background.values[0], /card_done\.png$/)
     assert.match(upgradeCard('轻步生风').background.values[0], /card_panel\.png$/)
-    press('兑换')
-    assert.equal(sent.length, 3)
-    tick()
-    assert.deepEqual(sent[3], ['cchat:wishes_action', {action: 'redeem', id: 'rest:redeem_swift_mood'}])
     press('升级')
     assert.equal(sent.length, 4)
     tick()
     assert.deepEqual(sent[4], ['cchat:wishes_action', {action: 'upgrade', id: move}])
+    // Each sub-page keeps its own scroll: a resync keeps this one, switching back restores the other.
+    shopScroll().offset = 17
+    const upgradesPage = mc.screen
     push({...snapshot, points: 5})
-    assert.equal(mc.screen, shop)
+    assert.equal(mc.screen, upgradesPage, 'a sync rebuilds on the next tick, not inside the packet')
     tick()
-    assert.equal(scroll().offset, 42)
+    assert.equal(shopScroll().offset, 17)
+    press('累计里程碑')
+    tick()
+    assert.ok(all().some(widget => widget.text === '异变同行邀约'))
+    assert.ok(!all().some(widget => widget.text === '轻步生风'))
+    press('常用兑换')
+    tick()
+    assert.equal(shopScroll().offset, 42)
     const names = ['journal_frame', 'header_emblem', 'card_panel', 'card_done', 'tab_active', 'tab_idle',
         'btn_primary', 'btn_primary_hover', 'btn_gold', 'btn_gold_hover', 'btn_muted', 'progress_track', 'progress_fill']
     const paths = new Set(textures.map(texture => texture.values[0]).filter(value =>
@@ -1821,6 +1845,15 @@ test('permanent upgrade costs, effects, pool rules and translations validate, wi
     const snapshot = engine.buildClientSnapshot(player, [], 0)
     assert.deepEqual(snapshot.permanentUpgrades, [])
     assert.equal(snapshot.lockedUpgradeCount, 8)
+    // Undiscovered upgrades by where they unlock, in config order, so the shop can say where to look.
+    assert.deepEqual(plain(snapshot.lockedUpgradePools), [{pool: 'danmaku', count: 3}, {pool: 'bond_affection', count: 1},
+        {pool: 'bond_trust', count: 1}, {pool: 'bond_mood', count: 1}, {pool: 'mobility_walk', count: 1}, {pool: 'mobility_flight', count: 1}])
+    const unlocking = createEngine(config())
+    assert.ok(unlocking.tryUnlockUpgradePool(player, 'danmaku', 1, 0, 1, () => 0))
+    const afterUnlock = unlocking.buildClientSnapshot(player, [], 1)
+    assert.equal(afterUnlock.lockedUpgradeCount, 7, 'the old count stays alongside the pools')
+    assert.deepEqual(plain(afterUnlock.lockedUpgradePools[0]), {pool: 'danmaku', count: 2})
+    assert.equal(afterUnlock.lockedUpgradePools.reduce((sum, row) => sum + row.count, 0), afterUnlock.lockedUpgradeCount)
     assert.deepEqual(engine.getPlayerUpgrades(player, 0), {upgrades: {}, unlockedUpgrades: {}})
     for (const locale of ['zh_cn', 'en_us']) {
         const messages = JSON.parse(read('assets/cchat_wishes/lang/' + locale + '.json'))
@@ -1829,7 +1862,8 @@ test('permanent upgrade costs, effects, pool rules and translations validate, wi
             assert.ok(messages[key] && messages[key + '.description'], entry.id + ' ' + locale)
             assert.doesNotMatch(messages[key] + messages[key + '.description'], emoji)
         }
-        for (const label of ['section_common', 'section_upgrades', 'upgrade', 'maxed', 'undiscovered']) {
+        for (const label of ['section_common', 'section_upgrades', 'upgrade', 'maxed', 'undiscovered', 'redeem_cost', 'wait_minutes',
+            'wait_seconds', 'bar_points', 'section_undiscovered', 'pool_line', ...cfg.permanent_upgrades.map(entry => 'pool_' + entry.unlockPool)]) {
             assert.ok(messages['cchat_wishes.ui.' + label], locale + ' ' + label)
         }
     }
@@ -1842,6 +1876,7 @@ test('permanent upgrade costs, effects, pool rules and translations validate, wi
     invalidPool.unlock_pools.danmaku.battle.chance = 2
     assert.throws(() => createEngine(invalidPool), /danmaku.battle.chance/)
     assert.equal(createEngine(legacyConfig()).buildClientSnapshot(player, [], 0).lockedUpgradeCount, 0)
+    assert.deepEqual(plain(createEngine(legacyConfig()).buildClientSnapshot(player, [], 0).lockedUpgradePools), [])
 })
 
 test('pool misses persist cooldowns, successes draw only from locked entries, and purchases round-trip without raising lifetime points', () => {

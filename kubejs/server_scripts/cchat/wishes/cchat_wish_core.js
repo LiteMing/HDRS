@@ -995,7 +995,18 @@
                         affordable: player.points >= entry.cost, requiresWishSlot: entry.reward.refreshPlayerWishes === true,
                         cooldownRemainingSeconds: Math.max(0, Math.ceil(((player.redemptionCooldowns[entry.id] || 0) - nowTick) / 20))}
                 }), nearbyNpcWishes: nearby, permanentUpgrades: unlockedUpgrades,
-                lockedUpgradeCount: permanentUpgrades.length - unlockedUpgrades.length}
+                lockedUpgradeCount: permanentUpgrades.length - unlockedUpgrades.length,
+                // Undiscovered upgrades by where they unlock (unlockPool), in config order: the shop says where to look.
+                lockedUpgradePools: lockedPools(player)}
+        }
+        function lockedPools(player) {
+            var order = [], counts = Object.create(null)
+            permanentUpgrades.forEach(function (entry) {
+                if (player.unlockedUpgrades[entry.id] === true) return
+                if (!counts[entry.unlockPool]) { counts[entry.unlockPool] = 0; order.push(entry.unlockPool) }
+                counts[entry.unlockPool]++
+            })
+            return order.map(function (pool) { return {pool: pool, count: counts[pool]} })
         }
 
         function readMap(value, path, checkKey, checkValue) {
