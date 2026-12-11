@@ -383,10 +383,11 @@
             'morphs：键为表情通道（' + channels.join(',') + '），值取自 morphs 的名称；vowel/mouth 不用 panel 1、2，brow 不用 2、3，eye 不用 1、3。'
         if (lib) text += 'garments：把衣料材质归成衣物，键为 role，同 role 多件时加 #2、#3（如 skirt_outer#2）。值 {role,label,materials,cloth,layer,side?,penetrateTo?,morphs?,region?,confidence}：' +
             'role 取 ' + lib.ROLES.join(',') + '；cloth 取 ' + lib.CLOTHS.join(',') + '；layer 取 ' + lib.LAYERS.join(',') + '；side 为 left 或 right，没有就省略；' +
-            'label 是最多 24 字的中性中文衣物名；confidence 为 0 到 1 的把握度，没把握就给低值或不写这件。皮肤、脸、头发不是衣物。一个材质只属于一件衣物；' +
-            '一个材质含几件衣物时（如和服材质含两只长袖），除一件外都给 region:{bones,minWeight}，即该材质里对 bones 及其子骨骼权重不低于 minWeight（默认 0.5）的顶点，bones 取上臂等骨骼名。' +
-            'penetrateTo 是被刺穿后露出的里层衣物 id，不得成环。morphs 可有 stage（按损坏递增的形态名列表）、hide、loosen（列表）、variants（{小写键:形态名}），名称只能取自 morphs 或 allMorphNames。'
-        text += 'materials：只给不属于任何衣物的材质，值为字符串 "role:部位"，role 取 skin_base,skin_decal,face,hair,accessory,other，部位是最多 24 字的中性中文词；' +
+            'label 是最多 24 字的中性中文衣物名，必须译成中文，不要照抄日文或英文材质名；confidence 为 0 到 1 的把握度，没把握就给低值或不写这件。皮肤、脸、头发不是衣物。一个材质只属于一件衣物；' +
+            '一个材质含几件衣物时（如和服材质含两只长袖），这几件都要在 materials 里列出该材质，除一件外都给 region:{bones,minWeight}，即该材质里对 bones 及其子骨骼权重不低于 minWeight（默认 0.5）的顶点，bones 取上臂等骨骼名；两只袖子共用一个材质时左右袖各成一件。' +
+            '里层（衬裙、内衣、打底）单独成件，layer 为 inner，外层用 penetrateTo 指向它。' +
+            'penetrateTo 是被刺穿后露出的里层衣物 id，不得成环。morphs：hide 是让这件衣物消失的形态（如 裸足、靴消し、上着off 这类名字，morphs 表里它淡化的正是这件的材质），务必在 morphs 和 allMorphNames 里找；stage 是按损坏递增的战损形态列表；loosen 是松开它的形态列表；variants 是其他款式 {小写键:形态名}。名称只能取自 morphs 或 allMorphNames。'
+        text += 'materials：只给不属于任何衣物的材质（角、尾巴这类身体部位用 other），值为字符串 "role:部位"，role 取 skin_base,skin_decal,face,hair,accessory,other，部位是最多 24 字的中性中文词；' +
             '左右部位末尾加 :L 或 :R，敏感部位再加 !（如 "skin_base:身体皮肤!"）。' +
             'materials 表的列见 materialCols：y0/y1 上下高度，x/z 中心位置，bones 主要骨骼，skin 皮肤覆盖率，in 向内覆盖率（高说明贴身或是里层），tex 贴图名。'
         return text
@@ -484,9 +485,11 @@
         JsonIO.write(cacheDir + '/' + annotation.pmxSha256 + '.json', annotation)
         saveIndex()
         revision++
-        var garments = annotation.garments ? Object.keys(annotation.garments).length : 0
+        var garments = annotation.garments ? Object.keys(annotation.garments).length : 0, by = ''
+        // Which provider answered, how long it took and what it cost (prompt / answer tokens).
+        try { by = ' by ' + response.provider() + '/' + response.model() + ' ' + (Number(response.latencyMs()) / 1000).toFixed(1) + 's tokens=' + response.promptTokens() + '+' + response.completionTokens() } catch (ignored) {}
         console.info('[ModelSemantics] Annotated ' + annotation.modelId + ': garments=' + garments +
-            (annotation.garmentErrors ? ', dropped=' + annotation.garmentErrors.length : ''))
+            (annotation.garmentErrors ? ', dropped=' + annotation.garmentErrors.length + ' (' + annotation.garmentErrors.slice(0, 3).join('; ') + ')' : '') + by)
         var projected = mmdSkinJson(annotation)
         task.players.forEach(function (requester) { reply(requester.player, annotation.pmxSha256, requester.modelId, clientJson(projected, requester.modelId)) })
         return ''
