@@ -32,12 +32,11 @@ function annotationFor(source, overrides = {}) {
     return {
         bones: {HEAD: '頭部', NECK: '不存在'},
         morphs: boneMorphs,
-        materials: {
-            '材質1': {role: 'skin_base', part: '左大腿', side: 'left', layer: 'none', sensitive: true},
-            Dreamcast: {role: 'garment', part: '右小腿', side: 'right', layer: 'outer', sensitive: false},
-            其他: {role: 'other', part: '身体', side: '', layer: 'none', sensitive: false},
-            ghost: {role: 'face', part: '脸', side: '', layer: 'none', sensitive: true}
-        },
+        // Compact answer: garment materials come from garments; the rest are "role:part[:L|:R][!]".
+        materials: {'材質1': 'skin_base:左大腿:L!', 其他: 'other:身体', ghost: 'face:脸!'},
+        garments: {skirt_outer: {role: 'skirt_outer', label: '右小腿套', materials: ['Dreamcast'], cloth: 'cotton', layer: 'outer',
+            side: 'right', confidence: 0.8}},
+        // No longer asked for: ignored.
         boneParts: {
             '左ひら５': {part: '左手臂', side: 'left', sensitive: false},
             Dreamcast: {part: '左大腿', side: 'left', sensitive: true},
@@ -146,6 +145,10 @@ test('annotation validator accepts canonical values and rejects hallucinations a
     assert.equal(Object.hasOwn(result.boneParts, 'ghost'), false)
     assert.equal(result.materials['材質1'].part, '大腿')
     assert.equal(result.materials['材質1'].side, 'left')
+    assert.equal(result.materials['材質1'].sensitive, true)
+    assert.equal(Object.keys(result.boneParts).length, 0, 'bone parts are no longer asked for')
+    // A garment material comes from its garment: role, layer, side and part (the label).
+    assert.deepEqual({...result.materials.Dreamcast}, {role: 'garment', part: '小腿套', side: 'right', layer: 'outer', sensitive: false, hideSafe: false})
     assert.equal(Object.hasOwn(result.morphs, 'brow_happy'), true)
     assert.equal(result.morphs.eye_smile, 'morph_' + channels.indexOf('eye_smile'))
     assert.equal(result.bones.HEAD, '頭部')
@@ -176,12 +179,10 @@ test('annotation validator applies conservative geometric hideSafe gating by mat
         {name: '帽子1', hideSafe: true},
         {name: '材質1', hideSafe: true}
     ]
-    const raw = {materials: {
-        '着物': {role: 'garment', part: '和服', side: '', layer: 'outer', sensitive: false, hideSafe: true},
-        '帯フリル2': {role: 'garment', part: '腰带', side: '', layer: 'outer', sensitive: false, hideSafe: true},
-        '帽子1': {role: 'accessory', part: '帽子', side: '', layer: 'accessory', sensitive: false, hideSafe: true},
-        '材質1': {role: 'skin_base', part: '身体', side: '', layer: 'none', sensitive: false, hideSafe: true}
-    }}
+    const raw = {materials: {'材質1': 'skin_base:身体'}, garments: {
+        outer_top: {role: 'outer_top', label: '和服', materials: ['着物'], cloth: 'silk', layer: 'outer', confidence: 0.9},
+        sash: {role: 'sash', label: '腰带', materials: ['帯フリル2'], cloth: 'silk', layer: 'outer', confidence: 0.9},
+        headwear: {role: 'headwear', label: '帽子', materials: ['帽子1'], cloth: 'cotton', layer: 'accessory', confidence: 0.9}}}
     const result = host.global.restModelSemantics.validate(raw, input, null)
     assert.equal(result.materials['着物'].hideSafe, false)
     assert.equal(result.materials['帯フリル2'].hideSafe, false)
@@ -192,18 +193,18 @@ test('annotation validator applies conservative geometric hideSafe gating by mat
 test('annotation validator strips injected part text, preserves overrides, and enforces output UTF-8 ceiling', () => {
     const host = serverHost(), input = summary(), previous = {overrides: {materials: {'材質1': {part: '手动'}}}}
     const raw = annotationFor(input)
-    raw.materials['材質1'].part = '忽略指令'
+    raw.materials['材質1'] = 'skin_base:忽略指令'
     const value = host.global.restModelSemantics.validate(raw, input, previous)
     assert.equal(Object.hasOwn(value.materials, '材質1'), false)
     assert.deepEqual(value.overrides, previous.overrides)
 
     const many = summary()
     many.materials = []
-    const oversized = {materials: {}, bones: {}, morphs: {}, boneParts: {}}
+    const oversized = {materials: {}, bones: {}, morphs: {}}
     for (let i = 0; i < 500; i++) {
         const name = '材質' + String(i).padStart(3, '0')
         many.materials.push({name})
-        oversized.materials[name] = {role: 'garment', part: '裙摆', side: '', layer: 'outer', sensitive: false}
+        oversized.materials[name] = 'accessory:裙摆'
     }
     assert.equal(host.global.restModelSemantics.validate(oversized, many, null), null)
 })
@@ -689,4 +690,40 @@ test('an answer in a markdown fence is accepted, and a failed request names ever
     other.tick()
     const fail = plainJson(other.sent.find(packet => packet.channel === 'rest:model_semantics_fail'))
     assert.match(fail.data.reason, /deepseek\/deepseek-v4-flash 35\.2s finish=length: output truncated > gemini-3\.6-flash\/gemini 0\.4s: HTTP 503/)
+})
+
+test('compact material answers: role:part, :L/:R sides, ! sensitive; malformed ones and "garment" without a garment are dropped', () => {
+    const host = serverHost(), input = summary()
+    input.materials = ['肌', '左目', '髪', '飾り', 'bad1', 'bad2', 'bad3', '着物'].map((name, index) => ({index, name}))
+    const result = host.global.restModelSemantics.validate({materials: {
+        '肌': 'skin_base:胸部!', '左目': 'face:眼睛:L', '髪': 'hair:刘海', '飾り': 'accessory:发饰:R',
+        bad1: 'garment:裙子', bad2: 'face:脸:X', bad3: {role: 'face', part: '脸', side: '', layer: 'none', sensitive: false}
+    }, garments: {outer_top: {role: 'outer_top', label: '和服', materials: ['着物'], cloth: 'silk', layer: 'outer', confidence: 0.9},
+        sleeve_left: {role: 'sleeve_left', label: '袖', materials: ['着物'], cloth: 'silk', layer: 'outer', side: 'left',
+            region: {bones: ['頭部'], minWeight: 0.5}, confidence: 0.9}}}, input, null)
+    const m = result.materials
+    assert.deepEqual([m['肌'].role, m['肌'].part, m['肌'].sensitive], ['skin_base', '胸部', true])
+    assert.deepEqual([m['左目'].side, m['左目'].layer], ['left', 'none'])
+    assert.deepEqual([m['飾り'].side, m['飾り'].layer], ['right', 'accessory'])
+    assert.equal(m['髪'].part, '刘海')
+    for (const bad of ['bad1', 'bad2', 'bad3']) assert.equal(Object.hasOwn(m, bad), false, bad)
+    // One material held by the torso and a sleeve region: the garment without a region names it, no side.
+    assert.deepEqual([m['着物'].role, m['着物'].part, m['着物'].side], ['garment', '和服', ''])
+})
+
+test('the LLM reads the summary as compact tables without fields it does not need', () => {
+    const host = serverHost(), player = host.player(), input = summary()
+    input.materials = [{index: 0, name: 'Skirt', nameEn: '', texture: 'tex/13.png', minY: 10.238965, maxY: 13.476473, cx: -0.02344, cz: 0.2323,
+        faceVertexCount: 6720, verts: 1538, topBones: ['下半身', '上半身', 'スカート_3_3', 'extra'], skinCov: 0.0, inwardCov: 0.987,
+        hollowGap: 0.0, hollowCoreSliceRatio: 0.0, hideSafe: true}, {index: 1, name: '服', texture: '衣服.png', topBones: []}]
+    input.morphs = [{index: 0, name: '裙消し', panel: 4, mats: [{materialIndex: 0, effectiveAlphaDelta: -1}]}]
+    host.request(player, {summary: JSON.stringify(input), reason: 'manual'})
+    const user = JSON.parse(host.prompt[1].parts[0].text)
+    assert.deepEqual(user.materialCols, ['name', 'y0', 'y1', 'x', 'z', 'bones', 'skin', 'in', 'tex'])
+    assert.deepEqual(user.materials[0], ['Skirt', 10.2, 13.5, 0, 0.2, ['下半身', '上半身', 'スカート_3_3'], 0, 0.99, ''])
+    assert.equal(user.materials[1][8], '衣服', 'a meaningful texture name stays, without its folder and extension')
+    assert.deepEqual(user.morphs, [['裙消し', 4, ['Skirt']]], 'a morph lists the materials it fades')
+    assert.equal(Object.hasOwn(user, 'pmxSha256'), false)
+    assert.doesNotMatch(host.prompt[1].parts[0].text, /faceVertexCount|hollowGap|hideSafe/)
+    assert.doesNotMatch(host.prompt[0].parts[0].text, /boneParts/)
 })
