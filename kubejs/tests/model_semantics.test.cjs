@@ -90,6 +90,7 @@ function serverHost(options = {}) {
         'java.util.ArrayList': ArrayList,
         'java.util.UUID': {randomUUID: () => 'test-id'},
         'com.shiroha.mmdskin.api.ModelStateApi': {getState: entity => entity && entity.boundModel ? {modelId: () => entity.boundModel} : null, getBindingInfo: () => null},
+        'com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry': Object.assign({folderNameForId: id => id}, options.catalog || {}),
         'net.minecraft.network.chat.Component': {literal: text => text},
         'com.mojang.brigadier.arguments.StringArgumentType': {word: () => 'word', string: () => 'string', getString: (ctx, name) => ctx && ctx.args ? ctx.args[name] : ''}
     }
@@ -117,7 +118,8 @@ function serverHost(options = {}) {
         tick() { ticks.forEach(callback => callback()) },
         complete(content) { future.result = {success: () => true, content: () => content}; future.done = true },
         player(op = true, id = 'player') {
-            return {uuid: id, hasPermission: level => op && level <= 2, sendData(channel, data) { sent.push({channel, data}) }}
+            // A ServerPlayer: hasPermissions(level), not CommandSourceStack's hasPermission(level).
+        return {uuid: id, hasPermissions: level => op && level <= 2, sendData(channel, data) { sent.push({channel, data}) }}
         },
         server
     }
@@ -209,7 +211,12 @@ test('summary UTF-8 ceiling rejects CJK-heavy client payloads', () => {
     input.modelName = '梦'.repeat(5000)
     host.request(player, {summary: JSON.stringify(input), force: false, reason: 'manual'})
     assert.equal(host.llmCalls, 0)
-    assert.equal(host.sent.length, 0)
+    // Refused, and the requester is told why (a batch moves on instead of waiting for it).
+    assert.equal(host.sent.length, 1)
+    const notice = plainJson(host.sent[0])
+    assert.equal(notice.channel, 'rest:model_semantics_fail')
+    assert.equal(notice.data.modelId, input.modelId)
+    assert.match(notice.data.reason, /摘要无效或超过/)
 })
 
 test('cache hits return S2C without an LLM call and deduplicated misses share a future', () => {
@@ -259,6 +266,7 @@ test('client summary polling sends C2S and saves S2C, with graceful API absence'
     const context = {
         Java: {loadClass(name) {
             if (name === 'java.util.ArrayList') return MockArrayList
+            if (name === 'net.minecraft.network.chat.Component') return {literal: String}
             assert.equal(name, 'com.shiroha.mmdskin.api.ModelSemanticsApi')
             return api
         }},
@@ -462,36 +470,90 @@ test('garment layers merge field by field: LLM cache < pack override < author si
     assert.equal(host.global.restModelSemantics.getGarments('../x'), null)
 })
 
+test('PMX variants resolve their own semantic and geometry sidecars in a shared model folder', () => {
+    const folder = 'multi-pmx', variant = '@pmx_' + 'a'.repeat(64)
+    const author = '3d-skin/EntityPlayer/' + folder + '/model.semantics.' + 'a'.repeat(64) + '.json'
+    const geometryPath = '3d-skin/EntityPlayer/' + folder + '/model.geometry.' + 'a'.repeat(64) + '.json'
+    const host = serverHost({catalog: {folderNameForId: id => id === variant ? folder : id}, store: {
+        'kubejs/config/model_semantics_cache/index.json': {schemaVersion: 1, modelToHash: {[variant]: hash}},
+        ['kubejs/config/model_semantics_cache/' + hash + '.json']: {schemaVersion: 2, pmxSha256: hash, garments: kimono(),
+            materials: {'肌': {role: 'skin_base'}}},
+        [author]: {schemaVersion: 1, pmxSha256: hash, garments: {sash: {confidence: 1}}},
+        [geometryPath]: {schemaVersion: 1, kind: 'rest-garment-geometry', pmxSha256: hash,
+            garments: {sash: {restBounds: {}, fallbackSections: []}}}
+    }})
+    const semantics = host.global.restGarments.readSemantics(variant)
+    assert.equal(semantics.pmxSha256, hash)
+    assert.equal(semantics.garments.sash.confidence, 1)
+    assert.equal(host.global.restGarments.modelAsset(variant, 'model.semantics'), author)
+    assert.equal(host.global.restGarments.readGeometry(variant, hash).pmxSha256, hash)
+    assert.equal(host.global.restGarments.modelFolder(variant), folder)
+})
+
 test('annotate takes the looked-at, own or quoted model and tells the client which entity to read morphs from', () => {
     const host = serverHost(), player = host.player()
     const built = []
     const C = {
-        literal: name => { const node = {name, children: [], then(child) { this.children.push(child); return this }, executes(fn) { this.run = fn; return this }}; built.push(node); return node },
+        literal: name => { const node = {name, children: [], then(child) { this.children.push(child); return this }, executes(fn) { this.run = fn; return this }, requires(fn) { this.allowed = fn; return this }}; built.push(node); return node },
         argument: (name, type) => C.literal('<' + name + ':' + type + '>')
     }
-    host.global.cchatScriptSubcommandBuilders.find(item => item.name === 'model_semantics').builder(null, C, null)
+    const rootNode = {name: 'cchat_script', children: [], then(child) { this.children.push(child); return this }}
+    host.global.cchatScriptSubcommandBuilders.find(item => item.name === 'model_semantics').builder(rootNode, C, null)
     const find = (node, names) => names.reduce((at, name) => at && at.children.find(c => c.name === name), node)
-    const root = built[0]
-    const annotateSelf = find(root, ['annotate', 'self', 'force'])
+    assert.equal(rootNode.children[0].name, 'model_semantics')
+    const annotateSelf = find(rootNode, ['model_semantics', 'annotate', 'self', 'force'])
     assert.ok(annotateSelf, 'annotate self force')
-    assert.ok(find(root, ['annotate', '<model:string>', 'force']), 'quotable model argument')
+    assert.ok(find(rootNode, ['model_semantics', 'annotate', '<model:string>', 'force']), 'quotable model argument')
     const out = []
     player.getId = () => 42
-    const source = {getPlayerOrException: () => player, sendSuccess: text => out.push(text), sendFailure: text => out.push('!' + text)}
+    const source = {getPlayerOrException: () => player, hasPermission: level => level <= 2, sendSuccess: text => out.push(text), sendFailure: text => out.push('!' + text)}
+    // Only operators see the command, and a source without the level is told so instead of getting nothing.
+    assert.equal(rootNode.children[0].allowed(source), true)
+    assert.equal(rootNode.children[0].allowed({hasPermission: level => level <= 0}), false)
+    assert.equal(annotateSelf.run({getSource: () => ({...source, hasPermission: () => false})}), 0)
+    assert.match(out.pop(), /^!需要管理员权限/)
     assert.equal(annotateSelf.run({getSource: () => source}), 0)
     assert.match(out.pop(), /^!没有找到模型/)
     player.boundModel = 'model-alpha'
     assert.equal(annotateSelf.run({getSource: () => source}), 1)
     assert.deepEqual(plainJson(host.sent.pop()), {channel: 'rest:model_semantics_pull', data: {modelId: 'model-alpha', force: true, entityId: 42}})
-    const named = find(root, ['annotate', '<model:string>'])
+    const named = find(rootNode, ['model_semantics', 'annotate', '<model:string>'])
     assert.equal(named.run({getSource: () => source, args: {model: '博麗霊夢 ver3.00 · 触摸与战损'}}), 1)
     assert.deepEqual(plainJson(host.sent.pop()).data, {modelId: '博麗霊夢 ver3.00 · 触摸与战损', force: false, entityId: -1})
     assert.match(out.pop(), /已请求标注/)
 })
 
+test('annotate all batches the MmdSkin PMX catalog, retaining variants and skipping Fumo and non-PMX formats', () => {
+    const entry = (id, folder, format = 'pmx') => ({getFolderName: () => id,
+        isPMD: () => format === 'pmd', isVRM: () => format === 'vrm'})
+    const rows = [entry('model-main', 'model-main'), entry('@pmx_' + 'b'.repeat(64), 'model-main'),
+        entry('Fumo Reimu', 'Fumo Reimu'), entry('pmd-model', 'pmd-model', 'pmd'), entry('vrm-model', 'vrm-model', 'vrm')]
+    const list = {size: () => rows.length, get: index => rows[index]}
+    const host = serverHost({catalog: {scanModels: () => list, folderNameForId: id =>
+        id === 'Fumo Reimu' ? 'Fumo Reimu' : id === '@pmx_' + 'b'.repeat(64) ? 'model-main' : id}})
+    const player = host.player(), built = []
+    const C = {
+        literal: name => { const node = {name, children: [], then(child) { this.children.push(child); return this }, executes(fn) { this.run = fn; return this }, requires(fn) { this.allowed = fn; return this }}; built.push(node); return node },
+        argument: (name, type) => C.literal('<' + name + ':' + type + '>')
+    }
+    const rootNode = {name: 'cchat_script', children: [], then(child) { this.children.push(child); return this }}
+    host.global.cchatScriptSubcommandBuilders.find(item => item.name === 'model_semantics').builder(rootNode, C, null)
+    const find = (node, names) => names.reduce((at, name) => at && at.children.find(child => child.name === name), node)
+    assert.equal(rootNode.children[0].name, 'model_semantics')
+    const all = find(rootNode, ['model_semantics', 'annotate', 'all', 'force'])
+    assert.ok(all)
+    const replies = [], source = {getPlayerOrException: () => player, hasPermission: level => level <= 2, sendSuccess: text => replies.push(text), sendFailure: text => replies.push('!' + text)}
+    assert.equal(all.run({getSource: () => source}), 1)
+    const packet = plainJson(host.sent.pop())
+    assert.equal(packet.channel, 'rest:model_semantics_batch')
+    assert.deepEqual(JSON.parse(packet.data.models), ['model-main', '@pmx_' + 'b'.repeat(64)])
+    assert.equal(packet.data.force, true)
+    assert.match(replies[0], /跳过 Fumo 1 个/)
+})
+
 test('client adds the loaded model\'s morph names when the server names the entity', () => {
     const listeners = {}, ticks = [], sent = []
-    const api = {requestSummary: () => true, pollSummary: () => JSON.stringify(summary()), saveJson: () => true,
+    const api = {requestSummary: () => true, pollSummary: () => JSON.stringify(summary()), getMorphNamesJson: () => JSON.stringify(['隐藏·衣物', '战损·衣物']), saveJson: () => true,
         clearCached: () => true, hasCached: () => false, listLoadedModelIds: () => []}
     const morphs = ['隐藏·外褂', '隐藏·外褂', 'x'.repeat(81), '靴消し']
     const logs = []
@@ -512,9 +574,85 @@ test('client adds the loaded model\'s morph names when the server names the enti
         getInt: () => 7, contains: key => key === 'entityId'}})
     for (let i = 0; i < 5; i++) ticks.forEach(callback => callback())
     const request = JSON.parse(sent[0].data.json)
-    assert.deepEqual(request.morphNames, ['隐藏·外褂', '靴消し'])
+    assert.deepEqual(request.morphNames, ['隐藏·衣物', '战损·衣物'])
     assert.equal(request.force, true)
     api.saveJson = () => false
     listeners['rest:model_semantics_res']({data: {getString(key) { return ({pmxSha256: hash, modelId: 'model-alpha', json: '{}'})[key] }}})
     assert.ok(logs.some(line => /rejected/.test(line)))
+})
+
+test('batch annotation is serialized, carries full morph names, and forces each PMX hash only once', () => {
+    const listeners = {}, ticks = [], sent = [], requested = []
+    const logs = []
+    let active = ''
+    const api = {requestSummary(id) { active = id; requested.push(id); return true },
+        pollSummary(id) { return JSON.stringify(summary(id)) },
+        getMorphNamesJson: () => JSON.stringify(['HiddenPanelFour', 'DamageStageThree']), saveJson: () => true,
+        clearCached: () => true, hasCached: () => false, listLoadedModelIds: () => []}
+    const context = {
+        Java: {loadClass: name => name === 'java.util.ArrayList' ? function (items) {
+            this.items = Array.from(items || []); this.size = () => this.items.length; this.get = i => this.items[i]
+        } : api},
+        NetworkEvents: {dataReceived(channel, callback) { listeners[channel] = callback }},
+        ClientEvents: {tick(callback) { ticks.push(callback) }},
+        Client: {level: {getEntity: () => null}, player: {sendData(channel, data) { sent.push({channel, data}) }}},
+        JsonIO: {readString: file => file === 'kubejs/config/model_semantics_skips.json'
+            ? JSON.stringify({schemaVersion: 1, models: {'Maya 舞夜 PMX': 'deferred'}}) : null},
+        console: {log(message) { logs.push(String(message)) }}
+    }
+    vm.runInNewContext(fs.readFileSync(clientFile, 'utf8'), context, {filename: clientFile})
+    const models = ['first-model', 'Maya 舞夜 PMX', '@pmx_' + 'c'.repeat(64)]
+    listeners['rest:model_semantics_batch']({data: {getString: () => JSON.stringify(models), getBoolean: () => true}})
+    for (let i = 0; i < 5; i++) ticks.forEach(callback => callback())
+    assert.equal(sent.length, 1)
+    const first = JSON.parse(sent[0].data.json)
+    assert.equal(first.force, true)
+    assert.deepEqual(first.morphNames, ['HiddenPanelFour', 'DamageStageThree'])
+    listeners['rest:model_semantics_res']({data: {getString(key) {
+        return ({pmxSha256: hash, modelId: models[0], json: '{}'})[key]
+    }}})
+    for (let i = 0; i < 5; i++) ticks.forEach(callback => callback())
+    assert.deepEqual(requested, [models[0], models[2]])
+    assert.equal(sent.length, 2)
+    const second = JSON.parse(sent[1].data.json)
+    assert.equal(second.force, false)
+    assert.equal(active, models[2])
+    listeners['rest:model_semantics_res']({data: {getString(key) {
+        return ({pmxSha256: hash, modelId: models[2], json: '{}'})[key]
+    }}})
+    assert.ok(logs.some(message => /2 annotated or cached, 1 skipped/.test(message)))
+})
+
+test('a client batch shows its progress in game, moves on when the server says a model failed, and lists failures at the end', () => {
+    const listeners = {}, ticks = [], sent = [], shown = []
+    const api = {requestSummary: () => true, pollSummary: id => JSON.stringify({pmxSha256: 'c'.repeat(64), modelId: id}),
+        saveJson: () => true, clearCached: () => true, hasCached: () => false, listLoadedModelIds: () => []}
+    const context = {
+        Java: {loadClass(name) {
+            if (name === 'java.util.ArrayList') return function (items) { return {size: () => items.length, get: i => items[i]} }
+            if (name === 'net.minecraft.network.chat.Component') return {literal: String}
+            if (name === 'com.shiroha.mmdskin.api.ModelSemanticsApi') return api
+            throw new Error('absent ' + name)
+        }},
+        JsonIO: {readString: () => '{}'},
+        NetworkEvents: {dataReceived(channel, callback) { listeners[channel] = callback }},
+        ClientEvents: {tick(callback) { ticks.push(callback) }},
+        Client: {player: {sendData(channel, data) { sent.push({channel, data}) },
+            displayClientMessage(text, actionBar) { shown.push({text: String(text), actionBar}) }}},
+        console: {log() {}, warn() {}, error() {}}
+    }
+    vm.runInNewContext(fs.readFileSync(clientFile, 'utf8'), context, {filename: clientFile})
+    listeners['rest:model_semantics_batch']({data: {getString: () => JSON.stringify(['m-one', 'm-two']), getBoolean: () => true}})
+    assert.match(shown[0].text, /开始批量标注 2 个模型/)
+    assert.equal(shown[0].actionBar, false)
+    assert.match(shown.at(-1).text, /1\/2 标注中：m-one/)
+    assert.equal(shown.at(-1).actionBar, true)
+    for (let i = 0; i < 5; i++) ticks.forEach(t => t())
+    assert.equal(sent.length, 1)
+    listeners['rest:model_semantics_fail']({data: {getString: key => ({modelId: 'm-one', reason: 'LLM 超时（90 秒）'})[key]}})
+    assert.match(shown.at(-1).text, /2\/2 标注中：m-two/)
+    listeners['rest:model_semantics_res']({data: {getString: key => ({pmxSha256: 'c'.repeat(64), modelId: 'm-two', json: '{}'})[key]}})
+    const done = shown.at(-1)
+    assert.equal(done.actionBar, false)
+    assert.match(done.text, /批量标注完成：成功或已缓存 1 个，跳过或失败 1 个。失败：m-one（LLM 超时（90 秒））/)
 })

@@ -86,8 +86,11 @@
 
     function validHash(value) { return typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value) }
     function isOperator(player) {
-        try { return player.hasPermission(2) === true || player.hasPermissions(2) === true }
-        catch (ignored) { return false }
+        // A ServerPlayer has hasPermissions(level) (Player); hasPermission(level) is CommandSourceStack's. Calling the
+        // missing one threw and the catch read it as "not an operator", so every manual request was dropped silently.
+        try { if (typeof player.hasPermissions === 'function') return player.hasPermissions(2) === true } catch (ignored) {}
+        try { if (typeof player.hasPermission === 'function') return player.hasPermission(2) === true } catch (ignored2) {}
+        return false
     }
 
     function getByHash(hash) {
@@ -350,9 +353,10 @@
         var cached = getByHash(hash)
         if (cached && !checked.force) { index.modelToHash[modelId] = hash; saveIndex(); revision++; reply(player, hash, modelId, clientJson(mmdSkinJson(cached), modelId)); return }
         if (inFlight[hash]) { inFlight[hash].players.push({player: player, modelId: modelId}); return }
-        if (Object.keys(inFlight).length >= runtimeConfig.maxConcurrent) return
+        var requester = [{player: player, modelId: modelId}]
+        if (Object.keys(inFlight).length >= runtimeConfig.maxConcurrent) return failed(requester, '同时进行的标注已满（' + runtimeConfig.maxConcurrent + '）')
         var current = Runtime.current()
-        if (!current.isPresent()) return
+        if (!current.isPresent()) return failed(requester, 'LLM 运行时未就绪')
         var orchestrator = current.get(), id = 'model-semantics-' + UUID.randomUUID()
         var messages = new ArrayList()
         messages.add(message('system', systemPrompt()))
@@ -363,25 +367,37 @@
         var template = new Request(messages, null, null, runtimeConfig.maxTokens, runtimeConfig.timeoutSeconds, context, null, billing)
         var budget = orchestrator.estimateWorstCaseBudget(template)
         var calls = Number(budget.maxCalls()), tokens = Number(budget.maxTokens())
-        if (calls <= 0 || tokens <= 0) return
+        if (calls <= 0 || tokens <= 0) return failed(requester, '没有可用的 LLM 预算')
         billing = billingContext(playerId, id, calls, tokens)
-        if (!Accounting.preflight(billing).allowed()) return
+        if (!Accounting.preflight(billing).allowed()) return failed(requester, 'LLM 计费预检未通过')
         try {
             var future = orchestrator.send(template.withBillingContext(billing))
             inFlight[hash] = {future: future, started: Date.now(), summary: summary, players: [{player: player, modelId: modelId}]}
-        } catch (error) { console.error('[ModelSemantics] LLM dispatch failed: ' + error) }
+        } catch (error) {
+            console.error('[ModelSemantics] LLM dispatch failed: ' + error)
+            failed(requester, 'LLM 请求发送失败：' + error)
+        }
+    }
+    // Tells the requesting clients a model was not annotated, so a batch moves on and says why.
+    function failed(requesters, reason) {
+        requesters.forEach(function (requester) {
+            try { send(requester.player, 'rest:model_semantics_fail', {modelId: requester.modelId, reason: String(reason).slice(0, 200)}) } catch (ignored) {}
+        })
+        console.warn('[ModelSemantics] Not annotated ' + requesters.map(function (r) { return r.modelId }).join(',') + ': ' + reason)
     }
 
+    // Returns '' when annotated, else why not.
     function processResult(task) {
         var response = task.future.getNow(null)
-        if (!response || !response.success()) return
+        if (!response) return 'LLM 没有返回'
+        if (!response.success()) return 'LLM 请求失败' + (typeof response.error === 'function' && response.error() ? '：' + response.error() : '')
         var content = String(response.content()).trim()
-        if (content.charAt(0) !== '{' || content.charAt(content.length - 1) !== '}' || !uniqueTopLevelKeys(content)) return
+        if (content.charAt(0) !== '{' || content.charAt(content.length - 1) !== '}' || !uniqueTopLevelKeys(content)) return 'LLM 回答不是一个 JSON 对象'
         var raw = JSON.parse(content), previous = getByHash(task.summary.pmxSha256)
         var annotation = validateAnnotation(raw, task.summary, previous)
-        if (!annotation) return
+        if (!annotation) return 'LLM 回答没通过校验'
         var json = JSON.stringify(annotation)
-        if (byteLength(json) > runtimeConfig.maxOutputBytes) return
+        if (byteLength(json) > runtimeConfig.maxOutputBytes) return '标注超过 ' + runtimeConfig.maxOutputBytes + ' 字节'
         entries[annotation.pmxSha256] = annotation
         index.modelToHash[annotation.modelId] = annotation.pmxSha256
         JsonIO.write(cacheDir + '/' + annotation.pmxSha256 + '.json', annotation)
@@ -392,6 +408,7 @@
             (annotation.garmentErrors ? ', dropped=' + annotation.garmentErrors.length : ''))
         var projected = mmdSkinJson(annotation)
         task.players.forEach(function (requester) { reply(requester.player, annotation.pmxSha256, requester.modelId, clientJson(projected, requester.modelId)) })
+        return ''
     }
 
     function requestEvent(event) {
@@ -399,7 +416,14 @@
         try { request = JSON.parse(String(event.data.getString('json'))) } catch (invalid) { return }
         var checked = validateRequest(event.player, request)
         if (checked && checked.auto && !boundToActiveModel(checked.summary.modelId, event.server)) return
-        if (checked) dispatch(event.player, checked)
+        if (checked) { dispatch(event.player, checked); return }
+        // A manual request that does not pass: say so, or the batch waits for it until its deadline.
+        if (request && (request.force === true || request.reason === 'manual')) {
+            var modelId = ''
+            try { modelId = String(JSON.parse(request.summary).modelId || '') } catch (ignored) {}
+            if (modelId) failed([{player: event.player, modelId: modelId}], !isOperator(event.player) ? '需要管理员权限' :
+                !runtimeConfig.enabled ? '模型语义已关闭' : '模型摘要无效或超过 ' + runtimeConfig.maxSummaryBytes + ' 字节')
+        }
     }
 
     NetworkEvents.dataReceived('rest:model_semantics_req', requestEvent)
@@ -407,10 +431,17 @@
         if (!active) return
         Object.keys(inFlight).forEach(function (hash) {
             var task = inFlight[hash]
-            if (Date.now() - task.started > runtimeConfig.timeoutSeconds * 1000) { try { task.future.cancel(true) } catch (ignored) {}; delete inFlight[hash]; return }
+            if (Date.now() - task.started > runtimeConfig.timeoutSeconds * 1000) {
+                try { task.future.cancel(true) } catch (ignored) {}
+                delete inFlight[hash]
+                failed(task.players, 'LLM 超时（' + runtimeConfig.timeoutSeconds + ' 秒）')
+                return
+            }
             if (!task.future.isDone()) return
             delete inFlight[hash]
-            try { processResult(task) } catch (error) { console.error('[ModelSemantics] Invalid annotation: ' + error) }
+            var why
+            try { why = processResult(task) } catch (error) { why = '标注无效：' + error }
+            if (why) failed(task.players, why)
         })
     })
 
@@ -431,6 +462,19 @@
             }
             return {modelId: id, entityId: id && target ? Number(target.getId()) : -1}
         } catch (ignored) { return {modelId: '', entityId: -1} }
+    }
+
+    function batchModels() {
+        var Catalog = Java.loadClass('com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry')
+        var entries = Catalog.scanModels(), models = [], seen = Object.create(null), skipped = 0
+        for (var i = 0; entries && i < entries.size(); i++) {
+            var entry = entries.get(i), modelId = String(entry.getFolderName() || '')
+            if (entry.isPMD() || entry.isVRM()) continue
+            var folder = String(Catalog.folderNameForId(modelId) || modelId)
+            if (/^fumo\b/i.test(folder)) { skipped++; continue }
+            if (validModelId(modelId) && !seen[modelId]) { seen[modelId] = true; models.push(modelId) }
+        }
+        return {models: models, skipped: skipped}
     }
 
     function statusLine(modelId) {
@@ -461,8 +505,21 @@
         function execute(action, arg, force) {
             return function (ctx) {
                 var player = ctx.getSource().getPlayerOrException()
-                if (!isOperator(player)) return 0
-                var target = lookupModel(player, arg === 'self' ? 'self' : arg ? Word.getString(ctx, 'model') : '')
+                if (!ctx.getSource().hasPermission(2)) {
+                    ctx.getSource().sendFailure(Component.literal('需要管理员权限（OP 2 级）'))
+                    return 0
+                }
+                var named = arg === 'all' ? 'all' : arg === 'self' ? 'self' : arg ? Word.getString(ctx, 'model') : ''
+                if (action === 'annotate' && named === 'all') {
+                    var catalog
+                    try { catalog = batchModels() }
+                    catch (error) { ctx.getSource().sendFailure(Component.literal('无法扫描 MmdSkin 模型目录：' + error)); return 0 }
+                    if (!catalog.models.length) { ctx.getSource().sendFailure(Component.literal('没有可标注的 PMX 模型')); return 0 }
+                    send(player, 'rest:model_semantics_batch', {models: JSON.stringify(catalog.models), force: force})
+                    ctx.getSource().sendSuccess(Component.literal('已排入 ' + catalog.models.length + ' 个 PMX 模型，跳过 Fumo ' + catalog.skipped + ' 个；逐个读取、标注和缓存'), false)
+                    return 1
+                }
+                var target = lookupModel(player, named)
                 var modelId = target.modelId
                 if (!modelId && action !== 'auto') {
                     ctx.getSource().sendFailure(Component.literal('没有找到模型：看着绑定了 MMD 模型的实体（12 格内），或写 self，或给出带引号的模型文件夹名'))
@@ -506,18 +563,20 @@
                 return 0
             }
         }
-        var node = C.literal('model_semantics')
+        var node = C.literal('model_semantics').requires(function (source) { return source.hasPermission(2) })
         // Model folder names have spaces and CJK: the argument is a quotable string ("博麗霊夢 ver3.00 · 触摸与战损").
         var modelArg = function () { return C.argument('model', typeof Word.string === 'function' ? Word.string() : Word.word()) }
         node.then(C.literal('status').executes(execute('status', false, false)).then(modelArg().executes(execute('status', true, false))))
         var annotate = C.literal('annotate').executes(execute('annotate', false, false))
         annotate.then(C.literal('force').executes(execute('annotate', false, true)))
+        annotate.then(C.literal('all').executes(execute('annotate', 'all', false)).then(C.literal('force').executes(execute('annotate', 'all', true))))
         annotate.then(C.literal('self').executes(execute('annotate', 'self', false)).then(C.literal('force').executes(execute('annotate', 'self', true))))
         annotate.then(modelArg().executes(execute('annotate', true, false)).then(C.literal('force').executes(execute('annotate', true, true))))
         node.then(annotate)
         node.then(C.literal('inspect').executes(execute('inspect', false, false)).then(modelArg().executes(execute('inspect', true, false))))
         node.then(C.literal('clear').then(modelArg().executes(execute('clear', true, false))))
         node.then(C.literal('auto').then(C.literal('on').executes(execute('auto', false, 'on'))).then(C.literal('off').executes(execute('auto', false, 'off'))))
+        if (rootNode && typeof rootNode.then === 'function') rootNode.then(node)
         return node
     }
 
