@@ -697,7 +697,7 @@
             }
         }
         var node = C.literal('model_semantics').requires(function (source) { return source.hasPermission(2) })
-        // Model folder names have spaces and CJK: the argument is a quotable string ("博麗霊夢 ver3.00 · 触摸与战损").
+        // Model folder names have spaces and CJK: the argument is a quotable string ("博麗霊夢 ver3.00 -整合包版本").
         var modelArg = function () { return C.argument('model', typeof Word.string === 'function' ? Word.string() : Word.word()) }
         node.then(C.literal('status').executes(execute('status', false, false)).then(modelArg().executes(execute('status', true, false))))
         var annotate = C.literal('annotate').executes(execute('annotate', false, false))

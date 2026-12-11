@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCE = os.path.join(ROOT, '3d-skin', 'EntityPlayer', '博麗霊夢 ver3.00 · 触摸与战损', 'tex', 'さらしスカートリボン.png')
+SOURCE = os.path.join(ROOT, '3d-skin', 'EntityPlayer', '博麗霊夢 ver3.00 -整合包版本', 'tex', 'さらしスカートリボン.png')
 OUT = os.path.join(ROOT, 'kubejs', 'assets', 'rest', 'textures', 'surface', 'bandage.png')
 WIDTH, HEIGHT = 256, 64
 

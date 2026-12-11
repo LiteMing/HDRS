@@ -1,6 +1,6 @@
 # 战损：部件档位与画布切口
 
-本文涉及三处：`博麗霊夢r18·衣装迁移` 模型、MmdSkin 0.9.29、`server_scripts/cchat/actions/battle_damage.js` 及对应客户端脚本。现状核对基于 MmdSkin `6511cabe`（0.9.28）、ReSt `e0c6781`。
+本文涉及三处：`博麗霊夢r18-私模` 模型、MmdSkin 0.9.29、`server_scripts/cchat/actions/battle_damage.js` 及对应客户端脚本。现状核对基于 MmdSkin `6511cabe`（0.9.28）、ReSt `e0c6781`。
 
 已定（2026-12-09）：
 - 档位按部件生效，不再全身统一。
@@ -112,7 +112,7 @@ CPU 后端（OpenGL）下，带 UV 形态的模型每次姿态更新都会整份
 
 ## 实现记录（2026-12-09）
 
-1. **模型工具** `tools/split_damage_stages.py`：已拆分 `博麗霊夢r18·衣装迁移`，新增 21 个形态（7 个部件 × 3 档），原三档改为分组形态，UV 偏移总条目数不变（51,830）。备份在 `mmdskin-backups/博麗霊夢r18_衣装迁移-before-stage-split-20261209-154426.pmx`。
+1. **模型工具** `tools/split_damage_stages.py`：已拆分 `博麗霊夢r18-私模`，新增 21 个形态（7 个部件 × 3 档），原三档改为分组形态，UV 偏移总条目数不变（51,830）。备份在 `mmdskin-backups/博麗霊夢r18_衣装迁移-before-stage-split-20261209-154426.pmx`。
 2. **MmdSkin 0.9.29**（`f369fc6f`）：索引网格切口，见第 2 节。388 个测试通过。
 3. **ReSt**：部件档位、回差 0.06、剧情下限 `forceStage` / `clearForcedStage` 与命令 `stage <part|all> <0-3> [lock]`、升档回收、档位切口内的命中只扣耐久、旧存档整身档位形态的清理。未配置范围的模型（ver3.00、幽々子）保持原来的整身档位逻辑。
 4. **实测**：待做。

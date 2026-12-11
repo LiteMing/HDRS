@@ -7,7 +7,7 @@ import shutil
 import tempfile
 
 
-MODEL = "博麗霊夢 ver3.00 · 触摸与战损"
+MODEL = "博麗霊夢 ver3.00 -整合包版本"
 FILES = ("model.pmx", "model.mmdskin.json", "れどめ.txt")
 DIRECTORIES = ("tex", "anims")
 

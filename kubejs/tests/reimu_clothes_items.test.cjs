@@ -122,8 +122,8 @@ test('the live Equipment defaults bind clothing variants and the special bow to 
 });
 
 test('all selectors and transition references resolve against the live Reimu PMX in MmdSkin coordinates', () => {
-    assert.ok(profile.models.includes('博麗霊夢 ver3.00 · 触摸与战损'));
-    const pmx = readPmx(path.join(root, '3d-skin/EntityPlayer', '博麗霊夢 ver3.00 · 触摸与战损', 'model.pmx'));
+    assert.ok(profile.models.includes('博麗霊夢 ver3.00 -整合包版本'));
+    const pmx = readPmx(path.join(root, '3d-skin/EntityPlayer', '博麗霊夢 ver3.00 -整合包版本', 'model.pmx'));
     const morphed = new Set(pmx.morphs), bones = new Set(pmx.bones.map(bone => bone.name));
     const matcher = pattern => pattern ? new RegExp(`^(?:${pattern})$`) : null;
     for (const [name, selector] of Object.entries(profile.parts)) {
@@ -225,7 +225,7 @@ test('each garment has exactly one remove reward and one F8 wear-back rule', () 
 });
 
 test('legacy underlayer rules use NBT variants only for the model that has those morphs', () => {
-    assert.deepEqual(underlayers.models, ['博麗霊夢r18·衣装迁移']);
+    assert.deepEqual(underlayers.models, ['博麗霊夢r18-私模']);
     for (const part of ['chest_wrap', 'bloomers']) {
         const remove = underlayerRules.get(ruleId('remove', part));
         const wear = underlayerRules.get(ruleId('wear', part));
@@ -241,7 +241,7 @@ test('legacy underlayer rules use NBT variants only for the model that has those
         }
     }
     const v3Morphs = new Set(readPmx(path.join(root, '3d-skin/EntityPlayer',
-        '博麗霊夢 ver3.00 · 触摸与战损', 'model.pmx')).morphs);
+        '博麗霊夢 ver3.00 -整合包版本', 'model.pmx')).morphs);
     assert.equal(v3Morphs.has('隐藏·胸前裹布'), false);
     assert.equal(v3Morphs.has('隐藏·灯笼裤'), false);
 });

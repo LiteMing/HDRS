@@ -1,7 +1,7 @@
 {
   "ball": "kubejs:massage_ball",
   "models": {
-    "博麗霊夢 ver3.00 · 触摸与战损": {
+    "博麗霊夢 ver3.00 -整合包版本": {
       "material": "肌",
       "regions": {
         "neck": {"label":"后颈","bone":"首","offset":[0.0,0.768,-0.491],"normal":[0.0,0.031,-1.0],"radii":[0.711,0.784,0.757],"color":"0xA7DEEE","requireFacing":true,"minFacing":0.05,"rollTravel":0.46},

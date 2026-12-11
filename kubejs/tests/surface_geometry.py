@@ -13,7 +13,7 @@ _sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pack_files import read_config  # noqa: E402  (models moved to their own folder are merged in)
 MODELS = {
     '不思幻式灵梦r18改': ('博麗 霊夢【不思議の幻想郷】ver3.00 R18 edit by 近卫坦克第四师.pmx', {'身体': 32427}, 'D'),
-    '博麗霊夢 ver3.00 · 触摸与战损': ('model.pmx', {'肌': 7938}, ''),
+    '博麗霊夢 ver3.00 -整合包版本': ('model.pmx', {'肌': 7938}, ''),
     '宝改-早苗': ('宝改-早苗.pmx', {'Body': 2618}, ''),
     '宝改-幽々子': ('宝改-幽々子.pmx', {'肌1': 4883, '肌2': 1396}, 'D'),
 }

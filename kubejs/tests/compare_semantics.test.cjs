@@ -9,7 +9,7 @@ const {compare, markdown} = require('../../tools/compare_semantics.cjs');
 const pack = path.join(__dirname, '..');
 const cfg = JSON.parse(fs.readFileSync(path.join(pack, 'config/battle_damage.json'), 'utf8'));
 const fixture = name => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/model_semantics', name), 'utf8'));
-const reimu = '博麗霊夢 ver3.00 · 触摸与战损', yuyuko = '宝改-幽々子';
+const reimu = '博麗霊夢 ver3.00 -整合包版本', yuyuko = '宝改-幽々子';
 const options = {derive: cfg.derive, partCloth: cfg.wear.partCloth};
 
 test('the fixtures agree with the hand configs, and the report names the kimono split and the extra geta', () => {

@@ -18,7 +18,7 @@ delete config.exitHoles; delete config.blastSoot; delete config.tatter;
 delete config.singleCombatHole;
 const [model] = Object.keys(config.models);
 const baseModel = config.models[model];
-const migrated = '博麗霊夢r18·衣装迁移';
+const migrated = '博麗霊夢r18-私模';
 const yuyuko = '宝改-幽々子';
 const {parts, damageStageMorphs, materialNames} = config.models[model];
 const channels = type => 'rest:battle_damage_' + type;
@@ -38,7 +38,7 @@ const reimuMaterials = {coat: ['外褂'], scarf: ['领巾'], obi: ['腰带'],
     red_skirt: ['红外裙'], white_skirt: ['白内裙', '白内裙·腰紐'], bow: ['头饰'], shoes: ['靴'],
     drawers: ['ドロワーズ'], sarashi: ['その他']};
 const calibration = {
-    '博麗霊夢 ver3.00 · 触摸与战损': {count: 41, materials: reimuMaterials, profiles: ['rest:reimu_clothes']},
+    '博麗霊夢 ver3.00 -整合包版本': {count: 41, materials: reimuMaterials, profiles: ['rest:reimu_clothes']},
     [migrated]: {count: 47, materials: {...reimuMaterials, red_skirt: ['红外裙', '红外裙·腰扣'], white_skirt: ['白内裙']},
         profiles: ['rest:reimu_clothes', 'rest:reimu_underlayers']},
     [yuyuko]: {count: 47, materials: {kimono: ['着物'], obi: ['帯1', '帯2', '帯フリル2'],
@@ -710,8 +710,8 @@ test('client battle damage renders cutouts without owning surface decals', () =>
 
 test('wound materials and skin bounds exactly match each configured base PMX mesh', () => {
     for (const [name, expectedMaterials] of [
-        ['博麗霊夢 ver3.00 · 触摸与战损', ['肌']],
-        ['博麗霊夢r18·衣装迁移', ['身体']],
+        ['博麗霊夢 ver3.00 -整合包版本', ['肌']],
+        ['博麗霊夢r18-私模', ['身体']],
         ['宝改-幽々子', ['肌1', '肌2']]
     ]) {
         const configured = config.models[name];
@@ -785,7 +785,7 @@ test('torso injury projects onto skin bounds and command status reports injury a
 });
 
 test('r18 wounds and bandages are submitted as unified surface decals', () => {
-    const modelName = '博麗霊夢r18·衣装迁移';
+    const modelName = '博麗霊夢r18-私模';
     const f = setup(config, config, modelName);
     f.watch(f.near);
     f.advance(1);

@@ -11,7 +11,7 @@
   "deposition": {"upperSkin":{"dry":3.5e-05,"mud":0.00025,"opacity":0.3,"radius":0.66},"lowerSkin":{"dry":7e-05,"mud":0.0015,"opacity":0.38,"radius":0.72},"upperFabric":{"dry":7.5e-05,"mud":0.0005,"opacity":0.42,"radius":0.85},"hem":{"dry":0.00015,"mud":0.0025,"opacity":0.48,"radius":0.95},"footwear":{"dry":0.00022,"mud":0.004,"opacity":0.52,"radius":1}},
   "reserveHeatSlots": 4,
   "models": {
-    "博麗霊夢 ver3.00 · 触摸与战损": {
+    "博麗霊夢 ver3.00 -整合包版本": {
       "material": "肌",
       "regions": {
         "left": {"center":[1.06,16.17,-0.261],"radii":[1.919,1.765,0.916],"heatRadii":[0.737,0.591,0.63],"deposition":"upperSkin","coveredBy":["top"]},

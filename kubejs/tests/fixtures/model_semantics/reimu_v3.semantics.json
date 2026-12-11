@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "pmxSha256": "82eab888caa286f730d19e815b5cb0e14497c2a61c912a5f3d055042d881b2bb",
-  "modelId": "博麗霊夢 ver3.00 · 触摸与战损",
+  "modelId": "博麗霊夢 ver3.00 -整合包版本",
   "source": "fixture",
   "note": "Hand-written from the PMX summary in place of an LLM answer (tests and tools/compare_semantics.cjs). Not a shipped annotation.",
   "materials": {

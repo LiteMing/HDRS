@@ -524,8 +524,8 @@ test('annotate takes the looked-at, own or quoted model and tells the client whi
     assert.equal(annotateSelf.run({getSource: () => source}), 1)
     assert.deepEqual(plainJson(host.sent.pop()), {channel: 'rest:model_semantics_pull', data: {modelId: 'model-alpha', force: true, entityId: 42}})
     const named = find(rootNode, ['model_semantics', 'annotate', '<model:string>'])
-    assert.equal(named.run({getSource: () => source, args: {model: '博麗霊夢 ver3.00 · 触摸与战损'}}), 1)
-    assert.deepEqual(plainJson(host.sent.pop()).data, {modelId: '博麗霊夢 ver3.00 · 触摸与战损', force: false, entityId: -1})
+    assert.equal(named.run({getSource: () => source, args: {model: '博麗霊夢 ver3.00 -整合包版本'}}), 1)
+    assert.deepEqual(plainJson(host.sent.pop()).data, {modelId: '博麗霊夢 ver3.00 -整合包版本', force: false, entityId: -1})
     assert.match(out.pop(), /已请求标注/)
 })
 

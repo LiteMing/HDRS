@@ -10,7 +10,7 @@ const {test} = require('node:test');
 const root = path.resolve(__dirname, '../..');
 const {read} = require('./pack_files.cjs');
 const damageConfig = JSON.parse(read('config/battle_damage.json'));
-const modelName = '博麗霊夢r18·衣装迁移';
+const modelName = '博麗霊夢r18-私模';
 const model = damageConfig.models[modelName];
 const sleeve = model.parts.left_sleeve;
 const npcId = '3a2c6cf8-8433-4638-bca9-f63028d8bb67', playerId = '01c022e1-4ed4-435e-ab10-44e1238d2578';

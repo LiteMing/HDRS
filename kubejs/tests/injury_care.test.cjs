@@ -6,7 +6,7 @@ const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
 const config = require('./pack_files.cjs').readJson('config/battle_damage.json');
-const modelId = '博麗霊夢 ver3.00 · 触摸与战损';
+const modelId = '博麗霊夢 ver3.00 -整合包版本';
 const model = config.models[modelId];
 
 function packet(message) { return {data: {getString: () => JSON.stringify(message)}}; }
@@ -70,7 +70,7 @@ function setup(options = {}) {
     const surfaceTools = Object.create(null)
     const blockEvents = Object.create(null), itemEvents = Object.create(null)
     let bandaged = false, blood = 0.8;
-    const state = {model: options.modelName || '博麗霊夢 ver3.00 · 触摸与战损', parts: {coat: {label: '外褂'}},
+    const state = {model: options.modelName || '博麗霊夢 ver3.00 -整合包版本', parts: {coat: {label: '外褂'}},
         injuries: [{id: 'w1', part: 'coat', center: [0, 14, 0], radii: [0.4, 0.2, 0.2], bandaged: false}],
         bloodStains: [{id: 'b1', part: 'coat', center: [0, 14, 0], radii: [0.5, 0.3, 0.3], amount: blood}]};
     const clips = [], hitPos = new BlockPos(1,2,3);

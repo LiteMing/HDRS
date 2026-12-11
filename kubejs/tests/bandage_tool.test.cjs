@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '../..');
 const {read} = require('./pack_files.cjs');
 const config = JSON.parse(read('config/battle_damage.json'));
 const surface = JSON.parse(read('config/battle_damage_surface.json'));
-const model = '博麗霊夢r18·衣装迁移';
+const model = '博麗霊夢r18-私模';
 const skinMaterial = config.models[model].skinMaterials[0];
 
 function setup({preview = true, guide = false, states = {}} = {}) {

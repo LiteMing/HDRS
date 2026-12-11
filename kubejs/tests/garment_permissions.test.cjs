@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 const {read, readJson, root} = require('./pack_files.cjs');
 
-const reimu = '博麗霊夢 ver3.00 · 触摸与战损';
+const reimu = '博麗霊夢 ver3.00 -整合包版本';
 const file = path.join(root, 'kubejs/server_scripts/body_contact_sleeve_permissions.js');
 
 function host(modelConfig) {

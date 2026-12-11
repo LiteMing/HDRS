@@ -117,8 +117,8 @@
       "drawers": "underlayer_lower", "bow": "headwear", "hat": "headwear", "shoes": "footwear"}
   },
   "models": {
-    "博麗霊夢 ver3.00 · 触摸与战损": {
-      "pmx": "3d-skin/EntityPlayer/博麗霊夢 ver3.00 · 触摸与战损/model.pmx",
+    "博麗霊夢 ver3.00 -整合包版本": {
+      "pmx": "3d-skin/EntityPlayer/博麗霊夢 ver3.00 -整合包版本/model.pmx",
       "damageStageMorphs": ["战损·1 破损", "战损·2 重损", "战损·3 残破"],
       "damageStageThresholds": [0.25, 0.55, 0.82],
       "fallbackHeight": 19.5,

@@ -6,7 +6,7 @@ const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
 const config = require('./pack_files.cjs').readJson('config/skin_care.json');
-const model = '博麗霊夢 ver3.00 · 触摸与战损';
+const model = '博麗霊夢 ver3.00 -整合包版本';
 
 class Living {}
 class Node {
