@@ -2059,6 +2059,23 @@ test('split model drives each part through its own stage morphs and never the wh
         assert.ok(!f.morphWrites.some(op => op[0] === 'set' && Object.hasOwn(op[2], name)), name);
 });
 
+test('stage morphs left on without a saved stage (a renamed model folder) are cleared on load and by any commit', () => {
+    const f = staged();
+    const sleeve = stageMorph('left_sleeve', 1), skirt = stageMorph('red_skirt', 2);
+    // Weights the old state left on: the entity rebinds (state loads fresh, stage 0) with them still set.
+    f.npc.model = 'unsupported'; f.advance(1); f.deliver();
+    f.weights(f.npc, migrated).set(sleeve, 1);
+    f.weights(f.npc, migrated).set(skirt, 1);
+    f.npc.model = migrated; f.advance(1); f.deliver();
+    f.api.getState(f.npc); // the server's scan picks the binding up
+    assert.equal(f.weights(f.npc, migrated).get(sleeve) || 0, 0, 'cleared when the state loads');
+    assert.equal(f.weights(f.npc, migrated).get(skirt) || 0, 0);
+    // Out of step again later: the next commit (here a light hit on another part) puts them back in step.
+    f.weights(f.npc, migrated).set(sleeve, 1);
+    assert.ok(f.api.applyDamage(f.npc, {part: 'red_skirt', damage: 0.1}));
+    assert.equal(f.weights(f.npc, migrated).get(sleeve) || 0, 0, 'cleared by a commit at stage 0');
+});
+
 test('stages fall only after mending past the hysteresis margin', () => {
     const f = staged();
     f.api.applyDamage(f.npc, {part: 'left_sleeve', damage: 4});

@@ -1398,15 +1398,17 @@
         if (model.partStages) {
             ;(state.retiredMorphs || []).forEach(function (name) { if (weight(weights, name) !== 0) updates.put(name, Float.valueOf('0')) })
             delete state.retiredMorphs
+            // Stage morphs are this script's alone: at stage 0 they are all off too (a model whose saved state was
+            // lost, e.g. its folder renamed, otherwise kept its old damage morphs with no way back).
             Object.keys(model.parts).forEach(function (id) {
-                var part = model.parts[id], stage = state.parts[id].stage
-                if (part.stageMorphs && stage > 0) part.stageMorphs.forEach(function (name, i) {
+                var part = model.parts[id], stage = state.parts[id].stage || 0
+                if (part.stageMorphs) part.stageMorphs.forEach(function (name, i) {
                     var expected = stage === i + 1 ? 1 : 0
                     if (weight(weights, name) !== expected) updates.put(name, Float.valueOf(String(expected)))
                 })
             })
-        } else if (state.stage) model.damageStageMorphs.forEach(function (name, i) {
-            var expected = state.stage === i + 1 ? 1 : 0
+        } else (model.damageStageMorphs || []).forEach(function (name, i) {
+            var expected = (state.stage || 0) === i + 1 ? 1 : 0
             if (weight(weights, name) !== expected) updates.put(name, Float.valueOf(String(expected)))
         })
         if (!updates.isEmpty()) Morphs.setMorphWeights(entry.npc, entry.model, updates)
@@ -2257,14 +2259,18 @@
                     part.materials.forEach(function (material) { materialChanges.put(material, JBoolean.FALSE) })
             }
         })
+        // Stage morphs follow the state on every commit, not only when the stage changes, so wearing or mending
+        // also clears weights left out of step with it.
+        var stageMorph = function (name, on) {
+            if (on ? weight(weights, name) !== 1 : weight(weights, name) !== 0) changes.put(name, Float.valueOf(on ? '1' : '0'))
+        }
         if (model.partStages) {
             Object.keys(model.parts).forEach(function (id) {
                 var part = model.parts[id], stage = state.parts[id].stage || 0
-                if (part.stageMorphs && stage !== (previous.parts[id].stage || 0))
-                    part.stageMorphs.forEach(function (name, i) { changes.put(name, Float.valueOf(stage === i + 1 ? '1' : '0')) })
+                if (part.stageMorphs) part.stageMorphs.forEach(function (name, i) { stageMorph(name, stage === i + 1) })
             })
-        } else if (state.stage !== previous.stage) {
-            model.damageStageMorphs.forEach(function (name, i) { changes.put(name, Float.valueOf(state.stage === i + 1 ? '1' : '0')) })
+        } else {
+            ;(model.damageStageMorphs || []).forEach(function (name, i) { stageMorph(name, (state.stage || 0) === i + 1) })
         }
         if (!changes.isEmpty() && !Morphs.setMorphWeights(entry.npc, entry.model, changes)) return null
         var cleared = []
@@ -3014,7 +3020,8 @@
 
         var current = entry.state.parts[id]
         var hasPartHoles = entry.state.holes.some(function (hole) { return hole.part === id })
-        if (!current.hiddenByDamage && current.durability >= part.maxDurability && !hasPartHoles) {
+        if (!current.hiddenByDamage && current.durability >= part.maxDurability && !hasPartHoles &&
+                !(part.stageMorphs || []).some(function (name) { return weight(weights, name) !== 0 })) {
             syncAfterWear(entry, player)
             console.info('[battle_damage][wear] rule=' + rule + ' part=' + id + ' snapshotHoles=none stateHoles=0 restored=true')
             return
