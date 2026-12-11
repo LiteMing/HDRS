@@ -564,12 +564,14 @@ test('an offhand water bucket keeps the brush soaked: it wets like rain and stil
     const drag = {item: held.id, id: 5};
     f.player.offHandItem = {id: 'minecraft:water_bucket', getItem: () => new BucketItem('minecraft:water')};
     assert.equal(f.brush.mode(f.player).key, 'soaked');
+    f.global.restBattleDamage.coolTargets = [{id: 'w1', kind: 'bruise'}];
     assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), material: 4, rest: [0, 14, 0], stroke: '1/1'}, 10), true);
     assert.equal(f.canvas.wetCalls.length, 0);
     assert.equal(f.water.douses.length, 1);
     assert.equal(f.water.douses[0][5], 1);
     assert.equal(f.canvas.eraseCalls.length, 1, 'a soaked brush also cleans');
     assert.equal(f.water.wipes, 0, 'a soaked brush never dries');
+    assert.equal(f.facts.filter(fact => fact.outcome === 'WOUND_COOLED').length, 1);
 });
 
 test('a dry brush wipes water off a wet NPC and grows wetter until it starts wetting instead', () => {
@@ -671,9 +673,24 @@ test('cold items cool burns and bruises, melt after their contact frames, and sa
     const drag = {id: 51, item: 'minecraft:snowball'};
     assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 10), false);
     assert.match(f.messages.at(-1), /只对烫伤和瘀伤/);
+    assert.equal(f.facts.length, 0);
     battle.coolTargets = [{id: 'w2', kind: 'burn', heal: 0.4, cooledUntil: f.level.time + 200}];
     for (let i = 0; i < lasts; i++) assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 11 + i), true);
     assert.equal(battle.cooled.at(-1).ticks, config.wounds.cold.gainTicks);
     assert.equal(f.player.inventory.removed, 1, 'one snowball melted');
+    assert.deepEqual(f.facts.map(fact => [fact.outcome, fact.item]), [['WOUND_COOLED', drag.item]]);
+    const fixtures = [], memories = [];
+    const context = {global: {}, Utils: {server: {tickCount: 100}}, ServerEvents: {tick() {}},
+        CreatureChatEvents: {onScriptUnload() {}, registerPerceptionProducer: () => ({isSuccess: () => true}),
+            beginPlayerObservation: () => ({recognizedName: () => 'Alex', record: (...args) => memories.push(args)}),
+            emitPerceptionFixture(npc, json) { fixtures.push(JSON.parse(json)); return {isSuccess: () => true}; }}};
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'kubejs/server_scripts/cchat/actions/bridge_feeding_fact.js'), 'utf8'), context);
+    context.global.bridgeFeedingFact(f.facts[0]);
+    context.global.bridgeFeedingFact(f.facts[0]);
+    assert.equal(fixtures.length, 1);
+    assert.equal(fixtures[0].playerId, f.facts[0].player);
+    assert.equal(fixtures[0].payload.latest, 'WOUND_COOLED');
+    assert.match(fixtures[0].summary, /冷敷/);
+    assert.equal(memories.length, 1);
     assert.match(f.messages.at(-1), /冷敷中 · 1处 · 愈合 40% · 能凉 10 秒 · 化掉了一个/);
 });

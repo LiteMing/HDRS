@@ -147,7 +147,10 @@
         return status === 'allow'
     }
 
-    var api = global.restCareTools = {kind:kind,contact:contact,opening:opening,feedback:feedback}
+    function purpose(tool) {
+        return typeof tool === 'string' && Object.prototype.hasOwnProperty.call(proposals,tool) ? proposals[tool] : ''
+    }
+    var api = global.restCareTools = {kind:kind,contact:contact,opening:opening,feedback:feedback,purpose:purpose}
     ServerEvents.tick(function (event) {
         var now = Number(event.server.tickCount)
         if (now % 40 !== 0) return

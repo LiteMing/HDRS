@@ -230,6 +230,8 @@ function decisions() {
             getFriendshipLevel: () => 2
         }
     }
+    run('cchat/actions/bridge_care_tools.js', {global, ServerEvents: {tick() {}}, CreatureChatEvents: {onScriptUnload() {}},
+        JsonIO: {readString: file => fs.readFileSync(path.resolve(root, '../..', file), 'utf8')}})
     run('body_contact_decision.js', {
         global, Utils: {server}, Java: {loadClass: name => classes[name.split('.').at(-1)]}, ServerEvents: {tick() {}},
         CreatureChatEvents: {onScriptUnload() {}, beginPlayerObservation: () => ({recognizedName: () => 'Alex'}),
@@ -244,7 +246,9 @@ function decisions() {
         receptive: () => true
     }
     return (kind, state) => {
-        assert.equal(global.bodyContactDecision(npc, player, kind, 'test observation', () => {}, false, state), true)
+        const before = requests.length
+        global.bodyContactDecision(npc, player, kind, 'test observation', () => {}, false, state)
+        if (before === requests.length) return null
         const [system, user] = requests.at(-1)
         assert.deepEqual([system.role, user.role], ['system', 'user'])
         return {prompt: system.text, facts: JSON.parse(user.text)}
@@ -269,6 +273,14 @@ test('JEV continuation uses a character-neutral example for EXIT_FIGHT', () => {
     assert.ok(facts.availableActions.includes('EXIT_FIGHT'))
     assert.match(prompt, /别想跑，接招吧！/)
     assert.doesNotMatch(prompt, /御币|灵梦/)
+})
+
+test('care admission forwards the registered purpose of cold and graffiti and rejects unknown tools', () => {
+    for (const [tool, purpose] of [['cold','冷敷烫伤或瘀伤'], ['graffiti','在身上涂鸦']]) {
+        const {facts} = decisions()('tool_request', {tool})
+        assert.deepEqual([facts.tool, facts.toolPurpose], [tool, purpose])
+    }
+    assert.equal(decisions()('tool_request', {tool:'constructor'}), null)
 })
 
 test('care tools name the body part of a skin sample from its bone', () => {

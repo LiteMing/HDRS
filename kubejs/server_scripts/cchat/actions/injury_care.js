@@ -153,8 +153,19 @@
     }
     // A cold item held to burns or bruises: keeps them cool while it touches them; one item lasts wounds.cold.items
     // contact frames (creative players keep theirs).
+    function coolContactWounds(player, npc, drag, sample, battle, ticks) {
+        var cooled = battle.coolWounds(npc, sample.rest, coldReach, ticks, String(sample.materialName))
+        if (cooled.length && player !== npc) {
+            var reported = drag.coldReported || (drag.coldReported = Object.create(null)), target = String(npc.uuid)
+            if (!reported[target]) {
+                reported[target] = true
+                report(player, npc, drag, drag.item, 'WOUND_COOLED', bodyWord(sample), Number(npc.level.getTime()))
+            }
+        }
+        return cooled
+    }
     function coldContact(player, npc, drag, sample, battle) {
-        var cooled = battle.coolWounds(npc, sample.rest, coldReach, coldGain, String(sample.materialName))
+        var cooled = coolContactWounds(player, npc, drag, sample, battle, coldGain)
         if (!cooled.length) {
             if (!drag.coldMissShown) { drag.coldMissShown = true; show(player, '冷敷只对烫伤和瘀伤有用，这里没有。') }
             return declined(drag, 'no_cold_target')
@@ -264,7 +275,7 @@
                     water.douse(npc,sample,start,touchedPoint,.42,mode.key === 'soaked' ? 1 : .35 + .55 * mode.wet,
                         'brush/' + drag.id + '/' + (sample.stroke || ''),now)
                 // A wet brush is a cold compress for burns and bruises.
-                if (brushCold > 0 && battle) battle.coolWounds(npc, touchedPoint, coldReach, brushCold, String(sample.materialName))
+                if (brushCold > 0 && battle) coolContactWounds(player, npc, drag, sample, battle, brushCold)
             } else if (water) {
                 // Only water that is really there wets the brush: rain on this NPC, or doused water it soaks up.
                 var wipe = water.wipe(player,npc,drag,sample,now)

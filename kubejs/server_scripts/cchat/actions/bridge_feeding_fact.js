@@ -19,6 +19,7 @@
         MASSAGE_ROLL: '用{food}在你的{region}缓缓滚压了一遍',
         SPONGE_CLEAN: '用{food}擦净了你身上的脏污',
         WOUND_BANDAGED: '为你包扎了{region}的伤口',
+        WOUND_COOLED: '为你冷敷了{region}伤处',
         BLOOD_CLEANED: '擦拭了你{region}处的血污',
         CLOTHES_MENDED: '用裁缝针线帮你缝补好了{region}',
         SEWING_PRICK: '在缝补{region}时不小心用针尖碰了一下你的皮肤',
@@ -193,7 +194,7 @@
             var recorded = record(actor,name,description + '。',factor,0)
             if (recorded && window && window.accepts()) window.recorded()
         }
-        if (actor && (outcome === 'WOUND_BANDAGED' || outcome === 'BLOOD_CLEANED'))
+        if (actor && (outcome === 'WOUND_BANDAGED' || outcome === 'WOUND_COOLED' || outcome === 'BLOOD_CLEANED'))
             record(actor,name,description + '。',.6,0)
         if (outcome === 'WITHDRAWN') state.lastWithdrawal = drag + '/' + tick
         var sameRelease = outcome === 'PERIPHERAL_RUB' && state.lastWithdrawal === drag + '/' + tick
