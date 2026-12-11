@@ -94,6 +94,7 @@
         endPermission(s,entry,'',reaction)
     }
     function endPermission(s,entry,message,reaction) {
+        entry.visit = null
         releaseGoal(entry,'refused')
         entry.revision++
         cancelAdmission(s,entry)
@@ -923,6 +924,13 @@
         var s = sessions[playerId], entry = s && s.entries[npcId]
         return entry && s.focus === npcId && current(s,entry) ? entry : null
     }
+    function clothingApprovalVisit(playerId,npcId) {
+        var entry = activeFocus(playerId,npcId)
+        if (!entry || (entry.status !== 'allowed' && entry.status !== 'unasked')) return ''
+        var visit = entry.visit || (entry.visit = {})
+        if (!visit.id) visit.id = String(UUID.randomUUID())
+        return visit.id
+    }
     function beatenItemContact(npcId,playerId,part) {
         var entry = activeFocus(playerId,npcId)
         if (entry && entry.status === 'beaten' && isBeaten(entry.npc))
@@ -980,6 +988,7 @@
         return !!entry && (entry.status === 'allowed' || entry.status === 'unasked')
     }
     global.restWithClothingWearPermission = withClothingWearPermission
+    global.restClothingApprovalVisit = clothingApprovalVisit
     global.cchatPmxTouchAwaitingDecision = awaitingDecision
     PlayerEvents.loggedOut(function (e) {
         var key = String(e.player.uuid)
@@ -1004,6 +1013,7 @@
         if (global.bodyContactSpongeSpeechActions === spongeSpeechActions) delete global.bodyContactSpongeSpeechActions
         if (global.bodyContactSpeechActions === speechActions) delete global.bodyContactSpeechActions
         if (global.restWithClothingWearPermission === withClothingWearPermission) delete global.restWithClothingWearPermission
+        if (global.restClothingApprovalVisit === clothingApprovalVisit) delete global.restClothingApprovalVisit
         if (global.cchatPmxTouchAwaitingDecision === awaitingDecision) delete global.cchatPmxTouchAwaitingDecision
         Object.keys(sessions).forEach(function (key) {
             var s = sessions[key]

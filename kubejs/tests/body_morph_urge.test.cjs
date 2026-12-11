@@ -10,6 +10,7 @@ const MODEL = '博麗霊夢 ver3.00 -整合包版本'
 
 function createHarness(opts = {}) {
     let tick = 100
+    let clock = Date.now(), online = true
     let rootSeq = 0
     const morphListeners = new Map()
     const morphWeights = new Map() // npcId -> Map(morph -> weight)
@@ -88,7 +89,7 @@ function createHarness(opts = {}) {
     }
     const server = {
         get tickCount() { return tick },
-        getPlayerList() { return { getPlayer(u) { return String(u) === playerId ? player : null } } },
+        getPlayerList() { return { getPlayer(u) { return online && String(u) === playerId ? player : null } } },
         getAllLevels() { return [level] }
     }
 
@@ -113,7 +114,7 @@ function createHarness(opts = {}) {
         getMorphWeights(ent) { return getMap(ent) },
         getHiddenMaterials(ent) {
             const key = String(ent.uuid)
-            if (!hiddenMaterials.has(key)) hiddenMaterials.set(key, new Set())
+            if (!hiddenMaterials.has(key)) hiddenMaterials.set(key, Object.assign(new Set(), {toArray() { return [...this] }}))
             return hiddenMaterials.get(key)
         },
         setMaterialsHidden(ent, model, updates) {
@@ -161,6 +162,7 @@ function createHarness(opts = {}) {
 
     const exportedTargets = []
     const globalObj = {
+        restClothingApprovalVisit: () => 'visit-1',
         restBattleDamage: {exportGarmentDamage(target, variant) {
             exportedTargets.push({target, variant})
             return JSON.stringify({version: 1, variant, durability: 92})
@@ -218,6 +220,7 @@ function createHarness(opts = {}) {
     const ok = { isSuccess: () => true, getMessage: () => '' }
     const ctx = vm.createContext({
         global: globalObj,
+        Date: {now: () => clock},
         Platform: { isLoaded: () => true },
         Utils: { server },
         Text: { of: String },
@@ -331,6 +334,7 @@ function createHarness(opts = {}) {
 
     return {
         npc, player, npcId, playerId, bodyState,
+        disconnect: () => { online = false }, expire: () => { clock += 3600000 },
         setBeaten: v => { beaten = v },
         setGoverned: v => { governed = v },
         setBudgetQuiet: v => { budgetQuiet = v },
@@ -374,8 +378,42 @@ test('awake removal holds morph & reward until JEV passes (OR gate)', () => {
     assert.equal(h.emittedFixtures.length, 1)
     assert.equal(h.emittedFixtures[0].fixture.producer, 'rest:body_morph_event')
     assert.equal(h.emittedFixtures[0].fixture.playerId, h.playerId)
+    assert.equal(h.emittedFixtures[0].fixture.payload.transitionId, id(60))
+    h.decisionCalls[0].callback({allow: true})
+    assert.equal(h.rewardsGiven.length, 1)
+    assert.equal(h.emittedFixtures.length, 1)
     assert.equal(h.emittedFixtures[0].fixture.summary, 'Tester摘下了你的蝴蝶结头饰。')
     assert.equal(h.observeClothing().summary, '当前衣着状态：蝴蝶结头饰已被摘下。')
+})
+
+test('late clothing decisions cannot change a later visit, equipment, player or unloaded script', () => {
+    for (const invalidate of [
+        h => h.unload(), h => { h.global.restClothingApprovalVisit = () => 'reopened' },
+        h => { h.player.removed = true }, h => { h.npc.level = {} }, h => h.disconnect(), h => h.expire(),
+        h => { h.setWeight('隐藏·头饰', 0.4) }, h => { h.setGoverned(false) }
+    ]) {
+        const h = createHarness()
+        h.fireTransition({})
+        invalidate(h)
+        const before = h.getWeight('隐藏·头饰')
+        h.decisionCalls[0].callback({allow: true})
+        assert.equal(h.getWeight('隐藏·头饰'), before)
+        assert.equal(h.emittedFixtures.length, 0)
+        assert.equal(h.rewardsGiven.length, 0)
+    }
+})
+
+test('an approved removal keeps the garment when damage export or delivery fails', () => {
+    for (const fail of [h => { h.global.restBattleDamage.exportGarmentDamage = () => { throw Error('export') } },
+        h => { h.player.give = () => { throw Error('inventory') } }]) {
+        const h = createHarness()
+        fail(h)
+        h.fireTransition({})
+        h.decisionCalls[0].callback({allow: true})
+        assert.equal(h.getWeight('隐藏·头饰'), 0)
+        assert.equal(h.rewardsGiven.length, 0)
+        assert.equal(h.emittedFixtures.length, 0)
+    }
 })
 
 test('awake set_materials removal rolls back while pending, commits on approval, and stays restored on rejection', () => {
@@ -721,6 +759,10 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
     // After wear finishes, bare-hand guard is immediately strict again
     assert.equal(guard(playerId, npcId), false)
     assert.equal(holdGuard(playerId, npcId), true)
+    const visit = globalObj.restClothingApprovalVisit(playerId, npcId)
+    assert.ok(visit)
+    assert.equal(globalObj.restClothingApprovalVisit(playerId, npcId), visit)
+    assert.equal(globalObj.restClothingApprovalVisit(playerId, id(888)), '')
     sleeping = false
     hypnotized = true
     assert.equal(guard(playerId, npcId), false)

@@ -145,7 +145,7 @@
         return actor ? String(actor.recognizedName() || '') : ''
     }
 
-    function emitMorphFact(npc, player, npcId, playerId, ruleId, rule, part, morph, fromWeight, toWeight, policy, recognizedName) {
+    function emitMorphFact(npc, player, npcId, playerId, ruleId, rule, part, morph, fromWeight, toWeight, policy, recognizedName, transitionId) {
         if (!npc || npc.isRemoved() || typeof CreatureChatEvents.emitPerceptionFixture !== 'function') return false
         var identified = !!(recognizedName && policy && policy.identifyPlayer && !policy.sleeping && !policy.hypnotized)
         var prefix = policy && policy.sleeping ? '睡梦中隐约感觉到，'
@@ -167,6 +167,7 @@
             payload: {
                 kind: String(rule.kind || ''),
                 ruleId: String(ruleId || ''),
+                transitionId: transitionId,
                 part: String(part || ''),
                 item: String(rule.itemLabel || part || ''),
                 morph: String(morph || ''),
@@ -227,39 +228,50 @@
         try { player.displayClientMessage(Text.of(text), true) } catch (ignored) {}
     }
 
+    function applyRemoval(req, reverse) {
+        return req.materialAction ? setMaterialTransition(req.npc, req.model, req.hideMaterials, req.showMaterials, reverse) :
+            Transitions.setMorphWeight(req.npc, req.model, req.morph, reverse ? req.fromWeight : req.toWeight)
+    }
+    function stillWorn(req) {
+        if (!req.materialAction) return Math.abs(weightOf(Transitions.getMorphWeights(req.npc, req.model), req.morph) - req.fromWeight) < 0.00001
+        var hidden = materialList(Transitions.getHiddenMaterials(req.npc, req.model))
+        return req.hideMaterials.every(function (name) { return hidden.indexOf(name) < 0 }) &&
+            req.showMaterials.every(function (name) { return hidden.indexOf(name) >= 0 })
+    }
     function trySettle(req) {
-        if (req.settled) return
-        if (req.jev === 'pass' || req.chat === 'pass') {
-            req.settled = true
-            delete pendingApprovals[req.key]
-            var winner = req.jev === 'pass' && req.chat === 'pass' ? 'jev+chat' : req.jev === 'pass' ? 'jev' : 'chat'
-            if (!req.npc || req.npc.isRemoved() || !req.npc.isAlive() || currentModel(req.npc) !== req.model) return
-            if (req.materialAction) setMaterialTransition(req.npc, req.model, req.hideMaterials, req.showMaterials, false)
-            else Transitions.setMorphWeight(req.npc, req.model, req.morph, req.toWeight)
-            emitMorphFact(req.npc, req.player, req.npcId, req.playerId, req.ruleId, req.rule,
-                req.part, req.morph, req.fromWeight, req.toWeight, req.policy, req.recognizedName)
-            if (typeof global.restGrantBodyMorphReward === 'function') {
-                var livePlayer = Utils.server && Utils.server.getPlayerList().getPlayer(UUID.fromString(req.playerId))
-                if (livePlayer && livePlayer.isAlive() && !livePlayer.isRemoved()) {
-                    global.restGrantBodyMorphReward(req.ruleId, livePlayer, req.npcId, req.transitionId, req.npc)
-                }
-            }
-            console.info('[BodyMorphUrge] approved rule=' + req.ruleId + ' by=' + winner + ' npc=' + req.npcId)
+        if (retired || req.settled || pendingApprovals[req.key] !== req) return
+        var timely = Date.now() < req.deadline
+        var approved = timely && (req.jev === 'pass' || req.chat === 'pass')
+        if (timely && !approved && (req.jev === 'pending' || req.chat === 'pending')) return
+        req.settled = true
+        delete pendingApprovals[req.key]
+        var player = req.player, npc = req.npc, server = Utils.server
+        if (!server || server.getPlayerList().getPlayer(player.uuid) !== player || player.isRemoved() || !player.isAlive() ||
+                player.isSpectator() || npc.isRemoved() || !npc.isAlive() || player.level !== npc.level ||
+                player.level.getEntity(npc.uuid) !== npc || currentModel(npc) !== req.model ||
+                !global.restClothingApprovalVisit || global.restClothingApprovalVisit(req.playerId, req.npcId) !== req.visit) return
+        if (!approved) {
+            notifyPlayer(player, '对方没有允许取下' + (req.rule.itemLabel || '衣物') + '。')
             return
         }
-        if (req.jev === 'fail' && req.chat === 'fail') {
-            req.settled = true
-            delete pendingApprovals[req.key]
-            if (req.npc && !req.npc.isRemoved() && req.npc.isAlive() && currentModel(req.npc) === req.model) {
-                if (req.materialAction) setMaterialTransition(req.npc, req.model, req.hideMaterials, req.showMaterials, true)
-                else Transitions.setMorphWeight(req.npc, req.model, req.morph, req.fromWeight)
+        var state = readState(npc, player)
+        if (state.sleeping || state.hypnotized || isBeaten(npc) || !isGoverned(npc) || !stillWorn(req)) return
+        if (!applyRemoval(req, false)) return
+        var delivered = false
+        try {
+            if (global.restGrantBodyMorphReward) {
+                var reward = global.restGrantBodyMorphReward(req.ruleId, player, req.npcId, req.transitionId, npc, true)
+                delivered = reward === true || reward === null
             }
-            var livePlayer = Utils.server && Utils.server.getPlayerList().getPlayer(UUID.fromString(req.playerId))
-            if (livePlayer && !livePlayer.isRemoved()) {
-                notifyPlayer(livePlayer, '对方没有允许取下' + (req.rule.itemLabel || '衣物') + '。')
-            }
-            console.info('[BodyMorphUrge] rejected rule=' + req.ruleId + ' npc=' + req.npcId)
+        } catch (error) {
+            console.warn('[BodyMorphUrge] reward failed for ' + req.transitionId + ': ' + error)
+        } finally {
+            if (!delivered) applyRemoval(req, true)
         }
+        if (!delivered) return
+        var policy = readPolicy(req.npcId, req.playerId, state)
+        emitMorphFact(npc, player, req.npcId, req.playerId, req.ruleId, req.rule, req.part, req.morph,
+            req.fromWeight, req.toWeight, policy, req.recognizedName, req.transitionId)
     }
 
     function onTransition(fact) {
@@ -305,6 +317,15 @@
 
         // Direct path: wear-back, loosening, or non-awake / beaten / non-governed NPCs.
         if (rule.requiresApproval !== true || !awake) {
+            // A newer wear operation can leave the visible weight identical to the staged rollback.
+            Object.keys(pendingApprovals).forEach(function (key) {
+                var req = pendingApprovals[key]
+                if (req.npcId !== npcId || req.model !== model) return
+                var overlap = req.materialAction ? hideMaterials.concat(showMaterials).some(function (material) {
+                    return req.hideMaterials.indexOf(material) >= 0 || req.showMaterials.indexOf(material) >= 0
+                }) : req.morph === morph || (rule.clearMorphs || []).indexOf(req.morph) >= 0
+                if (overlap) { req.settled = true; delete pendingApprovals[key] }
+            })
             if (rule.kind === 'wear' && Array.isArray(rule.clearMorphs)) {
                 var currentWeights = Transitions.getMorphWeights(npc, model)
                 for (var ci = 0; ci < rule.clearMorphs.length; ci++) {
@@ -320,7 +341,7 @@
             }
             if (!governed) return
             var recognized = resolveRecognizedName(npcId, playerId, policy)
-            emitMorphFact(npc, player, npcId, playerId, ruleId, rule, part, morph, fromWeight, toWeight, policy, recognized)
+            emitMorphFact(npc, player, npcId, playerId, ruleId, rule, part, morph, fromWeight, toWeight, policy, recognized, transitionId)
             var speech = null
             if (path === 'tactileContact' && awake && typeof global.cchatPmxTouchSpeechWindow === 'function') {
                 speech = global.cchatPmxTouchSpeechWindow(npcId, playerId, gestureId)
@@ -336,10 +357,12 @@
         }
 
         // Awake clothing removal: revert immediately and hold until CHAT or JEV approves.
-        if (materialAction && ['hide', 'show', 'mixed'].indexOf(materialAction) >= 0)
-            setMaterialTransition(npc, model, hideMaterials, showMaterials, true)
-        else materialAction = ''
-        if (!materialAction) Transitions.setMorphWeight(npc, model, morph, fromWeight)
+        if (['hide', 'show', 'mixed'].indexOf(materialAction) < 0) materialAction = ''
+        if (materialAction) {
+            if (!setMaterialTransition(npc, model, hideMaterials, showMaterials, true)) return
+        } else if (!Transitions.setMorphWeight(npc, model, morph, fromWeight)) return
+        var visit = global.restClothingApprovalVisit && global.restClothingApprovalVisit(playerId, npcId)
+        if (!visit) return
 
         var slotKey = npcId + '|' + model + '|' + (materialAction ? 'materials:' + hideMaterials.join(',') + ':' + showMaterials.join(',') : morph)
         if (pendingApprovals[slotKey]) {
@@ -365,7 +388,7 @@
             toWeight: toWeight,
             gestureId: gestureId,
             transitionId: transitionId,
-            policy: policy,
+            visit: visit,
             recognizedName: resolveRecognizedName(npcId, playerId, policy),
             deadline: Date.now() + approvalTimeoutMs,
             jev: 'pending',
@@ -398,6 +421,7 @@
         }
 
         // Channel B: CHAT (tactileContact urge + speech action window)
+        if (req.settled) return
         var chatWindow = typeof global.restBodyMorphSpeechWindow === 'function'
             ? global.restBodyMorphSpeechWindow(npcId, playerId, gestureId, { itemLabel: rule.itemLabel || part }, function (outcome) {
                 if (req.settled) return

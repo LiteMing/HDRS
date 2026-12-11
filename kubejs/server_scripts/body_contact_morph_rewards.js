@@ -17,8 +17,9 @@
             + ',display:{Name:' + JSON.stringify(nameJson) + '}' + damageNbt(damage) + '}'
     }
 
-    function grantReward(rule, player, targetId, transitionId, target) {
-        if (!rule || !Object.prototype.hasOwnProperty.call(rewards, rule)) return false
+    function grantReward(rule, player, targetId, transitionId, target, requireDamageExport) {
+        // null means this rule has no item to deliver. false means a configured reward failed.
+        if (!Object.prototype.hasOwnProperty.call(rewards, rule)) return null
         var reward = rewards[rule]
         if (!player || !reward || !reward.item) return false
         var count = Number(reward.count) || 1
@@ -30,7 +31,10 @@
         if (target && damagePart && global.restBattleDamage
                 && typeof global.restBattleDamage.exportGarmentDamage === 'function') {
             try { damage = global.restBattleDamage.exportGarmentDamage(target, damagePart) }
-            catch (error) { console.warn('[BodyMorphRewards] could not export garment damage for ' + rule + ': ' + error) }
+            catch (error) {
+                console.warn('[BodyMorphRewards] could not export garment damage for ' + rule + ': ' + error)
+                if (requireDamageExport) return false
+            }
         }
         var stack
         if (reward.variant) {
@@ -48,8 +52,8 @@
             stack = Item.of(String(reward.item), count)
         }
         player.give(stack)
-        console.info('[BodyMorphRewards] rule=' + rule + ' player=' + player.uuid + ' target=' + targetId
-            + ' transition=' + transitionId)
+        try { console.info('[BodyMorphRewards] rule=' + rule + ' player=' + player.uuid + ' target=' + targetId
+            + ' transition=' + transitionId) } catch (ignored) {}
         return true
     }
 
