@@ -657,3 +657,9 @@ test('a client batch shows its progress in game, moves on when the server says a
     assert.equal(done.actionBar, false)
     assert.match(done.text, /批量标注完成：成功或已缓存 1 个，跳过或失败 1 个。失败：m-one（LLM 超时（90 秒））/)
 })
+
+test('server byte counts do not use charCodeAt (KubeJS Rhino returns a java.lang.Character, which compares false)', () => {
+    const source = fs.readFileSync(serverFile, 'utf8')
+    assert.doesNotMatch(source, /charCodeAt\(/)
+    assert.match(source, /unescape\(encodeURIComponent\(text\)\)\.length/)
+})

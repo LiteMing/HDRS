@@ -55,17 +55,12 @@
         return isFinite(n) ? Math.max(minimum, Math.min(maximum, Math.floor(n))) : fallback
     }
 
+    // UTF-8 bytes of text. KubeJS's Rhino returns charCodeAt as a java.lang.Character, which every numeric comparison
+    // reads as false, so counting by char codes made each character 3 bytes and refused nearly every PMX summary.
+    // A lone surrogate makes encodeURIComponent throw: then count 3 bytes per unit, the most it can be.
     function byteLength(text) {
-        var bytes = 0
-        for (var i = 0; i < text.length; i++) {
-            var code = text.charCodeAt(i)
-            if (code < 128) bytes++
-            else if (code < 2048) bytes += 2
-            else if (code >= 55296 && code <= 56319 && i + 1 < text.length
-                    && text.charCodeAt(i + 1) >= 56320 && text.charCodeAt(i + 1) <= 57343) { bytes += 4; i++ }
-            else bytes += 3
-        }
-        return bytes
+        text = String(text)
+        try { return unescape(encodeURIComponent(text)).length } catch (lone) { return text.length * 3 }
     }
 
     function readIndex() {
