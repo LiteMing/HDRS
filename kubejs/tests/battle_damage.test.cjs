@@ -938,6 +938,51 @@ test('where the garment is gone, a hit lands on the skin and wounds it', () => {
     assert.equal(after.at(-1).part, 'left_sleeve', 'filed under the garment that was there');
 });
 
+test('protected bloomers block transferred damage and ignore old damage on load', () => {
+    const legacy = structuredClone(config);
+    delete legacy.models[model].parts.drawers.damageable;
+    const old = setup(legacy);
+    old.api.applyDamage(old.npc, {part: 'drawers', damage: 35, count: 1, rest: [0, 10.9, 1]});
+    assert.ok(old.state().holes.some(h => h.part === 'drawers'));
+
+    const f = setup({...config, __surface: true});
+    f.npc.data = old.npc.data;
+    assert.ok(f.state().holes.every(h => h.part !== 'drawers'));
+    const savedInjuries = plain(f.state().injuries.filter(w => w.part === 'drawers'));
+    f.api.applyDamage(f.npc, {part: 'white_skirt', damage: 40, rest: [0, 10.9, 1]});
+    for (const style of ['slash', 'arrow', 'fire'])
+        assert.equal(f.api.applyDamage(f.npc, {part: 'drawers', damage: 100, style, rest: [0, 10.9, 1]}), null);
+    const state = f.state();
+    assert.equal(state.parts.drawers.durability, parts.drawers.maxDurability);
+    assert.equal(state.parts.drawers.hiddenByDamage, false);
+    assert.ok(state.holes.every(h => h.part !== 'drawers'));
+    assert.deepEqual(plain(state.injuries.filter(w => w.part === 'drawers')), savedInjuries);
+});
+
+test('an inferred wound checks intervening cloth and sees through existing openings', () => {
+    const settings = structuredClone(config);
+    settings.singleCombatHole = true;
+    const point = z => [0, 14.8, z, 0, 0, 1, 0.18];
+    settings.__surface = {version: 1, spacing: 0.3, models: {[model]: {
+        parts: {coat: point(1.1), sarashi: point(0.9)}, skin: point(0.7)
+    }}};
+    const attack = {part: 'coat', damage: 8, style: 'slash', rest: [0, 14.8, 1.1], side: [0, 0, 1]};
+    const covered = setup(settings);
+    covered.api.applyDamage(covered.npc, attack);
+    covered.api.applyDamage(covered.npc, attack);
+    assert.ok(covered.state().holes.some(h => h.part === 'coat'));
+    assert.equal(covered.state().injuries.length, 0, 'intact wrap blocks both skin projections');
+
+    const opened = structuredClone(settings);
+    delete opened.models[model].parts.sarashi.damageable;
+    const f = setup(opened);
+    f.api.applyDamage(f.npc, {...attack, part: 'sarashi', damage: 6, rest: [0, 14.8, 0.9]});
+    assert.ok(f.state().holes.some(h => h.part === 'sarashi'));
+    f.api.applyDamage(f.npc, attack);
+    f.api.applyDamage(f.npc, attack);
+    assert.ok(f.state().injuries.some(w => w.kind === 'cut'), 'an aligned hole in both layers exposes the skin');
+});
+
 test('a second model protects its own skin and restores its torn hat through its own wear rule', () => {
     const second = 'Kirisame Marisa (fixture)';
     const hat = {...parts.scarf, label: 'Hat', materials: ['肌'], hideMorph: 'morph_hat_hidden', penetrateTo: undefined};
@@ -1067,13 +1112,14 @@ test('migrated Reimu can re-equip destroyed underlayers through their item-use r
     }
 });
 
-test('retries ray past a strong cutout core to hit the underlying clothing', () => {
+test('retries ray past a strong cutout core and stops on the protected chest wrap', () => {
     const f = setup();
     f.watch(f.near);
     const rest = [0, 14.9, 1.08];
     f.api.applyDamage(f.npc, {part: 'coat', damage: 7, rest});
     f.api.applyDamage(f.npc, {part: 'coat', damage: 7, rest});
     f.deliver();
+    const wounds = plain(f.state().injuries);
     f.hurt({damage: 7});
     f.rayHits.push({material: '外褂', rest}, {material: 'その他', rest: [0, 14.9, .88]});
     f.deliver(); f.render();
@@ -1081,7 +1127,10 @@ test('retries ray past a strong cutout core to hit the underlying clothing', () 
     const hit = f.clientOutbound.pop();
     assert.ok(hit.value.fraction > 0.3);
     f.report(hit);
-    assert.ok(f.state().holes.some(h => h.part === 'sarashi'));
+    assert.equal(hit.value.materialName, 'その他');
+    assert.ok(f.state().holes.every(h => h.part === 'coat'));
+    assert.equal(f.state().parts.sarashi.durability, parts.sarashi.maxDurability);
+    assert.deepEqual(plain(f.state().injuries), wounds);
 });
 
 test('needle picking only traces behind an applied cutout and can return exposed skin', () => {
@@ -1343,8 +1392,9 @@ test('wear-back restores every torn garment, recomputes stage, saves NBT and kee
     f.watch(f.near);
     const garments = ['coat', 'scarf', 'obi', 'left_sleeve', 'right_sleeve', 'red_skirt', 'white_skirt', 'bow'];
     for (const part of garments) f.api.applyDamage(f.npc, {part, damage: 35});
+    f.api.applyDamage(f.npc, {part: 'shoes', damage: 4});
     const otherHoles = plain(f.state().holes);
-    assert.ok(otherHoles.length && otherHoles.every(h => !garments.includes(h.part)));
+    assert.ok(otherHoles.length && otherHoles.every(h => h.part === 'shoes'));
     assert.equal(f.state().stage, 3);
     for (const part of garments) {
         assert.equal(f.state().parts[part].hiddenByDamage, true, part);
@@ -1358,11 +1408,11 @@ test('wear-back restores every torn garment, recomputes stage, saves NBT and kee
         assert.ok(!f.state().holes.some(h => h.part === part));
         assert.equal(weights.get(parts[part].hideMorph), 0);
     }
-    weights.set('隐藏·鞋', 1);
+    weights.set(parts.scarf.hideMorph, 1);
     const saved = f.npc.data.getCompound(key);
-    f.wear('shoes');
+    f.wear('scarf');
     assert.equal(f.npc.data.getCompound(key), saved);
-    assert.equal(weights.get('隐藏·鞋'), 0);
+    assert.equal(weights.get(parts.scarf.hideMorph), 0);
     assert.equal(saved.getInt('stage'), 0);
     assert.ok(damageStageMorphs.every(morph => !weights.get(morph)));
     assert.deepEqual(plain(f.state().holes), otherHoles);

@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "note": "All-ages models only: model folder -> PMX SHA-256 of the reviewed annotation next to this file.",
   "modelToHash": {
-    "博麗霊夢 ver3.00 -整合包版本": "82eab888caa286f730d19e815b5cb0e14497c2a61c912a5f3d055042d881b2bb"
+    "博麗霊夢 ver3.00 -整合包版本": "82eab888caa286f730d19e815b5cb0e14497c2a61c912a5f3d055042d881b2bb",
+    "宝改-早苗": "adaf277a17d95d62c49d658ed5b04e882fd94853781da1010fbc9e45fb7d7bdd"
   }
 }

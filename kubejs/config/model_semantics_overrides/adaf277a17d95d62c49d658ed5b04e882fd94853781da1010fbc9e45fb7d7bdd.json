@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "pmxSha256": "adaf277a17d95d62c49d658ed5b04e882fd94853781da1010fbc9e45fb7d7bdd",
+  "modelId": "宝改-早苗",
+  "source": "pack",
+  "note": "Reviewed garment annotation for 宝改-早苗 (hand-written 2026-12-11). cloth holds the top and the ankle socks (socks carved out by the knee bones), Sode both sleeves (left carved out by 左腕). The model has no garment hide morphs: skirt and shitagi hide by material; the top, socks on the same material, and shoes stay intact until their underlay is ready; the sleeves can tear. Layer: pack override (LLM cache < this < author model.semantics.json).",
+  "materials": {
+    "Body": {"role": "skin_base", "part": "身体", "side": "", "layer": "none", "sensitive": false, "hideSafe": false},
+    "cloth": {"role": "garment", "part": "上衣", "side": "", "layer": "outer", "sensitive": false, "hideSafe": false},
+    "Sode": {"role": "garment", "part": "袖", "side": "", "layer": "outer", "sensitive": false, "hideSafe": false},
+    "shitagi": {"role": "garment", "part": "内衣", "side": "", "layer": "inner", "sensitive": true, "hideSafe": true},
+    "skirt": {"role": "garment", "part": "裙子", "side": "", "layer": "outer", "sensitive": false, "hideSafe": true},
+    "shose": {"role": "garment", "part": "鞋", "side": "", "layer": "footwear", "sensitive": false, "hideSafe": false},
+    "髪布": {"role": "accessory", "part": "发套", "side": "left", "layer": "accessory", "sensitive": false, "hideSafe": false},
+    "kaeru": {"role": "accessory", "part": "青蛙发饰", "side": "", "layer": "accessory", "sensitive": false, "hideSafe": false},
+    "back_Hair_1": {"role": "hair", "part": "鬓发", "side": "left", "layer": "none", "sensitive": false, "hideSafe": false}
+  },
+  "garments": {
+    "outer_top": {"role": "outer_top", "damageable": false, "label": "上衣", "materials": ["cloth"], "cloth": "cotton", "layer": "outer", "side": "",
+      "penetrateTo": null, "morphs": {"stage": [], "hide": null, "loosen": [], "variants": {}}, "confidence": 0.9},
+    "legwear": {"role": "legwear", "damageable": false, "label": "短袜", "materials": ["cloth"], "cloth": "cotton", "layer": "outer", "side": "",
+      "region": {"bones": ["左ひざ", "右ひざ"], "minWeight": 0.5},
+      "penetrateTo": null, "morphs": {"stage": [], "hide": null, "loosen": [], "variants": {}}, "confidence": 0.85},
+    "sleeve_left": {"role": "sleeve_left", "label": "袖", "materials": ["Sode"], "cloth": "cotton", "layer": "outer", "side": "left",
+      "region": {"bones": ["左腕"], "minWeight": 0.5},
+      "penetrateTo": null, "morphs": {"stage": [], "hide": null, "loosen": [], "variants": {}}, "confidence": 0.9},
+    "sleeve_right": {"role": "sleeve_right", "label": "袖", "materials": ["Sode"], "cloth": "cotton", "layer": "outer", "side": "right",
+      "penetrateTo": null, "morphs": {"stage": [], "hide": null, "loosen": [], "variants": {}}, "confidence": 0.9},
+    "skirt_outer": {"role": "skirt_outer", "label": "裙子", "materials": ["skirt"], "cloth": "cotton", "layer": "outer", "side": "",
+      "penetrateTo": "underlayer_lower", "morphs": {"stage": [], "hide": null, "loosen": [], "variants": {}}, "confidence": 0.9},
+    "underlayer_lower": {"role": "underlayer_lower", "label": "内衣", "materials": ["shitagi"], "cloth": "cotton", "layer": "inner", "side": "",
+      "penetrateTo": null, "morphs": {"stage": [], "hide": null, "loosen": [], "variants": {}}, "confidence": 0.85},
+    "footwear": {"role": "footwear", "damageable": false, "label": "鞋", "materials": ["shose"], "cloth": "leather", "layer": "footwear", "side": "",
+      "penetrateTo": null, "morphs": {"stage": [], "hide": null, "loosen": [], "variants": {}}, "confidence": 0.9}
+  }
+}

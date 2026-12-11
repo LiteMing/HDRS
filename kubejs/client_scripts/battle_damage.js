@@ -598,7 +598,7 @@
         var row = part && own(entry.state.parts,part), def = row && model.parts[part]
         // A garment split out of a shared material has no samples of its own here: the server answers it.
         var samples = part && !(def && def.split) && keyed(surface.parts,probe.model,part)
-        if (!row || row.hidden || !Array.isArray(samples) || !samples.length) return
+        if (!row || row.hidden || def.damageable === false || !Array.isArray(samples) || !samples.length) return
         var styleId = probe.style, style = own(cfg.styles,styleId)
         if (typeof style === 'string') { styleId = style; style = own(cfg.styles,styleId) }
         if (!style) { styleId = 'projectile'; style = cfg.styles.projectile }

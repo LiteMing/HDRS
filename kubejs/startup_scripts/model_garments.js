@@ -88,7 +88,7 @@
     }
 
     // Validate garment-level semantics. raw: {<id>: {role, materials, cloth, layer, side, penetrateTo, morphs,
-    // confidence, label, region}}. Returns {garments, errors}; invalid garments are dropped, invalid optional fields
+    // confidence, label, region, damageable (reviewed overrides)}}. Returns {garments, errors}; invalid garments are dropped, invalid optional fields
     // cleared, so a partly wrong LLM answer keeps what is right.
     function validateGarments(raw, names, options) {
         var errors = [], garments = {}, accepted = []
@@ -144,6 +144,7 @@
                     loosen: morphList(morphs.loosen, names, errors, where + '.morphs.loosen', 4), variants: variants},
                 confidence: confidence, label: label}
             if (region) garments[id].region = region
+            if (options.reviewed && g.damageable === false) garments[id].damageable = false
             accepted.push(id)
         })
         // One material belongs to one garment. Several may share it only when all but one carve their part out
@@ -313,7 +314,7 @@
         var settings = settingsFrom(source), errors = []
         if (!semantics || !geometry) return {model: null, errors: ['missing ' + (!semantics ? 'semantics' : 'geometry')]}
         var names = namesFromGeometry(geometry)
-        var checked = validateGarments(semantics.garments, names, {minConfidence: settings.confidence})
+        var checked = validateGarments(semantics.garments, names, {minConfidence: settings.confidence, reviewed: true})
         errors = errors.concat(checked.errors)
         var garments = checked.garments, materialInfo = semantics.materials || {}
         var skin = (geometry.materialNames || []).filter(function (name, i, all) {
@@ -351,6 +352,7 @@
             } else if (!part.hideMorph && g.materials.every(function (m) { var info = own(materialInfo, m); return info && info.hideSafe === true })) {
                 part.hideMaterials = true
             }
+            if (g.damageable === false) part.damageable = false
             var canInjure = tuned(settings.canInjure, role, g.cloth)
             if (canInjure === false) part.canInjure = false
             var stageWeight = tuned(settings.stageWeight, role, g.cloth)

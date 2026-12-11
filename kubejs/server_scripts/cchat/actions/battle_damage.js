@@ -55,7 +55,7 @@
     function erosionField(model, part) {
         var fields = own(erosionData,model), m = own(cfg.models, model), p = m && own(m.parts, part)
         // A garment split out of a shared material has no field of its own (the field covers the whole material).
-        if (p && p.split) return null
+        if (p && (p.split || p.damageable === false)) return null
         return own(fields, sidecarKey(fields, m, part))
     }
     // Sidecars (surface, regions, erosion) are keyed by part id; a derived part also finds data written under its
@@ -197,6 +197,7 @@
     // written by tools/build_damage_surface.cjs. Holes land on these and cut only their own cloth layer.
     var surfaceData = readSurface()
     var surfaceSpacing = surfaceData && finite(surfaceData.spacing) ? surfaceData.spacing : 0.3
+    var coverReach = surfaceSpacing * 0.5 + 0.15
     // A hit farther than this from a part's real cloth makes no hole there (it only wears the part).
     var snapReach = finite(cfg.surfaceSnapReach) ? cfg.surfaceSnapReach : 0.8
     var mergeMaxRadius = finite(cfg.mergeMaxRadius) ? clamp(cfg.mergeMaxRadius, 0.3, 6) : 1.6
@@ -562,6 +563,7 @@
         var skin = surface && own(surface, 'skin')
         if (Array.isArray(skin) && skin.length >= 7 && skin.length % 7 === 0 && skin.every(finite)) model.skinSurface = {surface: skin}
         var splitOwnersByKey = Object.create(null)
+        model.woundOccluders = []
         Object.keys(model.parts).forEach(function (id) {
             var key = sidecarKey(surface && surface.parts, model, id), split = model.parts[id].split
             var flat = surface && surface.parts && own(surface.parts, key)
@@ -596,7 +598,14 @@
             if (graph && model.parts[id].surface && Array.isArray(graph.links) && Array.isArray(graph.piece) &&
                     Array.isArray(graph.seeded) && graph.links.length === flat.length / 7 && graph.piece.length === graph.links.length)
                 model.parts[id].links = graph
-            model.parts[id].wearCloth = partCloth(model.parts[id], id)
+            var part = model.parts[id]
+            if (part.surface) {
+                var bounds = part.restBounds
+                var padded = bounds.min.map(function (v) { return v - coverReach })
+                    .concat(bounds.max.map(function (v) { return v + coverReach }))
+                model.woundOccluders.push({id: id, bounds: padded})
+            }
+            part.wearCloth = partCloth(part, id)
             if (model.parts[id].areaCurve !== undefined && !validCurve(model.parts[id].areaCurve))
                 throw new Error('[battle_damage] Invalid areaCurve for ' + name + '/' + id)
         })
@@ -770,7 +779,7 @@
             var top = 0
             Object.keys(model.parts).forEach(function (id) {
                 var part = model.parts[id], row = state.parts[id]
-                row.stage = part.stageMorphs && !row.hiddenByDamage ? partStage(model, part, row) : 0
+                row.stage = part.stageMorphs && part.damageable !== false && !row.hiddenByDamage ? partStage(model, part, row) : 0
                 top = Math.max(top, row.stage)
             })
             return top
@@ -778,7 +787,7 @@
         var loss = 0, count = 0, stage = 0
         Object.keys(model.parts).forEach(function (id) {
             var part = model.parts[id]
-            if (part.layer === 'outer' && part.stageWeight !== 0) {
+            if (part.layer === 'outer' && part.damageable !== false && part.stageWeight !== 0) {
                 var weight = part.stageWeight || 1
                 loss += weight * (1 - state.parts[id].durability / part.maxDurability)
                 count += weight
@@ -813,6 +822,7 @@
             var savedKey = savedPartKey(id)
             if (!savedKey) return
             var saved = savedParts.getCompound(savedKey), part = model.parts[id], row = state.parts[id]
+            if (part.damageable === false) return
             var d = Number(saved.getDouble('durability'))
             if (finite(d)) row.durability = durability(d, part.maxDurability)
             var burn = String(saved.getString('erosion'))
@@ -849,7 +859,7 @@
             var hole = holes.getCompound(i), c = readPoint(hole, 'center'), partId = partOf(String(hole.getString('part')), c)
             var part = partId && own(model.parts, partId), id = String(hole.getString('id')), r = readPoint(hole, 'radii')
             var strength = Number(hole.getDouble('strength'))
-            if (!part || !/^h[1-9][0-9]{0,9}$/.test(id) || used[id] ||
+            if (!part || part.damageable === false || !/^h[1-9][0-9]{0,9}$/.test(id) || used[id] ||
                 !point(c) || !point(r) || !r.every(function (n) { return n > 0 && n <= 6 }) || !(strength > 0 && strength <= 1)) continue
             used[id] = true
             state.nextId = Math.max(state.nextId, Number(id.slice(1)) + 1)
@@ -1827,6 +1837,7 @@
     }
     function damagePart(entry, state, id, placements, amount, ratio, style, weights, through, singleHole, visualSeed) {
         var part = entry.config.parts[id], row = state.parts[id]
+        if (part.damageable === false) return false
         var hiddenMats = damageHiddenMaterials(entry)
         if (hidden(entry, state, id, weights, hiddenMats) || (!through && !canDestroy(part) && part.layer === 'inner' && ratio < cfg.innerMinimumDamage)) return false
         // Where the cloth was already open before this hit (a hole, a stage cut, cloth cut loose), it reaches the skin.
@@ -1907,7 +1918,7 @@
                 woundSeverity = severity * 0.6
             }
             var woundCenter = woundSite(entry.config, placement.rest, placement.side)
-            if (!woundCenter) return
+            if (!woundCenter || woundCovered(entry, id, placement.origin || placement.rest, woundCenter, placement.side, weights, hiddenMats)) return
             addInjury(state, id, woundCenter, woundStyle, woundSeverity, placement.radiusScale, gameTime(entry.npc))
         })
         var grow = wearCfg && wearCfg.growNearest !== 0, tearNext = wearCfg && wearCfg.extraTear !== false
@@ -2327,8 +2338,11 @@
         var entry = active(npc)
         if (!entry || !entry.config.partStages || !finite(stage) || stage % 1 !== 0 ||
                 stage < 0 || stage > stageCount(entry.config)) return null
-        var ids = partId === '*' ? Object.keys(entry.config.parts).filter(function (id) { return !!entry.config.parts[id].stageMorphs }) :
-            own(entry.config.parts, partId) && entry.config.parts[partId].stageMorphs ? [partId] : []
+        var parts = entry.config.parts
+        var ids = (partId === '*' ? Object.keys(parts) : [partId]).filter(function (id) {
+            var part = own(parts, id)
+            return part && part.damageable !== false && part.stageMorphs
+        })
         if (!ids.length) return null
         var state = JSON.parse(JSON.stringify(entry.state)), lock = !!(options && options.lock) && stage > 0
         ids.forEach(function (id) {
@@ -2366,11 +2380,13 @@
         if (!part || !finite(options.damage) || options.damage <= 0 || (options.rest !== undefined && !point(options.rest))) return null
         if (options.style !== undefined && !own(cfg.styles, options.style)) return null
         if (options.count !== undefined && (!finite(options.count) || options.count % 1 !== 0 || options.count < 1 || options.count > 12)) return null
-        // The garment is gone there: the hit lands on the skin.
-        if (hidden(entry, entry.state, id, damageWeights(entry)))
+        var weights = damageWeights(entry)
+        // A hit aimed at a missing garment can still meet another layer before it reaches the skin.
+        if (hidden(entry, entry.state, id, weights))
             return hitSkin(entry, {part: id, rest: options.rest || part.fallbackCenter, damage: options.damage, style: options.style,
                 side: options.side, world: options.world})
-        var state = JSON.parse(JSON.stringify(entry.state)), weights = damageWeights(entry)
+        if (part.damageable === false) return null
+        var state = JSON.parse(JSON.stringify(entry.state))
         var side = point(options.side) ? options.side : null
         var style = styleFor(options.style, side), explicitCount = options.count !== undefined
         var singleHole = cfg.singleCombatHole === true && !explicitCount
@@ -2411,9 +2427,10 @@
         if (exitCfg && !explicitCount) addExitHole(entry, state, id, style, ratio, severity, placements[0])
         if (part.penetrateTo && ratio >= cfg.penetrationThreshold) {
             var inner = own(entry.config.parts, part.penetrateTo), factor = cfg.penetrationDamageFactor
-            if (inner) {
+            if (inner && inner.damageable !== false) {
                 var innerPlacements = placements.map(function (placement) {
-                    return {rest: nearestSurface(inner, placement.rest, side).rest, radiusScale: placement.radiusScale, side: side}
+                    return {rest: nearestSurface(inner, placement.rest, side).rest, origin: placement.rest,
+                        radiusScale: placement.radiusScale, side: side}
                 })
                 damagePart(entry, state, part.penetrateTo, innerPlacements, amount * factor, ratio * factor, style, weights, true, singleHole)
             }
@@ -2427,11 +2444,13 @@
     function hitSkin(entry, options) {
         var model = entry.config, style = styleFor(options.style, point(options.side) ? options.side : null)
         var ratio = options.damage / (cfg.damageReference || Math.max(1, Number(entry.npc.getMaxHealth())))
-        var center = point(options.rest) ? woundSite(model, options.rest, null) : null
+        var center = point(options.rest) ? (options.exposed ? options.rest : woundSite(model, options.rest, null)) : null
         if (!center || !own(model.parts, options.part) || model.parts[options.part].canInjure === false) return null
+        var weights = damageWeights(entry)
+        if (!options.exposed && woundCovered(entry, options.part, options.rest, center, options.side, weights, damageHiddenMaterials(entry))) return null
         var state = JSON.parse(JSON.stringify(entry.state))
         addInjury(state, options.part, center, style, clamp(0.25 + 0.75 * ratio, 0.1, 1), 1, gameTime(entry.npc))
-        return commit(entry, state, damageWeights(entry), options.world)
+        return commit(entry, state, weights, options.world)
     }
     // Where on the skin a wound at rest goes (null when the skin is out of reach): along `side` onto the skin samples,
     // or into the skin bounds within wounds.maxSkinDistance.
@@ -2442,19 +2461,69 @@
         var maxDistance = finite(woundCfg.maxSkinDistance) ? Math.max(0, Number(woundCfg.maxSkinDistance)) : Infinity
         return Math.sqrt(distance2(rest, clamped)) > maxDistance ? null : clamped
     }
+    // The observed mesh ray already resolves layered clothing for exposed skin. For an inferred wound, test
+    // the short rest-space segment back to the impact against nearby cloth samples in the existing cutout grid.
+    function woundCovered(entry, struck, from, skin, side, weights, hiddenMats) {
+        var model = entry.config, state = entry.state, delta = from.map(function (v, i) { return v - skin[i] })
+        var dir = unit3(delta) || (point(side) ? unit3(side) : null)
+        if (!dir) return false
+        var length = Math.sqrt(distance2(from, skin)) + coverReach
+        var end = skin.map(function (v, i) { return v + dir[i] * length })
+        return model.woundOccluders.some(function (candidate) {
+            var id = candidate.id, part = model.parts[id]
+            if (id === struck || entryFraction(skin, end, candidate.bounds) === null ||
+                    hidden(entry, state, id, weights, hiddenMats) ||
+                    part.materials.every(function (mat) { return hasHiddenMaterial(hiddenMats, mat) })) return false
+            var cells = holeCells(part), size = cells.size, visited = Object.create(null), s = part.surface
+            var steps = Math.ceil(length / size), width2 = coverReach * coverReach
+            var cut, checkedCut = false, row = state.parts[id]
+            for (var step = 0; step <= steps; step++) {
+                var t = length * step / steps
+                var cx = Math.floor((skin[0] + dir[0] * t) / size)
+                var cy = Math.floor((skin[1] + dir[1] * t) / size)
+                var cz = Math.floor((skin[2] + dir[2] * t) / size)
+                // Step by at most one cell. The adjacent cells also include the ray's sample tolerance.
+                for (var x = cx - 1; x <= cx + 1; x++) for (var y = cy - 1; y <= cy + 1; y++) for (var z = cz - 1; z <= cz + 1; z++) {
+                    var key = x + ',' + y + ',' + z, group = cells.grid[key]
+                    if (!group || visited[key]) continue
+                    visited[key] = true
+                    for (var i = 0; i < group.length; i++) {
+                        var index = group[i], k = index * 7
+                        var px = s[k] - skin[0], py = s[k + 1] - skin[1], pz = s[k + 2] - skin[2]
+                        var along = px * dir[0] + py * dir[1] + pz * dir[2]
+                        if (along < 0 || along > length) continue
+                        var dx = px - dir[0] * along, dy = py - dir[1] * along, dz = pz - dir[2] * along
+                        if (dx * dx + dy * dy + dz * dz >= width2) continue
+                        var rest = [s[k] - dx, s[k + 1] - dy, s[k + 2] - dz]
+                        if (inStageCut(model, part, row.stage, rest) || holeOpenAt(state, part, id, rest)) continue
+                        if (!checkedCut) { cut = detachment(model, state, id); checkedCut = true }
+                        if (!cut || !cut.mask[index]) return true
+                    }
+                }
+            }
+            return false
+        })
+    }
+    function holeOpenAt(state, part, id, rest) {
+        return state.holes.some(function (hole) {
+            return (hole.part === id || part.split && part.split.members.indexOf(hole.part) >= 0) &&
+                insideHole(hole, rest[0], rest[1], rest[2])
+        })
+    }
     // Whether the cloth of part id is already open at rest: inside a hole, a stage cut, or cut loose.
     function openAt(entry, state, id, rest) {
         var part = entry.config.parts[id], row = state.parts[id]
         if (!point(rest)) return false
         if (inStageCut(entry.config, part, row.stage, rest) || detached(entry.config, state, id, rest)) return true
-        return state.holes.some(function (hole) { return hole.part === id && insideHole(hole, rest[0], rest[1], rest[2]) })
+        return holeOpenAt(state, part, id, rest)
     }
     // The garment nearest a rest point (hidden ones too), to file a skin wound under.
     function nearestPartId(model, rest) {
         var best = null, least = Infinity
         Object.keys(model.parts).forEach(function (id) {
-            if (model.parts[id].canInjure === false) return
-            var d = nearestSurface(model.parts[id], rest).distance2
+            var part = model.parts[id]
+            if (part.canInjure === false || distance2(inside(rest, part.restBounds, 0), rest) >= least) return
+            var d = nearestSurface(part, rest).distance2
             if (d < least) { least = d; best = id }
         })
         return best
@@ -2585,7 +2654,7 @@
     }
     function decodeGarmentDamage(entry, id, raw) {
         var part = entry.config.parts[id], saved
-        if (!part.garmentVariant || typeof raw !== 'string' || raw.length > garmentBudget) return null
+        if (part.damageable === false || !part.garmentVariant || typeof raw !== 'string' || raw.length > garmentBudget) return null
         try { saved = JSON.parse(raw) } catch (invalid) { return null }
         if (!saved || saved.version !== 1 || saved.variant !== part.garmentVariant
                 || Number(saved.maxDurability) !== part.maxDurability
@@ -3318,7 +3387,7 @@
             var npc = entry.npc, now = [Number(npc.getX()),Number(npc.getY()),Number(npc.getZ())]
             if (target.skin) {
                 hitSkin(entry, {part: target.part, rest: target.rest, damage: damage, style: probe.style, side: probe.fallbackSide,
-                    world: report.world})
+                    world: report.world, exposed: true})
                 return
             }
             var motion = now.map(function (v,i) { return v - probe.start[i] })
