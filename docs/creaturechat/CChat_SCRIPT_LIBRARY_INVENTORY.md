@@ -124,6 +124,9 @@ ReSt 存档实测通过。玩家确认可见标记，渲染日志记录左肩、
 
 - Bridge `f4d1bbe`。服务端按当前触摸目标受理干湿海绵；已进入未询问会话的玩家可擦洗双肩、上背、小腿及雨雪层，叫停后立即停止。睡眠目标接受海绵表面命中。首个命中绑定 `itemUse` 事件的公开 CHAT 与 JEV 叫停。客户端用 ApricityUI 支持的日志方法完成覆层同步。
 
+- 绷带用共享的 `skin_paths.js` v7 计算预览和落带。在有 PMX 邻接数据的近点按连续三角面走，分开的表面拒绝连接。ItemDrag 松手结算当前链，退出或右键取消会清掉预览，握手晚到可在下一次有效拖拽 TICK 接续。
+- `body_morph_urge.js` 在清醒 NPC 衣物审批完成时复核触摸许可、在线玩家及实际衣物，成功交付与感知共用 `transitionId`。护理申请共用工具用途表，冷敷物和湿刷子命中有效伤处后向事实桥报告 `WOUND_COOLED`，一次拖拽对同一 NPC 记一次。
+
 - MmdSkin 0.9.25 的 `SurfaceCanvasApi` 通过通道、笔刷和统一贴花接口绘制静止 PMX 空间中的表面内容。Item Drag 把拾取三角面的静止坐标传给 `client_scripts/touch_tools.js`，`server_scripts/cchat/actions/touch_tools.js` 将已校验的命中提供给玩法。
 - `client_scripts/touch_tools.js` 用 ApricityUI 兼容的 `console.log()` 记录触摸模式拖拽汇总。日志异常时照常提交松手或取消，客户端重载可替换清理失败的旧处理器。
 - 表面刷沿用 `kubejs:cleaning_brush`。`startup_scripts/surface_brush_state.js` 保存刷毛颜色和蘸水状态，`cchat/actions/injury_care.js` 按副手和耐久切换清洁、上色及液体涂刷，并按当前用途检查接触许可。旧涂鸦笔的注册和配方已移除。
