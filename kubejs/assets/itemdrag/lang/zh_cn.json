@@ -1,5 +1,0 @@
-{
-  "_comment": "Key hints of Item Drag move to Smart Key Prompts (client_scripts/smartkey/body_contact_prompts.js); the adjust values (itemdrag.adjust.size/rotation/offset) stay on screen.",
-  "itemdrag.held.hint": "",
-  "itemdrag.adjust.hint": ""
-}

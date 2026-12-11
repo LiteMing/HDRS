@@ -1,14 +1,52 @@
 // Touch tools hand their controls to Smart Key Prompts: body_contact_prompts.js shows a held tool's own controls in
-// place of the generic held-item ones, and ui_toggle.js tells the tools whether SKP is showing them at all (so the
-// bottom-left hint line drops the controls only when they really are on screen).
+// place of the generic held-item ones, reads Item Drag's structured ItemDragHints API (falling back cleanly on older
+// jars), and uses lease-based hideKeyHints/showKeyHints driven by ui_toggle.js's global.skpUiShows.
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {test} = require('node:test');
 const {read} = require('./pack_files.cjs');
 
-function promptsSetup() {
-    const submitted = [], ticks = [];
-    let dragState = 'HAND', shift = false;
+const LANG_ZH = {
+    'itemdrag.key.use': '使用物品',
+    'itemdrag.key.poke': '戳一下',
+    'itemdrag.key.vanilla_use': '原版使用',
+    'itemdrag.key.rotate_camera': '转动镜头',
+    'itemdrag.key.swap_offhand': '换副手',
+    'itemdrag.key.offhand_slot': '放入副手',
+    'itemdrag.key.inventory': '背包',
+    'itemdrag.key.put_away': '放回物品',
+    'itemdrag.key.scale': '缩放物品',
+    'itemdrag.key.rotate': '旋转物品',
+    'itemdrag.key.offset': '偏移物品',
+    'itemdrag.key.pick_axis': '选轴',
+    'itemdrag.key.block_use': '取用'
+};
+
+function makeHint(keyMapping, boundKey, keyText, actionKey) {
+    return {
+        keyMapping: () => keyMapping,
+        boundKey: () => boundKey,
+        keyText: () => keyText,
+        actionKey: () => actionKey
+    };
+}
+
+function javaList(items) {
+    return {
+        size: () => items.length,
+        get: i => items[i]
+    };
+}
+
+function promptsSetup(opts = {}) {
+    const withHintsApi = !!opts.withHintsApi;
+    const submitted = [], ticks = [], loggedOut = [];
+    const hintCalls = [];
+    let dragState = 'HAND', shift = false, blockAction = false;
+    let skpVisible = opts.skpVisible !== undefined ? opts.skpVisible : true;
+    let swapBinding = opts.swapBinding || {mapping: 'key.swapOffhand', key: 'key.keyboard.f', label: 'F'};
+    let invBinding = opts.invBinding || {mapping: 'key.inventory', key: 'key.keyboard.e', label: 'E'};
+
     function KeyPrompt(group, key, desc, custom, alias) { Object.assign(this, {group, key, desc, custom, alias}); }
     KeyPrompt.prototype.toGroup = function (group) { submitted.push({group, key: this.key, desc: this.desc, alias: this.alias}); };
     function BodyScreen() {}
@@ -21,30 +59,79 @@ function promptsSetup() {
         options: {hideGui: false, keySwapOffhand: binding('key.keyboard.f', 'F'), keyInventory: binding('key.keyboard.e', 'E')},
         mouseHandler: {xpos: () => 200, ypos: () => 20, isMouseGrabbed: () => false},
         getWindow: () => ({getGuiScaledWidth: () => 400, getGuiScaledHeight: () => 240, getScreenWidth: () => 400, getScreenHeight: () => 240})};
+
+    const ItemDragHints = {
+        hideKeyHints(owner, millis) { hintCalls.push({op: 'hide', owner: String(owner), millis: Number(millis)}); },
+        showKeyHints(owner) { hintCalls.push({op: 'show', owner: String(owner)}); },
+        currentKeyHints() {
+            if (dragState === 'HAND') return javaList([]);
+            if (blockAction) {
+                return javaList([makeHint('key.mouse.right', 'key.mouse.right', '右键', 'itemdrag.key.block_use')]);
+            }
+            if (shift) {
+                return javaList([
+                    makeHint('key.keyboard.left.shift', 'key.keyboard.left.shift', 'Shift+滚轮', 'itemdrag.key.scale'),
+                    makeHint('key.keyboard.left.control', 'key.keyboard.left.control', 'Ctrl+滚轮', 'itemdrag.key.rotate'),
+                    makeHint('key.keyboard.left.alt', 'key.keyboard.left.alt', 'Alt+滚轮', 'itemdrag.key.offset'),
+                    makeHint('key.keyboard.x', 'key.keyboard.x', 'X/Y/Z', 'itemdrag.key.pick_axis')
+                ]);
+            }
+            const items = [
+                makeHint('key.mouse.left', 'key.mouse.left', '按住左键', 'itemdrag.key.use'),
+                makeHint('key.mouse.left', 'key.mouse.left', '点一下左键', 'itemdrag.key.poke'),
+                makeHint('key.mouse.right', 'key.mouse.right', '右键', 'itemdrag.key.vanilla_use'),
+                makeHint('key.mouse.right', 'key.mouse.right', '右键拖动', 'itemdrag.key.rotate_camera')
+            ];
+            if (swapBinding) items.push(makeHint(swapBinding.mapping, swapBinding.key, swapBinding.label, 'itemdrag.key.swap_offhand'));
+            items.push(makeHint('key.keyboard.left.alt', 'key.keyboard.left.alt', 'Alt+数字', 'itemdrag.key.offhand_slot'));
+            if (invBinding) items.push(makeHint(invBinding.mapping, invBinding.key, invBinding.label, 'itemdrag.key.inventory'));
+            items.push(makeHint('key.keyboard.escape', 'key.keyboard.escape', 'Esc', 'itemdrag.key.put_away'));
+            return javaList(items);
+        }
+    };
+
     const classes = {
         Minecraft: {getInstance: () => mc}, LivingEntity: function () {}, EntityHitResult: function () {},
         BodyInteractionScreen: BodyScreen, BodyInteractionApi: {}, NearbyMmdEntities: {}, ModelCatalogEntry: {},
         KeyMappingUtil: {getBoundKey: b => ({getName: () => b.name})}, KeyPrompt, DragClient: {state: () => dragState},
-        Screen: {hasShiftDown: () => shift, hasControlDown: () => false, hasAltDown: () => false}
+        Screen: {hasShiftDown: () => shift, hasControlDown: () => false, hasAltDown: () => false},
+        Component: {translatable: key => ({getString: () => LANG_ZH[key] || key})}
     };
-    const global = {};
+    if (withHintsApi) classes.ItemDragHints = ItemDragHints;
+
+    const global = {skpUiShows: () => skpVisible};
     const ctx = vm.createContext({global, Object, Array, String, Number, Math, JSON,
         Platform: {isLoaded: id => id !== 'creaturechat'},
-        Java: {loadClass: name => classes[name.split('.').pop()]},
-        ClientEvents: {tick: fn => ticks.push(fn)}});
-    vm.runInContext(read('client_scripts/smartkey/body_contact_prompts.js'), ctx);
-    return {global, submitted, tick() { submitted.length = 0; ticks.forEach(fn => fn({})); return submitted.slice(); },
-        hold(state) { dragState = state; }, setShift(v) { shift = v; }};
+        Java: {loadClass: name => {
+            const simple = name.split('.').pop();
+            if (!(simple in classes)) throw new Error('ClassNotFoundException: ' + name);
+            return classes[simple];
+        }},
+        ClientEvents: {
+            tick: fn => ticks.push(fn),
+            loggedOut: fn => loggedOut.push(fn)
+        }});
+    const script = read('client_scripts/smartkey/body_contact_prompts.js');
+    vm.runInContext(script, ctx);
+    return {
+        global, submitted, hintCalls,
+        tick() { submitted.length = 0; ticks.forEach(fn => fn({})); return submitted.slice(); },
+        reload() { ticks.length = 0; loggedOut.length = 0; vm.runInContext(script, ctx); },
+        logout() { loggedOut.forEach(fn => fn({})); },
+        hold(state) { dragState = state; },
+        setShift(v) { shift = v; },
+        setBlockAction(v) { blockAction = v; },
+        setSkpVisible(v) { skpVisible = v; },
+        setBindings(swap, inv) { swapBinding = swap; invBinding = inv; }
+    };
 }
 
-test('a held touch tool shows its own controls through SKP, mapped to real keys; other items keep the generic ones', () => {
-    const f = promptsSetup();
+test('fallback path without ItemDragHints (old jar) keeps generic, tool and modifier prompts without error', () => {
+    const f = promptsSetup({withHintsApi: false});
     f.hold('HOLD');
     let rows = null;
     f.global.restFeedingClient = {controls: () => rows};
-    // No tool of its own: the generic held-item prompts.
     assert.ok(f.tick().some(p => p.desc === '使用物品'));
-    // The bandage's controls replace them, keys spelled as SKP keys and the label shown as written.
     rows = [['left', '左键', '加点'], ['right', '右键', '确认'], ['shift+right', 'Shift+右键', '收回上一段']];
     const shown = f.tick();
     assert.ok(!shown.some(p => p.desc === '使用物品'), 'no generic held prompts');
@@ -53,22 +140,92 @@ test('a held touch tool shows its own controls through SKP, mapped to real keys;
     assert.deepEqual(tool.map(p => p.alias), ['左键', '右键', 'Shift+右键']);
     assert.ok(shown.every(p => p.group === 'rest_body_contact'));
     assert.ok(shown.some(p => p.desc === '放回物品') && shown.some(p => p.desc === '平移镜头'), 'put away and camera stay');
-    // Item Drag's own keys, from the player's bindings, while holding anything.
     const items = shown.filter(p => ['换副手', '放入副手', '背包'].includes(p.desc));
     assert.deepEqual(items.map(p => p.key), ['key.keyboard.f', 'key.keyboard.left.alt', 'key.keyboard.e']);
-    // Shift keeps the tool's controls (Shift+右键 is the tool's) and adds the wheel adjustments.
     f.setShift(true);
     const shifted = f.tick();
     assert.ok(shifted.some(p => p.desc === '收回上一段') && shifted.some(p => p.desc === '整体缩放物品'));
-    // A failing tool falls back to the generic prompts instead of breaking the tick.
     f.global.restFeedingClient = {controls: () => { throw new Error('boom'); }};
     f.setShift(false);
     assert.ok(f.tick().some(p => p.desc === '使用物品'));
-    // Empty hands: gestures as before, whatever a tool would say.
     f.hold('HAND');
     f.global.restFeedingClient = {controls: () => [['left', '左键', '加点']]};
     const hand = f.tick();
     assert.ok(hand.some(p => p.desc === '抚摸') && !hand.some(p => p.desc === '加点'));
+});
+
+test('ItemDragHints API drives SKP held, rebound, adjusting, tool-overlay and block-use ("右键取用") prompts', () => {
+    const f = promptsSetup({
+        withHintsApi: true,
+        swapBinding: {mapping: 'key.swapOffhand', key: 'key.keyboard.r', label: 'R'},
+        invBinding: {mapping: 'key.inventory', key: 'key.keyboard.i', label: 'I'}
+    });
+    f.hold('HELD');
+
+    // Generic held item uses currentKeyHints(), including rebound player keys, with no duplicate put-away.
+    const held = f.tick();
+    assert.ok(held.some(p => p.desc === '使用物品' && p.alias === '按住左键'));
+    assert.ok(held.some(p => p.desc === '戳一下' && p.alias === '点一下左键'));
+    assert.ok(held.some(p => p.desc === '换副手' && p.key === 'key.keyboard.r' && p.alias === 'R'));
+    assert.ok(held.some(p => p.desc === '背包' && p.key === 'key.keyboard.i' && p.alias === 'I'));
+    assert.equal(held.filter(p => p.desc === '放回物品').length, 1, 'Esc put-away appears exactly once');
+
+    // A held touch tool replaces generic held-item use controls while keeping swap/offhand/inventory/put-away.
+    f.global.restFeedingClient = {controls: () => [['left', '左键', '加点'], ['shift+right', 'Shift+右键', '收回上一段']]};
+    const withTool = f.tick();
+    assert.ok(!withTool.some(p => p.desc === '使用物品' || p.desc === '戳一下' || p.desc === '原版使用'));
+    assert.ok(withTool.some(p => p.desc === '加点') && withTool.some(p => p.desc === '收回上一段'));
+    assert.ok(withTool.some(p => p.desc === '换副手' && p.key === 'key.keyboard.r'));
+    assert.ok(withTool.some(p => p.desc === '放入副手'));
+    assert.ok(withTool.some(p => p.desc === '背包' && p.key === 'key.keyboard.i'));
+    assert.equal(withTool.filter(p => p.desc === '放回物品').length, 1);
+
+    // Holding a modifier keeps tool controls and overlays ItemDragHints' wheel-adjustment entries.
+    f.setShift(true);
+    const adjustingWithTool = f.tick();
+    assert.ok(adjustingWithTool.some(p => p.desc === '收回上一段'));
+    assert.ok(adjustingWithTool.some(p => p.desc === '缩放物品' && p.alias === 'Shift+滚轮'));
+    assert.ok(adjustingWithTool.some(p => p.desc === '旋转物品' && p.alias === 'Ctrl+滚轮'));
+    assert.ok(adjustingWithTool.some(p => p.desc === '偏移物品' && p.alias === 'Alt+滚轮'));
+    assert.ok(adjustingWithTool.some(p => p.desc === '选轴' && p.alias === 'X/Y/Z'));
+
+    // Offered block action surfaces "右键" + "取用" in SKP (both with a touch tool and without).
+    f.setShift(false);
+    f.setBlockAction(true);
+    const blockWithTool = f.tick();
+    assert.ok(blockWithTool.some(p => p.key === 'key.mouse.right' && p.alias === '右键' && p.desc === '取用'));
+    f.global.restFeedingClient = null;
+    const blockPlain = f.tick();
+    assert.ok(blockPlain.some(p => p.key === 'key.mouse.right' && p.alias === '右键' && p.desc === '取用'));
+    assert.ok(!blockPlain.some(p => p.desc === '使用物品'));
+});
+
+test('body_contact_prompts renews hideKeyHints while SKP is visible and revokes on hide, logout and reload', () => {
+    const f = promptsSetup({withHintsApi: true, skpVisible: true});
+    f.hold('HELD');
+
+    f.tick();
+    assert.deepEqual(f.hintCalls, [{op: 'hide', owner: 'rest_skp', millis: 500}]);
+
+    f.hintCalls.length = 0;
+    f.setSkpVisible(false);
+    f.tick();
+    assert.deepEqual(f.hintCalls, [{op: 'show', owner: 'rest_skp'}]);
+
+    f.hintCalls.length = 0;
+    f.setSkpVisible(true);
+    f.tick();
+    assert.deepEqual(f.hintCalls, [{op: 'hide', owner: 'rest_skp', millis: 500}]);
+
+    // Logout immediately revokes the hide lease.
+    f.hintCalls.length = 0;
+    f.logout();
+    assert.deepEqual(f.hintCalls, [{op: 'show', owner: 'rest_skp'}]);
+
+    // Script reload also invokes the previous instance's cleanup before re-initializing.
+    f.hintCalls.length = 0;
+    f.reload();
+    assert.deepEqual(f.hintCalls, [{op: 'show', owner: 'rest_skp'}]);
 });
 
 function toggleSetup(position, blacklist) {
@@ -89,13 +246,4 @@ test('touch tools learn whether SKP shows their prompts: hidden with Tab + F or 
     assert.equal(toggleSetup(6, []).skpUiShows('rest_body_contact'), false);
     assert.equal(toggleSetup(5, ['lock_on', 'rest_body_contact']).skpUiShows('rest_body_contact'), false, 'filtered out by category');
     assert.equal(toggleSetup(5, ['lock_on']).skpUiShows('rest_body_contact'), true);
-});
-
-test('Item Drag draws no key line of its own in touch mode; its adjust values stay', () => {
-    for (const lang of ['zh_cn', 'en_us']) {
-        const override = JSON.parse(read('assets/itemdrag/lang/' + lang + '.json'));
-        assert.equal(override['itemdrag.held.hint'], '');
-        assert.equal(override['itemdrag.adjust.hint'], '');
-        assert.ok(!('itemdrag.adjust.size' in override), 'values while scrolling are status, not keys');
-    }
 });
