@@ -10,6 +10,30 @@
     })
     var mergeMs = 450, lifetimeMs = 2600, fadeMs = 340
     var cards = []
+    // Situational values (server body_contact_lucidity.js): optional extras [{id, delta, value}] beside the three
+    // relation changes, drawn with the same icons, signs and Shift values. Unknown ids are ignored.
+    var EXTRA_IDS = {'rest:drunk': true, 'rest:lucidity': true}
+    var TIER_WORDS = {lucid: '清醒', hazy: '恍惚', unconscious: '昏沉'}
+    var extraTextures = Object.create(null)
+    function extraTexture(extra) {
+        var name = extra.id === 'rest:drunk' ? 'drunk_' + Math.max(1, Math.min(5, Math.round(Number(extra.value) || extra.delta)))
+            : 'lucid_' + (TIER_WORDS[extra.value] ? extra.value : extra.delta > 0 ? 'lucid' : 'hazy')
+        return extraTextures[name] || (extraTextures[name] = new ResourceLocation('rest','textures/gui/relations/'+name+'.png'))
+    }
+    function readExtras(raw) {
+        if (!Array.isArray(raw)) return []
+        return raw.filter(function (extra) {
+            return extra && EXTRA_IDS[extra.id] === true && typeof extra.delta === 'number' && isFinite(extra.delta) && extra.delta !== 0
+        }).slice(0, 2).map(function (extra) { return {id: extra.id, delta: round(extra.delta), value: extra.value} })
+    }
+    function mergeExtras(into, more) {
+        more.forEach(function (extra) {
+            var same = into.filter(function (row) { return row.id === extra.id })[0]
+            if (!same) into.push(extra)
+            else { same.delta = round(same.delta + extra.delta); same.value = extra.value }
+        })
+        return into.filter(function (row) { return row.delta !== 0 })
+    }
 
     function round(value) { return Math.round(value * 1000) / 1000 }
     function prune(now) { cards = cards.filter(function (card) { return now - card.updated < lifetimeMs }) }
@@ -23,7 +47,8 @@
                 || !update.changes.every(function (value) { return typeof value === 'number' && isFinite(value) })
                 || typeof update.mood !== 'number' || !isFinite(update.mood)) return
         update.changes = update.changes.map(round)
-        if (!update.changes.some(function (value) { return value !== 0 })) return
+        update.extras = readExtras(update.extras)
+        if (!update.changes.some(function (value) { return value !== 0 }) && !update.extras.length) return
 
         var now = Date.now()
         prune(now)
@@ -31,12 +56,13 @@
             var current = cards[i]
             if (current.npc !== update.npc || now - current.updated > mergeMs) continue
             current.changes = current.changes.map(function (value, index) { return round(value + update.changes[index]) })
+            current.extras = mergeExtras(current.extras || [], update.extras)
             current.mood = update.mood
             current.updated = now
-            if (!current.changes.some(function (value) { return value !== 0 })) cards.splice(i,1)
+            if (!current.changes.some(function (value) { return value !== 0 }) && !current.extras.length) cards.splice(i,1)
             return
         }
-        cards.unshift({npc:update.npc,changes:update.changes,
+        cards.unshift({npc:update.npc,changes:update.changes,extras:update.extras,
             mood:update.mood,opened:now,updated:now})
         if (cards.length > 3) cards.length = 3
     })
@@ -61,6 +87,16 @@
             var size = 14+(showValues ? Number(mc.font.width(text)) : 5)
             changes.push({text:text,width:size,texture:textures[index === 2 ? mood : index],
                 positive:positive,color:positive ? 0xA3E3AA : 0xFF9A91})
+            contentWidth += size+6
+        })
+        ;(card.extras || []).forEach(function (extra) {
+            // Drunk: more is not "good", so it reads amber; lucidity: green when she comes round, red when she slips.
+            var rising = extra.delta > 0, lucid = extra.id === 'rest:lucidity'
+            var label = lucid ? TIER_WORDS[extra.value] || '清醒' : '醉意'
+            var text = showValues ? label + ' ' + (rising ? '+' : '') + extra.delta : ''
+            var size = 14+(showValues ? Number(mc.font.width(text)) : 5)
+            changes.push({text:text,width:size,texture:extraTexture(extra),positive:rising,
+                color:lucid ? (rising ? 0xA3E3AA : 0xFF9A91) : 0xF2C27A})
             contentWidth += size+6
         })
         contentWidth -= 6

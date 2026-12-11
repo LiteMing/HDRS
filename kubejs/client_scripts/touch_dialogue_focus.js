@@ -98,7 +98,7 @@
             send('target')
             return false
         }
-        if (status === 'unasked' || status === 'blocked_probe' || status === 'tools') {
+        if (status === 'unasked' || status === 'blocked_probe' || status === 'tools' || status === 'beaten') {
             var attempt = String(screen.contactAttempt())
             if (!probe || probe.attempt !== attempt) {
                 probe = {attempt:attempt,granted:false}
@@ -106,7 +106,7 @@
             }
             return probe.granted
         }
-        return status === 'allowed' || status === 'free' || status === 'beaten'
+        return status === 'allowed' || status === 'free'
     }
     ClientEvents.tick(function () {
         if (!mc.player) return
@@ -155,6 +155,7 @@
             return
         }
         if (screen && status === m.status) return
+        probe = null
         status = m.status
         if (!screen) {
             var opened

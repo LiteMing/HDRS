@@ -119,13 +119,14 @@ function setup(options = {}) {
             wrapPath(_npc, from, to, maxLength) { this.paths.push({from, to, maxLength}); return this.band; },
             addWraps(_npc, bands) {
                 bands.forEach(band => this.wraps.push(band));
-                bandaged = true;
-                state.injuries[0].bandaged = true;
                 const wound = {id: 'w1', kind: 'cut', part: 'coat', coverage: this.coverage === undefined ? 0.9 : this.coverage,
                     heal: 0.25, bandaged: (this.coverage === undefined ? 0.9 : this.coverage) >= 0.8, bandageable: true};
+                const newlyBandaged = !bandaged && wound.bandaged && this.cover !== false ? ['w1'] : [];
+                bandaged = state.injuries[0].bandaged = wound.bandaged;
                 return {wraps: bands.map((_, i) => 'r' + (i + 1)), covered: this.cover === false ? [] : ['w1'],
-                    wounds: this.cover === false ? [] : [wound]};
+                    wounds: this.cover === false ? [] : [wound], newlyBandaged};
             },
+            creditBandaged(_npc, ids) { return ids; },
             cooled: [], coolTargets: null,
             coolWounds(_npc, rest, reach, ticks) {
                 this.cooled.push({rest, reach, ticks});
@@ -149,6 +150,7 @@ function setup(options = {}) {
             rainWetness() { return this.wet ? 1 : 0; }, waterAt() { return this.here; },
             isWet() { return this.wet; }}
     };
+    if (options.wishes) global.cchatWishes = options.wishes
     const canvas = {CHANNEL_DIRT:1,CHANNEL_BLOOD:2,CHANNEL_PAINT:16,BRUSH_SPONGE:4,BRUSH_PEN:3,
         eraseCalls:[],paintCalls:[],wetCalls:[],hit:true,removedDirtAmount:0,removedBloodAmount:0,removedPaintAmount:0,removedPaintRgb:0,
         stampPaint(...args) { this.paintCalls.push(args); return {hitAny: () => true}; },
@@ -517,7 +519,7 @@ test('the cleaning brush is admitted as a refill container and forwards hover/us
     assert.equal(stack.damage, 0);
 });
 
-test('care items are craftable, the bandage roll and cleaning brush have durability, and its recipe does not consume a sponge', () => {
+test('care items are craftable, the bandage roll, cleaning brush and ointment jar have durability, and no recipe consumes a sponge', () => {
     const registered = {};
     const startup = vm.createContext({JsonIO: {read: file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))},
         StartupEvents: {registry(type, fn) {
@@ -540,15 +542,30 @@ test('care items are craftable, the bandage roll and cleaning brush have durabil
     assert.equal(registered.bandage.maxDamage, config.wounds.bandage.durability);
     assert.equal(registered.cleaning_brush.name, '表面刷');
     assert.equal(registered.cleaning_brush.maxDamage, 96);
-    assert.deepEqual(Object.keys(registered).sort(), ['bandage', 'cleaning_brush']);
+    assert.deepEqual(Object.keys(registered).sort(), ['bandage', 'cleaning_brush', 'ointment']);
+    assert.equal(registered.ointment.name, '药膏');
+    assert.equal(registered.ointment.stackSize, 1);
+    assert.equal(registered.ointment.maxDamage, config.wounds.salve.durability);
+    assert.ok(registered.ointment.model.elements.length >= 3, 'a jar, its salve and a lid');
     assert.ok(registered.bandage.model.elements.length > 0);
     assert.ok(registered.cleaning_brush.model.elements.length > 0);
-    assert.deepEqual(Array.from(registered.cleaning_brush.model.elements[0].from), [7.5, 5, 7.5]);
-    assert.deepEqual(Array.from(registered.cleaning_brush.model.elements[1].from), [5, 1, 5]);
-    assert.deepEqual(Array.from(registered.cleaning_brush.model.elements[1].to), [11, 5, 11]);
+    // A flat brush: a wide, thin back over a bristle pad (not a block on a stick), the handle leaning off it.
+    const [back, pad] = registered.cleaning_brush.model.elements;
+    assert.ok(back.to[0] - back.from[0] >= 8 && back.to[1] - back.from[1] <= 3, 'wide and flat');
+    assert.equal(pad.from[1], 0);
+    assert.ok(registered.cleaning_brush.model.elements.some(e => e.rotation && e.rotation.angle), 'an angled handle');
+    const brushEnd = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json'), 'utf8'));
+    assert.equal(brushEnd.tip[1], pad.from[1], 'the pad touches');
+    const jarEnd = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/assets/kubejs/itemdrag/work_ends/ointment.json'), 'utf8'));
+    assert.ok(jarEnd.tip[1] > jarEnd.base[1], 'the jar dabs with its mouth');
     const bandageRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/bandage.json'), 'utf8'));
     const cleanerRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/cleaning_brush.json'), 'utf8'));
-    const recipeIds = ['kubejs:bandage', 'kubejs:cleaning_brush'];
+    const recipes = [];
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'kubejs/server_scripts/items/recipes.js'), 'utf8'), {
+        ServerEvents: {recipes: fn => fn({custom() {}, shapeless: (result, ingredients) => ({id: id => recipes.push([id, result, [...ingredients]])})})}
+    });
+    assert.deepEqual(recipes, [['kubejs:ointment', 'kubejs:ointment', ['minecraft:honey_bottle', '#minecraft:small_flowers', 'minecraft:bowl']]]);
+    const recipeIds = ['kubejs:bandage', 'kubejs:cleaning_brush', 'kubejs:ointment'];
     assert.equal(bandageRecipe.result.item, 'kubejs:bandage');
     assert.equal(bandageRecipe.result.count, 1);
     assert.equal(cleanerRecipe.result.item, 'kubejs:cleaning_brush');
@@ -693,4 +710,136 @@ test('cold items cool burns and bruises, melt after their contact frames, and sa
     assert.match(fixtures[0].summary, /冷敷/);
     assert.equal(memories.length, 1);
     assert.match(f.messages.at(-1), /冷敷中 · 1处 · 愈合 40% · 能凉 10 秒 · 化掉了一个/);
+});
+
+// ---- care settlement: credited once, miscare, ointment, lucidity defer, wishes ----
+function ointmentStack(damage = 0) {
+    return {id: 'kubejs:ointment', count: 1, damage,
+        getDamageValue() { return this.damage; }, getMaxDamage() { return config.wounds.salve.durability; },
+        isEmpty() { return this.count <= 0; }, copyWithCount() { return this; }, setDamageValue(value) { this.damage = value; }};
+}
+function lay(f, drag, at) {
+    f.api.contact(f.player, f.npc, drag, node(f, [0, 14, 0]), at);
+    f.api.contact(f.player, f.npc, drag, node(f, [1, 14, 0]), at + 1);
+    return f.api.contact(f.player, f.npc, drag, {...sample(f.npc), wrap: 'end'}, at + 2);
+}
+
+test('a wound counts as bandaged once: only its first full wrapping is reported, a partial wrap or a second one is not', () => {
+    const f = setup(), battle = f.global.restBattleDamage, credited = new Set();
+    battle.creditBandaged = (_npc, ids) => ids.filter(id => !credited.has(id) && credited.add(id));
+    f.player.mainHandItem = rollStack(0);
+    battle.coverage = 0.5;
+    assert.equal(lay(f, {id: 20, item: 'kubejs:bandage'}, 10), true);
+    assert.equal(f.facts.filter(fact => fact.outcome === 'WOUND_BANDAGED').length, 0, 'half covered is not bandaged yet');
+    battle.coverage = 0.9;
+    lay(f, {id: 21, item: 'kubejs:bandage'}, 20);
+    assert.equal(f.facts.filter(fact => fact.outcome === 'WOUND_BANDAGED').length, 1);
+    // Taken off and laid again: the same wound is not credited twice.
+    lay(f, {id: 22, item: 'kubejs:bandage'}, 30);
+    assert.equal(f.facts.filter(fact => fact.outcome === 'WOUND_BANDAGED').length, 1);
+});
+
+test('miscare: a wrap over a bruise only, a bandage off a healing wound, a dry brush scrubbing a cut', () => {
+    const f = setup(), battle = f.global.restBattleDamage;
+    f.player.mainHandItem = rollStack(0);
+    battle.addWraps = function (_npc, bands) {
+        bands.forEach(band => this.wraps.push(band));
+        return {wraps: ['r1'], covered: ['w2'], wounds: [{id: 'w2', kind: 'bruise', part: 'coat', coverage: 1, heal: 0, bandaged: false, bandageable: false}]};
+    };
+    lay(f, {id: 30, item: 'kubejs:bandage'}, 10);
+    assert.deepEqual(f.facts.map(fact => [fact.outcome, fact.penalty]), [['WOUND_MISCARE', 3]]);
+    // Off a wound still under care (removeWrapAt reports it uncovered).
+    f.api.contact(f.player, f.npc, {id: 31, item: 'kubejs:bandage'}, {...sample(f.npc), rest: [0.5, 14, 0], wrap: 'remove'}, 20);
+    assert.deepEqual(f.facts.at(-1).outcome, 'WOUND_MISCARE');
+    assert.equal(f.facts.at(-1).penalty, 4);
+    // A dry brush straight over a cut: once per drag.
+    const g = setup(), drag = {id: 32, item: 'kubejs:cleaning_brush'};
+    g.player.mainHandItem = brushStack();
+    g.global.restBattleDamage.woundsAt = () => [{id: 'w1', kind: 'cut'}];
+    g.api.contact(g.player, g.npc, drag, sample(g.npc), 10);
+    g.api.contact(g.player, g.npc, drag, sample(g.npc), 11);
+    assert.equal(g.facts.filter(fact => fact.outcome === 'WOUND_MISCARE').length, 1);
+    assert.match(g.messages.join('\n'), /别用干刷子硬刷/);
+    // A dry brush can also irritate a bruise.
+    const h = setup();
+    h.player.mainHandItem = brushStack();
+    h.global.restBattleDamage.woundsAt = () => [{id: 'w1', kind: 'bruise'}];
+    h.api.contact(h.player, h.npc, {id: 33, item: 'kubejs:cleaning_brush'}, sample(h.npc), 10);
+    assert.equal(h.facts.filter(fact => fact.outcome === 'WOUND_MISCARE').length, 1);
+});
+
+test('ointment salves wounds not bandaged yet, reports once per drag, wears the jar and leaves a fading sheen only', () => {
+    const f = setup(), battle = f.global.restBattleDamage, calls = [];
+    assert.equal(f.api.kind('kubejs:ointment'), 'ointment');
+    assert.ok(f.surfaceTools.ointment && f.surfaceTools.ointment.careTool && f.surfaceTools.ointment.allowSleeping);
+    let result = {salved: [], covered: 1};
+    battle.salveWounds = (...args) => { calls.push(args); return result; };
+    f.player.mainHandItem = ointmentStack(0);
+    const drag = {id: 40, item: 'kubejs:ointment'};
+    assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 10), false);
+    assert.match(f.messages.at(-1), /包扎前涂/);
+    result = {salved: [{id: 'w1', kind: 'cut', heal: 0.2, salvedUntil: 1000 + 6000}], covered: 0};
+    assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 20), true);
+    assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), rest: [0.2, 14, 0]}, 21), true);
+    assert.equal(calls[0][2], config.wounds.salve.reach);
+    assert.equal(f.facts.filter(fact => fact.outcome === 'WOUND_SALVED').length, 1, 'once per drag and NPC');
+    assert.equal(f.player.mainHandItem.damage, 1, 'one point per half second of rubbing');
+    assert.match(f.messages.at(-1), /涂药中 · 1处 · 愈合 20% · 药效 300 秒/);
+    const sheen = f.canvas.wetCalls.at(-1);
+    assert.equal(sheen[3], 'minecraft:water');
+    assert.equal(sheen[12], 0, 'no pigment residue');
+    assert.equal(sheen[11], config.wounds.salve.sheenRgb);
+    // Nothing there to salve.
+    result = {salved: [], covered: 0};
+    assert.equal(f.api.contact(f.player, f.npc, {id: 41, item: 'kubejs:ointment'}, sample(f.npc), 30), false);
+    assert.match(f.messages.at(-1), /没有伤口可以涂药/);
+});
+
+test('care while she is not lucid waits for her to come round; without the lucidity API it settles at once', () => {
+    const deferred = [], wishActions = [];
+    const f = setup({wishes: {reportAction: (player, npc, kind) => wishActions.push([player, npc, kind])}});
+    f.global.restBattleDamage.salveWounds = () => ({salved: [{id: 'w1', kind: 'burn', heal: 0, salvedUntil: 7000}], covered: 0});
+    f.global.restLucidity = () => ({tier: 'unconscious'});
+    f.global.restLucidityDefer = (npc, player, item) => deferred.push({npc, player, item});
+    f.player.mainHandItem = ointmentStack(0);
+    f.api.contact(f.player, f.npc, {id: 50, item: 'kubejs:ointment'}, sample(f.npc), 10);
+    assert.equal(f.facts.length, 0, 'not settled yet');
+    assert.deepEqual(wishActions, [[f.player, f.npc, 'WOUND_SALVED']], 'the physical result completes the wish before waking');
+    assert.equal(deferred.length, 1);
+    assert.equal(deferred[0].item.outcome, 'WOUND_SALVED');
+    assert.equal(deferred[0].item.visibleResult, true, 'she sees the salved wound when she wakes');
+    assert.equal(deferred[0].item.entry.outcome, 'WOUND_SALVED');
+    assert.equal(deferred[0].item.entry.wishReported, true);
+    assert.equal(deferred[0].npc, f.npc);
+    // A cold compress she will only half remember.
+    f.global.restBattleDamage.coolTargets = [{id: 'w1', heal: 0.1, cooledUntil: 1200}];
+    f.player.mainHandItem = {id: 'minecraft:ice', count: 4, isEmpty() { return false; }, copyWithCount() { return this; }};
+    f.api.contact(f.player, f.npc, {id: 51, item: 'minecraft:ice'}, sample(f.npc), 20);
+    assert.equal(deferred.at(-1).item.outcome, 'WOUND_COOLED');
+    assert.equal(deferred.at(-1).item.visibleResult, false);
+    // Lucid: settled at once.
+    f.global.restLucidity = () => ({tier: 'lucid'});
+    f.player.mainHandItem = ointmentStack(0);
+    f.api.contact(f.player, f.npc, {id: 52, item: 'kubejs:ointment'}, sample(f.npc), 30);
+    assert.equal(f.facts.at(-1).outcome, 'WOUND_SALVED');
+    // No lucidity script: always at once.
+    const g = setup();
+    g.global.restBattleDamage.salveWounds = () => ({salved: [{id: 'w1', kind: 'burn', heal: 0, salvedUntil: 7000}], covered: 0});
+    g.player.mainHandItem = ointmentStack(0);
+    g.api.contact(g.player, g.npc, {id: 53, item: 'kubejs:ointment'}, sample(g.npc), 10);
+    assert.equal(g.facts.at(-1).outcome, 'WOUND_SALVED');
+});
+
+test('wounds raise wishes: an open cut asks for a bandage, a burn or bruise for cooling or salve', () => {
+    const providers = {}, wishes = [];
+    const f = setup({wishes: {registerStateProvider: (id, fn) => { providers[id] = fn; }, registerNpcWish: wish => wishes.push(wish)}});
+    assert.ok(providers.injury_care, 'its own provider id (battle_damage is the mending one)');
+    assert.deepEqual(wishes.map(w => [w.id, w.triggerCondition, w.completeActions.join('/')]),
+        [['rest:npc_bandage_wound', 'WOUND_OPEN', 'WOUND_BANDAGED'], ['rest:npc_soothe_wound', 'WOUND_SORE', 'WOUND_COOLED/WOUND_SALVED']]);
+    f.state.injuries = [{id: 'w1', kind: 'cut', bandaged: false}];
+    assert.deepEqual(JSON.parse(JSON.stringify(providers.injury_care(f.npc))), {woundOpen: true, woundSore: false});
+    f.state.injuries = [{id: 'w1', kind: 'cut', bandaged: true}, {id: 'w2', kind: 'burn', bandaged: false}];
+    assert.deepEqual(JSON.parse(JSON.stringify(providers.injury_care(f.npc))), {woundOpen: false, woundSore: true});
+    f.state.injuries = [];
+    assert.deepEqual(JSON.parse(JSON.stringify(providers.injury_care(f.npc))), {woundOpen: false, woundSore: false});
 });

@@ -1,0 +1,31 @@
+{
+  "_comment": "Live 0-100 lucidity takes the lowest source. Rising requires threshold + hysteresis; falling occurs at threshold - hysteresis. Only lucid NPCs can consent; care is allowed in every tier.",
+  "drunkValues": [100, 90, 75, 55, 40, 20],
+  "beaten": 25,
+  "hypnotized": 15,
+  "sleep": 10,
+  "lucidAt": 70,
+  "hazyAt": 30,
+  "hysteresis": 5,
+  "familiarFriendship": 2,
+  "wake": {
+    "_comment": "Gentle touch while asleep adds progress (sleep value = sleep + progress); at threshold she wakes. Progress fades by decayPerSecond. A rough touch wakes her at once with startleMood. awakeTicks keeps a scripted rest phase from counting as sleep again right after.",
+    "gentle": 8,
+    "threshold": 60,
+    "decayPerSecond": 1,
+    "startleMood": -5,
+    "awakeTicks": 2400
+  },
+  "queueLimit": 8,
+  "unseenScale": 0.5,
+  "hangover": {
+    "minLevel": 4,
+    "mood": -10,
+    "carePerItem": 4
+  },
+  "sober": {
+    "_comment": "A drink with youkaishomecoming:sober takes off drunk levels. A pack can also opt in additional drinks with an item tag.",
+    "tag": "",
+    "levels": 1
+  }
+}

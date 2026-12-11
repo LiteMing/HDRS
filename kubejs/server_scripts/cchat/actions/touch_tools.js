@@ -253,6 +253,9 @@
             +' mouthSamples='+drag.bite.samples+' colliderSamples='+drag.bite.collider
             +' maxTicks='+drag.bite.max+'/'+drag.duration+' last='+drag.bite.last)
     }
+    function isWaterBottle(stack) {
+        return String(stack.id) === 'minecraft:potion' && !!stack.nbt && String(stack.nbt.getString('Potion')) === 'minecraft:water'
+    }
     function bindItem(drag, held) {
         drag.stack = held.copyWithCount(1)
         drag.item = String(held.id)
@@ -262,7 +265,8 @@
         drag.injuryLastClean = Object.create(null)
         drag.name = String(held.getHoverName().getString())
         drag.duration = Math.max(1, Number(held.getUseDuration()))
-        drag.bite = held.isEdible() ? {samples:0,collider:0,max:0,last:'no_contact'} : null
+        drag.waterBottle = isWaterBottle(held)
+        drag.bite = (held.isEdible() || drag.waterBottle) ? {samples:0,collider:0,max:0,last:'no_contact'} : null
         drag.traces = Object.create(null)
         drag.target = null
         drag.careRecognized = drag.careNotice = null
@@ -398,7 +402,7 @@
             if (m.phase === 'sample' && drag.surfaceTool) toolDrop(drag,'using_item')
             leave(player,drag,now,false); endPath(player,drag); return
         }
-        var npc = findTarget(player, m.target, true, !!(drag.surfaceTool && drag.surfaceTool.allowSleeping))
+        var npc = findTarget(player, m.target, true, !!(drag.bite || (drag.surfaceTool && drag.surfaceTool.allowSleeping)))
         var world = point(m.world)
         var activeMassage = global.restMassage && drag.item === String(global.restMassage.ball)
         if (drag.surfaceTool && drag.surfaceTool.exclusive && drag.surfaceTool.onSample && !drag.sponge && !activeMassage) {
@@ -436,7 +440,7 @@
                 !local ? 'no_bone_sample' : 'invalid_or_obstructed_point'
         }
         if (!npc || typeof m.model !== 'string' || !m.model || m.model.length > 200
-                || (mouthOnly && (!mouthPoint || !local || !profile || !drag.stack.isEdible()))
+                || (mouthOnly && (!mouthPoint || !local || !profile || !drag.bite))
                 || (m.mouthWorld != null && !reachablePoint(player,npc,mouthPoint))
                 || (!mouthOnly && !validSurface(player, npc, m, world))) {
             leave(player, drag, now, false)
@@ -478,18 +482,30 @@
             if (drag.sponge && npc !== player && !drag.path.lastOutcome) fact(player,npc,drag,newTrace(),'ITEM_CONTACT')
         }
         if (m.phase === 'surface') return
-        if (!profile || !drag.stack.isEdible()) { leave(player, drag, now, false); return }
+        if (!profile || !drag.bite) { leave(player, drag, now, false); return }
         if (!local) {
             if (drag.target !== m.target) leave(player,drag,now,false)
             else if (!holdCore(drag.traces[m.target],now)) leave(player,drag,now,true)
             return
         }
         var properties = held.getFoodProperties(npc)
-        if (!properties || (npc === player && !player.canEat(properties.canAlwaysEat()))) {
+        if (!drag.waterBottle && (!properties || (npc === player && !player.canEat(properties.canAlwaysEat())))) {
             leave(player,drag,now,false)
             return
         }
         if (drag.target !== m.target) leave(player, drag, now, true)
+        if (npc !== player && typeof global.restLucidityFeedAllowed === 'function') {
+            var feedable = global.restLucidityFeedAllowed(npc, player, drag.stack)
+            if (feedable && !feedable.allowed) {
+                leave(player,drag,now,false)
+                if (drag.lucidityNotice !== feedable.reason) {
+                    drag.lucidityNotice = feedable.reason
+                    player.displayClientMessage(Text.of(feedable.text), true)
+                }
+                return
+            }
+            drag.lucidityNotice = null
+        }
         var t = drag.traces[m.target]
         if (!t) {
             if (Object.keys(drag.traces).length >= 64) return
@@ -516,7 +532,7 @@
             var portion = drag.stack.copy()
             var remainder
             try {
-                remainder = portion.finishUsingItem(player.level, npc)
+                remainder = drag.waterBottle ? Item.of('minecraft:glass_bottle') : portion.finishUsingItem(player.level, npc)
                 remainder = Forge.onItemUseFinish(npc, drag.stack.copy(), 0, remainder)
                 // A custom container may decline this use by returning the original, untouched portion.
                 if (!(npc === player && player.isCreative()) && remainder.count === 1 && Stacks.isSameItemSameTags(remainder, drag.stack)) {
@@ -538,6 +554,11 @@
                 + ' item=' + drag.item + ' remaining=' + remaining + ' ticks=' + age)
             if (mouthOnly) endPath(player,drag)
             fact(player, npc, drag, t, 'COMPLETED')
+            // A sobering drink takes drunk levels off; a drink of sake shows up through the lucidity watch.
+            if (npc !== player && typeof global.restLucidityAfterFeed === 'function') {
+                try { global.restLucidityAfterFeed(npc, player, drag.stack) }
+                catch (error) { console.warn('[Touch Tools] lucidity after feed failed: ' + error) }
+            }
         }
         if (age >= drag.duration / 4) {
             world = mouthPoint || world

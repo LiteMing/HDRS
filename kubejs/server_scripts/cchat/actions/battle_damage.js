@@ -134,6 +134,13 @@
     var coldHealBonus = finite(coldCfg.healBonus) ? clamp(Number(coldCfg.healBonus), 1, 10) : 4
     var coldMaxTicks = finite(coldCfg.maxTicks) ? clamp(Number(coldCfg.maxTicks), 20, 24000) : 2400
     var wrapPenalty = finite(bandageCfg.unsuitedPenalty) ? clamp(Number(bandageCfg.unsuitedPenalty), 0, 1) : 0.5
+    // Ointment (wounds.salve): a coat on a wound heals it faster for a while, burns and bruises by soreBonus (with a
+    // cold compress on top), cuts and punctures by openBonus. It cannot reach a wound already bandaged
+    // (fullHealCoverage): salve goes on before the wrap.
+    var salveCfg = woundCfg.salve && typeof woundCfg.salve === 'object' ? woundCfg.salve : {}
+    var salveTicks = finite(salveCfg.ticks) ? clamp(Number(salveCfg.ticks), 20, 72000) : 6000
+    var salveSoreBonus = finite(salveCfg.soreBonus) ? clamp(Number(salveCfg.soreBonus), 1, 10) : 2
+    var salveOpenBonus = finite(salveCfg.openBonus) ? clamp(Number(salveCfg.openBonus), 1, 10) : 1.5
     // A blow on intact cloth leaves the skin under it at most a bruise, from wounds.clothBruiseRatio of the damage
     // reference up (damagePart); bare skin, open cloth and destroyed garments take the attack's own wound.
     var clothBruiseRatio = finite(woundCfg.clothBruiseRatio) ? clamp(Number(woundCfg.clothBruiseRatio), 0, 4) : 0.2
@@ -900,6 +907,9 @@
                 bandaged: injury.getBoolean('bandaged'), lastHealTick: Number(injury.getLong('lastHealTick')),
                 coverage: clamp(Number(injury.getDouble('coverage')) || 0, 0, 1),
                 cooledUntil: Number(injury.getLong('cooledUntil')) || 0,
+                salvedUntil: Number(injury.getLong('salvedUntil')) || 0,
+                // Its first full bandaging has been credited (injury_care.js reports WOUND_BANDAGED once per wound).
+                careCredited: injury.getBoolean('careCredited'),
                 // Saves before healing progress start from where they are (0% healed).
                 peak: Math.max(severity, Number(injury.getDouble('peak')) || 0), material: injuryMaterial || undefined})
         }
@@ -1004,6 +1014,8 @@
             row.putDouble('coverage', injury.coverage || 0)
             row.putDouble('peak', injury.peak || injury.severity)
             if (injury.cooledUntil) row.putLong('cooledUntil', injury.cooledUntil)
+            if (injury.salvedUntil) row.putLong('salvedUntil', injury.salvedUntil)
+            if (injury.careCredited) row.putBoolean('careCredited', true)
             injuries.add(row)
         })
         state.bloodStains.forEach(function (stain) {
@@ -1174,6 +1186,7 @@
         // Game time a cold compress keeps it cool until (the client shows how long is left).
         if (injury.material) out.material = injury.material
         if (injury.cooledUntil) out.cooledUntil = injury.cooledUntil
+        if (injury.salvedUntil) out.salvedUntil = injury.salvedUntil
         return out
     }
     function sync(entry, recipients, resetCutouts, view, fragments, impactId) {
@@ -2887,6 +2900,7 @@
     function addWraps(npc, bands, material) {
         var entry = active(npc)
         if (!entry || (material && !own(entry.config.woundSurfaces, material)) || !Array.isArray(bands) || !bands.length || bands.length > 64 || !bands.every(validBand) || !global.restSkinPath) return null
+        var alreadyBandaged = entry.state.injuries.filter(function (injury) { return injury.bandaged }).map(function (injury) { return injury.id })
         var state = JSON.parse(JSON.stringify(entry.state)), now = gameTime(npc), covered = [], ids = [], laid = []
         var chain = 'r' + state.nextWrapId
         bands.forEach(function (band) {
@@ -2906,12 +2920,69 @@
         laid.forEach(function (wrap) { wrap.covers = covered.slice() })
         if (!commit(entry, state, damageWeights(entry))) return null
         var wounds = entry.state.injuries.filter(function (injury) { return covered.indexOf(injury.id) >= 0 }).map(woundReport)
-        return {wraps: ids, covered: covered.slice(), wounds: wounds}
+        var newlyBandaged = wounds.filter(function (wound) { return wound.bandaged && alreadyBandaged.indexOf(wound.id) < 0 })
+            .map(function (wound) { return wound.id })
+        return {wraps: ids, covered: covered.slice(), wounds: wounds, newlyBandaged: newlyBandaged}
     }
     function woundReport(injury) {
         return {id: injury.id, kind: injury.kind, part: injury.part, coverage: injury.coverage || 0, heal: healProgress(injury),
-            bandaged: !!injury.bandaged, bandageable: canBandage(injury), cooledUntil: injury.cooledUntil || 0}
+            bandaged: !!injury.bandaged, bandageable: canBandage(injury), cooledUntil: injury.cooledUntil || 0,
+            salvedUntil: injury.salvedUntil || 0, careCredited: !!injury.careCredited}
     }
+    // Wounds of `material` whose drawn area is within `reach` of `rest`, as [woundReport] (a brush checking what it
+    // scrubs over).
+    function woundsAt(npc, rest, reach, material) {
+        var entry = active(npc)
+        if (!entry || !point(rest)) return []
+        var extra = finite(reach) ? clamp(Number(reach), 0, 2) : 0.3
+        var surfaceMaterial = own(entry.config.woundSurfaces, material) ? material : undefined
+        return entry.state.injuries.filter(function (injury) {
+            if (injury.material !== surfaceMaterial) return false
+            var r = decalRadii(injury), size = Math.max(r[0], r[1]) + extra
+            return distance2(injury.center, rest) <= size * size
+        }).map(woundReport)
+    }
+    // Marks the given wounds' first full bandaging as credited and returns the ids that were not yet: a wrap taken
+    // off and laid again does not count twice.
+    function creditBandaged(npc, ids) {
+        var entry = active(npc)
+        if (!entry || !Array.isArray(ids)) return []
+        var fresh = []
+        entry.state.injuries.forEach(function (injury) {
+            if (ids.indexOf(injury.id) < 0 || !injury.bandaged || injury.careCredited) return
+            injury.careCredited = true
+            fresh.push(injury.id)
+        })
+        if (fresh.length) save(entry)
+        return fresh
+    }
+    // Ointment rubbed on at `rest`: every wound whose drawn area is within `reach` and is not already bandaged stays
+    // salved for `ticks` (default wounds.salve.ticks) from now. Called every contact
+    // frame; saves and syncs at most once a second. Returns {salved: [woundReport], covered: wounds there it could not
+    // reach under their wraps}.
+    function salveWounds(npc, rest, reach, ticks, material) {
+        var entry = active(npc)
+        if (!entry || !point(rest)) return {salved: [], covered: 0}
+        var add = finite(ticks) && ticks > 0 ? Number(ticks) : salveTicks
+        var now = gameTime(npc), salved = [], covered = 0, extra = finite(reach) ? clamp(Number(reach), 0, 2) : 0.3
+        var surfaceMaterial = own(entry.config.woundSurfaces, material) ? material : undefined
+        entry.state.injuries.forEach(function (injury) {
+            if (injury.material !== surfaceMaterial) return
+            var r = decalRadii(injury), size = Math.max(r[0], r[1]) + extra
+            if (distance2(injury.center, rest) > size * size) return
+            if ((injury.coverage || 0) >= fullHealCoverage) { covered++; return }
+            // A fresh coat lasts 	icks from now; rubbing on more does not stack past that.
+            if (!finite(injury.salvedUntil) || injury.salvedUntil < now + add) injury.salvedUntil = now + add
+            salved.push(woundReport(injury))
+        })
+        if (salved.length && !(now - (entry.salveSavedAt || -Infinity) < 20)) {
+            entry.salveSavedAt = now
+            save(entry)
+            sync(entry)
+        }
+        return {salved: salved, covered: covered}
+    }
+    function salveBonus(injury) { return canBandage(injury) ? salveOpenBonus : salveSoreBonus }
     // A cold compress (cold items, a wet brush) touching the skin at `rest`: burns and bruises whose drawn area is
     // within `reach` stay cool for `ticks` longer (at most wounds.cold.maxTicks ahead), healing wounds.cold.healBonus
     // times faster meanwhile. Called every contact frame, so it changes the state in place and saves and syncs at most
@@ -3016,7 +3087,10 @@
             var previous = injury.severity, from = injury.lastHealTick, to = from + periods * period
             // A cold compress counts for the ticks it kept the wound cool in this span.
             var cool = !canBandage(injury) && finite(injury.cooledUntil) ? Math.max(0, Math.min(to, injury.cooledUntil) - from) : 0
-            var remaining = Math.max(0, previous - perPeriod * rate * (periods + (coldHealBonus - 1) * cool / period))
+            // Ointment likewise, for the ticks it was on; with a cold compress the two bonuses add up.
+            var salved = finite(injury.salvedUntil) ? Math.max(0, Math.min(to, injury.salvedUntil) - from) : 0
+            var remaining = Math.max(0, previous - perPeriod * rate * (periods + (coldHealBonus - 1) * cool / period +
+                (salveBonus(injury) - 1) * salved / period))
             injury.lastHealTick += periods * period
             if (remaining <= 0.01) {
                 changed = true
@@ -3775,6 +3849,7 @@
         applyDamage: function (npc, options) { var entry = active(npc); return entry && options ? apply(entry, options) : null },
         mendHole: mendHole, mendHoles: mendHoles, mendPart: mendPart, cleanBlood: cleanBlood,
         wrapPath: wrapPath, addWraps: addWraps, removeWrapAt: removeWrapAt, coolWounds: coolWounds,
+        salveWounds: salveWounds, woundsAt: woundsAt, creditBandaged: creditBandaged,
         potionTreat: potionTreat, repairDamaged: repairDamaged, repairAll: repairAll,
         addBlood: addBlood, clearBlood: clearBlood, addWound: addWound, clearWounds: clearWounds,
         // Story floor for per-part stages: stage = max(durability stage, floor). lock keeps it through mending.

@@ -408,6 +408,34 @@
         clearGuide()
     }
 
+    // Ointment (kubejs:ointment): every wound not bandaged yet can take it (cuts before their wrap); they are outlined,
+    // and the status says how long the coat on the one under the cursor still works (injury_care.js salveContact).
+    function salveWounds(npc, model) {
+        return allWounds(npc, model).filter(function (injury) { return (Number(injury.coverage) || 0) < fullHealCoverage })
+    }
+    function salveLeft(injury) {
+        var until = Number(injury.salvedUntil) || 0, now = 0
+        try { now = Number(mc.level.getGameTime()) } catch (ignored) { return 0 }
+        return Math.max(0, Math.round((until - now) / 20))
+    }
+    function salveStatus() {
+        var outlined = guided ? ' · 蓝框为还能涂药的伤口（' + guided.count + ' 处）' : ' · 这里没有能涂药的伤口'
+        var here = ''
+        if (hovered) {
+            var left = salveLeft(hovered.injury)
+            here = ' · 这处' + kindWord(hovered.injury) + ' 愈合 ' + percent(hovered.injury.heal) + '%' +
+                (left ? ' · 药效还剩 ' + left + ' 秒' : ' · 还没涂药')
+        }
+        return '涂药后愈合更快 · 割伤要在包扎前涂' + here + outlined
+    }
+    function salveHint() { return '按住左键涂抹，' + salveStatus() }
+    function salveControls() { return [['left', '按住左键', '涂抹药膏']] }
+    function salveHover(session, npc, sample) {
+        var target = npc || (guided && guided.npc)
+        updateGuide(target, modelOf(target, npc ? sample : null), npc ? sample : null, salveWounds)
+        hoverWound(npc, sample, salveWounds)
+    }
+
     bus.register('bandage', {id: 'bandage', match: function (id) { return id === 'kubejs:bandage' },
         allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
         hint: hint, status: statusText, controls: controls,
@@ -416,4 +444,8 @@
         allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
         hint: coldHint, status: coldStatus, controls: coldControls,
         onFrame: coldFrame, onHover: coldHover, draw: draw, onClear: coldRelease, onRelease: coldRelease})
+    bus.register('ointment', {id: 'ointment', match: function (id) { return id === 'kubejs:ointment' },
+        allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
+        hint: salveHint, status: salveStatus, controls: salveControls,
+        onFrame: coldFrame, onHover: salveHover, draw: draw, onClear: coldRelease, onRelease: coldRelease})
 })()

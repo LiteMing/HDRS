@@ -29,6 +29,15 @@
     var coldItems = coldCfg.items && typeof coldCfg.items === 'object' ? coldCfg.items : {}
     var coldGain = Math.max(1, Number(coldCfg.gainTicks) || 10), brushCold = Math.max(0, Number(coldCfg.brushGainTicks) || 6)
     var coldReach = Math.max(0, Number(coldCfg.reach) || 0.3)
+    // Ointment (kubejs:ointment, battle_damage.js salveWounds): rubbed on any wound not bandaged yet. The jar wears by
+    // one point every half second of rubbing something; the skin keeps a faint sheen for a while.
+    var ointment = 'kubejs:ointment'
+    var salveCfg = config.wounds && config.wounds.salve || {}
+    var salveReach = Math.max(0, Number(salveCfg.reach) || 0.3)
+    var sheenRgb = isFinite(Number(salveCfg.sheenRgb)) && salveCfg.sheenRgb !== null ? Number(salveCfg.sheenRgb) & 0xffffff : 0xf1e2c8
+    var bandageKinds = config.wounds && Array.isArray(config.wounds.bandageKinds) ? config.wounds.bandageKinds.map(String) : ['cut', 'puncture']
+    // Kinds a dry brush must not scrub (open or raw skin).
+    var rawKinds = ['cut', 'puncture', 'burn', 'bruise']
     // Brush wetness gained per PMX unit of water wiped off a wet NPC: about two body-length strokes reach the
     // wet threshold, after which the brush wets instead of drying.
     var absorbPerUnit = .03
@@ -37,6 +46,7 @@
 
     function kind(item) {
         if (item === bandage) return 'bandage'
+        if (item === ointment) return 'ointment'
         if (brush.matches(item)) return 'cleaning'
         if (Object.prototype.hasOwnProperty.call(coldItems, item)) return 'cold'
         return ''
@@ -100,6 +110,10 @@
             if (!off) { show(player, '这里没有缠着的绷带。'); return declined(drag, 'no_wrap') }
             show(player, '拆下了一卷绷带' + (off.strips > 1 ? '（' + off.strips + ' 段）' : '') +
                 (off.uncovered && off.uncovered.length ? ' · ' + off.uncovered.length + '处伤口不再包扎' : '') + '。')
+            // Taken off a wound that is still healing: it hurts, and she notices.
+            if (off.uncovered && off.uncovered.length)
+                report(player, npc, drag, bandage, 'WOUND_MISCARE', bodyWord(sample), Number(npc.level.getTime()), undefined,
+                    {penalty: 4, visible: false})
             return true
         }
         if (action === 'cancel') {
@@ -160,10 +174,56 @@
             var reported = drag.coldReported || (drag.coldReported = Object.create(null)), target = String(npc.uuid)
             if (!reported[target]) {
                 reported[target] = true
-                report(player, npc, drag, drag.item, 'WOUND_COOLED', bodyWord(sample), Number(npc.level.getTime()))
+                report(player, npc, drag, drag.item, 'WOUND_COOLED', bodyWord(sample), Number(npc.level.getTime()), undefined,
+                    {visible: false})
             }
         }
         return cooled
+    }
+    // Ointment held to wounds: salves every wound there not bandaged yet (cuts and punctures too, before the wrap).
+    function salveContact(player, npc, drag, sample, battle, now) {
+        if (typeof battle.salveWounds !== 'function') return declined(drag, 'no_salve_api')
+        var result = battle.salveWounds(npc, sample.rest, salveReach, undefined, String(sample.materialName))
+        var salved = result && result.salved || []
+        if (!salved.length) {
+            if (result && result.covered && !drag.salveCoveredShown) {
+                drag.salveCoveredShown = true
+                show(player, '这处伤口已经包扎好了，药膏涂不进去 · 要在包扎前涂。')
+            } else if (!(result && result.covered) && !drag.salveMissShown) {
+                drag.salveMissShown = true
+                show(player, '这里没有伤口可以涂药。')
+            }
+            return declined(drag, result && result.covered ? 'salve_covered' : 'no_salve_target')
+        }
+        // A faint sheen where it was rubbed on; the film fades on its own and leaves no pigment.
+        if (wetStroke(drag, sample, {key: 'ointment', residue: 0}, now)) {
+            var start = strokeStart(drag, sample, {id: 'salve', key: 'ointment', rgb: sheenRgb}), seed = (Number(drag.id) * 1103515245) | 0
+            try {
+                Canvas.stampFluid(npc, sample.model, sample.materialName, 'minecraft:water', start[0], start[1], start[2],
+                    sample.rest[0], sample.rest[1], sample.rest[2], .3, sheenRgb, 0, seed)
+            } catch (error) { note('[Injury Care] salve sheen failed: ' + error) }
+        }
+        if (player !== npc) {
+            var reported = drag.salveReported || (drag.salveReported = Object.create(null)), target = String(npc.uuid)
+            if (!reported[target]) {
+                reported[target] = true
+                report(player, npc, drag, ointment, 'WOUND_SALVED', bodyWord(sample), Number(npc.level.getTime()), undefined,
+                    {visible: true})
+            }
+        }
+        var usedUp = false
+        if (drag.lastSalveWear == null || now - drag.lastSalveWear >= 10) {
+            drag.lastSalveWear = now
+            usedUp = useRoll(player, drag, 1)
+        }
+        drag.salveFrames = (drag.salveFrames || 0) + 1
+        if (drag.salveFrames % 20 === 1 || usedUp) {
+            var heal = 0, left = 0, time = Number(npc.level.getTime())
+            salved.forEach(function (wound) { heal += wound.heal; left = Math.max(left, wound.salvedUntil - time) })
+            show(player, '涂药中 · ' + salved.length + '处 · 愈合 ' + Math.round(100 * heal / salved.length) + '% · 药效 ' +
+                Math.round(left / 20) + ' 秒' + (usedUp ? ' · 药膏用完了' : ''))
+        }
+        return true
     }
     function coldContact(player, npc, drag, sample, battle) {
         var cooled = coolContactWounds(player, npc, drag, sample, battle, coldGain)
@@ -199,6 +259,7 @@
         var usedUp = useRoll(player, drag, Math.max(1, Math.min(left, Math.ceil(chain.length * perUnit - 1e-6))))
         // Wounds that need a bandage, under this wrap; bruises heal on their own (wounds.bandageKinds).
         var wounds = (laid.wounds || []).filter(function (wound) { return wound.bandageable })
+        var sore = (laid.wounds || []).filter(function (wound) { return !wound.bandageable })
         var covered = wounds.length, where = covered ? wounds[0] : null
         // Where the wrap lies on the body (the bones under its first and last points), not the garment the wound was hit through.
         var from = chain.nodes[0].where, to = chain.nodes[chain.nodes.length - 1].where
@@ -207,7 +268,15 @@
         show(player, (covered ? '用绷带缠住了' + (label ? label + '的' : '') + covered + '处伤口 · ' + careSummary(wounds) :
             (laid.wounds || []).length ? '缠上了一段绷带（瘀伤不用包扎，会自己消退）。' : '缠上了一段绷带。') +
             (usedUp ? ' 绷带用完了。' : ''))
-        if (covered) report(player, npc, drag, bandage, 'WOUND_BANDAGED', label, Number(npc.level.getTime()))
+        if (player !== npc) {
+            // Credited once per wound, the first time it is bandaged in full: a wrap taken off and laid again does not
+            // count twice (battle_damage.js creditBandaged).
+            var fresh = typeof battle.creditBandaged === 'function' ? battle.creditBandaged(npc, laid.newlyBandaged || []) : []
+            if (fresh && fresh.length) report(player, npc, drag, bandage, 'WOUND_BANDAGED', label, Number(npc.level.getTime()), undefined,
+                {visible: true})
+            if (sore.length) report(player, npc, drag, bandage, 'WOUND_MISCARE', label, Number(npc.level.getTime()), undefined,
+                {penalty: 3, visible: false})
+        }
         return true
     }
     // "覆盖 X% · 愈合 Y%" over the given wounds (averages when there are several), and how far from full speed.
@@ -227,12 +296,33 @@
             return /^(?:左|右)?$/.test(word) ? '' : word
         } catch (ignored) { return '' }
     }
-    function report(player, npc, drag, item, outcome, part, gameTick, itemName) {
-        if (player === npc || !global.bridgeFeedingFact) return
+    // extra: {visible: she can see the result when she comes round (lucidity defer), penalty: mood a miscare costs}.
+    function report(player, npc, drag, item, outcome, part, gameTick, itemName, extra) {
+        if (player === npc) return
+        var payload = {npc: String(npc.uuid), player: String(player.uuid), playerName: String(player.username),
+            dimension: String(npc.level.dimension), gameTick: gameTick, item: item, count: 0, drag: String(drag.id),
+            receipt: String(UUID.randomUUID()), outcome: outcome, region: part, itemName: itemName}
+        if (extra && typeof extra.penalty === 'number') payload.penalty = extra.penalty
+        var wishes = global.cchatWishes
+        if (wishes && typeof wishes.reportAction === 'function' &&
+                ['WOUND_BANDAGED', 'WOUND_COOLED', 'WOUND_SALVED'].indexOf(outcome) >= 0) {
+            try {
+                wishes.reportAction(player, npc, outcome)
+                payload.wishReported = true
+            } catch (error) { console.error('[Injury Care] wish action failed: ' + error) }
+        }
         try {
-            global.bridgeFeedingFact({npc: String(npc.uuid), player: String(player.uuid), playerName: String(player.username),
-                dimension: String(npc.level.dimension), gameTick: gameTick, item: item, count: 0, drag: String(drag.id),
-                receipt: String(UUID.randomUUID()), outcome: outcome, region: part, itemName: itemName})
+            // Not lucid (asleep, drunk, knocked out): she takes it in when she comes round, in full when she can see
+            // the result (a wrap, a salved wound, clean skin), half otherwise (body_contact_state.js lucidity).
+            if (typeof global.restLucidity === 'function' && typeof global.restLucidityDefer === 'function') {
+                var lucid = global.restLucidity(npc, player)
+                if (lucid && lucid.tier && lucid.tier !== 'lucid') {
+                    global.restLucidityDefer(npc, player, {outcome: outcome, region: part, item: item,
+                        visibleResult: !!(extra && extra.visible), entry: payload})
+                    return
+                }
+            }
+            if (typeof global.bridgeFeedingFact === 'function') global.bridgeFeedingFact(payload)
         } catch (error) { console.error('[Injury Care] perception failed: ' + error) }
     }
     function note(message) { if (typeof console.info === 'function') console.info(message) }
@@ -295,6 +385,18 @@
             var erased = Canvas.eraseMask(npc,sample.model,sample.materialName,channels,
                 Canvas.BRUSH_SPONGE,start[0],start[1],start[2],touchedPoint[0],touchedPoint[1],touchedPoint[2],
                 0.42,0.55 + 0.35 * Math.max(0, Math.min(1, soaked)),seed)
+            // A dry brush scrubbing straight over a cut, puncture or burn hurts: once per stroke session.
+            if (!wet && battle && typeof battle.woundsAt === 'function' && !drag.scrubReported && player !== npc) {
+                var raw = battle.woundsAt(npc, touchedPoint, 0, String(sample.materialName)).filter(function (wound) {
+                    return rawKinds.indexOf(String(wound.kind)) >= 0
+                })
+                if (raw.length) {
+                    drag.scrubReported = true
+                    show(player, '伤口上别用干刷子硬刷 · 先蘸水，或者用冷敷和药膏。')
+                    report(player, npc, drag, String(drag.item), 'WOUND_MISCARE', bodyWord(sample), Number(npc.level.getTime()), '清洁刷',
+                        {penalty: 3, visible: false})
+                }
+            }
             if (!erased || !erased.hitAny()) return wet || wiped > 0 || declined(drag, 'nothing_to_erase')
             var held = player.mainHandItem
             brush.addPigment(held,erased)
@@ -303,12 +405,13 @@
                 drag.lastCleanerWear = now
             }
             if (!drag.cleanReported) drag.cleanReported = Object.create(null)
-            var outcome = Number(erased.removedDirt()) > 0 ? 'SPONGE_CLEAN' :
-                Number(erased.removedBlood()) > 0 ? 'BLOOD_CLEANED' : ''
-            if (outcome && !drag.cleanReported[outcome]) {
-                report(player,npc,drag,String(drag.item),outcome,'表面',Number(npc.level.getTime()),'清洁刷')
+            function reportCleaning(outcome, removed) {
+                if (!(Number(removed) > 0) || drag.cleanReported[outcome]) return
+                report(player,npc,drag,String(drag.item),outcome,bodyWord(sample) || '表面',Number(npc.level.getTime()),'清洁刷',{visible: true})
                 drag.cleanReported[outcome] = true
             }
+            reportCleaning('SPONGE_CLEAN', erased.removedDirt())
+            reportCleaning('BLOOD_CLEANED', erased.removedBlood())
             drag.stack = held.copyWithCount(1)
             player.inventoryMenu.broadcastChanges()
             return true
@@ -321,6 +424,7 @@
         if (!state || !model) return declined(drag, !state ? 'no_damage_state' : 'model ' + sample.model + ' vs ' + state.model)
         if (!toolAllowed(player, npc, drag, now)) return false
         if (tool === 'cold') return coldContact(player, npc, drag, sample, battle)
+        if (tool === 'ointment') return salveContact(player, npc, drag, sample, battle, now)
         if (tool === 'bandage') {
             return wrapContact(player, npc, drag, sample, now, battle, state, model)
         }
@@ -393,9 +497,37 @@
         bus.register('cold_compress', {id:'cold_compress',careTool:true,exclusive:true,allowSleeping:true,
             match:function (id) { return Object.prototype.hasOwnProperty.call(coldItems, id) },
             onSample:function (player,npc,drag,sample,now) { return contact(player,npc,drag,sample,now) }})
+        bus.register('ointment', {id:'ointment',careTool:true,exclusive:true,allowSleeping:true,
+            match:function (id) { return id === ointment },
+            onSample:function (player,npc,drag,sample,now) { return contact(player,npc,drag,sample,now) }})
+    }
+    // Wishes: a wound wants tending (WOUND_OPEN: a cut or puncture not bandaged yet; WOUND_SORE: a burn or bruise).
+    // Physical completion is reported immediately, even if the relationship receipt waits for lucidity.
+    var wishes = global.cchatWishes
+    if (wishes && !wishes.injuryCareRegistered && typeof wishes.registerStateProvider === 'function') {
+        wishes.registerStateProvider('injury_care', function (npc) {
+            var battle = global.restBattleDamage, state = battle && battle.getState(npc)
+            var injuries = state && state.injuries || []
+            var open = false, sore = false
+            for (var i = 0; i < injuries.length; i++) {
+                var kindOf = String(injuries[i].kind)
+                if (bandageKinds.indexOf(kindOf) >= 0 && !injuries[i].bandaged) open = true
+                if (kindOf === 'burn' || kindOf === 'bruise') sore = true
+            }
+            return {woundOpen: open, woundSore: sore}
+        })
+        wishes.registerNpcWish({id: 'rest:npc_bandage_wound', title: '包扎伤口', scope: 'global', npcFilter: '*',
+            triggerCondition: 'WOUND_OPEN', completeActions: ['WOUND_BANDAGED'],
+            reward: {metrics: {'rest:affection': 1.25, 'rest:trust': 0.6, 'rest:mood': 22}, points: 22},
+            perception: '身上的伤口还在渗血，一碰就疼，真希望有信得过的人拿绷带帮忙包扎一下。'})
+        wishes.registerNpcWish({id: 'rest:npc_soothe_wound', title: '敷一敷伤处', scope: 'global', npcFilter: '*',
+            triggerCondition: 'WOUND_SORE', completeActions: ['WOUND_COOLED', 'WOUND_SALVED'],
+            reward: {metrics: {'rest:affection': 1, 'rest:trust': 0.48, 'rest:mood': 20}, points: 18},
+            perception: '身上的烫伤和淤青火辣辣的，想有人帮忙用冰冷敷一下，或者涂点药膏。'})
+        wishes.injuryCareRegistered = true
     }
     if (typeof CreatureChatEvents !== 'undefined') CreatureChatEvents.onScriptUnload(function () {
         if (global.restInjuryCare && global.restInjuryCare.contact === contact) delete global.restInjuryCare
-        if (bus) { bus.unregister('bandage'); bus.unregister('cleaning_brush'); bus.unregister('cold_compress') }
+        if (bus) { bus.unregister('bandage'); bus.unregister('cleaning_brush'); bus.unregister('cold_compress'); bus.unregister('ointment') }
     })
 })()

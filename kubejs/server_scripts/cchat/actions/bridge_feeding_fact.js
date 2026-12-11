@@ -21,6 +21,8 @@
         WOUND_BANDAGED: '为你包扎了{region}的伤口',
         WOUND_COOLED: '为你冷敷了{region}伤处',
         BLOOD_CLEANED: '擦拭了你{region}处的血污',
+        WOUND_SALVED: '为你{region}的伤处涂了药膏',
+        WOUND_MISCARE: '处理你{region}的伤时手法不太对，弄得有点疼',
         CLOTHES_MENDED: '用裁缝针线帮你缝补好了{region}',
         SEWING_PRICK: '在缝补{region}时不小心用针尖碰了一下你的皮肤',
         APPROACHED: '把{food}移到了你脸旁',
@@ -137,7 +139,7 @@
         var actor = CreatureChatEvents.beginPlayerObservation(npc, player)
         var policy = global.cchatPmxTouchPolicy && global.cchatPmxTouchPolicy(npc,player)
         var visible = !global.cchatPmxTouchPolicy || (policy && policy.identifyPlayer)
-        var name = visible && actor ? String(actor.recognizedName() || '') : ''
+        var name = (visible || event.deferredFrom) && actor ? String(actor.recognizedName() || '') : ''
         var book = global.restRelationship
         var target = name && book && book.findNpc(npc)
         var stats = target && book.read(target,player,Number(target.level.getTime()),true)
@@ -145,6 +147,11 @@
         var entry = {npc:npc,player:player,recognizedName:name,receipt:receipt,outcome:outcome,
             gameTick:Number(event.gameTick),item:String(event.item),consumed:event.consumed === true,
             region:event.region,stop:outcome === 'ITEM_TAP'}
+        if (event.deferredFrom && !entry.recognizedName) entry.recognizedName = '有位玩家'
+        // Care replayed when she comes round (lucidity defer) counts for less when she only half remembers it.
+        if (typeof event.scale === 'number' && isFinite(event.scale)) entry.scale = Math.max(0, Math.min(1, event.scale))
+        if (event.wishReported === true) entry.wishReported = true
+        if (outcome === 'WOUND_MISCARE' && typeof event.penalty === 'number' && isFinite(event.penalty)) entry.penalty = event.penalty
         if (state.recognized !== !!name) clearStreak(state)
         var subject = state.subject = name || '有位玩家'
         if (state.recognized !== !!name) state.history = []
@@ -194,7 +201,8 @@
             var recorded = record(actor,name,description + '。',factor,0)
             if (recorded && window && window.accepts()) window.recorded()
         }
-        if (actor && (outcome === 'WOUND_BANDAGED' || outcome === 'WOUND_COOLED' || outcome === 'BLOOD_CLEANED'))
+        if (actor && !event.deferredFrom && (outcome === 'WOUND_BANDAGED' || outcome === 'WOUND_COOLED' ||
+                outcome === 'BLOOD_CLEANED' || outcome === 'WOUND_SALVED' || outcome === 'WOUND_MISCARE'))
             record(actor,name,description + '。',.6,0)
         if (outcome === 'WITHDRAWN') state.lastWithdrawal = drag + '/' + tick
         var sameRelease = outcome === 'PERIPHERAL_RUB' && state.lastWithdrawal === drag + '/' + tick
@@ -202,7 +210,7 @@
             var response = book.settle(entry)
             if (response) description += '。' + response
         }
-        writeFact(state, event, outcome, subject, description)
+        if (!event.deferredFrom) writeFact(state, event, outcome, subject, description)
         if (outcome === 'WITHDRAWN') {
             var multiplier = withdrawalFactor * state.withdrawals * urgeScale(policy)
             record(actor,name,withdrawalSummary(state.withdrawals)+'。',multiplier,1)

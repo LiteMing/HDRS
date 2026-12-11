@@ -81,6 +81,11 @@
         return { sleeping: false, hypnotized: false, aroused: false, visibility: 'seen' }
     }
 
+    // Not lucid (asleep, hypnotized, drunk past tipsy, beaten): she cannot consent, so nothing needing approval goes ahead.
+    function impaired(state) {
+        return !!state && (state.impaired === true || state.sleeping === true || state.hypnotized === true)
+    }
+
     function readPolicy(npcId, playerId, state) {
         if (typeof global.cchatPmxTouchPolicy === 'function') {
             try {
@@ -90,19 +95,35 @@
                     identifyPlayer: !!p && p.identifyPlayer === true,
                     sleeping: !!p && p.sleeping === true,
                     hypnotized: !!p && p.hypnotized === true,
+                    impaired: !!p && (p.impaired === true || p.sleeping === true || p.hypnotized === true),
+                    stateText: p && typeof p.stateText === 'string' ? p.stateText : '',
+                    tier: p && typeof p.tier === 'string' ? p.tier : '',
                     urgeScale: typeof scale === 'number' && isFinite(scale) && scale >= 0 && scale <= 1 ? scale : 1
                 }
             } catch (error) {
-                return { identifyPlayer: false, sleeping: false, hypnotized: false, urgeScale: 1 }
+                return { identifyPlayer: false, sleeping: false, hypnotized: false, impaired: false, stateText: '', urgeScale: 1 }
             }
         }
-        var asleep = !!(state && (state.sleeping || state.hypnotized))
+        var asleep = impaired(state)
         return {
             identifyPlayer: !asleep && (!state || state.visibility === 'seen'),
             sleeping: !!(state && state.sleeping),
             hypnotized: !!(state && state.hypnotized),
+            impaired: asleep,
+            stateText: '',
             urgeScale: asleep ? 0.1 : 1
         }
+    }
+
+    // Cannot tell who it is: asleep, hypnotized or out cold. A hazy NPC still knows a familiar face (identifyPlayer).
+    function unaware(policy) {
+        return !!policy && (policy.sleeping === true || policy.hypnotized === true || policy.tier === 'unconscious')
+    }
+    function statePrefix(policy) {
+        if (!policy) return ''
+        if (policy.stateText) return policy.stateText
+        return policy.sleeping ? '睡梦中隐约感觉到，' : policy.hypnotized ? '催眠中隐约感觉到，' :
+            policy.impaired ? '意识模糊中隐约感觉到，' : ''
     }
 
     function ruleFor(ruleId, gesture, part) {
@@ -134,22 +155,21 @@
         var player
         try { player = server.getPlayerList().getPlayer(UUID.fromString(playerId)) } catch (invalid) { return false }
         var npc = findEntity(npcId, player)
-        if (!player || !npc || !isGoverned(npc) || isBeaten(npc)) return false
-        var state = readState(npc, player)
-        return !state.sleeping && !state.hypnotized
+        if (!player || !npc || !isGoverned(npc)) return false
+        // Awake: held for approval. Impaired or beaten: blocked outright (onTransition reverts it), never rewarded.
+        return true
     }
 
     function resolveRecognizedName(npcId, playerId, policy) {
-        if (!policy || !policy.identifyPlayer || policy.sleeping || policy.hypnotized) return ''
+        if (!policy || !policy.identifyPlayer || unaware(policy)) return ''
         var actor = CreatureChatEvents.beginPlayerObservation(npcId, playerId)
         return actor ? String(actor.recognizedName() || '') : ''
     }
 
     function emitMorphFact(npc, player, npcId, playerId, ruleId, rule, part, morph, fromWeight, toWeight, policy, recognizedName, transitionId) {
         if (!npc || npc.isRemoved() || typeof CreatureChatEvents.emitPerceptionFixture !== 'function') return false
-        var identified = !!(recognizedName && policy && policy.identifyPlayer && !policy.sleeping && !policy.hypnotized)
-        var prefix = policy && policy.sleeping ? '睡梦中隐约感觉到，'
-            : policy && policy.hypnotized ? '催眠中隐约感觉到，' : ''
+        var identified = !!(recognizedName && policy && policy.identifyPlayer && !unaware(policy))
+        var prefix = statePrefix(policy)
         var namedBody = rule.doneNamed || rule.attemptNamed || ''
         var anonBody = rule.doneAnonymous || rule.attemptAnonymous || ''
         var summary = identified ? (recognizedName + namedBody) : (prefix + anonBody)
@@ -188,13 +208,13 @@
     function recordObservation(npc, player, npcId, playerId, path, namedText, anonText, factor, repeatFloor, policy) {
         var scaledFactor = Math.max(0, Number(factor) || 0) * policy.urgeScale
         var floor = Math.max(0, Math.min(1, Number(repeatFloor) || 0))
-        if (policy.identifyPlayer && !policy.sleeping && !policy.hypnotized) {
+        if (policy.identifyPlayer && !unaware(policy)) {
             var actor = CreatureChatEvents.beginPlayerObservation(npcId, playerId)
             if (actor && String(actor.recognizedName() || '')) {
                 return !!actor.record(path, namedText, scaledFactor, floor)
             }
         }
-        var prefix = policy.sleeping ? '睡梦中隐约感觉到，' : policy.hypnotized ? '催眠中隐约感觉到，' : ''
+        var prefix = statePrefix(policy)
         if (!npc.isAlive() || npc.isRemoved() || !player.isAlive() || player.isRemoved() || player.isSpectator()
                 || npc.level !== player.level) {
             return false
@@ -255,7 +275,7 @@
             return
         }
         var state = readState(npc, player)
-        if (state.sleeping || state.hypnotized || isBeaten(npc) || !isGoverned(npc) || !stillWorn(req)) return
+        if (impaired(state) || isBeaten(npc) || !isGoverned(npc) || !stillWorn(req)) return
         if (!applyRemoval(req, false)) return
         var delivered = false
         try {
@@ -312,11 +332,22 @@
         var beaten = isBeaten(npc)
         var state = readState(npc, player)
         var policy = readPolicy(npcId, playerId, state)
-        var awake = governed && !beaten && !state.sleeping && !state.hypnotized
+        var awake = governed && !beaten && !impaired(state)
         var path = String(rule.path || (gesture === 'item_use' ? 'itemUse' : 'tactileContact'))
 
-        // Direct path: wear-back, loosening, or non-awake / beaten / non-governed NPCs.
-        if (rule.requiresApproval !== true || !awake) {
+        // A character who is not lucid cannot agree to being undressed: removal and loosening are put back at once and
+        // noted as an attempt she learns of when she comes round. Putting clothes back on stays allowed.
+        if ((beaten || impaired(state)) && rule.kind !== 'wear') {
+            if (['hide', 'show', 'mixed'].indexOf(materialAction) >= 0) setMaterialTransition(npc, model, hideMaterials, showMaterials, true)
+            else if (morph) Transitions.setMorphWeight(npc, model, morph, fromWeight)
+            notifyPlayer(player, '她现在没法回应你，不能这样做。')
+            if (typeof global.restLucidityViolation === 'function')
+                global.restLucidityViolation(npc, player, 'clothing_removal', {item: rule.itemLabel || part})
+            return
+        }
+
+        // Direct path: wear-back, loosening of an awake character, or non-governed NPCs.
+        if (rule.requiresApproval !== true || !governed) {
             // A newer wear operation can leave the visible weight identical to the staged rollback.
             Object.keys(pendingApprovals).forEach(function (key) {
                 var req = pendingApprovals[key]

@@ -23,6 +23,10 @@
     "refuseBelow": {"affection": 0, "mood": -18},
     "allowAt": {"affection": 0, "mood": 0}
   },
+  "ointment": {
+    "refuseBelow": {"affection": 0, "mood": -28},
+    "allowAt": {"affection": 0, "mood": -8}
+  },
   "graffiti": {
     "refuseBelow": {"affection": 0, "mood": -28},
     "allowAt": {"affection": 0, "mood": -8}

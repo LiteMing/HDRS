@@ -33,12 +33,33 @@
         return {icon: icon, value: label(group, 89, y, '—', ink), texture: ''}
     }
 
-    function update(details) {
-        var raw = CreatureChatClient.getRelationDisplayJson(details.npc)
-        raw = raw == null ? '' : String(raw)
-        if (raw === details.raw) return
+    // Situational values ride on the head slots after the three relation ones (server bridge_relation_display.js):
+    // drunk_<n>.png and lucid_<tier>.png. They are read back here as words, never as relation metrics.
+    var TIER_WORDS = {lucid: '微醺', hazy: '恍惚', unconscious: '昏沉'}
+    function situation(view) {
+        var drunk = 0, tier = ''
+        ;(view.slots || []).slice(3).forEach(function (slot) {
+            var d = /drunk_([1-5])\.png$/.exec(String(slot)), t = /lucid_(lucid|hazy|unconscious)\.png$/.exec(String(slot))
+            if (d) drunk = Number(d[1])
+            if (t) tier = t[1]
+        })
+        var parts = []
+        if (drunk) parts.push('醉意 ' + drunk + ' / 5')
+        if (tier) parts.push(TIER_WORDS[tier])
+        return {text: parts.join(' · '), texture: tier ? 'rest:textures/gui/relations/lucid_' + tier + '.png' :
+            drunk ? 'rest:textures/gui/relations/drunk_' + drunk + '.png' : ''}
+    }
+    function relationJson(id) {
+        var raw = CreatureChatClient.getRelationDisplayJson(id)
+        return raw == null ? '' : String(raw)
+    }
+
+    function readView(raw) {
+        try { return raw ? JSON.parse(raw) || {} : {} } catch (bad) { return {} }
+    }
+
+    function update(details, raw, view, currentSituation) {
         details.raw = raw
-        var view = raw ? JSON.parse(raw) : {}
         var metrics = view.metrics || {}
         var tags = view.tags || []
         var grade = '—'
@@ -60,13 +81,20 @@
             }
             item.icon.setVisible(!!texture)
         })
+        if (details.situation) {
+            var extra = details.situation
+            extra.value.setText(currentSituation.text)
+            if (currentSituation.texture !== extra.texture) {
+                extra.texture = currentSituation.texture
+                if (extra.texture) extra.icon.setImage(new ResourceTexture(extra.texture))
+            }
+            extra.icon.setVisible(!!extra.texture)
+        }
     }
 
-    var button = CreatureChatClient.registerButtonPress('rest:relation_details', function (id) {
-        var parent = mc.screen
-        if (!mc.player || !(parent instanceof Panel) || !parent.targets(id)) return null
-
-        var ui = new ModularUI(206, 111, IUIHolder.EMPTY, mc.player)
+    function openDetails(id, parent, raw, view, currentSituation) {
+        var situated = !!currentSituation.text
+        var ui = new ModularUI(206, situated ? 129 : 111, IUIHolder.EMPTY, mc.player)
         ui.background(new ColorRectTexture(paper))
         var main = ui.mainGroup
         label(main, 14, 13, '关系详情', ink)
@@ -79,13 +107,20 @@
         label(main, 14, 32, '友谊等级', muted)
         var grade = label(main, 89, 32, '—', ink)
         var rows = [row(main, 52, '好感'), row(main, 70, '信赖'), row(main, 88, '气氛')]
+        var extraRow = situated ? row(main, 106, '状态') : null
         ui.initWidgets()
 
         var screen = new GuiContainer(ui, 0)
-        var details = {npc: String(id), grade: grade, rows: rows, screen: screen}
-        update(details)
+        var details = {npc: String(id), grade: grade, rows: rows, situation: extraRow, screen: screen, parent: parent}
+        update(details, raw, view, currentSituation)
         mc.setScreen(screen)
         active = details
+    }
+    var button = CreatureChatClient.registerButtonPress('rest:relation_details', function (id) {
+        var parent = mc.screen
+        if (!mc.player || !(parent instanceof Panel) || !parent.targets(id)) return null
+        var raw = relationJson(id), view = readView(raw)
+        openDetails(id, parent, raw, view, situation(view))
         return null
     })
     if (!button.isSuccess()) throw Error(String(button.getMessage()))
@@ -93,6 +128,11 @@
     ClientEvents.tick(function () {
         if (!active) return
         if (mc.screen == null || !active.screen.equals(mc.screen) || !mc.player) { active = null; return }
-        if (mc.player.tickCount % 10 === 0) update(active)
+        if (mc.player.tickCount % 10 !== 0) return
+        var raw = relationJson(active.npc)
+        if (raw === active.raw) return
+        var view = readView(raw), currentSituation = situation(view)
+        if (!!active.situation !== !!currentSituation.text) openDetails(active.npc, active.parent, raw, view, currentSituation)
+        else update(active, raw, view, currentSituation)
     })
 })()

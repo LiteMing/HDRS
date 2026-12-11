@@ -42,6 +42,22 @@
     function isBeaten(npc) {
         return typeof global.restBodyContactBeaten === 'function' && global.restBodyContactBeaten(npc)
     }
+    // Not lucid (asleep, hypnotized, drunk past tipsy, beaten): she cannot consent or answer (body_contact_state.js).
+    function unaware(state) {
+        return !!state && (state.impaired === true || state.sleeping === true || state.hypnotized === true)
+    }
+    function awarenessOf(npc, player) {
+        return typeof global.bodyContactState === 'function' ? global.bodyContactState(npc,player) : null
+    }
+    // Asleep, and only sleep keeps her from lucid: bare-hand contact may wake her (body_contact_lucidity.js).
+    function wakeable(state) {
+        return !!state && (state.lucidity ? state.lucidity.wakeable === true : state.sleeping === true && state.impaired !== true)
+    }
+    var impairedHint = '她现在没法回应你，只能照顾她。'
+    function blockedAttempt(s, entry, kind) {
+        if (typeof global.restLucidityViolation === 'function') global.restLucidityViolation(entry.npc,s.player,kind)
+        packet(s.player,{screen:s.screen,target:entry.id,status:'tool_feedback',feedback:impairedHint})
+    }
     function releaseGoal(entry, reason) {
         if (entry.goal) {
             var running = []
@@ -137,7 +153,7 @@
         if (entry.sponge && ['allowed','unasked','tools'].indexOf(entry.status) >= 0) {
             // Both CHAT routes and a delayed continuation recheck this live scope.
             var state = global.bodyContactState(entry.npc,s.player)
-            if (state.sleeping || state.hypnotized) return ''
+            if (unaware(state)) return ''
             return Date.now()-entry.sponge.lastHit < 12000 ? entry.sponge.scope : ''
         }
         if (entry.status !== 'allowed' && entry.status !== 'unasked') return ''
@@ -176,7 +192,7 @@
             global.cchatPmxTouchResolve(npcId,playerId,sample.gestureId,fact)
         if (options && options.speak === false) return {stopped:true,speech:'omitted'}
         var state = global.bodyContactState(entry.npc,s.player)
-        if (state.sleeping || state.hypnotized) return {stopped:true,speech:'unaware'}
+        if (unaware(state)) return {stopped:true,speech:'unaware'}
         var instruction = fact + '请以你自己的语气简短说出这个界限。'
         if (!sponge) {
             if (entry.recognizedName) instruction += '你在接触中看清了触碰者是 '+entry.recognizedName+'。'
@@ -191,8 +207,8 @@
         if (isBeaten(entry.npc)) { admitBeaten(s,entry); return }
         if (s.player.isInvisible()) { releaseGoal(entry,'player_invisible'); return }
         var state = global.bodyContactState(entry.npc,s.player)
-        if (state.sleeping || state.hypnotized || !Body.canReach(s.player,entry.npc)) {
-            releaseGoal(entry,state.sleeping || state.hypnotized ? 'unaware' : 'out_of_reach')
+        if (unaware(state) || !Body.canReach(s.player,entry.npc)) {
+            releaseGoal(entry,unaware(state) ? 'unaware' : 'out_of_reach')
             return
         }
         if (entry.goal) return
@@ -207,7 +223,7 @@
         if (isBeaten(entry.npc)) { admitBeaten(s,entry); return }
         var state = global.bodyContactState(entry.npc,s.player)
         var allowed = result && result.allow && !result.stop
-        if ((!result || allowed) && (state.sleeping || state.hypnotized || !governed(entry.npc))) {
+        if ((!result || allowed) && (unaware(state) || !governed(entry.npc))) {
             entry.revision++
             reply(s,entry,'unavailable','对方的状态发生了变化。')
             return
@@ -242,7 +258,7 @@
         if (!request || tick < request.nextCheck) return
         var npc = entry.npc, care = global.restCareTools
         var state = global.bodyContactState(npc,s.player)
-        if (!care || !governed(npc) || state.sleeping || state.hypnotized || s.player.isInvisible()) {
+        if (!care || !governed(npc) || unaware(state) || s.player.isInvisible()) {
             reply(s,entry,'unavailable','对方现在无法回应这次请求。')
             return
         }
@@ -306,14 +322,14 @@
         if (isBeaten(npc)) { admitBeaten(s,entry); return }
         if (entry.status === 'beaten') entry.status = 'new'
         var state = governed(npc) ? global.bodyContactState(npc,s.player) : null
-        var caught = state && s.stealth && !state.sleeping && !state.hypnotized && state.visibility === 'seen'
+        var caught = state && s.stealth && !unaware(state) && state.visibility === 'seen'
         if (refused[s.playerId+'/'+id] > now()) {
             if (s.stealth && state) reply(s,entry,'blocked_probe')
             else reply(s,entry,'denied','','cooldown')
             return
         }
         if (!state) { reply(s,entry,fromPanel ? 'unavailable' : 'free'); return }
-        if (!askForTouch && !fromPanel && !s.stealth && !state.sleeping && !state.hypnotized &&
+        if (!askForTouch && !fromPanel && !s.stealth && !unaware(state) &&
                 entry.status !== 'allowed' && entry.status !== 'pending' && global.restCareTools) {
             var tool = global.restCareTools.kind(String(s.player.mainHandItem.id),s.player)
             if (tool) {
@@ -328,16 +344,11 @@
             return
         }
         if (caught) { declineEntry(s,entry,'caught'); return }
-        if (entry.status === 'allowed') { reply(s,entry,'allowed'); attend(s,entry); return }
+        if (entry.status === 'allowed' && !unaware(state)) { reply(s,entry,'allowed'); attend(s,entry); return }
         if (entry.status === 'pending') return
-        if (state.sleeping || state.hypnotized || (s.stealth && state.visibility === 'unseen')) {
+        if (unaware(state) || (s.stealth && state.visibility === 'unseen')) {
             if (interruptWalking(s,entry,state)) return
-            var reaction = ''
-            if (state.hypnotized && entry.status !== 'unasked') {
-                var roll = Math.floor(Math.random()*6)
-                if (roll >= 3) reaction = reactions[roll-3]
-            }
-            reply(s,entry,'unasked','',reaction)
+            reply(s,entry,'unasked',unaware(state) && !wakeable(state) ? impairedHint : '')
         } else if (!s.stealth) ask(s,entry)
         else reply(s,entry,'unavailable','暂时无法判断对方是否看见了你。')
     }
@@ -380,7 +391,11 @@
             if (op === 'probe') {
                 var entry = s.entries[id], attempt = String(event.data.getString('attempt'))
                 if (!entry || s.focus !== id || !/^[0-9]{1,16}$/.test(attempt) || !current(s,entry)) return
-                if (isBeaten(entry.npc)) { admitBeaten(s,entry); return }
+                var state = global.bodyContactState(entry.npc,p)
+                if (isBeaten(entry.npc) || (unaware(state) && !wakeable(state))) {
+                    blockedAttempt(s,entry,'touch')
+                    return
+                }
                 if (entry.status === 'beaten') return
                 if (entry.status === 'tools') { consider(s,id,false,true); return }
                 if (entry.status === 'blocked_probe') {
@@ -486,7 +501,7 @@
     }
     // Only an unasked approach from outside the NPC's view is interrupted by walking.
     function interruptWalking(s, entry, state) {
-        if (!s.stealth || state.visibility !== 'unseen' || state.sleeping || state.hypnotized
+        if (!s.stealth || state.visibility !== 'unseen' || unaware(state)
                 || s.player.isInvisible() || !Movement.activelyWalking(entry.npc)) return false
         delete s.entries[entry.id]
         reply(s,entry,'expired','对方走动了，这次接触被打断。')
@@ -497,7 +512,7 @@
         var state = global.bodyContactState(entry.npc,s.player)
         if (interruptWalking(s,entry,state)) return false
         recognizeContact(s,entry,state)
-        if (entry.latest || state.sleeping || state.hypnotized) return true
+        if (entry.latest || unaware(state)) return true
         // Re-evaluate the original approach if noticed or awakened before the first gesture.
         if (s.stealth && state.visibility === 'unseen') return true
         if (!s.stealth) ask(s,entry)
@@ -512,17 +527,15 @@
         var entry = s && s.entries[id]
         if (!entry) {
             var p = Utils.server.getPlayerList().getPlayer(playerId), npc = p && actor(p,id)
-            if (wearing) return !!npc && modelAllowed(key,npc)
-            return modelAllowed(key,npc) && !governed(npc)
+            return modelAllowed(key,npc) && (wearing || (!governed(npc) && !unaware(awarenessOf(npc,p))))
         }
         if (!current(s,entry)) return false
-        if (isBeaten(entry.npc)) { admitBeaten(s,entry); return true }
+        if (wearing) return true
+        var awareness = awarenessOf(entry.npc,s.player)
+        if (isBeaten(entry.npc)) { admitBeaten(s,entry); return false }
+        if (unaware(awareness)) return entry.status === 'unasked' && entry.attempt !== null && wakeable(awareness)
         if (entry.status === 'beaten') return false
         if (entry.latest && entry.releasedAt == null && s.player.isInvisible()) concealTouch(entry)
-        if (wearing) {
-            if (entry.status === 'unasked') return reviewSight(s,entry)
-            return entry.status === 'allowed' || entry.status === 'free' || entry.status === 'tools'
-        }
         if (entry.status === 'unasked') return reviewSight(s,entry) && entry.attempt !== null
         if (entry.status === 'allowed' && entry.awaitingRecognition)
             recognizeContact(s,entry,global.bodyContactState(entry.npc,s.player))
@@ -533,11 +546,12 @@
         if (!s) return permitted(playerId,npcId)
         var entry = s && s.entries[id]
         if (!entry || id !== s.focus || !current(s,entry) || refused[key+'/'+id] > now()) return false
-        if (entry.status === 'beaten') return isBeaten(entry.npc)
+        // Posing someone who is beaten, asleep or out of it is not hers to allow.
+        var state = awarenessOf(entry.npc,s.player)
+        if (entry.status === 'beaten' || unaware(state)) return false
         if (entry.status === 'allowed' || entry.status === 'free') return true
         if (entry.status !== 'unasked') return false
-        var state = global.bodyContactState(entry.npc,s.player)
-        return state.sleeping || state.hypnotized || (s.stealth && state.visibility === 'unseen'
+        return (s.stealth && state.visibility === 'unseen'
             && !Movement.activelyWalking(entry.npc))
     }
     function withClothingWearPermission(playerId, npcId, fn) {
@@ -659,7 +673,7 @@
         function available(action) {
             if (['CONTINUE','EXIT','EXIT_COOLDOWN','EXIT_FIGHT'].indexOf(action) < 0 || !validVisit()) return false
             var state = global.bodyContactState(entry.npc,s.player)
-            if (state.sleeping || state.hypnotized || isBeaten(entry.npc)) return false
+            if (unaware(state) || isBeaten(entry.npc)) return false
             return action !== 'EXIT_FIGHT' || (!(origin.relation && origin.relation.relationshipSettled) && !!origin.recognizedName && !s.player.isInvisible()
                 && !s.player.isCreative() && !s.player.isSpectator())
         }
@@ -669,7 +683,7 @@
                     || s.player.isInvisible() || s.player.isSpectator() || !s.player.isAlive()
                     || searchPoint.distanceToSqr(s.player.getEyePosition()) > 1 || !entry.npc.hasLineOfSight(s.player)) return
             var state = global.bodyContactState(entry.npc,s.player)
-            if (state.sleeping || state.hypnotized) return
+            if (unaware(state)) return
             entry.npc.lookAt(Anchor.EYES,searchPoint)
             if (global.bodyContactState(entry.npc,s.player).visibility !== 'seen') return
             var name = recordRecognition(s,entry,{discovery:'look_back',gesture_id:origin.gestureId},
@@ -711,6 +725,28 @@
         var phase = String(data.get('phase'))
         var s = sessions[String(data.get('player'))], entry = s && s.entries[String(data.get('npc'))]
         if (!entry || entry.id !== s.focus) return
+        var state = global.bodyContactState(entry.npc,s.player)
+        if (unaware(state)) {
+            if (phase === 'end') { entry.wakeMotion = null; return }
+            if (phase !== 'begin' && (phase !== 'update' || data.get('fresh') != true)) return
+            var wakeMotion = global.cchatPmxTouchMotion && global.cchatPmxTouchMotion(data,
+                phase === 'begin' ? null : entry.wakeMotion,now())
+            var part = wakeMotion && String(wakeMotion.part || '')
+            if (wakeable(state) && /^[左右]?(?:头发|后侧头发|刘海|鬓发|马尾|头|头顶|额头|手|手背|手臂|上臂|前臂|肩|肩膀|背|后背)$/.test(part) &&
+                    String(data.get('gesture')) !== 'adjust' && typeof global.restLucidityTouch === 'function') {
+                entry.wakeMotion = wakeMotion
+                if (global.restLucidityTouch(entry.npc,s.player,wakeMotion).woke) {
+                    entry.attempt = null
+                    entry.wakeMotion = null
+                    Body.interrupt(s.player.uuid,entry.npc.uuid)
+                }
+            } else if (phase === 'begin') {
+                blockedAttempt(s,entry,'touch')
+                entry.attempt = null
+                Body.interrupt(s.player.uuid,entry.npc.uuid)
+            }
+            return
+        }
         if (entry.status === 'beaten') {
             if (phase === 'begin' && isBeaten(entry.npc)) {
                 var motion = global.cchatPmxTouchMotion && global.cchatPmxTouchMotion(data,null,now())
@@ -752,12 +788,11 @@
         }
         relation.ended = ending
         relation.maxTier = Math.max(relation.maxTier,tier)
-        var state = global.bodyContactState(entry.npc,s.player)
         var newObservation = !starting && (changed || (motion && motion.changed) ||
             evidenceKey !== JSON.stringify(prior && prior.evidence || null) || tier !== previous.tier)
         var awarenessChanged = newObservation && (previous.state.sleeping !== !!state.sleeping ||
             previous.state.hypnotized !== !!state.hypnotized)
-        if (newObservation && (state.sleeping || state.hypnotized || s.player.isInvisible())) concealTouch(entry)
+        if (newObservation && (unaware(state) || s.player.isInvisible())) concealTouch(entry)
         // Rejudge direction changes immediately and use the exact last movement on release.
         // Intermediate changes of distance in the same band do not each launch another JEV.
         if (!starting && !changed && !awarenessChanged && tier === previous.tier && tidy === previous.tidy
@@ -804,7 +839,7 @@
         var touch = entry.beatenContact
         var state = global.bodyContactState(entry.npc,s.player)
         var name = touch ? touch.name : observedName(s,entry,state)
-        var canFight = !!(touch && name) && canRematch(s.player) && !state.sleeping && !state.hypnotized
+        var canFight = !!(touch && name) && canRematch(s.player) && !unaware(state)
         var candidate = {session:s,entry:entry,touch:touch,name:name,canFight:canFight,
             priority:canFight ? (touch ? 3 : 2) : touch ? 1 : 0,
             time:touch ? touch.tick : entry.beatenSince, retryUntil:now()+240}
@@ -841,7 +876,7 @@
             if (!live || !result || actor(s.player,entry.id) !== entry.npc || isBeaten(entry.npc)
                     || entry.npc.distanceToSqr(s.player) > 16*16 || !governed(entry.npc)) return
             var state = global.bodyContactState(entry.npc,s.player)
-            if (state.sleeping || state.hypnotized) return
+            if (unaware(state)) return
             if (result.action === 'FIGHT' && (!candidate.canFight || !canRematch(s.player))) return
             var response = CreatureChatEvents.queueNpcMessage(owner,entry.id,result.spoken,JSON.stringify({audience:'NEARBY',radius:16}))
             if (response.isSuccess()) rematchSpeech.add(String(response.getPayload().requestId()))
@@ -886,6 +921,17 @@
                 if (isBeaten(focus.npc)) {
                     if (focus.status !== 'denied') admitBeaten(s,focus)
                 } else if (focus.status === 'beaten') { closeUponRecovery(s,focus,recovered); return }
+                else if (['pending','allowed'].indexOf(focus.status) >= 0) {
+                    var state = global.bodyContactState(focus.npc,s.player)
+                    if (unaware(state)) {
+                        if (focus.latest && focus.latest.relation) focus.latest.relation.relationshipSettled = true
+                        clearVisit(s,focus)
+                        focus.revision++
+                        focus.busy = false
+                        reply(s,focus,'unasked',wakeable(state) ? '' : impairedHint)
+                        Body.interrupt(s.player.uuid,focus.npc.uuid)
+                    }
+                }
             }
             Object.keys(s.entries).forEach(function (id) {
                 var entry = s.entries[id]
@@ -940,7 +986,8 @@
         var playerId = String(player.uuid), npcId = String(npc.uuid)
         var entry = activeFocus(playerId,npcId)
         if (!entry || entry.npc !== npc) return ''
-        if (isBeaten(npc)) return 'free'
+        // Beaten: care is checked like any impaired NPC's (bridge_care_tools.js), not waved through.
+        if (isBeaten(npc) || unaware(global.bodyContactState(npc,player))) return 'check'
         if (refused[playerId+'/'+npcId] > now()) return ''
         if (entry.status === 'free') return 'free'
         if (entry.status === 'tools' && entry.careTool === tool) return 'approved'
@@ -960,8 +1007,9 @@
     }
     function itemTapPermitted(playerId,npcId) {
         var entry = activeFocus(playerId,npcId)
-        return !!entry && (entry.status === 'allowed' || entry.status === 'free'
-            || entry.status === 'beaten' && isBeaten(entry.npc))
+        // A playful tap needs her awake and willing; never on someone beaten or out of it.
+        if (!entry || (entry.status !== 'allowed' && entry.status !== 'free')) return false
+        return !unaware(global.bodyContactState(entry.npc,sessions[String(playerId)].player))
     }
     function spongeContact(playerId,npcId,dragId) {
         var entry = activeFocus(playerId,npcId)

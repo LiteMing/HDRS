@@ -480,7 +480,8 @@
     function grantBond(event) {
         if (!event.bondSourceKey) return
         try {
-            var bond = CreatureChatEvents.upsertBond(event.npcId, event.playerId, event.bondSourceKey, 'CARE',
+            // Use a native bond kind. The source key describes the event; replay evidence checks Origin.SCRIPT.
+            var bond = CreatureChatEvents.upsertBond(event.npcId, event.playerId, event.bondSourceKey, 'other',
                 '这位伙伴多次留意并帮你实现了日常的小心愿。')
             if (bond && !bond.isSuccess()) warnOnce('upsert Bond', bond.getMessage())
         } catch (error) { warnOnce('upsert Bond', error) }
@@ -688,7 +689,7 @@
             try {
                 var supplied = stateProviders[id](npc, ctx)
                 if (!supplied) return
-                ;['hungryOrSeasonal', 'afterEffort', 'rumpled', 'inRain', 'clothesDamaged'].forEach(function (flag) {
+                ;['hungryOrSeasonal', 'afterEffort', 'rumpled', 'inRain', 'clothesDamaged', 'woundOpen', 'woundSore'].forEach(function (flag) {
                     if (supplied[flag] === true) state[flag] = true
                 })
                 if (typeof supplied.dirtMax === 'number' && isFinite(supplied.dirtMax))

@@ -110,7 +110,8 @@ test('broken tools and non-Damage tag changes cancel the drag', () => {
 test('brush work ends stay authored and brushes get no receiver that would feed back into their own pick', () => {
     const cleaningEnd = JSON.parse(fs.readFileSync(path.join(root,
         'kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json'), 'utf8'));
-    assert.deepEqual(cleaningEnd, {tip: [8, 1, 8], base: [8, 14, 8]});
+    // The flat brush touches with the centre of its bristle pad (y 0, injury_care_items.js), pressed straight down.
+    assert.deepEqual(cleaningEnd, {tip: [8, 0, 8], base: [3.41, 14.09, 8]});
 
     function guideFor(item) {
         const receivers = {}, guides = [], eye = new Vec(0, 0, 0)

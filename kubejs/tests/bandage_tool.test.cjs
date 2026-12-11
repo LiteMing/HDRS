@@ -44,7 +44,7 @@ function setup({preview = true, guide = false, states = {}} = {}) {
     vm.runInContext(read('client_scripts/bandage_tool.js'), ctx);
     const sent = [];
     const context = sample => ({sample, command: (phase, data) => sent.push({phase, ...data})});
-    return {tool: tools.bandage, cold: tools.cold_compress, mc, previews, cleared, sent, context, held, global, guides, overlays, setShift: v => { shift = v; }};
+    return {tool: tools.bandage, cold: tools.cold_compress, salve: tools.ointment, mc, previews, cleared, sent, context, held, global, guides, overlays, setShift: v => { shift = v; }};
 }
 
 const npc = {uuid: 'npc'};
@@ -301,4 +301,25 @@ test('controls go to Smart Key Prompts and the hint line keeps the status; witho
     assert.deepEqual(plain(f.cold.controls()), [['left', '按住左键', '冷敷']]);
     assert.equal(f.cold.hint(), '按住左键冷敷，' + f.cold.status());
     assert.doesNotMatch(f.cold.status(), /按住左键/);
+});
+test('the ointment outlines every wound not bandaged yet, burns and cuts alike, and says how long its coat lasts', () => {
+    const at = skinSample(0).rest, far = skinSample(40).rest;
+    const injuries = [
+        {id: 'w2', kind: 'burn', center: at, radii: [0.2, 0.2, 0.2], bandaged: false, heal: 0.3, salvedUntil: 1000 + 20 * 120},
+        {id: 'w4', kind: 'cut', center: far, radii: [0.1, 0.1, 0.1], bandaged: false, coverage: 0, heal: 0},
+        {id: 'w6', kind: 'cut', center: far, radii: [0.1, 0.1, 0.1], bandaged: true, coverage: 0.95, heal: 0.5}
+    ];
+    const f = setup({guide: true, states: {npc: {model, injuries}}}), session = {pressId: 1};
+    f.mc.level = {getGameTime: () => 1000};
+    assert.equal(f.salve.match('kubejs:ointment'), true);
+    assert.equal(f.salve.match('kubejs:bandage'), false);
+    f.salve.onHover(session, npc, skinSample(0));
+    assert.deepEqual(f.guides.at(-1).seeds, [26, 52], 'the burn and the open cut, not the wrapped cut');
+    assert.match(f.salve.status(session), /这处烫伤 愈合 30% · 药效还剩 120 秒 · 蓝框为还能涂药的伤口（2 处）/);
+    assert.deepEqual(JSON.parse(JSON.stringify(f.salve.controls())), [['left', '按住左键', '涂抹药膏']]);
+    assert.doesNotMatch(f.salve.status(session), /按住左键/);
+    f.salve.onFrame(null, session, npc, null, f.context(skinSample(0)));
+    assert.equal(f.sent.length, 1, 'each contact goes to the server');
+    f.salve.onRelease();
+    assert.equal(f.guides.at(-1), null);
 });

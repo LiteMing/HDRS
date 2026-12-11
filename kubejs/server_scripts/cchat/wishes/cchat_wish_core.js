@@ -3,11 +3,14 @@
         'wishLifetimeTicks', 'wishCooldownTicks', 'npcScanIntervalTicks', 'npcWishCooldownTicks',
         'npcCompanionIdleTicks', 'bondEveryNWishes']
     var careActions = ['FEED_COMPLETED', 'TOUCH_APPROPRIATE', 'TOUCH_GROOMING_CARE',
-        'MASSAGE_ROLL', 'SPONGE_CLEAN', 'WEATHER_WIPE', 'CLOTHES_MENDED']
+        'MASSAGE_ROLL', 'SPONGE_CLEAN', 'WEATHER_WIPE', 'CLOTHES_MENDED', 'WOUND_BANDAGED', 'WOUND_COOLED', 'WOUND_SALVED']
     var playfulActions = ['REPEATED_WITHDRAWAL', 'PERIPHERAL_RUB', 'TOUCH_INAPPROPRIATE', 'ITEM_TAP']
     var actions = careActions.concat(playfulActions, ['PLAYFUL_ALLOWED', 'NPC_WISH_HELPED',
         'TOUCH_GROOMING', 'BOUNDARY_VIOLATION', 'chat', 'companion_tick', 'gift_flower', 'walk_companion'])
-    var conditions = ['DIRT_HIGH', 'RAIN_EXPOSED', 'HUNGRY_OR_SEASONAL', 'AFTER_EFFORT', 'RUMPLED_AFTER_REST', 'CLOTHES_DAMAGED']
+    var conditions = ['DIRT_HIGH', 'RAIN_EXPOSED', 'HUNGRY_OR_SEASONAL', 'AFTER_EFFORT', 'RUMPLED_AFTER_REST', 'CLOTHES_DAMAGED',
+        'WOUND_OPEN', 'WOUND_SORE']
+    // Wounds (injury_care.js state provider): their wishes end once the wound heals, and come before other wishes.
+    var woundConditions = ['WOUND_OPEN', 'WOUND_SORE']
     var situationFlags = {CLEAR_NIGHT: 'clearNight', RAINING: 'raining',
         FLOWER_AVAILABLE: 'flowerAvailable', OUTDOORS: 'outdoors'}
     var categories = ['food', 'travel', 'home', 'craft', 'leisure', 'social', 'bond']
@@ -71,12 +74,13 @@
             case 'catch_fish': return any(['minecraft:fishing_rod'])
             case 'boat_distance': return Object.keys(known).some(function (id) { return /_(boat|raft)$/.test(id) })
             case 'feed_animal': return has(observations.seenCreatures, wish.entity) && any(wish.feedItems)
-            default: return !!wish.kind || npcPresent !== false
+            // Bond wishes about a tool (bandage, ice) wait until the player has had one in hand.
+            default: return (!wish.requiresItems || any(wish.requiresItems)) && (!!wish.kind || npcPresent !== false)
         }
     }
     function universal(wish, npcPresent) {
         return ['walk_distance', 'swim_distance', 'villager_trade'].indexOf(wish.kind) >= 0 ||
-            wish.id === 'rest:food_baked_potato' || (!wish.kind && npcPresent !== false)
+            wish.id === 'rest:food_baked_potato' || (!wish.kind && !wish.requiresItems && npcPresent !== false)
     }
     function checkReward(reward, path) {
         fields(reward, [], legacyMetrics.concat(['points', 'metrics', 'relationTags', 'items', 'effects',
@@ -247,9 +251,12 @@
                 if (has(wish, 'nearHome')) requireValue(typeof wish.nearHome === 'boolean', id + '.nearHome')
                 if (has(wish, 'unit')) requireValue(['blocks_from_cm', 'sec'].indexOf(wish.unit) >= 0, id + '.unit')
             } else {
-                fields(wish, common.concat(['style', 'trigger', 'amount']), ['points', 'reward', 'category', 'triggers'], id)
+                fields(wish, common.concat(['style', 'trigger', 'amount']), ['points', 'reward', 'category', 'triggers', 'requiresItems'], id)
                 requireValue(['playful', 'care', 'social'].indexOf(wish.style) >= 0, id + '.style')
                 requireValue(actions.indexOf(wish.trigger) >= 0, id + '.trigger')
+                if (has(wish, 'requiresItems')) requireValue(Array.isArray(wish.requiresItems) && wish.requiresItems.length > 0 &&
+                    wish.requiresItems.every(function (item) { return typeof item === 'string' && /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(item) }),
+                    id + '.requiresItems')
                 if (has(wish, 'triggers')) {
                     requireValue(Array.isArray(wish.triggers) && wish.triggers.length > 0 &&
                         wish.triggers.every(function (action) { return actions.indexOf(action) >= 0 }), id + '.triggers')
@@ -740,6 +747,8 @@
             if (condition === 'HUNGRY_OR_SEASONAL') return state.hungryOrSeasonal === true
             if (condition === 'AFTER_EFFORT') return state.afterEffort === true
             if (condition === 'CLOTHES_DAMAGED') return state.clothesDamaged === true
+            if (condition === 'WOUND_OPEN') return state.woundOpen === true
+            if (condition === 'WOUND_SORE') return state.woundSore === true
             return state.rumpled === true
         }
         function npcWishView(active) {
@@ -803,6 +812,13 @@
                         (state.nightWindow == null && !state.clearNight))) ||
                         (activeCondition === 'RAINING' && (state.rainWindow === false ||
                         (state.rainWindow == null && !state.raining)))) closeSituation()
+                // Healed (or bandaged) before anyone helped: the wish is gone.
+                else if (woundConditions.indexOf(activeCondition) >= 0 && !conditionMatches(activeCondition, state)) {
+                    endNpcWish(npc, 'globalWish', nowTick)
+                    events.push({type: 'npc_expired', npcId: npcId, wish: globalActive,
+                        perception: '伤处已经不碍事了，先前那个小心愿也就算了。'})
+                    globalActive = null
+                }
             }
             for (var i = 0; i < catalog.length; i++) {
                 var definition = catalog[i]
@@ -815,6 +831,10 @@
             if (globalDefinition && globalActive && has(situationFlags, definitions[globalActive.id].triggerCondition) &&
                     !Object.keys(npc.globalWish.progressBy || {}).length &&
                     catalog.indexOf(globalDefinition) < catalog.indexOf(definitions[globalActive.id])) closeSituation()
+            // A fresh wound comes before a wish about looks or leisure nobody has started on.
+            if (globalDefinition && globalActive && woundConditions.indexOf(globalDefinition.triggerCondition) >= 0 &&
+                    woundConditions.indexOf(definitions[globalActive.id].triggerCondition) < 0 &&
+                    !Object.keys(npc.globalWish.progressBy || {}).length) closeSituation()
             if (globalDefinition && !globalActive) activate('globalWish', globalDefinition, null)
             var target = null
             ;(state.relations || []).forEach(function (row) {
@@ -859,7 +879,7 @@
                 var key = npcId + '/' + playerId
                 var count = helpedCounts[key] = (helpedCounts[key] || 0) + 1
                 var bond = count % settings.bondEveryNWishes === 0 ?
-                    'rest:wish_care_' + count / settings.bondEveryNWishes : null
+                    'rest:pos/care/wish/' + count / settings.bondEveryNWishes : null
                 var event = {type: 'npc_completed', id: wish.id, title: wish.title || '角色心愿', tick: nowTick, npcId: npcId, playerId: playerId,
                     wish: npcWishView(current), reward: reward, helpedCount: count, bondSourceKey: bond,
                     perception: '你的这个小心愿刚刚实现了。'}

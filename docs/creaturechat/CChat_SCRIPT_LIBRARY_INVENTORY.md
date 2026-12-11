@@ -1,3 +1,10 @@
+## 伤口护理与清醒值
+
+- `cchat/actions/battle_damage.js` 持久化伤口首次全覆盖的护理回执和药效时限。`cchat/actions/injury_care.js` 通过工具总线处理绷带、冷敷、药膏和清洁刷，并向 `cchat/actions/bridge_feeding_fact.js` 和心愿运行时报告动作。`client_scripts/bandage_tool.js` 显示当前伤口和剩余药效，`startup_scripts/injury_care_items.js` 注册物品和模型。
+- `cchat/wishes/cchat_wish_core.js` 和 `cchat/wishes/cchat_wish_runtime.js` 接入 `injury_care` 状态提供者。开放伤口和烫瘀伤触发对应心愿，护理完成或伤口愈合后结束。`bridge_feeding_relationship.js` 结算护理回执，接受醒后回放的正向 `scale`。
+- `body_contact_state.js` 读取醉酒、战败、催眠与睡眠，`body_contact_lucidity.js` 管理叫醒、醒后回放、边界回执与宿醉。`touch_dialogue_focus.js`、`body_contact_decision.js` 和 `cchat/dialogue/body_morph_urge.js` 用清醒状态约束接触与衣物审批。`cchat/dialogue/cchat_pmx_touch_urge.js` 在不清醒时停发普通接触奖励，`cchat/actions/touch_tools.js` 在投喂前检查饮品资格。
+- `cchat/actions/bridge_relation_display.js` 在关系槽后附加情境图标。`client_scripts/cchat_relation_feedback.js` 和 `client_scripts/cchat_relation_details.js` 分别接收情境变化和当前状态。深层友谊设计见 [深层友谊与考验](FRIENDSHIP_TRIALS_DESIGN.md)。
+
 ## CChat 私聊关系印象
 
 - `cchat/actions/bridge_relationship_perception.js` 在生成请求时读当前玩家的关系账本和正式好感。NPC 清醒且看清玩家时，一对一私聊收到一句分档印象，气氛平常时省略气氛分句。事实使用 `P2_PRIVATE_WORLD_STATE`，仅传自然语言摘要。

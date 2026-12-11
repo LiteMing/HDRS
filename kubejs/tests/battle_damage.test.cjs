@@ -3718,3 +3718,75 @@ test('a new cut parts the wraps over it and soaks them with blood; a bruise leav
     api.clearWounds(f.npc);
     assert.equal(f.npc.data.getCompound('rest:battle_damage').getList('wrapStains').size(), 0);
 });
+
+test('ointment: burns and bruises heal soreBonus times faster (with cold on top), cuts openBonus, never under a full wrap', () => {
+    const near = (a, b, why) => assert.ok(Math.abs(a - b) < 3e-4, why + ': ' + a + ' vs ' + b);
+    const per = config.wounds.bandageHealPerInterval, unaided = config.wounds.unaidedHealRate, salve = config.wounds.salve;
+    const g = setup();
+    g.advance(5);
+    g.api.addWound(g.npc, {part: 'coat', kind: 'burn'});
+    const burn = g.state().injuries[0];
+    const done = g.api.salveWounds(g.npc, burn.center, 0.3);
+    assert.equal(done.salved.length, 1);
+    assert.equal(done.covered, 0);
+    assert.ok(done.salved[0].salvedUntil > 0);
+    // Rubbing on more refreshes the coat, it does not stack.
+    const until = done.salved[0].salvedUntil;
+    assert.equal(g.api.salveWounds(g.npc, burn.center, 0.3).salved[0].salvedUntil, until);
+    assert.equal(g.api.salveWounds(g.npc, [40, 40, 40], 0.3).salved.length, 0, 'nothing there');
+    g.advance(1200);
+    near(burn.severity - g.state().injuries[0].severity, per * unaided * salve.soreBonus, 'salved burn');
+    // Salve and a cold compress add up.
+    const s1 = g.state().injuries[0].severity;
+    g.api.coolWounds(g.npc, burn.center, 0.3, 1200);
+    g.advance(1200);
+    near(s1 - g.state().injuries[0].severity, per * unaided * (salve.soreBonus + config.wounds.cold.healBonus - 1), 'salve + cold');
+
+    // A cut: openBonus on its open rate; a wrapped cut cannot be salved.
+    const f = setup();
+    f.advance(5);
+    f.api.addWound(f.npc, {part: 'coat', kind: 'cut'});
+    const cut = f.state().injuries[0];
+    assert.equal(f.api.salveWounds(f.npc, cut.center, 0.3).salved.length, 1);
+    f.advance(1200);
+    near(cut.severity - f.state().injuries[0].severity, per * config.wounds.openHealRate * salve.openBonus, 'salved open cut');
+    for (const [kind, rate, bonus] of [['bruise', unaided, salve.soreBonus], ['puncture', config.wounds.openHealRate, salve.openBonus]]) {
+        const extra = setup();
+        extra.advance(5);
+        extra.api.addWound(extra.npc, {part: 'coat', kind});
+        const wound = extra.state().injuries[0];
+        assert.equal(extra.api.salveWounds(extra.npc, wound.center, 0.3).salved.length, 1);
+        extra.advance(1200);
+        near(wound.severity - extra.state().injuries[0].severity, per * rate * bonus, 'salved ' + kind);
+    }
+    const h = setup();
+    h.advance(5);
+    throughHole(h, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const wrapped = h.state().injuries[0];
+    wrapOver(h, wrapped);
+    assert.equal(h.state().injuries[0].bandaged, true);
+    const blocked = h.api.salveWounds(h.npc, wrapped.center, 0.3);
+    assert.equal(blocked.salved.length, 0);
+    assert.equal(blocked.covered, 1, 'salve goes on before the wrap');
+    // Saved and read back.
+    f.s.handlers.scriptUnload(); f.s.reload(); f.advance(1);
+    assert.ok(f.state().injuries[0].salvedUntil > 0);
+});
+
+test('a wound is credited for its first full bandaging once, saved with it; woundsAt finds wounds under a point', () => {
+    const f = setup();
+    f.advance(5);
+    throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const injury = f.state().injuries[0];
+    assert.deepEqual([...f.api.creditBandaged(f.npc, [injury.id])], [], 'not bandaged yet');
+    const first = wrapOver(f, injury);
+    assert.deepEqual([...first.newlyBandaged], [injury.id]);
+    assert.deepEqual([...f.api.creditBandaged(f.npc, first.newlyBandaged)], [injury.id]);
+    assert.deepEqual([...wrapOver(f, injury).newlyBandaged], [], 'laying a strip on an already bandaged wound is not a transition');
+    assert.deepEqual([...f.api.creditBandaged(f.npc, [injury.id])], [], 'once');
+    f.s.handlers.scriptUnload(); f.s.reload(); f.advance(1);
+    const api = f.s.global.restBattleDamage;
+    assert.deepEqual([...api.creditBandaged(f.npc, [injury.id])], [], 'still credited after a reload');
+    assert.equal(api.woundsAt(f.npc, injury.center, 0).map(w => w.id)[0], injury.id);
+    assert.equal(api.woundsAt(f.npc, [40, 40, 40], 0).length, 0);
+});

@@ -75,6 +75,28 @@
       "category": "bond"
     },
     {
+      "id": "rest:wish_skilled_bandage",
+      "style": "care",
+      "trigger": "WOUND_BANDAGED",
+      "requiresItems": ["kubejs:bandage"],
+      "amount": 1,
+      "points": 15,
+      "title": "妙手包扎",
+      "description": "用绷带把伙伴的割伤或刺伤包扎妥当。",
+      "category": "bond"
+    },
+    {
+      "id": "rest:wish_cold_compress",
+      "style": "care",
+      "trigger": "WOUND_COOLED",
+      "requiresItems": ["minecraft:snowball", "minecraft:snow_block", "minecraft:ice", "minecraft:packed_ice", "minecraft:blue_ice"],
+      "amount": 1,
+      "points": 12,
+      "title": "冰敷降温",
+      "description": "用冰块或雪球给伙伴的烫伤、淤青冷敷一会儿。",
+      "category": "bond"
+    },
+    {
       "id": "rest:wish_help_npc",
       "style": "social",
       "trigger": "NPC_WISH_HELPED",
@@ -799,6 +821,22 @@
       "cost": 20,
       "cooldownTicks": 6000,
       "reward": {"items": [{"id": "minecraft:wet_sponge", "count": 1}]}
+    },
+    {
+      "id": "rest:redeem_bandage",
+      "title": "绷带",
+      "description": "兑换一卷绷带，用来包扎伙伴的割伤与刺伤。",
+      "cost": 15,
+      "cooldownTicks": 6000,
+      "reward": {"items": [{"id": "kubejs:bandage", "count": 1}]}
+    },
+    {
+      "id": "rest:redeem_ointment",
+      "title": "药膏",
+      "description": "兑换一罐药膏，涂在伤处能好得更快；割伤要在包扎前涂。",
+      "cost": 20,
+      "cooldownTicks": 6000,
+      "reward": {"items": [{"id": "kubejs:ointment", "count": 1}]}
     }
   ]
 }

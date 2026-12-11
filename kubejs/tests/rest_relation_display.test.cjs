@@ -155,7 +155,10 @@ test('projects each recipient’s metrics into five fills and three expressions'
         assert.equal(view.gauge, undefined)
     }
     const textures = fs.readdirSync(path.join(root, 'assets/rest/textures/gui/relations'))
-    assert.equal(textures.length, 13)
+    const situationTextures = ['drunk_1', 'drunk_2', 'drunk_3', 'drunk_4', 'drunk_5',
+        'lucid_lucid', 'lucid_hazy', 'lucid_unconscious'].map(name => `${name}.png`)
+    for (const texture of situationTextures) assert.ok(textures.includes(texture), texture)
+    assert.equal(textures.filter(texture => !situationTextures.includes(texture)).length, 13)
     for (const texture of textures) {
         const png = fs.readFileSync(path.join(root, 'assets/rest/textures/gui/relations', texture))
         assert.equal(png.readUInt32BE(16), 8, texture)
@@ -218,11 +221,14 @@ test('details are read-only, refresh with the current projection and return to t
     tick()
     for (const label of ['-1', '18.5 / 100', '9 / 100', '-12 · 戒备']) assert.ok(labels().includes(label), label)
     projection.metrics['rest:mood'] = 0
+    projection.slots.push('rest:textures/gui/relations/drunk_3.png', 'rest:textures/gui/relations/lucid_hazy.png')
     tick()
     assert.ok(labels().includes('0 · 平常'))
+    assert.ok(labels().includes('醉意 3 / 5 · 恍惚'))
     projection = null
     tick()
     assert.equal(labels().filter(text => text === '—').length, 4)
+    assert.ok(!labels().includes('状态'))
     mc.screen.widgets.find(widget => widget.click).click()
     assert.equal(mc.screen, parent)
     tick()

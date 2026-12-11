@@ -317,8 +317,12 @@
             var scale = policy && policy.urgeScale;
             return {
                 identifyPlayer: !!policy && policy.identifyPlayer === true,
+                impaired: !!policy && policy.impaired === true,
                 state: policy && policy.sleeping === true ? '睡梦中隐约感觉到' :
-                    policy && policy.hypnotized === true ? '催眠中隐约感觉到' : '',
+                    policy && policy.hypnotized === true ? '催眠中隐约感觉到' :
+                    // Drunk past tipsy or otherwise out of it (body_contact_state.js stateText, without its comma).
+                    policy && policy.impaired === true && typeof policy.stateText === 'string' && policy.stateText ?
+                        policy.stateText.replace(/，$/, '') : '',
                 urgeScale: typeof scale === 'number' && isFinite(scale) && scale >= 0 && scale <= 1 ? scale : 1
             };
         } catch (error) {
@@ -367,8 +371,16 @@
         if (!scope) return;
         var ep = body && body.contacts[player];
         var actor = null;
-        var policy = null;
+        var policy = capturePolicy(npc, player);
         var gestureId = String(input.get('gestureId') || '');
+        // Wake-up contact is handled by touch_dialogue_focus without a tactile reward or classification.
+        if (policy.impaired) {
+            if (ep && ep.id === gestureId) {
+                consumeGesture(npc, player, gestureId);
+                if (phase === 'end') ep.active = false;
+            }
+            return;
+        }
         if (phase === 'begin') {
             if (ep && (ep.active || gestureId && ep.id === gestureId)) return;
             if (!body && Object.keys(bodies).length >= 256) return;
@@ -378,7 +390,6 @@
                 if (!ended.length) return;
                 delete body.contacts[ended[0]];
             }
-            policy = capturePolicy(npc, player);
             actor = CreatureChatEvents.beginPlayerObservation(npc, player);
             if (!actor) return;
             if (!body) {
@@ -407,7 +418,7 @@
         }
         ep.motion = motion(input, ep.motion, tick, part);
         if (phase !== 'begin' && (input.get('fresh') == true || (phase === 'end' && ep.motion.changed)))
-            ep.state = capturePolicy(npc, player).state || '';
+            ep.state = policy.state || '';
         updateSource(npc, ep, phase !== 'update' || input.get('partChanged') == true && input.get('fresh') == true);
         sample(body, ep, part, phase, tick);
         if (ep.receipt && (ep.motion.tier >= 2 || !ep.active || tick - ep.start >= 8)) ep.receipt();

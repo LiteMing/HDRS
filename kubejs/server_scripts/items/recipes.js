@@ -2,6 +2,8 @@
 // 定义祭坛合成配方
 
 ServerEvents.recipes(event => {
+    event.shapeless('kubejs:ointment', ['minecraft:honey_bottle', '#minecraft:small_flowers', 'minecraft:bowl'])
+        .id('kubejs:ointment');
     // P点转换配方
     event.custom({
         "type": "arcadiandream:ritual_crafting",

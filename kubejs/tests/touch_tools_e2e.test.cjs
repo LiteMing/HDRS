@@ -101,7 +101,8 @@ function world({sleeping = false, raining = false, handshake = true} = {}) {
             mendPart(entity, id, amount) { effects.push(['mendPart', id, amount]); return state; },
             wrapPath(entity, from, to, maxLength) { effects.push(['wrapPath', from, to, maxLength]); return {points: [...from, ...to], normals: [0, 0, 1, 0, 0, 1], length: 1}; },
             addWraps(entity, bands) { effects.push(['wrap', bands]); return {wraps: ['r1'], covered: [],
-                wounds: [{bandageable: true, bandaged: true, coverage: 1, heal: 0}]}; },
+                wounds: [{id: 'w1', bandageable: true, bandaged: true, coverage: 1, heal: 0}], newlyBandaged: ['w1']}; },
+            creditBandaged: (_npc, ids) => ids,
             coolWounds() { return []; }},
         bridgeFeedingFact: fact => effects.push(['fact', fact.outcome]),
         restCareTools: {contact: () => true}, restBattleDamageViewers: () => [player]

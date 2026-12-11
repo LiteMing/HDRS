@@ -3,12 +3,13 @@
     var rules = JSON.parse(String(JsonIO.readString('kubejs/config/care_tool_thresholds.json')))
     var items = {'minecraft:sponge':'sponge', 'minecraft:wet_sponge':'sponge',
         'kubejs:massage_ball':'massage', 'kubejs:sewing_needle':'mending',
-        'kubejs:bandage':'bandage'}
+        'kubejs:bandage':'bandage', 'kubejs:ointment':'ointment'}
     // Cold compresses for burns and bruises: the cold items battle_damage.json lists (injury_care.js).
     var cold = ((JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json'))).wounds || {}).cold || {}).items || {}
     Object.keys(cold).forEach(function (item) { items[item] = 'cold' })
     var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按摩', mending:'用裁缝针修补衣物',
-        bandage:'包扎伤口', cold:'冷敷烫伤或瘀伤', cleaning:'用清洁刷擦拭污渍或血迹', graffiti:'在身上涂鸦'}
+        bandage:'包扎伤口', cold:'冷敷烫伤或瘀伤', cleaning:'用清洁刷擦拭污渍或血迹', graffiti:'在身上涂鸦',
+        ointment:'给伤处涂药膏'}
     var reviewTicks = 200
     var reviews = Object.create(null), live = true
     var npcRules = Object.create(null)
@@ -63,6 +64,7 @@
             return '对方暂时不愿让你'+proposal+'。至少需要 '+minimum.affection+' 好感、'+minimum.mood+' 气氛。'
         }
         if (status === 'unavailable') return '暂时无法读取你和对方的关系数值。'
+        if (status === 'impaired') return '她现在没法回应你，等她清醒了再' + proposal + '吧。'
         return '对方暂时不愿让你'+proposal+'。'
     }
 
@@ -121,19 +123,30 @@
         return care.recognized ? evaluate(player,npc,care.tool,now,recognized,false) : 'unseen'
     }
 
+    // Care a character who is not lucid (asleep, hypnotized, drunk past tipsy, beaten) still gets: it needs no consent.
+    // Anything playful or intimate does, so it waits until she is lucid again.
+    var careWhileImpaired = {sponge: true, mending: true, bandage: true, cleaning: true, cold: true, ointment: true}
     function contact(player, npc, drag, now) {
         var tool = kind(drag.item, player)
         if (!live || !tool) return false
         if (player === npc) return true
         var visit = global.restCareToolVisit && global.restCareToolVisit(player,npc,tool)
         if (!visit) return false
-        if (visit === 'free') return true
         var state = global.bodyContactState(npc,player)
-        var unaware = state.sleeping === true || state.hypnotized === true
-        if (unaware || state.beaten === true || player.isInvisible()) {
+        var impaired = state.impaired === true || state.sleeping === true || state.hypnotized === true || state.beaten === true ||
+            (typeof global.restBodyContactBeaten === 'function' && global.restBodyContactBeaten(npc) === true)
+        if (impaired) {
             drag.careRecognized = null
-            return tool === 'sponge' || ((tool === 'mending' || tool === 'bandage' || tool === 'cleaning') && unaware) ||
-                (tool === 'graffiti' && (unaware || state.beaten === true))
+            if (careWhileImpaired[tool] === true) return true
+            message(player,npc,drag,tool,'impaired')
+            if (!drag.lucidityViolation && tool === 'graffiti' && typeof global.restLucidityViolation === 'function')
+                drag.lucidityViolation = global.restLucidityViolation(npc,player,'graffiti') || true
+            return false
+        }
+        if (visit === 'free') return true
+        if (player.isInvisible()) {
+            drag.careRecognized = null
+            return tool === 'sponge'
         }
         var approved = visit === 'approved'
         var recognized = !approved && recognizes(player,npc,state)

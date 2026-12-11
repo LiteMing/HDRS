@@ -127,7 +127,7 @@ test('first global wish helper gets points, exploration credit and every third B
         const { events } = engine.handleNpcAction(npc, player, 'SPONGE_CLEAN', now + 1)
         assert.deepEqual(events[0].reward, {metrics: {'rest:affection': 1.25, 'rest:trust': 0.48, 'rest:mood': 25}, points: 20})
         assert.equal(events[0].helpedCount, i + 1)
-        assert.equal(events[0].bondSourceKey, (i + 1) % 3 ? null : 'rest:wish_care_' + (i + 1) / 3)
+        assert.equal(events[0].bondSourceKey, (i + 1) % 3 ? null : 'rest:pos/care/wish/' + (i + 1) / 3)
         assert.equal(events[1]?.id, i === 0 ? help : undefined)
         const late = engine.handleNpcAction(npc, other, 'SPONGE_CLEAN', now + 2)
         assert.deepEqual(late.events.map(event => event.type), ['npc_latecomer'])
@@ -504,7 +504,7 @@ test('runtime pays full rewards and a third-help Bond, publishes latecomer and s
     assert.deepEqual(game.metrics, Array.from({length: 3}, () => [
         [npc, player, 'rest:affection', 1.25], [npc, player, 'rest:trust', 0.48], [npc, player, 'rest:mood', 25]
     ]).flat())
-    assert.deepEqual(game.bonds[0].slice(0, 4), [npc, player, 'rest:wish_care_1', 'CARE'])
+    assert.deepEqual(game.bonds[0].slice(0, 4), [npc, player, 'rest:pos/care/wish/1', 'other'])
     assert.equal(game.bonds.length, 1)
     assert.ok(game.bars.every(bar => bar.actionbar))
     const rewardBars = game.bars.filter(bar => bar.uuid === player && bar.text.includes('积分'))
@@ -755,7 +755,8 @@ test('redemption debits only spendable points and preserves per-item cooldowns t
     game.request('redeem', swift)
     assert.match(game.bars.at(-1).text, /300 秒/)
     game.request('redeem', sponge)
-    assert.deepEqual(game.items, [[player, {id: 'kubejs:cleaning_brush', count: 1}]])
+    const rewardItem = config().redemptions.find(entry => entry.id === 'rest:redeem_wet_sponge').reward.items[0]
+    assert.deepEqual(game.items, [[player, rewardItem]])
     const snapshot = game.packets.at(-1).state
     assert.equal(snapshot.points, 40)
     assert.equal(snapshot.totalPointsEarned, 85)
@@ -1273,21 +1274,22 @@ function focusedConfig(ids) {
     return cfg
 }
 
-test('catalog loads 40 unique player wishes in seven categories and ten generic NPC wishes', () => {
+test('catalog loads 42 unique player wishes in seven categories and ten generic NPC wishes', () => {
     const cfg = config()
     assert.doesNotThrow(() => createEngine(cfg))
     assert.equal(cfg.settings.dailySlotCount, 4)
-    assert.equal(cfg.player_wishes.length, 40)
+    assert.equal(cfg.player_wishes.length, 42)
     assert.equal(cfg.npc_wishes.length, 10)
     const ids = [...cfg.player_wishes, ...cfg.npc_wishes].map(wish => wish.id)
-    assert.equal(new Set(ids).size, 50)
+    assert.equal(new Set(ids).size, 52)
     const counts = {}
     cfg.player_wishes.forEach(wish => { counts[wish.category] = (counts[wish.category] || 0) + 1 })
-    assert.deepEqual(counts, {bond: 7, food: 8, travel: 5, home: 5, craft: 5, leisure: 5, social: 5})
+    assert.deepEqual(counts, {bond: 9, food: 8, travel: 5, home: 5, craft: 5, leisure: 5, social: 5})
     assert.deepEqual(cfg.player_wishes.filter(wish => wish.category === 'bond').map(wish => [wish.id, wish.trigger]), [
         [tease, 'REPEATED_WITHDRAWAL'], ['rest:wish_gentle_grooming', 'TOUCH_GROOMING_CARE'],
         ['rest:wish_massage_shoulder', 'MASSAGE_ROLL'], ['rest:wish_sponge_clean', 'SPONGE_CLEAN'],
-        ['rest:wish_weather_wipe', 'WEATHER_WIPE'], ['rest:wish_playful_poke', 'PLAYFUL_ALLOWED'], [help, 'NPC_WISH_HELPED']
+        ['rest:wish_weather_wipe', 'WEATHER_WIPE'], ['rest:wish_playful_poke', 'PLAYFUL_ALLOWED'],
+        ['rest:wish_skilled_bandage', 'WOUND_BANDAGED'], ['rest:wish_cold_compress', 'WOUND_COOLED'], [help, 'NPC_WISH_HELPED']
     ])
     assert.ok(cfg.npc_wishes.every(wish => wish.npcFilter === '*'))
     assert.doesNotMatch(JSON.stringify(cfg), emoji)
@@ -2130,4 +2132,60 @@ test('purchases apply permanent attributes, restore them at login and respawn, a
     assert.equal(restored.api.getTotalPoints(player), 750)
     assert.deepEqual(game.warnings, [])
     assert.deepEqual(restored.warnings, [])
+})
+
+test('wound wishes: an open cut asks for a bandage, healing ends the wish, and it comes before an untouched mud wish', () => {
+    const engine = createEngine(config())
+    const bandage = {id: 'rest:npc_bandage_wound', title: '包扎伤口', scope: 'global', npcFilter: '*',
+        triggerCondition: 'WOUND_OPEN', completeActions: ['WOUND_BANDAGED'],
+        reward: {metrics: {'rest:affection': 1.25, 'rest:trust': 0.6, 'rest:mood': 22}, points: 22}, perception: '伤口在渗血'}
+    const soothe = {id: 'rest:npc_soothe_wound', title: '敷一敷伤处', scope: 'global', npcFilter: '*',
+        triggerCondition: 'WOUND_SORE', completeActions: ['WOUND_COOLED', 'WOUND_SALVED'],
+        reward: {metrics: {'rest:affection': 1, 'rest:trust': 0.48, 'rest:mood': 20}, points: 18}, perception: '伤处在疼'}
+    engine.registerNpcWish(bandage)
+    engine.registerNpcWish(soothe)
+    // Mud first; a fresh cut nobody has started on takes over.
+    assert.equal(engine.evaluateNpcState(npc, {dirtMax: .9}, 1)[0].wish.id, mud)
+    const cut = engine.evaluateNpcState(npc, {dirtMax: .9, woundOpen: true}, 2)
+    assert.deepEqual(cut.map(event => [event.type, event.wish.id]), [['npc_expired', mud], ['npc_active', bandage.id]])
+    // Bandaged by the player: done, with its reward.
+    const done = engine.handleNpcAction(npc, player, 'WOUND_BANDAGED', 3)
+    assert.equal(done.events[0].reward.points, 22)
+    // A burn wants cooling or salve; it heals on its own first: the wish goes.
+    const other = '10000000-0000-4000-8000-000000000009'
+    assert.equal(engine.evaluateNpcState(other, {woundSore: true}, 10)[0].wish.id, soothe.id)
+    const healed = engine.evaluateNpcState(other, {}, 20)
+    assert.equal(healed[0].type, 'npc_expired')
+    assert.match(healed[0].perception, /不碍事/)
+    assert.equal(engine.getNpcWishes(other, player, 21).globalWish, null)
+    // Salve counts too.
+    const third = '10000000-0000-4000-8000-000000000008'
+    engine.evaluateNpcState(third, {woundSore: true}, 30)
+    assert.equal(engine.handleNpcAction(third, player, 'WOUND_SALVED', 31).events[0].reward.points, 18)
+})
+
+test('player bond wishes for bandaging and cooling, and bandage / ointment redemptions are configured', () => {
+    const cfg = config()
+    const byId = Object.fromEntries(cfg.player_wishes.map(wish => [wish.id, wish]))
+    assert.equal(byId['rest:wish_skilled_bandage'].trigger, 'WOUND_BANDAGED')
+    assert.equal(byId['rest:wish_cold_compress'].trigger, 'WOUND_COOLED')
+    const redeem = Object.fromEntries(cfg.redemptions.map(entry => [entry.id, entry]))
+    assert.equal(redeem['rest:redeem_bandage'].cost, 15)
+    assert.equal(redeem['rest:redeem_bandage'].reward.items[0].id, 'kubejs:bandage')
+    assert.equal(redeem['rest:redeem_ointment'].cost, 20)
+    assert.equal(redeem['rest:redeem_ointment'].reward.items[0].id, 'kubejs:ointment')
+    const engine = createEngine(startImmediately())
+    assert.doesNotThrow(() => engine.reportPlayerAction(player, 'WOUND_BANDAGED', 1, 5))
+    // They are drawn only once the player has had the tool: a bandage, or something cold.
+    const drawable = observation => {
+        const cfg = config()
+        cfg.player_wishes = cfg.player_wishes.filter(wish => wish.id === 'rest:wish_skilled_bandage' || wish.id === 'rest:wish_cold_compress')
+        cfg.settings.dailySlotCount = 2
+        const e = createEngine(cfg)
+        e.observePlayer(player, observation, 0)
+        return e.rollDaily(player, 0, () => 0, true).map(wish => wish.id).sort()
+    }
+    assert.deepEqual(drawable({}), [])
+    assert.deepEqual(drawable({seenItems: ['kubejs:bandage']}), ['rest:wish_skilled_bandage'])
+    assert.deepEqual(drawable({seenItems: ['kubejs:bandage', 'minecraft:snowball']}), ['rest:wish_cold_compress', 'rest:wish_skilled_bandage'])
 })

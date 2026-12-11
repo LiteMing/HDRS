@@ -180,7 +180,7 @@ test('bandage and cleaning brush use dedicated tool-request permissions', () => 
     }
 })
 
-test('graffiti uses its own consent threshold and remains admitted while the NPC is beaten', () => {
+test('graffiti uses its own consent threshold and waits while the NPC is beaten or asleep; care tools do not', () => {
     const config = JSON.parse(read('config/care_tool_thresholds.json'))
     assert.deepEqual(config.graffiti, {
         refuseBelow: {affection: 0, mood: -28},
@@ -188,9 +188,23 @@ test('graffiti uses its own consent threshold and remains admitted while the NPC
     })
     const f = game(cleaner, config)
     f.player.brushMode = 'paint'
-    f.npc.body.beaten = true
     f.global.restCareToolVisit = () => 'approved'
     assert.equal(f.use(), true)
+    // Out cold she cannot agree to being painted on: refused, with one noted attempt per spell.
+    const noted = []
+    f.global.restLucidityViolation = (npc, player, kind) => { noted.push(kind); return true }
+    const painting = {item: cleaner}
+    f.npc.body.beaten = true
+    assert.equal(f.use(painting), false)
+    f.npc.body.beaten = false
+    f.npc.body.impaired = true
+    assert.equal(f.use(painting), false)
+    assert.deepEqual(noted, ['graffiti'], 'noted once per drag (the lucidity runtime keeps it once per spell)')
+    // The same brush cleaning, a bandage or a cold compress still helps her.
+    f.player.brushMode = 'clean'
+    assert.equal(f.use(), true)
+    assert.equal(f.use({item: bandage}), true)
+    assert.equal(f.use({item: ball}), false, 'a massage waits until she is lucid')
     assert.equal(f.requests.length, 0)
 })
 

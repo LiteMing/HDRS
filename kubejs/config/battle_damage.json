@@ -76,6 +76,8 @@
     "bandageKinds": ["cut", "puncture"], "openHealRate": 0.25, "unaidedHealRate": 0.5,
     "cold": {"healBonus": 4, "maxTicks": 2400, "gainTicks": 10, "reach": 0.3, "brushGainTicks": 6,
       "items": {"minecraft:snowball": 40, "minecraft:snow_block": 80, "minecraft:ice": 160, "minecraft:packed_ice": 320, "minecraft:blue_ice": 640}},
+    "salve": {"ticks": 6000, "soreBonus": 2, "openBonus": 1.5, "reach": 0.3, "durability": 48,
+      "sheenRgb": 15852232},
     "bandage": {"halfWidth": 0.16, "texture": "rest:textures/surface/bandage.png", "uv": [0, 0, 1, 1], "rgb": 16777215,
       "relief": 1.2, "durability": 64, "perUnit": 4, "maxLength": 24, "maxWraps": 256, "fullHealCoverage": 0.8, "unsuitedPenalty": 0.5, "autoSpacing": 0.5,
       "previewOpacity": 0.55, "fillGaps": 0.1}},

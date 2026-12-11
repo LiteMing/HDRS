@@ -82,7 +82,7 @@ test('ordinary Reimu keeps her entry for both players, and optional Reimu shares
     assert.equal(f.allowed(f.standard, f.optional), false)
     f.panel(f.licensed, f.optional)
     assert.equal(f.licensed.statuses.at(-1).status, 'beaten')
-    assert.equal(f.allowed(f.licensed, f.optional), true)
+    assert.equal(f.allowed(f.licensed, f.optional), false, 'licensed access still cannot touch a beaten NPC')
 
     f.config[optionalModel].length = 0
     assert.equal(f.displayed(f.licensed, f.optional), false)
@@ -93,9 +93,9 @@ test('switching from A does not admit B for a player outside the list', () => {
     const f = setup()
     f.packet(f.standard, f.ordinary, 'open')
     assert.equal(f.standard.statuses.at(-1).status, 'beaten')
-    assert.equal(f.allowed(f.standard, f.ordinary), true)
+    assert.equal(f.allowed(f.standard, f.ordinary), false)
     f.packet(f.standard, f.optional, 'target')
     assert.equal(f.standard.statuses.length, 1)
     assert.equal(f.allowed(f.standard, f.optional), false)
-    assert.equal(f.allowed(f.standard, f.ordinary), true)
+    assert.equal(f.allowed(f.standard, f.ordinary), false)
 })

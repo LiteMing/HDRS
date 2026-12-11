@@ -196,7 +196,8 @@
         var kind = e.outcome
         if (kind === 'FEED_COMPLETED' && !e.consumed) return ''
         if (['FEED_COMPLETED','MASSAGE_ROLL','SPONGE_CLEAN','TOUCH_APPROPRIATE','TOUCH_GROOMING','BOUNDARY_VIOLATION',
-                'CLOTHES_MENDED','SEWING_PRICK'].indexOf(kind) < 0
+                'CLOTHES_MENDED','SEWING_PRICK','WOUND_BANDAGED','WOUND_COOLED','BLOOD_CLEANED','WOUND_SALVED',
+                'WOUND_MISCARE'].indexOf(kind) < 0
                 && playful.indexOf(kind) < 0) return ''
         var npc = findNpc(e.npc)
         if (!npc) return ''
@@ -219,6 +220,19 @@
         } else if (kind === 'SEWING_PRICK') {
             m = -4
             note = '你轻轻提醒对方把针放慢些'
+        } else if (kind === 'WOUND_BANDAGED') {
+            // The first time a wound is bandaged in full (injury_care.js reports it once per wound).
+            a = 2; t = 3; m = 10
+        } else if (kind === 'WOUND_COOLED') {
+            a = 1; t = 1.5; m = 8
+        } else if (kind === 'BLOOD_CLEANED') {
+            a = 1; t = 1.5
+        } else if (kind === 'WOUND_SALVED') {
+            a = 1.5; t = 2; m = 10
+        } else if (kind === 'WOUND_MISCARE') {
+            // A wrap over a burn, a brush scrubbing a wound, a bandage taken off a wound still healing.
+            m = -Math.max(3, Math.min(5, Number(e.penalty) || 4))
+            note = '你皱了皱眉，提醒对方处理伤口时轻一点'
         } else if (kind === 'TOUCH_APPROPRIATE') {
             if (e.tier >= 3) m = -5
             else { a = 1.5; t = 1; m = 8 }
@@ -236,11 +250,19 @@
             note = attitude(allowed)
         } else return ''
         if (!e.stop && (a > 0 || t > 0 || m > 0) &&
-                (kind === 'MASSAGE_ROLL' || kind === 'SPONGE_CLEAN' || kind === 'TOUCH_APPROPRIATE' || kind === 'TOUCH_GROOMING')) {
+                (kind === 'MASSAGE_ROLL' || kind === 'SPONGE_CLEAN' || kind === 'TOUCH_APPROPRIATE' || kind === 'TOUCH_GROOMING' ||
+                    kind === 'BLOOD_CLEANED')) {
             var careScale = careFactor(s,e.region,tick)
             if (a > 0) a *= careScale
             if (t > 0) t *= careScale
             if (m > 0) m *= careScale
+        }
+        // Care settled after she came round (lucidity defer): only part of it when she only half remembers.
+        var recall = typeof e.scale === 'number' && isFinite(e.scale) ? clamp(e.scale, 0, 1) : 1
+        if (recall < 1) {
+            if (a > 0) a *= recall
+            if (t > 0) t *= recall
+            if (m > 0) m *= recall
         }
         a *= a > 0 ? .25 + .005 * s.trust : .25
         t *= t > 0 ? .12 : .2
@@ -265,7 +287,7 @@
         if (kind === 'BOUNDARY_VIOLATION')
             CreatureChatEvents.recordFriendshipDecreaseSignal(e.npc,e.player,'boundary_violation')
         if ((a > 0 || t > 0) && global.restInteractionPromotion) global.restInteractionPromotion(npc,e.player,s)
-        if (global.cchatWishes && typeof global.cchatWishes.onRelationshipSettled === 'function')
+        if (!e.wishReported && global.cchatWishes && typeof global.cchatWishes.onRelationshipSettled === 'function')
             global.cchatWishes.onRelationshipSettled(npc, e, s, {a: a, t: t, m: m, allowed: allowed})
         return note
     }

@@ -565,29 +565,44 @@ test('anonymous and generic item_use wear-back emit anonymous/fallback fact and 
     assert.equal(h.recordedEvents[0].factor, 20)
 })
 
-test('sleeping NPC bypasses approval, commits morph + reward immediately, and emits low-scale anonymous urge', () => {
+// A character who is not lucid cannot agree to being undressed: the removal is put back at once, never rewarded,
+// never sent for approval, and noted as an attempt she learns of when she comes round.
+for (const [label, opts] of [
+    ['sleeping', { bodyState: { sleeping: true, visibility: 'unseen' } }],
+    ['hypnotized', { bodyState: { hypnotized: true, visibility: 'unseen' } }],
+    ['drunk past tipsy', { bodyState: { impaired: true, visibility: 'seen' } }],
+    ['beaten', { beaten: true }]
+]) {
+    test(`a ${label} NPC cannot be undressed: removal and loosening revert, no reward, one noted attempt`, () => {
+        const h = createHarness(opts)
+        const noted = []
+        h.global.restLucidityViolation = (npc, player, kind, detail) => { noted.push([kind, detail.item]); return true }
+        h.fireTransition({ ruleId: 'rest:reimu_remove_bow', morph: '隐藏·头饰' })
+        assert.equal(h.decisionCalls.length, 0)
+        assert.equal(h.getWeight('隐藏·头饰'), 0, 'put back')
+        assert.equal(h.rewardsGiven.length, 0)
+        assert.equal(h.recordedEvents.length, 0)
+        assert.equal(h.emittedFixtures.length, 0)
+        assert.equal(h.beatenContacts.length, 0)
+        assert.match(h.hints.at(-1).msg, /没法回应你/)
+        h.fireTransition({ ruleId: 'rest:reimu_loosen_scarf', morph: '衣装·领巾放松' })
+        assert.equal(h.getWeight('衣装·领巾放松'), 0, 'loosening is undressing too')
+        assert.equal(JSON.stringify(noted), JSON.stringify([['clothing_removal', '蝴蝶结头饰'], ['clothing_removal', '领巾']]))
+        const fact = { get: k => ({ ruleId: 'rest:reimu_remove_bow', player: h.playerId, target: h.npcId })[k] }
+        assert.equal(h.global.restBodyMorphRequiresApproval(fact), true,
+            'the reward script never grants it')
+    })
+}
+
+test('putting clothes back on stays allowed while she is asleep', () => {
     const h = createHarness({ bodyState: { sleeping: true, visibility: 'unseen' } })
-    h.fireTransition({ ruleId: 'rest:reimu_remove_bow', morph: '隐藏·头饰' })
-
+    h.setWeight('隐藏·头饰', 1)
+    h.fireTransition({ ruleId: 'rest:reimu_wear_bow', part: 'bow_mount', morph: '隐藏·头饰', fromWeight: 1, weight: 0,
+        gesture: 'item_use', item: 'youkaishomecoming:reimu_hairband' })
+    assert.equal(h.getWeight('隐藏·头饰'), 0)
     assert.equal(h.decisionCalls.length, 0)
-    assert.equal(h.getWeight('隐藏·头饰'), 1)
-    assert.equal(h.rewardsGiven.length, 1)
     assert.equal(h.recordedEvents.length, 1)
-    assert.equal(h.recordedEvents[0].mode, 'anonymous')
     assert.match(h.recordedEvents[0].description, /^睡梦中隐约感觉到，/)
-    assert.ok(h.recordedEvents[0].factor < 1.5)
-})
-
-test('beaten NPC bypasses approval, commits morph + reward, and records beatenContact', () => {
-    const h = createHarness({ beaten: true })
-    h.fireTransition({ ruleId: 'rest:reimu_remove_bow', morph: '隐藏·头饰' })
-
-    assert.equal(h.decisionCalls.length, 0)
-    assert.equal(h.getWeight('隐藏·头饰'), 1)
-    assert.equal(h.rewardsGiven.length, 1)
-    assert.equal(h.recordedEvents.length, 0)
-    assert.equal(h.beatenContacts.length, 1)
-    assert.equal(h.beatenContacts[0].item, '蝴蝶结头饰')
 })
 
 test('clothing state observer supersedes loosened sleeve once sleeve is removed', () => {
@@ -693,6 +708,7 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
     let sleeping = true, hypnotized = false
     const unload = []
     const receivers = {}
+    const blocked = [], packets = []
     const playerId = id(20), npcId = id(21), screenId = id(22)
     let npc
     const level = { getEntity: u => String(u) === npcId ? npc : null, getTime: () => 100 }
@@ -704,10 +720,11 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
         uuid: playerId, level,
         mainHandItem: { id: 'kubejs:reimu_left_sleeve' },
         isAlive: () => true, isSpectator: () => false, isInvisible: () => false,
-        sendData() {}
+        sendData(_name, payload) { packets.push(JSON.parse(payload.json)) }
     }
     const globalObj = {
         restBodyContactBeaten: () => false,
+        restLucidityViolation: (_npc, _player, kind) => blocked.push(kind),
         bodyContactState: () => ({ sleeping, hypnotized, aroused: false, visibility: 'unseen' })
     }
     const classes = {
@@ -758,7 +775,8 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
     assert.equal(allowedDuringWear, true)
     // After wear finishes, bare-hand guard is immediately strict again
     assert.equal(guard(playerId, npcId), false)
-    assert.equal(holdGuard(playerId, npcId), true)
+    // Nobody poses a sleeper: the held-pose guard refuses while she is not lucid.
+    assert.equal(holdGuard(playerId, npcId), false)
     const visit = globalObj.restClothingApprovalVisit(playerId, npcId)
     assert.ok(visit)
     assert.equal(globalObj.restClothingApprovalVisit(playerId, npcId), visit)
@@ -766,7 +784,14 @@ test('lying-down (unasked) clothing wear bypasses bare-hand entry.attempt guard 
     sleeping = false
     hypnotized = true
     assert.equal(guard(playerId, npcId), false)
-    assert.equal(holdGuard(playerId, npcId), true)
+    assert.equal(holdGuard(playerId, npcId), false)
+    receivers['rest:body_contact']({
+        player,
+        data: { getString: k => ({op: 'probe', screen: screenId, target: npcId, attempt: '1'})[k] }
+    })
+    assert.deepEqual(blocked, ['touch'])
+    assert.match(packets.at(-1).feedback, /没法回应/)
+    assert.equal(globalObj.restWithClothingWearPermission(playerId, npcId, () => guard(playerId, npcId)), true)
     hypnotized = false
     assert.equal(holdGuard(playerId, npcId), false)
     for (const fn of unload) fn()

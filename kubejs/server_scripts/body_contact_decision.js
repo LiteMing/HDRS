@@ -104,6 +104,10 @@
         }
         var facts = {kind: kind, persona: persona, observation: observation, source: name || 'unidentified',
             state: {sleeping: observed.sleeping === true, hypnotized: observed.hypnotized === true, aroused: observed.aroused === true}}
+        // Lucidity as words, never a number: a tipsy NPC is still herself, a hazy one is not fit to agree.
+        var luc = state.lucidity
+        if (luc && (luc.tier !== 'lucid' || luc.drunkLevel > 0))
+            facts.state.awareness = luc.tier === 'lucid' ? 'tipsy' : luc.tier === 'hazy' ? 'hazy' : 'unconscious'
         if (kind === 'tool_request') {
             var care = global.restCareTools
             var purpose = care && observedState && care.purpose(observedState.tool)
