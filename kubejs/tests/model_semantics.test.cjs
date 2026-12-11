@@ -63,7 +63,8 @@ function serverHost(options = {}) {
         estimateWorstCaseBudget: () => ({maxCalls: () => 1, maxTokens: () => 4096}),
         send() { llmCalls++; return future }
     }
-    function ArrayList(values) { this.values = values ? values.slice() : [] }
+    // Copies an array or a Java-style list (size/get), as java.util.ArrayList(Collection) does.
+function ArrayList(values) { this.values = !values ? [] : Array.isArray(values) ? values.slice() : Array.from({length: values.size()}, (_, i) => values.get(i)) }
     ArrayList.prototype.add = function (value) { this.values.push(value) }
     ArrayList.prototype.size = function () { return this.values.length }
     ArrayList.prototype.get = function (index) { return this.values[index] }

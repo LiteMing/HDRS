@@ -466,7 +466,9 @@
 
     function batchModels() {
         var Catalog = Java.loadClass('com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry')
-        var entries = Catalog.scanModels(), models = [], seen = Object.create(null), skipped = 0
+        // scanModels returns a JDK immutable list, whose methods Rhino cannot call; copy it into a public ArrayList.
+        var scanned = Catalog.scanModels(), entries = scanned ? new ArrayList(scanned) : null
+        var models = [], seen = Object.create(null), skipped = 0
         for (var i = 0; entries && i < entries.size(); i++) {
             var entry = entries.get(i), modelId = String(entry.getFolderName() || '')
             if (entry.isPMD() || entry.isVRM()) continue
