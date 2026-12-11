@@ -277,3 +277,28 @@ test('burns and bruises are not outlined for the bandage; its hint says to cool 
     f.cold.onRelease();
     assert.equal(f.guides.at(-1), null);
 });
+
+test('controls go to Smart Key Prompts and the hint line keeps the status; without prompts the hint reads both', () => {
+    const f = setup(), session = {pressId: 1};
+    const text = rows => rows.map(r => r[1] + r[2]).join(' · '), plain = v => JSON.parse(JSON.stringify(v));
+    // No chain yet: the controls to start one, no status.
+    assert.deepEqual(plain(f.tool.controls(session).map(r => r[0])), ['left', 'left', 'shift+right']);
+    assert.equal(f.tool.status(session), '');
+    assert.equal(f.tool.hint(session), text(f.tool.controls(session)));
+    // A chain: its size is the status, the controls change to adding, laying and taking back.
+    const [a, b] = along(f, 0, 1.5);
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(a)));
+    session.pressId = 2;
+    f.tool.onFrame(null, session, npc, null, f.context(skinSample(b)));
+    assert.match(f.tool.status(session), /^连接点 2 · 长 [\d.]+ \/ 可缠 [\d.]+$/);
+    assert.deepEqual(plain(f.tool.controls(session).map(r => r[2])), ['加点', '确认', '收回上一段']);
+    assert.equal(f.tool.hint(session), f.tool.status(session) + ' · ' + text(f.tool.controls(session)));
+    assert.doesNotMatch(f.tool.status(session), /左键|右键/, 'no control in the status');
+    // Dragging: release lays, right click cancels.
+    const drag = {pressId: 3, pressed: true, wrapAuto: 2};
+    assert.deepEqual(plain(f.tool.controls(drag).map(r => r[1] + r[2])), ['松开左键缠上', '右键取消']);
+    // The cold compress: one control, the rest is status.
+    assert.deepEqual(plain(f.cold.controls()), [['left', '按住左键', '冷敷']]);
+    assert.equal(f.cold.hint(), '按住左键冷敷，' + f.cold.status());
+    assert.doesNotMatch(f.cold.status(), /按住左键/);
+});

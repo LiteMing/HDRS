@@ -505,6 +505,20 @@
         var id = session && session.surfaceTool && session.surfaceTool.id
         return id === 'surface_brush' ? 1 | 2 | 16 : id === 'skin_sponge' ? 1 : 0
     }
+    // Whether Smart Key Prompts shows the touch controls now (smartkey/ui_toggle.js: not hidden with Tab + F, and the
+    // touch group not filtered out); otherwise the hint line keeps them inline.
+    function prompted() {
+        var shows = global.skpUiShows, result = false, why = typeof shows !== 'function' ? 'no skpUiShows' : ''
+        try { result = !why && !!shows('rest_body_contact') } catch (error) { why = 'skpUiShows failed: ' + error }
+        // Logged when it changes, so "the old hint is still there" can be told apart from the status line.
+        if (result !== lastPrompted) {
+            lastPrompted = result
+            log('info', '[Touch Tools] hint line ' + (result ? 'shows status only (controls in Smart Key Prompts)' :
+                'shows controls inline' + (why ? ' (' + why + ')' : ' (Smart Key Prompts hidden or filtered)')))
+        }
+        return result
+    }
+    var lastPrompted = null
     function clearCanvasGuide() {
         if (!canvasGuide) return
         canvasGuide = null
@@ -644,13 +658,18 @@
             if (session && session.mending && surface && screen === e.getScreen()) {
                 var graphics = e.getGuiGraphics()
                 surface.draw(graphics)
-                var mendingHint = surface.label(clientTick)
+                var mendingHint = prompted() && surface.status ? surface.status(clientTick) : surface.label(clientTick)
                 if (mendingHint) graphics.drawWordWrap(mc.font, Text.of(mendingHint), 12, screen.height-39, screen.width-24, -1)
             }
             if (session && session.surfaceTool && !session.mending &&
                     screen === e.getScreen() && session.surfaceTool.hint) {
-                var toolHint = session.surfaceTool.hint(session)
-                if (toolHint && markChannels(session)) toolHint += canvasGuide ? ' · 蓝框为残留痕迹' : ' · 按住 Shift 标出残留'
+                // With Smart Key Prompts showing the controls (controls() below), the line keeps only the tool's status.
+                var statusOnly = prompted() && typeof session.surfaceTool.status === 'function'
+                var toolHint = statusOnly ? session.surfaceTool.status(session) : session.surfaceTool.hint(session)
+                if (markChannels(session) && (toolHint || statusOnly)) {
+                    if (canvasGuide) toolHint = toolHint ? toolHint + ' · 蓝框为残留痕迹' : '蓝框为残留痕迹'
+                    else if (!statusOnly) toolHint += ' · 按住 Shift 标出残留'
+                }
                 if (toolHint) e.getGuiGraphics().drawWordWrap(mc.font,Text.of(toolHint),12,screen.height-39,screen.width-24,-1)
             }
             if (!labelError && session && massage && session.item === String(massage.ball) && screen === e.getScreen()) {
@@ -660,7 +679,7 @@
                     if (alpha && global.restMassageSurface) global.restMassageSurface.draw(gui)
                     var label = global.restMassageSurface && global.restMassageSurface.label()
                     var hint = clientTick < session.feedbackUntil ? session.feedback
-                        : label || (drag ? '按住左键贴近身体各部位：慢滚按揉 / 轻压敲击' : '')
+                        : label || (drag && !prompted() ? '按住左键贴近身体各部位：慢滚按揉 / 轻压敲击' : '')
                     if (!hint) return seat('draw',e)
                     gui.drawWordWrap(mc.font,Text.of(hint),12,screen.height-39,screen.width-24,-1)
                 } catch (error) {
@@ -670,6 +689,20 @@
             }
             return seat('draw',e)
         }, world:applyContact,
+        // The controls of the held tool as [keys, key label, action] rows for Smart Key Prompts
+        // (smartkey/body_contact_prompts.js), or null when no tool here has its own.
+        controls:function () {
+            if (!epoch || !drag || !screen || screen !== mc.screen) return null
+            var rows = null
+            if (drag.mending && global.restClothesMendingSurface && global.restClothesMendingSurface.controls)
+                rows = global.restClothesMendingSurface.controls()
+            else if (drag.surfaceTool && typeof drag.surfaceTool.controls === 'function') rows = drag.surfaceTool.controls(drag)
+            else if (massage && drag.item === String(massage.ball)) rows = [['left', '按住左键贴近身体', '慢滚按揉 / 轻压敲击']]
+            if (!rows) return null
+            rows = rows.slice()
+            if (drag.surfaceTool && !drag.mending && markChannels(drag) && !canvasGuide) rows.push(['shift', '按住 Shift', '标出残留'])
+            return rows
+        },
         clear:function(){detach(); clearPeers(); epoch=''},
         failed:false, fail:function(method,error) {
             if (tool.failed) return

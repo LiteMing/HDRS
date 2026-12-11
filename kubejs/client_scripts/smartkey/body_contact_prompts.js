@@ -59,6 +59,40 @@
         prompt(alt,'Alt + X/Y/Z + 滚轮','分轴移动物品')
     ]
     var putAway = prompt('key.keyboard.escape','Esc','放回物品')
+    // Item Drag's own held-item keys (its itemdrag.held.hint line is blanked in kubejs/assets/itemdrag/lang): the
+    // offhand swap and inventory follow the player's bindings, Alt + a number puts the held item in the offhand.
+    var itemKeys = '', itemKeyPrompts = []
+    function itemDragKeys() {
+        var swap = mc.options.keySwapOffhand, inventory = mc.options.keyInventory
+        var current = (swap.isUnbound() ? '' : keyOf(swap) + '|' + labelOf(swap)) + '/' +
+            (inventory.isUnbound() ? '' : keyOf(inventory) + '|' + labelOf(inventory))
+        if (current !== itemKeys) {
+            itemKeys = current
+            itemKeyPrompts = []
+            if (!swap.isUnbound()) itemKeyPrompts.push(prompt(keyOf(swap), labelOf(swap), '换副手'))
+            itemKeyPrompts.push(prompt(alt, 'Alt + 数字', '放入副手'))
+            if (!inventory.isUnbound()) itemKeyPrompts.push(prompt(keyOf(inventory), labelOf(inventory), '背包'))
+        }
+        return itemKeyPrompts
+    }
+    // A held touch tool's own controls (touch_tools.js controls(): [keys, key label, action] rows, keys such as
+    // 'left' or 'shift+right'), cached by their text so each row is one prompt.
+    var KEY_NAMES = {left: left, right: right, middle: middle, wheel: 'key.mouse.wheel', shift: shift, ctrl: ctrl, alt: alt}
+    var toolPrompts = Object.create(null)
+    function toolPrompt(row) {
+        var id = row.join('\u0000'), cached = toolPrompts[id]
+        if (cached) return cached
+        var keys = String(row[0]).split('+').map(function (name) { return KEY_NAMES[name] || name }).join('+')
+        return toolPrompts[id] = prompt(keys, String(row[1]), String(row[2]))
+    }
+    function toolControls() {
+        var touch = global.restFeedingClient
+        if (!touch || typeof touch.controls !== 'function') return null
+        try {
+            var rows = touch.controls()
+            return rows && rows.length ? rows.map(toolPrompt) : null
+        } catch (ignored) { return null }
+    }
 
     function prompt(key, label, action) {
         return new Prompt(group,key,action,true,label)
@@ -133,10 +167,18 @@
         var state = Drag && typeof Drag.state === 'function' ? String(Drag.state()) : 'HAND'
         if (itemDrag && overHotbar(mc.screen)) submit(pickup)
         else {
-            if (state !== 'HAND') submit(Screen.hasShiftDown() || Screen.hasControlDown() || Screen.hasAltDown() ? adjusting : held)
+            var tool = state !== 'HAND' ? toolControls() : null
+            var modifier = Screen.hasShiftDown() || Screen.hasControlDown() || Screen.hasAltDown()
+            // A touch tool (bandage, brush, needle...) names its own controls in place of the generic held-item ones;
+            // a held modifier adds the wheel adjustments, which work for every item.
+            if (tool) { submit(tool); if (modifier) submit(adjusting) }
+            else if (state !== 'HAND') submit(modifier ? adjusting : held)
             else {
                 submit(gestures)
                 if (itemDrag) pickupHint.toGroup(group)
+            }
+            if (state !== 'HAND' && itemDrag && !modifier) {
+                try { submit(itemDragKeys()) } catch (ignored) {}
             }
             submit(camera)
         }

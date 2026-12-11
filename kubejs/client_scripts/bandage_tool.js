@@ -321,15 +321,34 @@
             hovered.preview = all.length ? paths.coverage(woundShape(chain.model, hovered.injury), all).fraction : null
         }
     }
-    function hint(session) {
-        var outlined = careHint() + (guided ? ' · 蓝框为未包扎的伤口（' + guided.count + ' 处）' : '')
-        if (!chain) return (status === 'not_skin' ? '连接点要选在皮肤上 · ' : '') +
-            '左键在皮肤上选连接点 · 按住左键拖动连续缠 · Shift+右键拆下整卷绷带' + outlined
-        var size = '连接点 ' + chain.nodes.length + ' · 长 ' + chain.length.toFixed(1) +
+    // The controls of the moment as [keys, key label, action] rows: Smart Key Prompts shows them (body_contact_prompts.js)
+    // and the hint line then carries only status(); without it, hint() reads them inline as before.
+    function controls(session) {
+        if (!chain) return [['left', '左键', '在皮肤上选连接点'], ['left', '按住左键拖动', '连续缠'], ['shift+right', 'Shift+右键', '拆下整卷绷带']]
+        if (session && session.pressed && session.wrapAuto > 0) return [['left', '松开左键', '缠上'], ['right', '右键', '取消']]
+        return [['left', '左键', '加点'], ['right', '右键', '确认'], ['shift+right', 'Shift+右键', '收回上一段']]
+    }
+    function controlText(rows) { return rows.map(function (row) { return row[1] + row[2] }).join(' · ') }
+    function outlinedText() {
+        return careHint() + (guided ? ' · 蓝框为未包扎的伤口（' + guided.count + ' 处）' : '')
+    }
+    function chainSize() {
+        return '连接点 ' + chain.nodes.length + ' · 长 ' + chain.length.toFixed(1) +
             (shown && shown.live ? '+' + shown.live.toFixed(1) : '') + ' / 可缠 ' + reach().toFixed(1)
-        if (session && session.pressed && session.wrapAuto > 0) return size + ' · 松开左键缠上 · 右键取消' + outlined
+    }
+    // What the hint line says beside the prompts: the chain, the wound under the cursor, the outline.
+    function statusText(session) {
+        var text = !chain ? (status === 'not_skin' ? '连接点要选在皮肤上' : '') :
+            chainSize() + (status === 'no_path' && !(session && session.pressed && session.wrapAuto > 0) ? ' · 这里和上一个连接点之间没有连着的皮肤' : '')
+        return (text + outlinedText()).replace(/^ · /, '')
+    }
+    function hint(session) {
+        var outlined = outlinedText()
+        if (!chain) return (status === 'not_skin' ? '连接点要选在皮肤上 · ' : '') + controlText(controls(session)) + outlined
+        var size = chainSize()
+        if (session && session.pressed && session.wrapAuto > 0) return size + ' · ' + controlText(controls(session)) + outlined
         if (status === 'no_path') return size + ' · 这里和上一个连接点之间没有连着的皮肤' + outlined
-        return size + ' · 左键加点 · 右键确认 · Shift+右键收回上一段' + outlined
+        return size + ' · ' + controlText(controls(session)) + outlined
     }
     // The wound under the cursor, as the server last synced it (覆盖 = share of it under wraps, 愈合 = share healed),
     // and while previewing, the share this wrap alone would cover. Burns and bruises say to cool them instead.
@@ -365,15 +384,17 @@
         try { now = Number(mc.level.getGameTime()) } catch (ignored) { return 0 }
         return Math.max(0, Math.round((until - now) / 20))
     }
-    function coldHint() {
+    function coldStatus() {
         var outlined = guided ? ' · 蓝框为可冷敷的烫伤和瘀伤（' + guided.count + ' 处）' : ' · 这里没有烫伤或瘀伤'
         var here = ''
         if (hovered) {
             var left = coolLeft(hovered.injury)
             here = ' · 这处' + kindWord(hovered.injury) + ' 愈合 ' + percent(hovered.injury.heal) + '%' + (left ? ' · 还能凉 ' + left + ' 秒' : ' · 没在冷敷')
         }
-        return '按住左键冷敷，冷敷时愈合更快' + here + outlined
+        return '冷敷时愈合更快' + here + outlined
     }
+    function coldHint() { return '按住左键冷敷，' + coldStatus() }
+    function coldControls() { return [['left', '按住左键', '冷敷']] }
     function coldHover(session, npc, sample) {
         var target = npc || (guided && guided.npc)
         updateGuide(target, modelOf(target, npc ? sample : null), npc ? sample : null, coldWounds)
@@ -389,8 +410,10 @@
 
     bus.register('bandage', {id: 'bandage', match: function (id) { return id === 'kubejs:bandage' },
         allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
-        hint: hint, onFrame: onFrame, onPressEnd: onPressEnd, onHover: onHover, onUse: onUse, draw: draw, onClear: release, onRelease: release})
+        hint: hint, status: statusText, controls: controls,
+        onFrame: onFrame, onPressEnd: onPressEnd, onHover: onHover, onUse: onUse, draw: draw, onClear: release, onRelease: release})
     bus.register('cold_compress', {id: 'cold_compress', match: function (id) { return Object.prototype.hasOwnProperty.call(coldItems, id) },
         allowSleeping: true, skipMouthGuide: true, traceBehindCutout: true, needsProbe: true, trigger: 'press',
-        hint: coldHint, onFrame: coldFrame, onHover: coldHover, draw: draw, onClear: coldRelease, onRelease: coldRelease})
+        hint: coldHint, status: coldStatus, controls: coldControls,
+        onFrame: coldFrame, onHover: coldHover, draw: draw, onClear: coldRelease, onRelease: coldRelease})
 })()

@@ -226,6 +226,12 @@
         if (message && tick < message.until) return message.label
         return hover || (tracked ? '把针尖移到衣物破口上，按住左键沿着破口缝' : '')
     }
+    // Beside Smart Key Prompts (controls): the same line without the control.
+    function status(tick) {
+        if (message && tick < message.until) return message.label
+        return hover || (tracked ? '把针尖移到衣物破口上' : '')
+    }
+    function controls() { return [['left', '按住左键', '沿着破口缝']] }
     function feedback(packet, tick, drag, epoch) {
         if (!drag || packet.id !== drag.id || packet.epoch !== epoch || typeof packet.label !== 'string' ||
                 key(packet.id, packet.target, packet.model) !== (tracked || drag.mendTarget)) return
@@ -235,11 +241,13 @@
         global.restClothesMendingSurface.clear()
         clear()
     }
-    global.restClothesMendingSurface = {frame: frame, draw: draw, label: label, feedback: feedback, clear: clear, release: release}
+    global.restClothesMendingSurface = {frame: frame, draw: draw, label: label, status: status, controls: controls,
+        feedback: feedback, clear: clear, release: release}
     var toolBus = global.restSurfaceToolBusClient
     if (toolBus) toolBus.register('sewing_needle',{id:'sewing_needle',match:function (id) { return id === 'kubejs:sewing_needle' },
         allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
         hint:function () { return label(Number(Utils.server ? Utils.server.tickCount : 0)) },
+        status:function () { return status(Number(Utils.server ? Utils.server.tickCount : 0)) },controls:controls,
         onFrame:function (event,session,npc,hit) { return frame(event,session,npc,hit,Number(Utils.server ? Utils.server.tickCount : 0)) },
         onClear:clear,onRelease:release})
 })()

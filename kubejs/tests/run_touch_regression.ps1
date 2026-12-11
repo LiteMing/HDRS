@@ -12,7 +12,7 @@ Set-Location $root
 $tests = @(
     'touch_tools_e2e', 'touch_surface_targets', 'touch_tools_durability', 'touch_tools_mouths',
     'clothes_mending', 'injury_care', 'surface_care', 'care_tool_admission', 'body_contact_optional_models',
-    'battle_damage', 'battle_damage_fire_photon', 'skin_paths', 'bandage_tool', 'cchat_wishes'
+    'battle_damage', 'battle_damage_fire_photon', 'skin_paths', 'bandage_tool', 'cchat_wishes', 'smartkey_touch_prompts'
 ) | ForEach-Object { "kubejs/tests/$_.test.cjs" } | Where-Object { Test-Path $_ }
 $failed = @()
 foreach ($test in $tests) {

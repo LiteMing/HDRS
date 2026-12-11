@@ -29,6 +29,8 @@ if ($BattleDamageOnly) {
         'client_scripts/surface_tool_bus.js',
         'client_scripts/surface_care_tools.js',
         'client_scripts/bandage_tool.js',
+        'client_scripts/smartkey/body_contact_prompts.js',
+        'client_scripts/smartkey/ui_toggle.js',
         'startup_scripts/battle_damage_events.js',
         'startup_scripts/skin_paths.js',
         'startup_scripts/touch_tools_events.js',

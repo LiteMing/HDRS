@@ -3,6 +3,7 @@
 (() => {
   global.skpUiHandleKey = null;
   global.skpUiHandleScroll = null;
+  global.skpUiShows = null;
   let config, prompts, hud, arrayList, minecraft, input, glfw;
   try {
     config = Java.loadClass('com.mafuyu404.smartkeyprompts.Config');
@@ -64,6 +65,14 @@
     return position >= 1 && position <= 8 && position === Math.floor(position)
       && position !== 2 && position !== 6;
   }
+
+  // Whether SKP draws a group's prompts now: shown (not hidden with Tab + F) and not blacklisted, by the player or
+  // by the current category. Touch tools ask it before moving their controls off their own hint line.
+  global.skpUiShows = function (group) {
+    var current = config.get();
+    if (!isVisiblePosition(Number(current.position()))) return false;
+    return strings(current.blacklist()).indexOf(String(group)) < 0;
+  };
 
   function each(collection, callback) {
     if (!collection) return;
