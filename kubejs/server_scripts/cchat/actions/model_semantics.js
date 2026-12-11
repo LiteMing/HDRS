@@ -146,6 +146,19 @@
         return {bones: boneNames, morphs: morphNames, materials: materialNames, materialHideSafe: materialHideSafe}
     }
 
+    // Garments as the validator takes them ({id: garment}). Some answers give a list of garments instead: each takes
+    // its role as id, a repeated role #2, #3.
+    function garmentObject(value) {
+        if (!Array.isArray(value)) return value
+        var out = {}, seen = Object.create(null)
+        value.forEach(function (g) {
+            if (!g || typeof g !== 'object' || typeof g.role !== 'string') return
+            var n = (seen[g.role] = (seen[g.role] || 0) + 1)
+            if (n <= 9) out[n === 1 ? g.role : g.role + '#' + n] = g
+        })
+        return out
+    }
+
     function validateAnnotation(raw, summary, previous) {
         if (!raw || typeof raw !== 'object' || !summary || typeof summary !== 'object') return null
         var allowed = keysFromSummary(summary), result = {
@@ -166,7 +179,7 @@
         // Garment-level semantics (schemaVersion 2): unified roles over this model's own material and morph names.
         var lib = garmentsLib(), garmentErrors = []
         if (lib) {
-            var checked = lib.validateGarments(raw.garments, lib.namesFromSummary(summary, summary.allMorphNames))
+            var checked = lib.validateGarments(garmentObject(raw.garments), lib.namesFromSummary(summary, summary.allMorphNames))
             result.garments = checked.garments
             garmentErrors = checked.errors
         }
@@ -460,6 +473,8 @@
         var content = unfence(String(response.content()))
         if (content.charAt(0) !== '{' || content.charAt(content.length - 1) !== '}' || !uniqueTopLevelKeys(content)) return 'LLM 回答不是一个 JSON 对象'
         var raw = JSON.parse(content), previous = getByHash(task.summary.pmxSha256)
+        if (raw.garments !== undefined && (raw.garments === null || typeof raw.garments !== 'object'))
+            console.warn('[ModelSemantics] ' + task.summary.modelId + ' answered garments as ' + typeof raw.garments + ': ' + content.slice(0, 300))
         var annotation = validateAnnotation(raw, task.summary, previous)
         if (!annotation) return 'LLM 回答没通过校验'
         var json = JSON.stringify(annotation)

@@ -24,6 +24,7 @@
     "format": "openai",
     "url": "https://newapi.sisuo.de/v1/chat/completions",
     "model": "按次-anti-gemini-3.7-flash",
+    "models": ["按次-anti-gemini-3.7-flash", "按次-anti-gemini-3.8-flash"],
     "enabled": true,
     "billing": {
       "inputMultiplier": 1.0,

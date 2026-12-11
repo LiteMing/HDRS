@@ -727,3 +727,14 @@ test('the LLM reads the summary as compact tables without fields it does not nee
     assert.doesNotMatch(host.prompt[1].parts[0].text, /faceVertexCount|hollowGap|hideSafe/)
     assert.doesNotMatch(host.prompt[0].parts[0].text, /boneParts/)
 })
+
+test('garments answered as a list are taken by role (a repeated role gets #2)', () => {
+    const host = serverHost(), input = summary()
+    input.materials = ['裙', '裙2', '靴'].map((name, index) => ({index, name}))
+    const result = host.global.restModelSemantics.validate({garments: [
+        {role: 'skirt_outer', label: '外裙', materials: ['裙'], cloth: 'cotton', layer: 'outer', confidence: 0.9},
+        {role: 'skirt_outer', label: '衬裙', materials: ['裙2'], cloth: 'cotton', layer: 'inner', confidence: 0.8},
+        {role: 'footwear', label: '靴子', materials: ['靴'], cloth: 'leather', layer: 'footwear', confidence: 0.9}]}, input, null)
+    assert.deepEqual(Object.keys(result.garments).sort(), ['footwear', 'skirt_outer', 'skirt_outer#2'])
+    assert.equal(result.materials['裙2'].part, '衬裙')
+})
