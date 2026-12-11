@@ -53,6 +53,24 @@ function skinSample(index) {
     return {target: 'npc', model, materialName: skinMaterial, rest: s.slice(index * 7, index * 7 + 3), world: [0, 0, 0]};
 }
 
+test('bandage preview follows a configured cloth wound surface without crossing onto nearby skin', () => {
+    const f = setup(), [model] = Object.keys(config.models), material = 'その他';
+    const samples = surface.models[model].parts.sarashi, paths = f.global.restSkinPath;
+    const g = paths.graph(samples), field = paths.field(g, 0);
+    const second = field.dist.findIndex(d => d > 0.6 && d < 2);
+    assert.ok(second > 0, 'chest-wrap samples have a connected path');
+    const sample = index => ({...skinSample(0), model, materialName: material, rest: samples.slice(index * 7, index * 7 + 3)});
+    const first = {pressId: 1}, next = {pressId: 2};
+    f.tool.onFrame(null, first, npc, null, f.context(sample(0)));
+    f.tool.onHover({}, npc, sample(second));
+    assert.ok(f.previews.at(-1).decals.length);
+    assert.ok(f.previews.at(-1).decals.every(d => d.material === material));
+    f.tool.onFrame(null, next, npc, null, f.context({...sample(second), materialName: config.models[model].skinMaterials[0]}));
+    assert.match(f.tool.hint(next), /连接点 1/);
+    f.tool.onFrame(null, {pressId: 3}, npc, null, f.context(sample(second)));
+    assert.match(f.tool.hint(next), /连接点 2/);
+});
+
 // Skin samples of one island at growing distances along the skin from sample 0, for chains of points.
 function along(f, ...distances) {
     const g = f.global.restSkinPath.graph(surface.models[model].skin), field = f.global.restSkinPath.field(g, 0);

@@ -350,7 +350,7 @@ test('fast skin contact skips work and is rate limited across regrabs, with mood
 test('fast sewing on a second model pricks BodySkin and works normally on cloth named 肌', () => {
     const selected = 'Kirisame Marisa (fixture)';
     const otherModel = {...config.models[model], garmentVariantParts: {}, skinMaterials: ['BodySkin'],
-        woundMaterials: ['BodySkin'], materialNames: ['BodySkin', '肌'],
+        woundMaterials: ['BodySkin'], woundSurfaces: {}, materialNames: ['BodySkin', '肌'],
         parts: {hat: {...parts.right_sleeve, label: 'Hat', materials: ['肌'], penetrateTo: undefined}}};
     const f = game({...config, models: {...config.models, [selected]: otherModel}});
     f.npc.model = selected;

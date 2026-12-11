@@ -124,6 +124,7 @@
       "fallbackHeight": 19.5,
       "skinMaterials": ["肌"],
       "woundMaterials": ["肌"],
+      "woundSurfaces": {"ドロワーズ": "drawers", "その他": "sarashi"},
       "clothesProfileIds": ["rest:reimu_clothes"],
       "garmentVariantParts": {"coat":"coat","scarf":"scarf","obi":"obi","left_sleeve":"left_sleeve","right_sleeve":"right_sleeve","red_skirt":"red_skirt","white_skirt":"white_skirt","bow":"bow","shoes":"shoes"},
       "wearRulePrefix": "rest:reimu_wear_",

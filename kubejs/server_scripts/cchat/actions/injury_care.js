@@ -92,10 +92,11 @@
     // what the roll has left.
     function wrapContact(player, npc, drag, sample, now, battle, state, model) {
         var action = sample.wrap, touched = point(sample.rest) ? sample.rest : null, quiet = sample.auto === true
+        var material = woundMaterial(model, sample)
         var chain = drag.wrapChain && drag.wrapChain.target === String(npc.uuid) && drag.wrapChain.model === String(sample.model) ?
             drag.wrapChain : null
         if (action === 'remove') {
-            var off = touched && battle.removeWrapAt(npc, touched)
+            var off = touched && battle.removeWrapAt(npc, touched, undefined, material)
             if (!off) { show(player, '这里没有缠着的绷带。'); return declined(drag, 'no_wrap') }
             show(player, '拆下了一段绷带。')
             return true
@@ -115,13 +116,13 @@
         }
         if (action === 'end') return layChain(player, npc, drag, chain, battle, state)
         if (action !== 'node') return declined(drag, 'no_wrap_action')
-        if (!touched || (model.skinMaterials || []).indexOf(String(sample.materialName)) < 0) {
+        if (!touched || (!material && (model.skinMaterials || []).indexOf(String(sample.materialName)) < 0)) {
             if (!quiet) show(player, '连接点只能选在皮肤上。')
             return declined(drag, 'not_skin')
         }
         var node = {rest: touched.slice(), where: bodyWord(sample)}
         if (!chain) {
-            drag.wrapChain = {target: String(npc.uuid), model: String(sample.model), nodes: [node], segments: [], length: 0}
+            drag.wrapChain = {target: String(npc.uuid), model: String(sample.model), material: material, nodes: [node], segments: [], length: 0}
             if (!quiet) show(player, '已选第一个连接点 · 左键继续加点，按住左键拖动连续缠，右键确认。')
             return true
         }
@@ -131,7 +132,7 @@
             return declined(drag, 'roll_short')
         }
         var last = chain.nodes[chain.nodes.length - 1]
-        var band = battle.wrapPath(npc, last.rest, touched, left)
+        var band = chain.material === material ? battle.wrapPath(npc, last.rest, touched, left, material) : null
         if (!band) {
             if (!quiet) show(player, '这里和上一个连接点之间没有连着的皮肤。')
             return declined(drag, 'no_path')
@@ -146,10 +147,14 @@
     function chainText(chain) {
         return '连接点 ' + chain.nodes.length + ' 个 · 长 ' + chain.length.toFixed(1)
     }
+    function woundMaterial(model, sample) {
+        var material = String(sample.materialName), surfaces = model.woundSurfaces
+        if (surfaces && Object.prototype.hasOwnProperty.call(surfaces, material)) return material
+    }
     // A cold item held to burns or bruises: keeps them cool while it touches them; one item lasts wounds.cold.items
     // contact frames (creative players keep theirs).
     function coldContact(player, npc, drag, sample, battle) {
-        var cooled = battle.coolWounds(npc, sample.rest, coldReach, coldGain)
+        var cooled = battle.coolWounds(npc, sample.rest, coldReach, coldGain, String(sample.materialName))
         if (!cooled.length) {
             if (!drag.coldMissShown) { drag.coldMissShown = true; show(player, '冷敷只对烫伤和瘀伤有用，这里没有。') }
             return declined(drag, 'no_cold_target')
@@ -175,7 +180,7 @@
             return declined(drag, 'no_chain')
         }
         var bands = global.restSkinPath.chainBands(chain.segments)
-        var laid = battle.addWraps(npc, bands)
+        var laid = battle.addWraps(npc, bands, chain.material)
         if (!laid) return declined(drag, 'not_laid')
         drag.wrapChain = null
         var left = rollLeft(player.mainHandItem, player)
@@ -259,7 +264,7 @@
                     water.douse(npc,sample,start,touchedPoint,.42,mode.key === 'soaked' ? 1 : .35 + .55 * mode.wet,
                         'brush/' + drag.id + '/' + (sample.stroke || ''),now)
                 // A wet brush is a cold compress for burns and bruises.
-                if (brushCold > 0 && global.restBattleDamage) global.restBattleDamage.coolWounds(npc, touchedPoint, coldReach, brushCold)
+                if (brushCold > 0 && battle) battle.coolWounds(npc, touchedPoint, coldReach, brushCold, String(sample.materialName))
             } else if (water) {
                 // Only water that is really there wets the brush: rain on this NPC, or doused water it soaks up.
                 var wipe = water.wipe(player,npc,drag,sample,now)

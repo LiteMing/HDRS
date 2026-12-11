@@ -60,8 +60,9 @@
     var KIND_WORDS = {cut: '割伤', puncture: '刺伤', burn: '烫伤', bruise: '瘀伤'}
 
     function own(obj, key) { return obj && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
-    function graph(model) {
-        if (own(graphs, model) !== null) return graphs[model]
+    function graph(model, material) {
+        var modelGraphs = graphs[model] || (graphs[model] = Object.create(null)), key = material || ''
+        if (own(modelGraphs, key) !== null) return modelGraphs[key]
         if (!surfaces) {
             try {
                 surfaces = JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage_surface.json')))
@@ -70,12 +71,24 @@
             catch (unavailable) { surfaces = {models: {}} }
         }
         var data = own(surfaces.models, model), skin = data && data.skin
-        graphs[model] = Array.isArray(skin) && skin.length >= 14 ? paths.graph(skin) : false
-        return graphs[model]
+        if (material) {
+            var config = own(cfg.models, model), id = config && own(config.woundSurfaces, material)
+            skin = data && own(data.parts, id)
+            var part = config && own(config.parts, id), aliases = part && part.aliases
+            if (!skin && data && Array.isArray(aliases)) {
+                for (var i = 0; i < aliases.length && !skin; i++) skin = own(data.parts, aliases[i])
+            }
+        }
+        modelGraphs[key] = Array.isArray(skin) && skin.length >= 14 ? paths.graph(skin) : false
+        return modelGraphs[key]
     }
-    function onSkin(sample) {
+    // Use an empty key for the model's skin group, and a separate key for each cloth wound surface.
+    function surfaceKey(sample) {
+        if (!sample || !Array.isArray(sample.rest)) return null
         var model = own(cfg.models, sample.model)
-        return !!model && Array.isArray(sample.rest) && (model.skinMaterials || []).indexOf(String(sample.materialName)) >= 0
+        var material = String(sample.materialName)
+        if (model && own(model.woundSurfaces, material)) return material
+        return model && (model.skinMaterials || []).indexOf(material) >= 0 ? '' : null
     }
     function rollLeft() {
         var held = mc.player && mc.player.mainHandItem
@@ -117,7 +130,7 @@
     }
     // A wound's drawn shape as battle_damage.js woundShape sees it, for what the previewed wrap would cover.
     function woundShape(model, injury) {
-        var g = graph(model), normal = null
+        var g = graph(model, injury.material), normal = null
         if (g) {
             var k = paths.nearest(g, injury.center).index * 7
             normal = [g.flat[k + 3], g.flat[k + 4], g.flat[k + 5]]
@@ -127,11 +140,13 @@
         return {center: injury.center, normal: normal, radii: [rx, ry], kind: String(injury.kind), seed: woundSeed(injury),
             skin: g ? g.flat : null, depth: Number(injury.radii[2]) || 0}
     }
-    function woundUnder(wounds, rest) {
-        if (!Array.isArray(rest)) return null
+    function woundUnder(wounds, sample) {
+        var material = surfaceKey(sample)
+        if (material === null) return null
+        var rest = sample.rest
         var best = null, nearest = Infinity
         wounds.forEach(function (injury) {
-            if (!Array.isArray(injury.center) || !Array.isArray(injury.radii)) return
+            if ((injury.material || '') !== material || !Array.isArray(injury.center) || !Array.isArray(injury.radii)) return
             var least = own(decalMin, injury.kind), rx = Number(injury.radii[0]), ry = Number(injury.radii[1])
             if (Array.isArray(least)) { rx = Math.max(rx, Number(least[0]) || 0); ry = Math.max(ry, Number(least[1]) || 0) }
             var reachOf = Math.max(rx, ry) * 1.15, dx = rest[0] - injury.center[0], dy = rest[1] - injury.center[1], dz = rest[2] - injury.center[2]
@@ -146,13 +161,13 @@
         try { Guide.clear() } catch (ignored) {}
     }
     // Outlines the given wounds of the actor (default: the ones a bandage should still cover); the one under the
-    // cursor (rest) is active.
-    function updateGuide(npc, model, rest, pick) {
+    // cursor is active.
+    function updateGuide(npc, model, sample, pick) {
         if (!Guide || guideFailed) return
         if (!npc || !model) { clearGuide(); return }
         var wounds = (pick || openWounds)(npc, model)
         if (!wounds.length) { clearGuide(); return }
-        var under = woundUnder(wounds, rest)
+        var under = woundUnder(wounds, sample)
         try {
             Guide.setSurfaceGuide(npc, model, null, null, 0, woundStyles, wounds.map(woundSeed), null, null,
                 under ? [woundSeed(under)] : [])
@@ -183,16 +198,20 @@
     // dragged press, which the server does not announce.
     function addNode(npc, sample, auto, context) {
         var same = chain && npc && String(npc.uuid) === String(chain.npc.uuid) && sample.model === chain.model
+        var material = surfaceKey(sample)
         if (!same) {
             if (auto) return false
             context.command('sample', withWrap(sample, 'node'))
-            chain = onSkin(sample) && graph(sample.model) ?
-                {npc: npc, model: sample.model, nodes: [sample.rest.slice()], segments: [], length: 0, field: null, version: 1} : null
+            chain = material !== null && graph(sample.model, material) ?
+                {npc: npc, model: sample.model, material: material, nodes: [sample.rest.slice()], segments: [], length: 0, field: null, version: 1} : null
             status = chain ? '' : 'not_skin'
             clearPreview()
             return !!chain
         }
-        if (!onSkin(sample)) { if (!auto) { context.command('sample', withWrap(sample, 'node')); status = 'not_skin' } return false }
+        if (material !== chain.material) {
+            if (!auto) { context.command('sample', withWrap(sample, 'node')); status = material === null ? 'not_skin' : 'no_path' }
+            return false
+        }
         var band = traceFrom(sample.rest, reach() - chain.length)
         if (!band || band.length < 0.05) {
             if (!auto && !band) { context.command('sample', withWrap(sample, 'node')); status = 'no_path' }
@@ -211,7 +230,7 @@
     // The skin path from the chain's last point to `rest`, at most `limit` long (null across separate skin).
     function traceFrom(rest, limit) {
         if (!(limit > 0.05)) return null
-        var g = graph(chain.model), last = chain.nodes[chain.nodes.length - 1]
+        var g = graph(chain.model, chain.material), last = chain.nodes[chain.nodes.length - 1]
         if (!chain.field) chain.field = paths.field(g, paths.nearest(g, last).index)
         return paths.trace(g, chain.field, last, rest, limit)
     }
@@ -274,17 +293,19 @@
     function onHover(session, npc, sample) {
         // Off any actor the outline stays on the last one, with nothing active.
         var target = npc || (guided && guided.npc)
-        updateGuide(target, modelOf(target, npc ? sample : null), npc && sample ? sample.rest : null)
+        updateGuide(target, modelOf(target, npc ? sample : null), npc ? sample : null)
         hoverWound(npc, sample, allWounds)
         if (!chain || !Preview) return
         // By UUID: Rhino can hand out two wrappers for one entity.
-        var here = npc && sample && String(npc.uuid) === String(chain.npc.uuid) && sample.model === chain.model && onSkin(sample) ? sample.rest : null
+        var sameActor = npc && sample && String(npc.uuid) === String(chain.npc.uuid) && sample.model === chain.model
+        var here = sameActor && surfaceKey(sample) === chain.material ? sample.rest : null
         // The segment to the cursor is shown between clicks; while dragging, the points follow the cursor anyway.
         if (session.pressed) here = null
         if (shown && shown.version === chain.version && (here ? shown.rest && !moved(shown.rest, here, 0.04) : !shown.rest)) return
         var bands = paths.chainBands(chain.segments), live = here ? traceFrom(here, reach() - chain.length) : null
         var decals = []
-        ;(own(cfg.models, chain.model).woundMaterials || []).forEach(function (material) {
+        var materials = chain.material ? [chain.material] : (own(cfg.models, chain.model).woundMaterials || [])
+        materials.forEach(function (material) {
             bands.forEach(function (band) { decals.push(paths.bandageStrip(bandage, material, band, halfWidth, 0, previewOpacity)) })
             if (live) decals.push(paths.bandageStrip(bandage, material, live, halfWidth, 0, previewOpacity * 0.6))
         })
@@ -292,7 +313,7 @@
         else Preview.clear(chain.npc, chain.model)
         shown = {npc: chain.npc, model: chain.model, rest: here ? here.slice() : null, version: chain.version, live: live ? live.length : 0}
         status = here && !live && chain.length < reach() - 0.05 ? 'no_path' : ''
-        if (hovered && hovered.model === chain.model) {
+        if (hovered && sameActor && (hovered.injury.material || '') === chain.material) {
             var all = bands.concat(live ? [live] : []).map(function (band) { return {points: band.points, normals: band.normals, halfWidth: halfWidth} })
             hovered.preview = all.length ? paths.coverage(woundShape(chain.model, hovered.injury), all).fraction : null
         }
@@ -327,7 +348,7 @@
     function percent(value) { return Math.round(100 * (Number(value) || 0)) }
     function hoverWound(npc, sample, pick) {
         var hoverModel = npc ? modelOf(npc, sample) : ''
-        var under = npc && sample ? woundUnder(pick(npc, hoverModel), sample.rest) : null
+        var under = npc && sample ? woundUnder(pick(npc, hoverModel), sample) : null
         if (!under) hovered = null
         else if (!hovered || hovered.injury.id !== under.id) hovered = {injury: under, model: hoverModel, preview: null}
         else hovered.injury = under
@@ -352,7 +373,7 @@
     }
     function coldHover(session, npc, sample) {
         var target = npc || (guided && guided.npc)
-        updateGuide(target, modelOf(target, npc ? sample : null), npc && sample ? sample.rest : null, coldWounds)
+        updateGuide(target, modelOf(target, npc ? sample : null), npc ? sample : null, coldWounds)
         hoverWound(npc, sample, coldWounds)
     }
     function coldFrame(event, session, npc, hit, context) {
