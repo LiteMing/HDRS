@@ -3390,19 +3390,74 @@ test('wraps are saved, come off once their wounds heal or by hand, and clearing 
     assert.equal(api.removeWrapAt(f.npc, [3, 5, 1]), null, 'nothing there');
     assert.ok(api.removeWrapAt(f.npc, [.25, 5.1, 1]));
     assert.equal(wraps(), 0);
-    // Taking turns off lowers the cover until the wound is no longer bandaged; clearing wounds clears wraps.
+    // A bandage comes off whole: every turn it was laid with goes in one go, and another bandage over the same wound
+    // keeps its share of cover. Clearing wounds clears wraps.
     throughHole({api, npc: f.npc}, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [4, 14.7, 1]});
-    const fresh = f.state().injuries.at(-1);
+    const fresh = f.state().injuries.at(-1), c = fresh.center;
     wrapOver(f, fresh, api);
-    let off = null;
-    for (let i = 0; i < turns && !(off && off.uncovered.length); i++) off = api.removeWrapAt(f.npc, fresh.center);
+    const across = api.addWraps(f.npc, [{points: [c[0], c[1] - 1.3, c[2], c[0], c[1] + 1.3, c[2]], normals: [0, 0, 1, 0, 0, 1], length: 2.6}]);
+    assert.deepEqual([...across.covered], [fresh.id]);
+    assert.equal(wraps(), turns + 1);
+    const off = api.removeWrapAt(f.npc, [c[0] + 1.2, c[1] + 1.2, c[2]]);
+    assert.equal(off.strips, turns, 'every turn of the first bandage');
     assert.deepEqual([...off.uncovered], [fresh.id]);
+    assert.equal(wraps(), 1, 'the second bandage stays');
     const left = f.state().injuries.at(-1);
     assert.equal(left.bandaged, false);
-    assert.ok(left.coverage > 0 && left.coverage < config.wounds.bandage.fullHealCoverage);
+    assert.ok(left.coverage > 0 && left.coverage < config.wounds.bandage.fullHealCoverage, String(left.coverage));
     wrapOver(f, fresh, api);
     api.clearWounds(f.npc);
     assert.equal(wraps(), 0);
+});
+
+test('a hand takes a whole bandage off: every strip of a long chain, the pieces a cut left, wraps saved before chains', () => {
+    const f = setup();
+    f.advance(5);
+    throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [0, 14.7, 1]});
+    const c = f.state().injuries[0].center;
+    const wraps = () => f.npc.data.getCompound('rest:battle_damage').getList('wraps').size();
+    const strips = () => JSON.parse(f.canvasCalls.filter(call => call[0] === 'setDecalsJson').at(-1)[3]).filter(d => d.style === 6).length;
+    // One press-and-drag chain longer than a strip: chainBands cuts it into strips of 32 points sharing their ends.
+    const long = [];
+    for (let k = 0; k < 3; k++) {
+        const points = [], normals = [];
+        for (let i = 0; i < 32; i++) { points.push(c[0] - 2 + (k * 31 + i) * 0.05, c[1], c[2]); normals.push(0, 0, 1); }
+        long.push({points, normals, length: 31 * 0.05});
+    }
+    assert.equal(f.api.addWraps(f.npc, long).wraps.length, 3);
+    // A slash through it, away from the first wound (a hit there merges into it), parts the strip it crosses; the
+    // pieces stay one bandage.
+    const ids = () => { const l = f.npc.data.getCompound('rest:battle_damage').getList('wraps'), out = [];
+        for (let i = 0; i < l.size(); i++) out.push(String(l.getCompound(i).getString('id'))); return out; };
+    const laidIds = ids();
+    throughHole(f, {part: 'coat', damage: 3, style: 'slash', count: 1, rest: [c[0] + 1.2, c[1], c[2]]});
+    const parted = wraps();
+    assert.ok(ids().some(id => !laidIds.includes(id)), 'parted into new pieces: ' + ids());
+    // Taken off at its far end: nothing of it stays, on the entity or drawn.
+    const off = f.api.removeWrapAt(f.npc, [c[0] - 1.95, c[1], c[2]]);
+    assert.equal(off.strips, parted);
+    assert.equal(wraps(), 0);
+    assert.equal(strips(), 0, 'no strip left drawn');
+
+    // Wraps saved before chains were recorded: the strips one bandage laid share its tick.
+    const band = (x, y) => ({points: [x, y, 1, x + .5, y, 1], normals: [0, 0, 1, 0, 0, 1], length: .5});
+    f.api.addWraps(f.npc, [band(0, 5)]);
+    f.advance(1);
+    f.api.addWraps(f.npc, [band(0, 7), band(.5, 7)]);
+    const list = f.npc.data.getCompound('rest:battle_damage').getList('wraps');
+    for (let i = 0; i < list.size(); i++) list.getCompound(i).remove('chain');
+    const loaded = setup();
+    loaded.npc.data = f.npc.data.copy();
+    loaded.state();
+    const kept = () => loaded.npc.data.getCompound('rest:battle_damage').getList('wraps').size();
+    assert.equal(kept(), 3);
+    // A click on other cloth (another surface) still finds the wrap drawn there; only that bandage comes off.
+    const first = loaded.api.removeWrapAt(loaded.npc, [.25, 5.05, 1], undefined, 'ドロワーズ');
+    assert.equal(first.strips, 1);
+    assert.equal(kept(), 2);
+    assert.equal(loaded.api.removeWrapAt(loaded.npc, [.75, 7, 1]).strips, 2, 'both strips of the second');
+    assert.equal(kept(), 0);
+    assert.equal(loaded.api.removeWrapAt(loaded.npc, [.75, 7, 1]), null, 'nothing left there');
 });
 
 test('cuts heal slowly open and fully under wraps; burns and bruises heal on their own, faster cooled and slower wrapped', () => {

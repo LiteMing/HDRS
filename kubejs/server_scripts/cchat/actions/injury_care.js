@@ -98,7 +98,8 @@
         if (action === 'remove') {
             var off = touched && battle.removeWrapAt(npc, touched, undefined, material)
             if (!off) { show(player, '这里没有缠着的绷带。'); return declined(drag, 'no_wrap') }
-            show(player, '拆下了一段绷带。')
+            show(player, '拆下了一卷绷带' + (off.strips > 1 ? '（' + off.strips + ' 段）' : '') +
+                (off.uncovered && off.uncovered.length ? ' · ' + off.uncovered.length + '处伤口不再包扎' : '') + '。')
             return true
         }
         if (action === 'cancel') {

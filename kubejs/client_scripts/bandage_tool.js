@@ -324,7 +324,7 @@
     function hint(session) {
         var outlined = careHint() + (guided ? ' · 蓝框为未包扎的伤口（' + guided.count + ' 处）' : '')
         if (!chain) return (status === 'not_skin' ? '连接点要选在皮肤上 · ' : '') +
-            '左键在皮肤上选连接点 · 按住左键拖动连续缠 · Shift+右键拆下绷带' + outlined
+            '左键在皮肤上选连接点 · 按住左键拖动连续缠 · Shift+右键拆下整卷绷带' + outlined
         var size = '连接点 ' + chain.nodes.length + ' · 长 ' + chain.length.toFixed(1) +
             (shown && shown.live ? '+' + shown.live.toFixed(1) : '') + ' / 可缠 ' + reach().toFixed(1)
         if (session && session.pressed && session.wrapAuto > 0) return size + ' · 松开左键缠上 · 右键取消' + outlined

@@ -119,6 +119,8 @@
     var bandageCfg = woundCfg.bandage && typeof woundCfg.bandage === 'object' ? woundCfg.bandage : {}
     var maxWraps = Math.floor(clamp(Number(bandageCfg.maxWraps) || 48, 1, 256))
     var wrapHalfWidth = clamp(Number(bandageCfg.halfWidth) || 0.16, 0.04, 0.6)
+    // How far past a strip's edge a hand still takes its bandage off (removeWrapAt).
+    var wrapRemoveReach = clamp(finite(bandageCfg.removeReach) ? Number(bandageCfg.removeReach) : 0.3, 0, 2)
     // How a wound heals: kinds in wounds.bandageKinds (open wounds) heal under wraps, at full speed once the wraps
     // cover wounds.bandage.fullHealCoverage of its drawn area (it then counts as bandaged), proportionally slower below
     // and not at all uncovered. Other kinds (burns, bruises) heal on their own at wounds.unaidedHealRate, faster while a
@@ -2847,25 +2849,31 @@
         return peak > 0 ? Math.round(clamp(1 - injury.severity / peak, 0, 1) * 100) / 100 : 0
     }
     // Every commit: each wound's covered share of its drawn area (all wraps together), whether that counts as bandaged,
-    // and its healing clock starting when it starts healing. A bandage laid over wounds (all strips of one chain) comes
-    // off once none of them lies on a wound any more; one laid on unhurt skin stays until taken off.
+    // and its healing clock starting when it starts healing. A bandage laid over wounds (all strips of one chain,
+    // wrapGroups) comes off whole once none of its strips lies on a wound any more; one laid on unhurt skin stays until
+    // taken off.
     function coverWounds(model, state, now) {
         var paths = global.restSkinPath, wraps = state.wraps || [], live = Object.create(null), byMaterial = Object.create(null)
-        wraps.forEach(function (wrap) {
+        var groups = wrapGroups(wraps), covering = Object.create(null)
+        wraps.forEach(function (wrap, index) {
             var key = wrap.material || ''
-            ;(byMaterial[key] || (byMaterial[key] = [])).push(wrap)
+            ;(byMaterial[key] || (byMaterial[key] = [])).push(index)
+            if (wrap.covers && wrap.covers.length) covering[groups[index]] = true
         })
         state.injuries.forEach(function (injury) {
             var before = healRate(injury)
-            var surfaceWraps = own(byMaterial, injury.material || '')
+            var indices = own(byMaterial, injury.material || '')
+            var surfaceWraps = indices && indices.map(function (index) { return wraps[index] })
             var result = surfaceWraps && paths ? paths.coverage(woundShape(model, injury), surfaceWraps) : null
             injury.coverage = result ? Math.round(result.fraction * 100) / 100 : 0
-            if (result) result.touched.forEach(function (index) { live[surfaceWraps[index].chain || surfaceWraps[index].id] = true })
+            if (result) result.touched.forEach(function (at) { live[groups[indices[at]]] = true })
             injury.bandaged = canBandage(injury) && injury.coverage >= fullHealCoverage
             if (before <= 0 && healRate(injury) > 0) injury.lastHealTick = now
             if (!finite(injury.peak) || injury.peak < injury.severity) injury.peak = injury.severity
         })
-        if (wraps.length) state.wraps = wraps.filter(function (wrap) { return !wrap.covers.length || live[wrap.chain || wrap.id] })
+        if (wraps.length) state.wraps = wraps.filter(function (wrap, index) {
+            return !covering[groups[index]] || live[groups[index]]
+        })
         // Blood on wraps goes with them.
         if (state.wrapStains && state.wrapStains.length) state.wrapStains = state.wrapStains.filter(function (stain) {
             return !!paths && state.wraps.some(function (wrap) {
@@ -2928,25 +2936,53 @@
         }
         return cooled
     }
-    // Takes off the wrap nearest `rest` (within its band plus `reach`); the wounds under it lose its share of cover.
-    // Returns {wrap, uncovered: ids of the wounds no longer bandaged} or null.
+    // Takes off the whole bandage nearest `rest` (within a strip's band plus `reach`, default wounds.bandage.removeReach):
+    // every strip of its chain (wrapGroups), cut pieces included, so no part of it stays behind. A click that misses
+    // every wrap of `material` (over another surface's cloth, or on a gap fill between strips) takes the nearest wrap
+    // on any surface. The wounds under it lose its cover. Returns {wrap: first strip id, chain, strips: how many came
+    // off, uncovered: ids of the wounds no longer bandaged} or null.
     function removeWrapAt(npc, rest, reach, material) {
         var entry = active(npc)
         if (!entry || !point(rest) || !global.restSkinPath) return null
-        var extra = finite(reach) ? clamp(Number(reach), 0, 2) : 0.15, best = -1, least = Infinity
-        entry.state.wraps.forEach(function (wrap, index) {
-            if (wrap.material !== material) return
-            var d = global.restSkinPath.distanceTo(wrap.points, rest) - wrap.halfWidth
-            if (d <= extra && d < least) { least = d; best = index }
-        })
+        var extra = finite(reach) ? clamp(Number(reach), 0, 2) : wrapRemoveReach, wraps = entry.state.wraps
+        var best = nearestWrap(wraps, rest, extra, material, true)
+        if (best < 0) best = nearestWrap(wraps, rest, extra, material, false)
         if (best < 0) return null
-        var state = JSON.parse(JSON.stringify(entry.state)), removed = state.wraps.splice(best, 1)[0]
+        var groups = wrapGroups(wraps), group = groups[best]
+        var state = JSON.parse(JSON.stringify(entry.state)), removed = []
+        state.wraps = state.wraps.filter(function (wrap, index) {
+            if (groups[index] !== group) return true
+            removed.push(wrap)
+            return false
+        })
         var wasBandaged = Object.create(null)
         entry.state.injuries.forEach(function (injury) { if (injury.bandaged) wasBandaged[injury.id] = true })
         if (!commit(entry, state, damageWeights(entry))) return null
         var uncovered = entry.state.injuries.filter(function (injury) { return wasBandaged[injury.id] && !injury.bandaged })
             .map(function (injury) { return injury.id })
-        return {wrap: removed.id, uncovered: uncovered}
+        return {wrap: removed[0].id, chain: removed[0].chain || removed[0].id, strips: removed.length, uncovered: uncovered}
+    }
+    // Index of the strip whose band passes nearest `rest` within `extra`, of `material` only (sameSurface) or of any.
+    function nearestWrap(wraps, rest, extra, material, sameSurface) {
+        var best = -1, least = Infinity
+        wraps.forEach(function (wrap, index) {
+            if (sameSurface && wrap.material !== material) return
+            var d = global.restSkinPath.distanceTo(wrap.points, rest) - wrap.halfWidth
+            if (d <= extra && d < least) { least = d; best = index }
+        })
+        return best
+    }
+    // Which bandage each strip belongs to, as one key per wrap: its chain (the strips laid together and the pieces
+    // cuts left of them). Wraps saved before chains were recorded read back each as its own chain; the strips one
+    // bandage laid then share the tick it was laid at and its surface.
+    function wrapGroups(wraps) {
+        var named = Object.create(null)
+        wraps.forEach(function (wrap) { if (wrap.chain && wrap.chain !== wrap.id) named[wrap.chain] = true })
+        return wraps.map(function (wrap) {
+            var chain = wrap.chain || wrap.id
+            if (chain !== wrap.id || named[chain]) return 'c:' + chain
+            return 'a:' + wrap.at + '/' + (wrap.material || '')
+        })
     }
     function cleanBlood(npc, stainId, amount) {
         var entry = active(npc)
