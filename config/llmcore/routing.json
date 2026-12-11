@@ -55,6 +55,9 @@
     "reimu_chat": {
       "route": "sisuo-gemini-4/gemini-4-argon"
     },
+    "MODEL_SEMANTICS": {
+      "route": "deepseek/deepseek-v4-flash > sisuo-gemini-4/gemini-4-argon"
+    },
     "CHAT": {
       "route": "deepseek/deepseek-v4-flash"
     }

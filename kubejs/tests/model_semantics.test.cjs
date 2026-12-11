@@ -663,3 +663,23 @@ test('server byte counts do not use charCodeAt (KubeJS Rhino returns a java.lang
     assert.doesNotMatch(source, /charCodeAt\(/)
     assert.match(source, /unescape\(encodeURIComponent\(text\)\)\.length/)
 })
+
+test('an answer in a markdown fence is accepted, and a failed request names every provider the route tried', () => {
+    const host = serverHost(), player = host.player()
+    host.request(player, {summary: JSON.stringify(summary()), reason: 'manual'})
+    host.complete('```json\n' + JSON.stringify(annotationFor(summary())) + '\n```')
+    host.tick()
+    assert.ok(host.sent.some(packet => packet.channel === 'rest:model_semantics_res'), 'fenced JSON is annotated')
+
+    const other = serverHost(), who = other.player()
+    other.request(who, {summary: JSON.stringify(summary()), reason: 'manual'})
+    const attempt = (provider, model, ok, error, ms, finish) => ({provider: () => provider, model: () => model, success: () => ok,
+        error: () => error, latencyMs: () => ms, finishReason: () => finish})
+    other.future.result = {success: () => false, error: () => 'HTTP 503', attempts: () => [
+        attempt('deepseek', 'deepseek-v4-flash', false, 'output truncated', 35200, 'length'),
+        attempt('gemini-3.6-flash', 'gemini', false, 'HTTP 503: No available channel', 400, '')]}
+    other.future.done = true
+    other.tick()
+    const fail = plainJson(other.sent.find(packet => packet.channel === 'rest:model_semantics_fail'))
+    assert.match(fail.data.reason, /deepseek\/deepseek-v4-flash 35\.2s finish=length: output truncated > gemini-3\.6-flash\/gemini 0\.4s: HTTP 503/)
+})

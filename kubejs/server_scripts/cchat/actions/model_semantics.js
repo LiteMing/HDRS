@@ -385,8 +385,8 @@
     function processResult(task) {
         var response = task.future.getNow(null)
         if (!response) return 'LLM 没有返回'
-        if (!response.success()) return 'LLM 请求失败' + (typeof response.error === 'function' && response.error() ? '：' + response.error() : '')
-        var content = String(response.content()).trim()
+        if (!response.success()) return 'LLM 请求失败：' + attemptsText(response)
+        var content = unfence(String(response.content()))
         if (content.charAt(0) !== '{' || content.charAt(content.length - 1) !== '}' || !uniqueTopLevelKeys(content)) return 'LLM 回答不是一个 JSON 对象'
         var raw = JSON.parse(content), previous = getByHash(task.summary.pmxSha256)
         var annotation = validateAnnotation(raw, task.summary, previous)
@@ -404,6 +404,26 @@
         var projected = mmdSkinJson(annotation)
         task.players.forEach(function (requester) { reply(requester.player, annotation.pmxSha256, requester.modelId, clientJson(projected, requester.modelId)) })
         return ''
+    }
+    // Every provider the route tried, e.g. "deepseek/deepseek-v4-flash 35.2s length: ... > gemini-3.6-flash/...: HTTP 503".
+    function attemptsText(response) {
+        var parts = []
+        try {
+            var attempts = response.attempts ? new ArrayList(response.attempts()) : null
+            for (var i = 0; attempts && i < attempts.size(); i++) {
+                var a = attempts.get(i), finish = a.finishReason ? String(a.finishReason() || '') : ''
+                parts.push(String(a.provider() || '?') + '/' + String(a.model() || '?') + ' ' + (Number(a.latencyMs()) / 1000).toFixed(1) + 's' +
+                    (finish ? ' finish=' + finish : '') + (a.success() ? ' ok' : ': ' + String(a.error() || '').slice(0, 160)))
+            }
+        } catch (ignored) {}
+        if (!parts.length) return String(response.error() || '未知错误').slice(0, 300)
+        return parts.join(' > ')
+    }
+    // An answer wrapped in a markdown code fence (```json ... ```) is still the JSON object inside it.
+    function unfence(text) {
+        text = text.trim()
+        var fenced = /^```[A-Za-z]*\s*\n([\s\S]*?)\n?```$/.exec(text)
+        return fenced ? fenced[1].trim() : text
     }
 
     function requestEvent(event) {
