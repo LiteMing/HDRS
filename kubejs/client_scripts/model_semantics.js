@@ -109,6 +109,7 @@
         }
         log('log', '[ModelSemantics] Batch complete: ' + batch.completed + ' annotated or cached, ' + batch.skipped + ' skipped')
         show('[模型语义] 批量标注完成：成功或已缓存 ' + batch.completed + ' 个，跳过或失败 ' + batch.skipped + ' 个' +
+            (batch.props ? '（其中道具 PMX ' + batch.props + ' 个，不标注）' : '') +
             (batch.failures.length ? '。失败：' + batch.failures.slice(0, 6).join('；') + (batch.failures.length > 6 ? ' 等 ' + batch.failures.length + ' 个（见日志）' : '') : ''), false)
         if (batch.failures.length) log('warn', '[ModelSemantics] Batch failures: ' + batch.failures.join('; '))
         batch = null
@@ -138,7 +139,7 @@
             else selected.push(modelId)
         })
         batch = {models: selected, index: 0, force: event.data.getBoolean('force'), current: null,
-            deadline: 0, completed: 0, skipped: skipped, hashes: Object.create(null), failures: []}
+            deadline: 0, completed: 0, skipped: skipped, props: 0, hashes: Object.create(null), failures: []}
         show('[模型语义] 开始批量标注 ' + selected.length + ' 个模型' + (skipped ? '（跳过名单 ' + skipped + ' 个）' : '') +
             '，每个约需几十秒，进度显示在物品栏上方', false)
         nextBatch()
@@ -193,8 +194,18 @@
             if (result && result.charAt(0) === '{') {
                 delete pending[modelId]
                 if (batch && batch.current === modelId) {
-                    var digest = ''
-                    try { digest = String(JSON.parse(result).pmxSha256 || '') } catch (invalid) {}
+                    var digest = '', parsed = null
+                    try { parsed = JSON.parse(result); digest = String(parsed.pmxSha256 || '') } catch (invalid) {}
+                    // A prop (weapon, knife, broom, Fumo): no humanoid bones, nothing to annotate for damage or
+                    // clothing. Skipped before it costs an LLM call.
+                    var bones = parsed && parsed.humanoidBones
+                    if (parsed && (!bones || typeof bones !== 'object' || !Object.keys(bones).length)) {
+                        batch.props++
+                        batch.current = null
+                        batch.skipped++
+                        nextBatch()
+                        return
+                    }
                     if (/^[0-9a-f]{64}$/i.test(digest)) {
                         job.force = job.force === true && !batch.hashes[digest]
                         batch.hashes[digest] = true

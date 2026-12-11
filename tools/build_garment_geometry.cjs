@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Garment geometry sidecar from a PMX and its garment semantics (LLM cache, pack override or author sidecar).
 //
-//   node tools/build_garment_geometry.cjs --model <model folder name> [--semantics <file>] [--pmx <file>] [--out <file>]
+//   node tools/build_garment_geometry.cjs --model <model folder name> [--model-id <catalog id>] [--semantics <file>] [--pmx <file>] [--out <file>]
 //
 // Writes 3d-skin/EntityPlayer/<model>/model.geometry.json by default: the rest-space measures battle damage needs
 // for each unified garment id (bounds, slab sections, weighted bones, rest positions of its bones) plus, for
@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {readPmx, measure} = require('../kubejs/tests/battle_damage_pmx.cjs');
 const {load, root} = require('./garments_lib.cjs');
+const {listModels} = require('./normalize_pmx_models.cjs');
 
 const CELL = 0.35;
 
@@ -144,25 +145,28 @@ function sha256(file) { return crypto.createHash('sha256').update(fs.readFileSyn
 function main(argv) {
     const args = {};
     for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) args[argv[i].slice(2)] = argv[++i];
-    if (!args.model) { console.error('usage: node tools/build_garment_geometry.cjs --model <model folder> [--semantics file] [--pmx file] [--out file]'); return 2; }
+    if (!args.model) { console.error('usage: node tools/build_garment_geometry.cjs --model <model folder> [--model-id catalog-id] [--semantics file] [--pmx file] [--out file]'); return 2; }
     const folder = path.join(root, '3d-skin/EntityPlayer', args.model);
     const pmxFile = args.pmx ? path.resolve(args.pmx) : (() => {
         const list = fs.readdirSync(folder).filter(f => f.toLowerCase().endsWith('.pmx'));
         if (list.length !== 1) throw new Error(`expected one .pmx in ${folder}, found ${list.length}: pass --pmx`);
         return path.join(folder, list[0]);
     })();
-    const hash = sha256(pmxFile), lib = load();
-    let semantics = args.semantics ? JSON.parse(fs.readFileSync(path.resolve(args.semantics), 'utf8')) : lib.readSemantics(args.model);
-    if (!semantics) throw new Error('no semantics for ' + args.model + ': run the in-game annotation or pass --semantics');
+    const catalogRow = listModels({model: args.model}).find(row => path.resolve(row.path) === path.resolve(pmxFile));
+    const modelId = args['model-id'] || catalogRow && catalogRow.modelId || args.model;
+    const hash = sha256(pmxFile), lib = load({catalog: {folderNameForId: id => id === modelId ? args.model : id}});
+    let semantics = args.semantics ? JSON.parse(fs.readFileSync(path.resolve(args.semantics), 'utf8')) : lib.readSemantics(modelId);
+    if (!semantics) throw new Error('no semantics for ' + modelId + ': run the in-game annotation or pass --semantics');
     if (semantics.pmxSha256 && semantics.pmxSha256 !== hash) throw new Error('semantics were made for another PMX (' + semantics.pmxSha256 + ')');
-    const geometry = buildGeometry(readPmx(pmxFile), semantics, {modelId: args.model, pmxSha256: hash,
+    const geometry = buildGeometry(readPmx(pmxFile), semantics, {modelId, pmxSha256: hash,
         pmxPath: path.relative(root, pmxFile).split(path.sep).join('/')});
-    const out = args.out ? path.resolve(args.out) : path.join(folder, 'model.geometry.json');
+    const variantKey = modelId.indexOf('@pmx_') === 0 ? modelId.slice('@pmx_'.length) : '';
+    const out = args.out ? path.resolve(args.out) : path.join(folder, 'model.geometry' + (variantKey ? '.' + variantKey : '') + '.json');
     fs.writeFileSync(out, JSON.stringify(geometry) + '\n');
     console.log(`wrote ${path.relative(root, out)}: ${Object.keys(geometry.garments).length} garments` +
         (geometry.errors.length ? `, ${geometry.errors.length} dropped: ${geometry.errors.join('; ')}` : ''));
     return 0;
 }
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
 module.exports = {buildGeometry, garmentVertices, subtree, sha256, CELL};
+if (require.main === module) process.exitCode = main(process.argv.slice(2));

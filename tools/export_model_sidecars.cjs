@@ -14,6 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {listModels} = require('./normalize_pmx_models.cjs');
 
 const root = path.resolve(__dirname, '..');
 const CONFIGS = {
@@ -29,8 +30,13 @@ const CONFIGS = {
 const configPath = file => path.join(root, 'kubejs/config', file);
 const INDEX = path.join(root, 'kubejs/config/model_sidecars.local.json');
 
-function loadSidecars(read) {
-    const context = {global: {}, JsonIO: null, console};
+function loadSidecars(read, catalog) {
+    const context = {global: {}, JsonIO: null, console,
+        Java: {loadClass(name) {
+            if (name === 'com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry') return catalog || {folderNameForId: id =>
+                listModels({model: id})[0] ? listModels({model: id})[0].folder : id};
+            throw new Error('Java class unavailable in offline sidecar tests');
+        }}};
     const file = path.join(root, 'kubejs/startup_scripts/model_sidecars.js');
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), context, {filename: file});
     return context.global.restModelSidecars;
@@ -60,6 +66,24 @@ const TO_UNIFIED = {
     'battle_damage_erosion.json': (entry, r) => renameKeys(entry, r)
 };
 
+function modelInfo(modelId) {
+    const catalogRow = listModels({model: modelId}).find(row => row.modelId === modelId);
+    if (catalogRow) return catalogRow;
+    if (modelId.startsWith('@pmx_')) return null;
+    const folder = path.join(root, '3d-skin/EntityPlayer', modelId);
+    const files = fs.readdirSync(folder).filter(file => file.toLowerCase().endsWith('.pmx'));
+    const cfg = JSON.parse(fs.readFileSync(configPath('battle_damage.json'), 'utf8'));
+    const configured = cfg.models[modelId] && cfg.models[modelId].pmx;
+    const pmx = configured ? path.resolve(root, configured) : files.length === 1 ? path.join(folder, files[0]) : null;
+    return pmx ? {modelId, folder: modelId, path: pmx, isVariant: false, pmxSha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(pmx)).digest('hex')} : null;
+}
+function modelSidecarPath(modelId) {
+    const info = modelInfo(modelId);
+    if (!info) return null;
+    const suffix = info.isVariant ? '.' + modelId.slice('@pmx_'.length) : '';
+    return path.join(root, '3d-skin/EntityPlayer', info.folder, 'rest.model_data' + suffix + '.json');
+}
+
 function exportModel(modelId) {
     const cfg = JSON.parse(fs.readFileSync(configPath('battle_damage.json'), 'utf8'));
     const partIds = partIdsFor(cfg, modelId), toUnified = invert(partIds), sections = {};
@@ -73,9 +97,8 @@ function exportModel(modelId) {
             (sections[file] || (sections[file] = {}))[parent] = value;
         }
     }
-    const hand = cfg.models[modelId], pmx = hand && hand.pmx ? path.join(root, hand.pmx) : null;
-    let pmxSha256 = '';
-    if (pmx && fs.existsSync(pmx)) pmxSha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(pmx)).digest('hex');
+    const info = modelInfo(modelId);
+    const pmxSha256 = info ? info.pmxSha256 : '';
     return {schemaVersion: 1, kind: 'rest-model-data', modelId, pmxSha256, generatedBy: 'tools/export_model_sidecars.cjs',
         partIds, sections};
 }
@@ -83,7 +106,8 @@ function exportModel(modelId) {
 // Every exported entry, read back through the game's merge into configs without it, equals the pack entry.
 function check(modelId, data) {
     const lib = loadSidecars(), problems = [];
-    const read = p => p.endsWith('model_sidecars.local.json') ? {models: [modelId]} : p.endsWith('rest.model_data.json') ? data : null;
+    const sidecarPath = modelSidecarPath(modelId);
+    const read = p => p.endsWith('model_sidecars.local.json') ? {models: [modelId]} : path.resolve(root, p) === sidecarPath ? data : null;
     for (const [file, parents] of Object.entries(CONFIGS)) {
         if (!fs.existsSync(configPath(file))) continue;
         const original = JSON.parse(fs.readFileSync(configPath(file), 'utf8')), stripped = JSON.parse(JSON.stringify(original));
@@ -186,7 +210,8 @@ function insertMember(text, parent, key, value) {
 }
 function restore(modelId, data) {
     const lib = loadSidecars();
-    const read = p => p.endsWith('model_sidecars.local.json') ? {models: [modelId]} : p.endsWith('rest.model_data.json') ? data : null;
+    const sidecarPath = modelSidecarPath(modelId);
+    const read = p => p.endsWith('model_sidecars.local.json') ? {models: [modelId]} : path.resolve(root, p) === sidecarPath ? data : null;
     for (const [file, parents] of Object.entries(CONFIGS)) {
         if (!fs.existsSync(configPath(file)) || !data.sections[file]) continue;
         let text = fs.readFileSync(configPath(file), 'utf8');
@@ -205,8 +230,9 @@ function main(argv) {
     const args = {};
     for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) args[argv[i].slice(2)] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
     if (typeof args.model !== 'string') { console.error('usage: node tools/export_model_sidecars.cjs --model <model folder> [--check] [--remove]'); return 2; }
-    const modelId = args.model, folder = path.join(root, '3d-skin/EntityPlayer', modelId), out = path.join(folder, 'rest.model_data.json');
-    if (!fs.existsSync(folder)) { console.error('no model folder ' + folder); return 2; }
+    const modelId = args.model, info = modelInfo(modelId), out = modelSidecarPath(modelId);
+    if (!info || !out) { console.error('unknown or ambiguous model id ' + modelId); return 2; }
+    const folder = path.dirname(out);
     if (args.restore) {
         if (!fs.existsSync(out)) { console.error('no sidecar ' + out); return 2; }
         restore(modelId, JSON.parse(fs.readFileSync(out, 'utf8')));

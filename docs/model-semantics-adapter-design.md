@@ -124,7 +124,7 @@ CChat 中的 `reimu`（作息、背包、对话）是角色身份，不是模型
 | 1 | 词表 + 衣物级格式，`model_semantics.js` 校验扩到 `garments` | 单测覆盖白名单、注入、成环、置信度 | 已完成（见 §9） |
 | 2 | battle_damage 增加"语义→部件"推导，无显式配置时启用 | 幽々子去掉手写配置后测试仍过 | 已完成（离线验证） |
 | 3 | 对 ver3.00、r18、幽々子跑 LLM 标注，与手写配置逐项对比出准确率报告；达标后把 r18 手写配置移到其模型目录 sidecar | 部件分组、内外层、形态键用途准确率 | 工具已完成；真实 LLM 标注待游戏内跑 |
-| 4 | `tools/` 生成器按统一 id 输出并写 sidecar，不再写整合包配置 | 三个模型几何与现有逐字节等价（仅改键名） | 已完成：sidecar + 导出/校验工具；生成器本体未改（见 §10） |
+| 4 | `tools/` 生成器按统一 id 输出并写 sidecar，不再写整合包配置 | 三个模型几何与现有逐字节等价（仅改键名） | 旧配置导出/校验已完成；多模型 per-model 构建入口见 §11 |
 | 5 | 改写 `body_contact_sleeve_permissions.js` 与 `cchat_pmx_touch_urge.js` 读语义；清空整合包配置中的模型名键 | 全年龄发布包内无非全年龄模型数据 | 大部分完成；MmdSkin 身体档案仍列出 r18 模型名（见 §10） |
 
 ## 8. 风险
@@ -167,7 +167,7 @@ CChat 中的 `reimu`（作息、背包、对话）是角色身份，不是模型
 
 - 读：`kubejs/startup_scripts/model_sidecars.js` 的 `merge(<配置名>, cfg)`，每个读这些配置的脚本读完即调用（battle_damage 服务端/客户端、bandage_tool、clothes_mending、body_morph_urge、touch_tools 喂食、massage_contact、skin_care）；整合包条目优先。要读哪些模型目录来自本地、git 忽略的 `kubejs/config/model_sidecars.local.json`，整合包里不出现这些模型名。
 - 写：`node tools/export_model_sidecars.cjs --model "<模型>" [--check] [--remove] [--restore]`。`--check` 逐值校验往返（四个有数据的模型均一致）；`--remove` 在文本层删掉整合包配置中的条目（其余字节不动）并登记到本地列表；`--restore` 临时放回以便重跑生成器，之后再 `--remove`（放回+删除逐字节还原）。
-- 生成器：`build_damage_surface.cjs`、`build_damage_erosion.cjs`、`split_damage_stages.py`、`calibrate_pmx_interactions.py` 本体没改（浮空碎布任务刚改过前者），仍写整合包配置；对 sidecar 模型的流程是 `--restore` → 跑生成器 → `--remove`。
+- 旧全局生成流程：`build_damage_erosion.cjs`、`split_damage_stages.py`、`calibrate_pmx_interactions.py` 仍写整合包配置；对旧 sidecar 模型的流程是 `--restore` → 跑生成器 → `--remove`。布面生成器的 per-model 函数与批量 sidecar 入口见 §11。
 - 测试：`kubejs/tests/pack_files.cjs` / `pack_files.py` 按游戏同样的规则合并 sidecar，所以已移出的模型在装有该模型的机器上照常跑用例。
 
 **已移出整合包**：`博麗霊夢r18·衣装迁移`（战损配置与规则、布面、档位切口、烧蚀场）与 `不思幻式灵梦r18改`（喂食口、按摩区、皮肤护理）。全年龄灵梦与幽々子的数据仍在整合包（它们的模型目录不在仓库里，移出会让新安装缺数据）。
@@ -180,7 +180,17 @@ CChat 中的 `reimu`（作息、背包、对话）是角色身份，不是模型
 
 **仍未完成**
 
-- MmdSkin 身体档案 `kubejs/data/rest/mmd_body_profiles/reimu_clothes.json` 的 `models` 列表与 `reimu_underlayers.json` 仍写着 r18 模型名：档案由 MmdSkin 读取，要移出需要 MmdSkin 提供通用能力（例如从模型目录加载档案），需单独做 0.9.58+。
+- MmdSkin 身体档案 `kubejs/data/rest/mmd_body_profiles/reimu_clothes.json` 的 `models` 列表与 `reimu_underlayers.json` 仍写着 r18 模型名：档案由 MmdSkin 读取，要移出需要额外的通用档案加载能力。0.9.60 只增加 PMX 形态键 API，不包含档案加载。
 - `body_morph_urge.json` 里 r18 条目目前只在他人未提交的工作区修改中；提交前应先 `export_model_sidecars.cjs --remove`。
 - 测试与文档中仍出现 r18 模型名（测试需要本机模型）。
-- 生成器改为原生按统一 id 写 sidecar（取代 restore/remove 流程）；`kubejs:garment` 通用物品；穿脱档案按统一 id。
+- `build_model_garment_data.cjs` 已按统一 id 生成布面/伤痕 sidecar；其他全局配置生成器仍用 restore/remove 流程。`kubejs:garment` 通用物品与跨模型穿脱仍未实现。
+
+## 11. 多模型归一化原型（2026-12-11）
+
+- PMX 清点和 variant id 与 MmdSkin `ModelCatalogEntry` 一致；PMX 源文件只读。默认排除 Fumo 和模型目录中被识别为道具的 PMX。Maya 按此前约定暂缓，记录在 `kubejs/config/model_semantics_skips.json`。
+- OP 命令 `/cchat_script model_semantics annotate all [force]` 串行标注 MmdSkin catalog 中的模型。相同 PMX SHA 只对首个 variant 强制请求一次。MmdSkin 0.9.60 的 `getMorphNamesJson` 补齐摘要预算可能裁掉的形态键。
+- `node tools/build_model_garment_data.cjs --all` 是离线适配入口：读取语义缓存并核对 PMX SHA，缺几何时生成几何 sidecar，再从衣物语义派生战损部件、布面/边缘/锚点/连通数据和皮肤伤痕样点。生成内容写入模型目录 `rest.model_data*.json`，并登记到本机忽略的 `model_sidecars.local.json`。缺语义、低置信度、没有可信皮肤或衣料样点的模型会等待或跳过，不会改写源 PMX。
+- 同一入口输出 `rest.garment_items*.json`：每件衣物映射到现有 `kubejs:reimu_clothing` id，并携带 `rest_model_id`、`rest_garment`、衣料、层次及皮肤 bounds 计算出的体型比例，供后续相近体型换穿筛选。
+- `rest.garment_items` 目前是适配元数据，不会自动生成可单独渲染的 PMX 装备网格，也没有为其他模型生成 MmdSkin 穿脱档案；实际穿脱与跨模型换穿尚未实现。共享材质无法可靠按区域拆分的模型可列入跳过清单。
+- 当前离线清点为 66/66 个候选 PMX 可解析，语义和几何各覆盖 1 个，现有战损数据覆盖 2 个；63 个模型仍等待真实 LLM 标注，1 个模型按清单跳过。PMX 文件哈希与开始前快照一致。MmdSkin common 测试和 172 项触摸/战损回归通过。
+- 完成验收需在游戏内跑 `annotate all force`，再运行 `node tools/build_model_garment_data.cjs --all`；对每件衣物审核语义与材质分组，确认运行时能派生战损、伤痕和补裂数据。标注准确率仍由 `tools/compare_semantics.cjs` 对手写配置核对。

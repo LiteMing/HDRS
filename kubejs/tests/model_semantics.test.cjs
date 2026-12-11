@@ -626,7 +626,9 @@ test('batch annotation is serialized, carries full morph names, and forces each 
 
 test('a client batch shows its progress in game, moves on when the server says a model failed, and lists failures at the end', () => {
     const listeners = {}, ticks = [], sent = [], shown = []
-    const api = {requestSummary: () => true, pollSummary: id => JSON.stringify({pmxSha256: 'c'.repeat(64), modelId: id}),
+    // m-prop is a weapon PMX: no humanoid bones.
+    const api = {requestSummary: () => true, pollSummary: id => JSON.stringify({pmxSha256: 'c'.repeat(64), modelId: id,
+            humanoidBones: id === 'm-prop' ? {} : {head: '頭'}}),
         saveJson: () => true, clearCached: () => true, hasCached: () => false, listLoadedModelIds: () => []}
     const context = {
         Java: {loadClass(name) {
@@ -643,19 +645,22 @@ test('a client batch shows its progress in game, moves on when the server says a
         console: {log() {}, warn() {}, error() {}}
     }
     vm.runInNewContext(fs.readFileSync(clientFile, 'utf8'), context, {filename: clientFile})
-    listeners['rest:model_semantics_batch']({data: {getString: () => JSON.stringify(['m-one', 'm-two']), getBoolean: () => true}})
-    assert.match(shown[0].text, /开始批量标注 2 个模型/)
+    listeners['rest:model_semantics_batch']({data: {getString: () => JSON.stringify(['m-one', 'm-prop', 'm-two']), getBoolean: () => true}})
+    assert.match(shown[0].text, /开始批量标注 3 个模型/)
     assert.equal(shown[0].actionBar, false)
-    assert.match(shown.at(-1).text, /1\/2 标注中：m-one/)
+    assert.match(shown.at(-1).text, /1\/3 标注中：m-one/)
     assert.equal(shown.at(-1).actionBar, true)
     for (let i = 0; i < 5; i++) ticks.forEach(t => t())
     assert.equal(sent.length, 1)
     listeners['rest:model_semantics_fail']({data: {getString: key => ({modelId: 'm-one', reason: 'LLM 超时（90 秒）'})[key]}})
-    assert.match(shown.at(-1).text, /2\/2 标注中：m-two/)
+    assert.match(shown.at(-1).text, /2\/3 标注中：m-prop/)
+    for (let i = 0; i < 5; i++) ticks.forEach(t => t())
+    assert.equal(sent.length, 1, 'the prop costs no LLM request')
+    assert.match(shown.at(-1).text, /3\/3 标注中：m-two/)
     listeners['rest:model_semantics_res']({data: {getString: key => ({pmxSha256: 'c'.repeat(64), modelId: 'm-two', json: '{}'})[key]}})
     const done = shown.at(-1)
     assert.equal(done.actionBar, false)
-    assert.match(done.text, /批量标注完成：成功或已缓存 1 个，跳过或失败 1 个。失败：m-one（LLM 超时（90 秒））/)
+    assert.match(done.text, /批量标注完成：成功或已缓存 1 个，跳过或失败 2 个（其中道具 PMX 1 个，不标注）。失败：m-one（LLM 超时（90 秒））/)
 })
 
 test('server byte counts do not use charCodeAt (KubeJS Rhino returns a java.lang.Character, which compares false)', () => {

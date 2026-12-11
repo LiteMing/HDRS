@@ -13,7 +13,11 @@ function readString(file) {
 }
 
 function load(options = {}) {
-    const context = {global: {}, JsonIO: {readString: options.readString || readString}, console};
+    const context = {global: {}, JsonIO: {readString: options.readString || readString}, console,
+        Java: {loadClass(name) {
+            if (name === 'com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry' && options.catalog) return options.catalog;
+            throw new Error('Java class unavailable in offline garment adapter');
+        }}};
     const file = path.join(root, 'kubejs/startup_scripts/model_garments.js');
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), context, {filename: file});
     return context.global.restGarments;

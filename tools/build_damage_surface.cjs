@@ -106,11 +106,11 @@ function layers(found) {
     return [wall, i < found.length ? found[i] : Infinity];
 }
 
-function samplePart(tris, seed) {
-    const random = rng(seed), points = [], taken = new Set(), dedupe = SPACING;
+function samplePart(tris, seed, spacing = SPACING) {
+    const random = rng(seed), points = [], taken = new Set(), dedupe = spacing;
     let carry = 0;
     for (const t of tris) {
-        carry += t.area / (SPACING * SPACING);
+        carry += t.area / (spacing * spacing);
         // Every triangle gets at least its centroid when nothing nearby was taken, so thin strips stay covered.
         let count = Math.floor(carry);
         carry -= count;
@@ -218,11 +218,11 @@ function addConnectivity(data, cfg) {
 }
 
 // Skin under the clothes, for placing wounds. Same sampler and layout as cloth, without a thickness.
-function skinSamples(pmx, name, model) {
+function skinSamples(pmx, name, model, spacing = SPACING) {
     const tris = partTriangles(pmx, model.woundMaterials || []);
     if (!tris.length) { console.warn(`  ${name}/skin: no triangles`); return null; }
     const q2 = v => Math.round(v * 100) / 100, flat = [];
-    const samples = samplePart(tris, [...(name + '/skin')].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7));
+    const samples = samplePart(tris, [...(name + '/skin')].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7), spacing);
     for (const {p, n} of samples) flat.push(...p.map(q2), ...n.map(q2), 0);
     console.log(`  ${name}/skin: ${tris.length} tris, ${samples.length} samples`);
     return flat;
@@ -267,11 +267,11 @@ function freeEdges(pmx, model, part) {
     return {boundary: boundary.length, free};
 }
 // Adds data.models[model].edges[part] = [distance per sample]; samples themselves stay as they are.
-function addEdges(data, cfg) {
+function addEdges(data, cfg, parsedModels) {
     for (const [name, model] of Object.entries(cfg.models)) {
         const file = path.join(root, model.pmx), entry = data.models[name];
         if (!entry || !fs.existsSync(file)) continue;
-        const pmx = readPmx(file), edges = {};
+        const pmx = parsedModels && parsedModels[name] || readPmx(file), edges = {};
         for (const [id, part] of Object.entries(model.parts)) {
             const flat = entry.parts[id];
             if (!flat) continue;
@@ -309,6 +309,49 @@ function addEdges(data, cfg) {
     }
 }
 
+function buildModelSurface(pmx, name, model, cfg = {}, spacing = SPACING) {
+    const entry = {parts: {}, areas: {}, anchors: {}};
+    for (const [id, part] of Object.entries(model.parts || {})) {
+        const tris = partTriangles(pmx, part.materials || []);
+        if (!tris.length) { console.warn(`  ${name}/${id}: no triangles`); continue; }
+        const grid = triangleGrid(tris, 0.25);
+        const seed = [...(name + '/' + id)].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7);
+        const samples = samplePart(tris, seed, spacing), flat = [], halves = [];
+        let tight = 0;
+        let anchored = [];
+        samples.forEach((sample, index) => { if (physicsShare(pmx, sample) < 0.5) anchored.push(index); });
+        // Split garments can follow the same rigid arm bones but hang from a torso seam.
+        if (part.anchorBones !== undefined) anchored = anchored.filter(index => boneShare(pmx, samples[index], part.anchorBones, `${name}/${id}`) >= 0.5);
+        // A few stray samples do not make a waistband; all-rigid cloth keeps its largest piece at runtime.
+        const enough = list => list.length >= Math.max(3, samples.length * 0.01) && list.length < samples.length * 0.95;
+        if (!enough(anchored)) anchored = chainRootSamples(pmx, samples);
+        if (enough(anchored)) entry.anchors[id] = anchored;
+        for (const {p, n} of samples) {
+            const reach = 3;
+            const [wallIn, nextIn] = layers(hits(grid, tris, p, n.map(v => -v), reach));
+            const [wallOut, nextOut] = layers(hits(grid, tris, p, n, reach));
+            const own = Math.max(wallIn, wallOut) + MARGIN;
+            const room = 0.5 * Math.min(nextIn, nextOut);
+            const half = Math.max(MIN_HALF, Math.max(own, Math.min(MAX_HALF, room)));
+            if (own > room) tight++;
+            halves.push(half);
+            const q2 = v => Math.round(v * 100) / 100;
+            flat.push(...p.map(q2), ...n.map(q2), q2(half));
+        }
+        halves.sort((a, b) => a - b);
+        const q = f => halves[Math.min(halves.length - 1, Math.floor(f * halves.length))].toFixed(3);
+        console.log(`  ${name}/${id}: ${tris.length} tris, ${samples.length} samples, ${entry.anchors[id] ? entry.anchors[id].length : 'no'} anchors, half p10 ${q(.1)} p50 ${q(.5)} p90 ${q(.9)}, cloth wider than the gap at ${tight}`);
+        entry.parts[id] = flat;
+        entry.areas[id] = Math.round(tris.reduce((sum, t) => sum + t.area, 0) * 100) / 100;
+    }
+    const skin = skinSamples(pmx, name, model, spacing);
+    if (skin) entry.skin = skin;
+    const data = {spacing, models: {[name]: entry}};
+    addConnectivity(data, cfg);
+    addEdges(data, {models: {[name]: model}}, {[name]: pmx});
+    return entry;
+}
+
 function main() {
     const cfg = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/battle_damage.json'), 'utf8'));
     const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
@@ -341,55 +384,11 @@ function main() {
     for (const [name, model] of Object.entries(cfg.models)) {
         const file = path.join(root, model.pmx);
         if (!fs.existsSync(file)) { console.warn(`skip ${name}: ${model.pmx} not found`); continue; }
-        const pmx = readPmx(file), parts = {}, areas = {}, anchors = {};
-        for (const [id, part] of Object.entries(model.parts)) {
-            const tris = partTriangles(pmx, part.materials || []);
-            if (!tris.length) { console.warn(`  ${name}/${id}: no triangles`); continue; }
-            const grid = triangleGrid(tris, 0.25);
-            const samples = samplePart(tris, [...(name + '/' + id)].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7));
-            const flat = [], halves = [];
-            let tight = 0;
-            let anchored = [];
-            samples.forEach((sample, index) => { if (physicsShare(pmx, sample) < 0.5) anchored.push(index); });
-            // A garment whose rigid cloth also follows other bones hangs only from the bones it names: Yuyuko's
-            // kimono is one material with long sleeves skinned rigidly to the arms, but it hangs at the torso.
-            // Sleeve cloth a burn cuts off from there falls, even where it is rigid to an arm.
-            if (part.anchorBones !== undefined) anchored = anchored.filter(index => boneShare(pmx, samples[index], part.anchorBones, `${name}/${id}`) >= 0.5);
-            // A stray anchored sample or two (Yuyuko's skirt has one) is noise, not a waistband.
-            const enough = list => list.length >= Math.max(3, samples.length * 0.01) && list.length < samples.length * 0.95;
-            // All physics (Yuyuko's skirt, the scarves): it hangs where its chains start, the heads of the physics
-            // bones jointed to the rigid skeleton. Without anchors nothing cut off it could fall away.
-            if (!enough(anchored)) anchored = chainRootSamples(pmx, samples);
-            // All rigid: nothing marks where it hangs, so the runtime keeps the largest piece.
-            if (enough(anchored)) anchors[id] = anchored;
-            for (const {p, n} of samples) {
-                const reach = 3;
-                const [wallIn, nextIn] = layers(hits(grid, tris, p, n.map(v => -v), reach));
-                const [wallOut, nextOut] = layers(hits(grid, tris, p, n, reach));
-                const own = Math.max(wallIn, wallOut) + MARGIN;
-                // Halfway to the next layer, but never less than the cloth itself.
-                const room = 0.5 * Math.min(nextIn, nextOut);
-                const half = Math.max(MIN_HALF, Math.max(own, Math.min(MAX_HALF, room)));
-                if (own > room) tight++;
-                halves.push(half);
-                const q2 = v => Math.round(v * 100) / 100;
-                flat.push(...p.map(q2), ...n.map(q2), q2(half));
-            }
-            halves.sort((a, b) => a - b);
-            const q = f => halves[Math.min(halves.length - 1, Math.floor(f * halves.length))].toFixed(3);
-            console.log(`  ${name}/${id}: ${tris.length} tris, ${samples.length} samples, ${anchors[id] ? anchors[id].length : 'no'} anchors, half p10 ${q(.1)} p50 ${q(.5)} p90 ${q(.9)}, cloth wider than the gap at ${tight}`);
-            parts[id] = flat;
-            areas[id] = Math.round(tris.reduce((sum, t) => sum + t.area, 0) * 100) / 100;
-        }
-        out.models[name] = {parts, areas, anchors};
-        const skin = skinSamples(pmx, name, model);
-        if (skin) out.models[name].skin = skin;
+        out.models[name] = buildModelSurface(readPmx(file), name, model, cfg);
     }
-    addConnectivity(out, cfg);
-    addEdges(out, cfg);
     fs.writeFileSync(target, JSON.stringify(out));
     console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
 }
 
+module.exports = {readPmx, partTriangles, samplePart, physicsShare, buildModelSurface};
 if (require.main === module) main();
-else module.exports = {readPmx, partTriangles, samplePart, physicsShare};
