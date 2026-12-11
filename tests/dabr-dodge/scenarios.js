@@ -131,7 +131,9 @@ function fixture(overrides) {
       assert(p === s.sp && s.inServer && sessionsOnly === false, 'Use the server player and native hostility policy');
       s.erases.push(radius); return 2;
     }, grantDanmakuProtection: function(p, source, ticks) {
-      assert(p === s.sp && s.inServer, 'Protection is server-only'); s.protects.push({ source: source, ticks: ticks });
+      assert(p === s.sp && s.inServer, 'Protection is server-only');
+      if (s.rejectProtection) throw new Error('Protection unavailable');
+      s.protects.push({ source: source, ticks: ticks });
     } },
     'net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket': function(p) {
       assert(p === s.sp, 'Native motion packet for requesting player');
@@ -239,9 +241,19 @@ function fixture(overrides) {
 
 test('270 degrees in 360ms triggers server protection and preserves forward velocity', function() {
   var s = fixture(); s.roll(); assert(s.protects.length === 0 && s.requestCount() === 1, 'No client protection; requests=' + s.requestCount() + '; warnings=' + s.warnings.join(' | ')); s.flush();
-  assert(s.protects.length === 1 && s.protects[0].ticks === 4 && s.protects[0].source === 'kubejs:dabr_dodge', 'Separate YH source');
+  assert(s.protects.length === 1 && s.protects[0].ticks === 8 && s.protects[0].source === 'kubejs:dabr_dodge', 'Separate YH protection source with ordinary graze range');
   near(s.velocity.x, -0.75, 'Right impulse'); near(s.velocity.y, -0.1, 'Vertical velocity preserved'); near(s.velocity.z, 1.2, 'Forward preserved');
   assert((s.spiritSpent === 20 && s.exhaustion === 0) && s.motions.length === 1 && s.sp.hasImpulse && !s.sp.hurtMarked, 'Native cost and sync without a later duplicate self packet');
+});
+test('a rejected protection grant still allows quick roll movement and receipt', function() {
+  var s = fixture(); s.emptyBooster = false; s.rejectProtection = true;
+  assert(s.quick(1, 0), 'Quick roll sent');
+  near(s.velocity.x, .75, 'Movement survives protection failure');
+  var receipt = s.sent.filter(function(p) { return p.server && p.channel === 'yh_dabr_dodge:result'; })[0];
+  var result = JSON.parse(receipt.data.json);
+  assert(result.accepted && result.protection_ticks === 0 && s.visuals.length === 1,
+    'Client receives and plays a successful roll with the actual protection duration');
+  assert(s.spiritSpent === 20, 'A successful roll costs spirit once');
 });
 test('left roll uses starting side rather than wrapped ending roll', function() { var s = fixture(); s.roll(-1); s.flush(); near(s.velocity.x, 0.75, 'Left impulse'); });
 test('under threshold gives no dodge', function() { var s = fixture(); for (var i = 0; i < 8; i++) s.sample(30, 0); s.flush(); assert(s.protects.length === 0 && s.requestCount() === 0, '240 insufficient'); });
@@ -283,7 +295,7 @@ test('all accepted maneuvers protect against ordinary damage for precisely four 
       else if (kind === 'quick') s.quick(1,0); else s.manual();
       assert(s.blocks('sword') && !s.blocks('bypass') && !s.blocks('danmaku'), 'Only ordinary hits are intercepted');
       assert(s.protects.length === (spirit ? 1 : 0), 'Danmaku protection requires spirit');
-      s.tick += 3; assert(s.blocks('arrow'), 'Last protected tick');
+      s.tick += 7; assert(s.blocks('arrow'), 'Last protected tick');
       s.manual(); s.tick++; assert(!s.blocks('arrow'), 'Rejected request did not renew protection');
     });
   });
@@ -307,7 +319,7 @@ test('Mouse gestures and Booster rolls coexist with shared cooldown', function()
     near(s.velocity.x, active ? 7.5 : 0.75, 'Selects the active or normal impulse');
     near(s.velocity.y, -0.1, 'Vertical motion preserved');
     near(s.velocity.z, 1.2, 'Forward motion preserved');
-    assert(s.protects.length === 1 && s.protects[0].ticks === 4
+    assert(s.protects.length === 1 && s.protects[0].ticks === 8
       && s.spiritSpent === 20 && s.exhaustion === 0, 'Server spends spirit and grants protection');
     near(s.clientVelocity.x, s.velocity.x, 'Client receives same movement');
     assert(s.clientWrites === active, 'Only the large impulse needs an exact correction');
@@ -384,7 +396,7 @@ test('server independently rejects invalid physical state', function() {
 test('server validates telemetry, direction and unit basis', function() {
   [{ angle_degrees: 269 }, { elapsed_ms: 501 }, { elapsed_ms: 0 }, { angle_degrees: 'nan' }, { direction: 'teleport' }, { x: 200 }, { x: 0, y: 0, z: 0 }, { revision: 'old' }].forEach(function(value) { var s = fixture(); s.manual(value); assert(s.protects.length === 0, JSON.stringify(value)); });
 });
-test('client cannot select protection duration impulse or cost', function() { var s = fixture(); s.manual({ protection_ticks: 99999, lateral_impulse: 99, exhaustion: 0 }); assert(s.protects[0].ticks === 4 && (s.spiritSpent === 20 && s.exhaustion === 0), 'Server values'); near(s.velocity.x, -0.75, 'Fixed impulse'); });
+test('client cannot select protection duration impulse or cost', function() { var s = fixture(); s.manual({ protection_ticks: 99999, lateral_impulse: 99, exhaustion: 0 }); assert(s.protects[0].ticks === 8 && (s.spiritSpent === 20 && s.exhaustion === 0), 'Server values'); near(s.velocity.x, -0.75, 'Fixed impulse'); });
 test('custom initial bank and yaw define machine-local side', function() { var s = fixture(); s.rotation = { pitch: 0, yaw: 90, roll: 90 }; s.roll(); s.flush(); near(s.velocity.x, 0, 'Banked x'); near(s.velocity.y, -0.85, 'Machine right points down'); near(s.velocity.z, 1.2, 'Banked z'); });
 test('operator reload updates parameters and debug/status commands work', function() { var s = fixture(); s.command(['debug', 'on']); s.command(['status']); s.config.angle_degrees = 180; s.command(['reload']); for (var i = 0; i < 6; i++) s.sample(30, 0); s.flush(); assert(s.protects.length === 1 && s.messages.length > 0, 'Live parameter sync'); var reload = s.commands.children.filter(function(n) { return n.name === 'reload'; })[0]; assert(!reload.allowed({ hasPermission: function() { return false; } }), 'Reload is operator-only'); });
 test('replaced or throwing client console cannot break debug or dodge', function() {
@@ -408,7 +420,7 @@ test('active standard fast and slow Boosters use tenfold lateral impulse', funct
       var s = fixture(); s.javaVectors = true; s.booster.id = id; s.booster.active = 1;
       s.emptyBooster = false; s.quick(sign, 0);
       near(s.velocity.x, sign * 7.5, 'Booster impulse'); near(s.velocity.y, -0.1, 'Y preserved'); near(s.velocity.z, 1.2, 'Forward preserved');
-      assert(s.protects.length === 1 && s.protects[0].ticks === 4 && (s.spiritSpent === 20 && s.exhaustion === 0) && s.motions.length === 1, 'Same authorization cost and protection');
+      assert(s.protects.length === 1 && s.protects[0].ticks === 8 && (s.spiritSpent === 20 && s.exhaustion === 0) && s.motions.length === 1, 'Same authorization cost and protection');
       var reply = s.sent.filter(function(p) { return p.server && p.channel === 'yh_dabr_dodge:result'; })[0];
       assert(JSON.parse(reply.data.json).booster === id && JSON.parse(reply.data.json).lateral_impulse === 7.5, 'Server reports actual choice');
       for (var i = 0; i < 10; i++) s.advance(); assert(s.curiosCalls === 1, 'No permanent equipment polling');
@@ -557,7 +569,7 @@ test('server reload cancels old callbacks but retains debug and cooldown', funct
   s.manual(); assert(s.protects.length === 1 && global.yhDabrDodgeServerState.users['fixture-player'].debug, 'Debug and cooldown preserved');
 });
 test('a new dodge replaces an old trace without stale samples', function() {
-  var s = fixture({ cooldown_ticks: 4 }); s.command(['debug', 'on']); s.manual();
+  var s = fixture({ cooldown_ticks: 4, protection_ticks: 4 }); s.command(['debug', 'on']); s.manual();
   s.tick += 4; s.manual({ direction: 'left', x: 1 }); s.advance(0.1, 0, 1);
   assert(s.traceLines().length === 3 && s.traceLines()[2].indexOf('#2 left] t+1 ') >= 0, 'Only current trace continues');
   assert(s.scheduled.length === 1 && s.protects.length === 2, 'One live continuation');

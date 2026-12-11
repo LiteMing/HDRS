@@ -81,7 +81,7 @@ public class CirnoRhinoCheck {
         public Level level;
         public double x,y,z;
         public final Set<String> tags;
-        public boolean alive=true, beaten=false;
+        public boolean alive=true, beaten=false, persistent=false;
         public int targetChanges, angerStarts, angerTime;
         private Player target;
         private UUID angerTarget;
@@ -93,6 +93,8 @@ public class CirnoRhinoCheck {
         public double getZ() { return z; }
         public Set<String> getTags() { return tags; }
         public boolean isAlive() { return alive; }
+        public boolean isPersistenceRequired() { return persistent; }
+        public void setPersistenceRequired() { persistent=true; }
         public boolean isBeaten() { return beaten; }
         public Player getTarget() { return target; }
         public void setTarget(Player player) { target=player; targetChanges++; }

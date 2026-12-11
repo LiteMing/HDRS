@@ -1009,14 +1009,15 @@ scenario('combat chase and overhead select distinct camera profiles independentl
 scenario('combat first person waits for foreign camera and restores the previous perspective on release', function() {
   reset(); state.classic = false;
   state.playing = { external: true };
+  state.combatMouseMode = 'vertical';
   state.combatCameraPreset = 'youkaishomecoming:first_person'; tick();
   assert(state.stops === 0 && state.cameraType === 'third-person', 'foreign scene retains camera ownership');
   state.playing = null; tick();
   assert(state.cameraType === 'first-person', 'first person applies after the scene releases');
-  state.combatCameraPreset = null; tick();
-  assert(state.cameraType === 'third-person', 'combat flight release restores the previous view');
+  state.combatMouseMode = 'off'; tick();
+  assert(state.cameraType === 'third-person', 'selecting default restores the previous view');
 });
-scenario('default first person cuts the owned camera even during a smooth return', function() {
+scenario('default view cuts the owned camera without forcing a perspective', function() {
   reset();
   state.combatCameraPreset = 'youkaishomecoming:overhead'; tick();
   var owned = state.playing;
@@ -1025,7 +1026,19 @@ scenario('default first person cuts the owned camera even during a smooth return
   state.combatCameraPreset = 'youkaishomecoming:first_person'; tick();
   assert(state.playing === owned && owned.trackingOptions.exitStyle === 'smooth', 'vertical preset retains the transition');
   state.combatMouseMode = 'off'; tick();
-  assert(state.playing === null && owned.trackingOptions.exitStyle === 'cut' && state.cameraType === 'first-person',
-    'default view cuts the owned scene and restores first person on the same tick');
+  assert(state.playing === null && owned.trackingOptions.exitStyle === 'cut' && state.cameraTypes.length === 0,
+    'default view immediately releases the owned scene without writing a camera type');
+  state.cameraType = 'third-person-front'; tick(3);
+  assert(state.playing === null && state.cameraType === 'third-person-front' && state.cameraTypes.length === 0,
+    'default leaves subsequent vanilla perspective changes alone');
+});
+scenario('default view leaves a foreign camera in control', function() {
+  reset();
+  var foreign = { external: true };
+  state.playing = foreign;
+  state.combatMouseMode = 'off';
+  state.combatCameraPreset = 'youkaishomecoming:first_person'; tick();
+  assert(state.playing === foreign && state.stops === 0 && state.cameraTypes.length === 0,
+    'default neither stops the foreign scene nor takes over its perspective');
 });
 var TEST_RESULT = scenarioCount + ' camera script scenarios passed';

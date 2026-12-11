@@ -1,3 +1,9 @@
+## 弹幕关卡、镜头与翻滚
+
+- `battle/danmaku_battle/cirno_stage1_loquat.js` 在本地 Z ≥ 13.5 开启第一波。第 2–4 波等待本实例前序波的所有槽位生成完毕并确认击杀，区块卸载和重载保留进度。详见 [琪露诺关卡迁移](../review/2026-10-15-cirno-stage1-loquat-migration.md)。
+- `client_scripts/yh_classic_control_camera.js` 在战斗预设中央切回默认时结束脚本拥有的镜头，交还原版视角。开启竖平面瞄准时可进入临时第一人称，离开时恢复之前的视角。
+- `battle/yh_dabr_dodge.js` 区分普通伤害和弹幕保护窗口。足额手动翻滚中的擦弹由 `startup_scripts/graze.js` 转发给 `battle/yh_roll_graze_time.js`，将该维度降到 4 TPS，维持 120 tick 后用 30 tick 恢复。TimeClock 的所有权豁免允许触发者和所属弹幕按正常速率推进。
+
 ## CChat 关系数值管理指令
 
 - `cchat/actions/cchat_relation_admin.js` 提供权限等级 2 的 `/cchat_script relation`。可读取、设置或增减好感、信赖与气氛，默认使用准星目标和执行者，也可指定 NPC 与在线玩家。

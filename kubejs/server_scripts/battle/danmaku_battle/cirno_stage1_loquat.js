@@ -25,7 +25,7 @@ var CirnoStage1Encounters = [
         positions: [[9.5, 1.5, 13.5], [11.5, 1.5, 13.5], [10.5, 2.5, 13.5]]
     },
     {
-        id: '2', triggerZ: 17.5,
+        id: '2',
         origin: [7, 0, 9],
         spawns: [
             { type: 'arcadiandream:sunflower_fairy', offset: [0, 5, 0] },
@@ -35,7 +35,7 @@ var CirnoStage1Encounters = [
         positions: [[14.5, 1.5, 17.5], [16.5, 1.5, 17.5], [15.5, 2.5, 17.5]]
     },
     {
-        id: '3', triggerZ: 35.5,
+        id: '3',
         origin: [8, 0, 27],
         spawns: [
             { type: 'arcadiandream:fairy', offset: [0, 5, 0] },
@@ -45,7 +45,7 @@ var CirnoStage1Encounters = [
         positions: [[15.5, 1.5, 35.5], [17.5, 1.5, 35.5], [16.5, 2.5, 35.5]]
     },
     {
-        id: '4', triggerZ: 49.5,
+        id: '4',
         origin: [13, 0, 46],
         spawns: [
             { type: 'arcadiandream:ice_fairy', offset: [0, 5, 0] },
@@ -157,9 +157,27 @@ function cirnoStage1Trigger(server, level, area, encounter, player) {
     var data = cirnoStage1Data(area);
     if (data.getBoolean('Triggered')) return;
     data.putBoolean('Triggered', true);
+    if (encounter.id !== '4') data.putBoolean('TrackWaveKills', true);
     data.putString('TriggerPlayer', String(player.getUuid()));
     LoquatAreaManager.of(level).setDirty();
     cirnoStage1ContinueSpawns(server, level, area, encounter);
+}
+
+function cirnoStage1WaveCleared(level, area, encounter, data) {
+    if (!data.getBoolean('SpawnComplete')) return false;
+    if (data.getBoolean('TrackWaveKills')) {
+        for (var i = 0; i < encounter.spawns.length; i++) {
+            if (!data.getBoolean('Killed' + i)) return false;
+        }
+        return true;
+    }
+    // Waves already started before the update have no recorded deaths.
+    var areaTag = cirnoStage1TagFor(area);
+    for (var entity of level.getEntities()) {
+        var tags = entity.getTags();
+        if (tags.contains(areaTag) && tags.contains(CirnoStage1EnemyTag) && entity.isAlive()) return false;
+    }
+    return true;
 }
 
 function cirnoStage1ContinueSpawns(server, level, area, encounter) {
@@ -289,24 +307,43 @@ EntityEvents.death(event => {
     var entity = event.entity;
     var level = entity.level;
     if (String(level.dimension) !== CirnoStage1Dimension) return;
+    var tags = entity.getTags();
+    if (!tags.contains(CirnoStage1EnemyTag)) return;
     for (var area of LoquatAreaManager.of(level).areas()) {
         if (!area.getTags().contains(CirnoStage1AreaTag)) continue;
+        var areaTag = cirnoStage1TagFor(area);
+        if (!tags.contains(areaTag)) continue;
         var encounter = cirnoStage1FindEncounter(cirnoStage1AreaId(area));
-        if (encounter && cirnoStage1IsMainTarget(entity, area, encounter)) {
-            cirnoStage1Complete(event.server, level, area, encounter);
-            return;
+        if (!encounter) continue;
+        if (encounter.id === '4') {
+            if (cirnoStage1IsMainTarget(entity, area, encounter)) {
+                cirnoStage1Complete(event.server, level, area, encounter);
+            }
+        } else {
+            var data = cirnoStage1Data(area);
+            if (!data.getBoolean('TrackWaveKills')) return;
+            for (var i = 0; i < encounter.spawns.length; i++) {
+                if (!tags.contains(areaTag + '_spawn_' + i) || String(entity.type) !== encounter.spawns[i].type
+                    || !data.getBoolean('Spawned' + i) || data.getBoolean('Killed' + i)) continue;
+                data.putBoolean('Killed' + i, true);
+                LoquatAreaManager.of(level).setDirty();
+                break;
+            }
         }
+        return;
     }
 });
 
 function cirnoStage1Aggro(entities, area, players) {
-    if (!cirnoStage1Data(area).getBoolean('Triggered')) return;
+    var trackKills = cirnoStage1Data(area).getBoolean('TrackWaveKills');
     var areaTag = cirnoStage1TagFor(area);
     for (var mob of entities) {
         var tags = mob.getTags();
         // Cirno's YH spell/session target is started by the original delayed damage.
         if (!tags.contains(areaTag) || !tags.contains(CirnoStage1EnemyTag)
             || tags.contains(CirnoStage1BossTag) || !mob.isAlive()) continue;
+        // Clear-gated enemies must survive ordinary hostile-mob despawn.
+        if (trackKills && !mob.isPersistenceRequired()) mob.setPersistenceRequired();
         var target = null;
         var bestDistance = Infinity;
         var mobX = cirnoStage1Coord(mob, 'x');
@@ -341,26 +378,55 @@ ServerEvents.tick(event => {
     var server = event.server;
     for (var level of server.getAllLevels()) {
         if (String(level.dimension) !== CirnoStage1Dimension) continue;
-        var targeting = [];
+        var instances = {};
         for (var area of LoquatAreaManager.of(level).areas()) {
             if (!area.getTags().contains(CirnoStage1AreaTag)) continue;
             var encounter = cirnoStage1FindEncounter(cirnoStage1AreaId(area));
             if (!encounter) continue;
-            var players = cirnoStage1InstancePlayers(level, area, encounter);
-            if (!cirnoStage1Data(area).getBoolean('Triggered')) {
-                var trigger = cirnoStage1PlayerPastPlane(players, area, encounter);
-                if (trigger) cirnoStage1Trigger(server, level, area, encounter, trigger);
-            } else {
-                cirnoStage1ContinueSpawns(server, level, area, encounter);
+            // Each wave's AABB has a different origin, but they share a structure origin.
+            var origin = cirnoStage1WorldPoint(area, encounter, [0, 0, 0], 0);
+            var key = origin.x + ',' + origin.y + ',' + origin.z;
+            var instance = instances[key];
+            if (!instance) {
+                instance = { waves: [], players: cirnoStage1InstancePlayers(level, area, encounter) };
+                instances[key] = instance;
             }
-            cirnoStage1RunOpening(server, level, area, encounter);
-            if (cirnoStage1Data(area).getBoolean('Triggered')) targeting.push({ area: area, players: players });
+            instance.waves[Number(encounter.id) - 1] = { area: area, encounter: encounter };
+        }
+
+        var targeting = [];
+        for (var key in instances) {
+            var instance = instances[key];
+            var players = instance.players;
+            var earlierCleared = players.length > 0;
+            for (var i = 0; i < instance.waves.length; i++) {
+                var wave = instance.waves[i];
+                if (!wave) {
+                    earlierCleared = false;
+                    continue;
+                }
+                var area = wave.area, encounter = wave.encounter;
+                var data = cirnoStage1Data(area);
+                if (data.getBoolean('Triggered')) {
+                    cirnoStage1ContinueSpawns(server, level, area, encounter);
+                } else if (earlierCleared) {
+                    var trigger = i === 0 ? cirnoStage1PlayerPastPlane(players, area, encounter) : players[0];
+                    if (trigger) cirnoStage1Trigger(server, level, area, encounter, trigger);
+                }
+                if (data.getBoolean('Triggered')) {
+                    cirnoStage1RunOpening(server, level, area, encounter);
+                    targeting.push({ area: area, encounter: encounter, players: players });
+                }
+                if (earlierCleared && i + 1 < instance.waves.length) {
+                    earlierCleared = cirnoStage1WaveCleared(level, area, encounter, data);
+                }
+            }
         }
         // Query once after all waves spawn so new fairies acquire targets this tick.
         if (targeting.length > 0) {
             var entities = level.getEntities();
             for (var job of targeting) {
-                var encounter = cirnoStage1FindEncounter(cirnoStage1AreaId(job.area));
+                var encounter = job.encounter;
                 if (encounter.id === '4' && !cirnoStage1Data(job.area).getBoolean('MainTargetDefeated')) {
                     for (var entity of entities) {
                         // Absence/discard/unload is not evidence of a kill.
@@ -377,4 +443,4 @@ ServerEvents.tick(event => {
     }
 });
 
-console.info('[CirnoStage1] runtime=2026-10-15.7 loaded (Z planes; nearest fairy targets; return reward and clear message)');
+console.info('[CirnoStage1] runtime=2026-11-29.1 loaded (first Z plane; clear-gated waves; return reward and clear message)');

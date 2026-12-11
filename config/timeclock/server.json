@@ -5,7 +5,8 @@
     "reverse_timebox": false,
     "cooldown": 0,
     "ability_tick": 0,
-    "sound_type": "EMPTY"
+    "sound_type": "EMPTY",
+    "custom_sound_id": "modid:sound"
   },
   "arrow": {
     "blacklist": [
@@ -13,6 +14,7 @@
     ]
   },
   "entity": {
-    "model_size": 1.0
+    "model_size": 1.0,
+    "entity_ownership_bypass": true
   }
 }

@@ -358,7 +358,7 @@
   }
 
   function cameraWanted() {
-    return combatCameraPreset !== 'first_person'
+    return combatCameraPreset !== 'first_person' && combatCameraPreset !== 'default'
       && !!(session.manual || automaticDemand && (bindingEnabled || combatCameraPreset) && !session.autoSuppressed);
   }
 
@@ -369,7 +369,8 @@
 
   function syncAutomaticDemand(player, currentClassic) {
     var next = !!player && (player.isFallFlying() || (combatCameraPreset !== null
-      ? combatCameraPreset !== 'first_person' : currentClassic === true && hasDanmakuSession(player)));
+      ? combatCameraPreset !== 'first_person' && combatCameraPreset !== 'default'
+      : currentClassic === true && hasDanmakuSession(player)));
     if (automaticDemand && !next) session.autoSuppressed = false;
     automaticDemand = next;
   }
@@ -378,7 +379,10 @@
     if (!supportsCombatCameraPresets) return null;
     try {
       var id = String(YHStgClient.getCombatFlightCameraPreset());
-      if (id === 'youkaishomecoming:first_person') return 'first_person';
+      if (id === 'youkaishomecoming:first_person') {
+        // The wheel center shares this ID with the vertical mouse-movement preset.
+        return String(YHStgClient.getCombatFlightMouseMode()) === 'off' ? 'default' : 'first_person';
+      }
       if (id === 'youkaishomecoming:overhead') return 'overhead';
       if (id === 'youkaishomecoming:chase') return 'chase';
     } catch (ignored) {
@@ -824,9 +828,8 @@
 
     if (!cameraWanted()) {
       lastTickGate = !bindingEnabled ? 'auto-off' : session.autoSuppressed ? 'auto-suppressed' : 'no-trigger';
-      var firstPerson = combatCameraPreset === 'first_person';
-      stopOwnedScene(firstPerson && String(YHStgClient.getCombatFlightMouseMode()) === 'off');
-      syncFirstPerson(firstPerson);
+      stopOwnedScene(combatCameraPreset === 'default');
+      syncFirstPerson(combatCameraPreset === 'first_person');
     } else {
       lastTickGate = session.manual ? 'manual' : automaticDemand ? 'auto-trigger' : 'manual';
       syncFirstPerson(false);

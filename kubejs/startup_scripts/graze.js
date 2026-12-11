@@ -9,7 +9,7 @@
         // 擦弹事件
         ForgeEvents.onEvent($GrazeEvent, function (event) {
             const player = event.getEntity();
-            const danmaku = event.danmaku;
+            const danmaku = event.getDanmaku();
 
             if (danmaku && danmaku.getItem && danmaku.getItem().getId() !== "youkaishomecoming:magenta_butterfly_danmaku" && eraseActive) {
                 danmaku.markErased(true);
@@ -31,10 +31,23 @@
                     global.onDanmakuGraze(player, danmaku);
                 }
             } catch (eG) {}
+
+            if (global.yhRollGrazeTime) global.yhRollGrazeTime.graze(player, danmaku, 'graze');
         });
         console.log('[Graze] 成功注册 DanmakuGrazeEvent 监听');
     } catch (error) {
         console.log('[Graze] DanmakuGrazeEvent 注册失败: ' + error);
+    }
+
+    try {
+        var protectedGraze = Java.loadClass('dev.xkmc.youkaishomecoming.events.DanmakuProtectedGrazeEvent');
+        ForgeEvents.onEvent(protectedGraze, function (event) {
+            if (global.yhRollGrazeTime) {
+                global.yhRollGrazeTime.graze(event.getEntity(), event.getDanmaku(), 'protected');
+            }
+        });
+    } catch (error) {
+        console.log('[Graze] 保护帧擦弹接口未加载: ' + error);
     }
 
     // 监听 STG 弹幕决斗胜利事件

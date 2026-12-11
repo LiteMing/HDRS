@@ -1,14 +1,15 @@
 # Cirno Stage 1：NBT → Loquat 区域 + KubeJS 编排
 
-当前脚本 runtime=2026-10-15.7；本轮只改 KubeJS、测试与文档，NBT 和模组不变。用户授权的 +Z 平面、原生最近玩家目标及主目标击破奖励为现行规则，原球形检测配置仅作迁移历史。26 组安装版 Rhino 行为回归、Node 语法检查通过；完整 NBT 审计仍为原活动哈希。
+当前脚本 runtime=2026-11-29.1。第一波沿用 Z 平面触发，后续按清波推进。29 组安装版 Rhino 行为回归、Node 语法检查与 NBT 审计通过，清波流程待实机验证。
 
 .7 新增 tellraw：给物品命令成功后，向该领奖玩家发送绿色“你已击破关卡，使用物品返回主世界”。满背包掉落同样触发，失败只在补发成功后提示；已领取玩家不因重载或重复事件重复收到。新增回归验证文案、目标玩家、失败延迟与去重。.6 于 23:12:02 加载，23:12:33 已有 main target defeated / return item granted；这确认发奖命令成功，不代表背包拾取或新 .7 提示已实机验收。
 
 .5 实机排障：2026-10-15 23:05:13 加载后，23:05:47、23:06:40 都记录 main target defeated，随后 return item failed。击破已识别、领取资格已持久化；失败不是背包满，而是直接 give UUID 被玩家参数解析器拒绝。活动 Minecraft 1.20.1 字节码证实该规则以及 GiveCommand 的背包满掉落分支。.6 改为 execute in dynamicstage:stg_stage as UUID run give @s kubejs:touhou_return_to_overworld 1，满背包在玩家身边掉落，成功后才标记已领取。旧测试替身错误接受裸 UUID，已修正并加三组回归：旧命令失败负对照、满背包掉落且不重复、旧区域失败奖励重载补发。/reload 后若仍在原区域，会继续补发，不需再击破；若已全员离开并重建则旧区域状态被清理，不支持跨实例补领。.6 满背包实际掉落仍待实机。
 
-## 平面触发与击破返回奖励（当前）
+## 清波触发与击破返回奖励（当前）
 
-- 四波的结构本地 Z 阈值为 13.5、17.5、35.5、49.5，含等号。沿 +Z 推进触发，已越过未触发的平面可补波；每波一次，不加清波解锁。X/Y 不再以半径限距，只限制在同实例 boundary，局部范围 min [0,0,-4]、max [32,17,68]，最小包含、最大排除。范围来自 32×17×72 boundary 与结构 offset [-16,0,-32]，runner 同时核验两份模板。四个 Loquat AABB 不改，只承载原点/区域状态；仍只支持平移。
+- 第一波在结构本地 Z ≥ 13.5 触发。第 2–4 波等此前波次生成完毕且敌人清零后依次生成，要求本实例仍有存活、非旁观玩家。四个 Loquat AABB 通过共同的结构原点归组，实例局部范围 min [0,0,-4]、max [32,17,68]，最小包含、最大排除。范围来自 32×17×72 boundary 与结构 offset [-16,0,-32]，runner 核验两份模板。
+- 前三波的新进度按生成槽位持久化真实击杀，部分生成失败、实体卸载和他区死亡均不能提前解锁。波次妖精使用原生 persistence，避免自然消失让清波卡住。重载前已触发的旧波次继续使用现有生成标志，按已加载的本波存活敌人数判断是否清零。
 - AD 妖精生成当 tick 获取目标，之后逐 tick 选择同实例存活、非创造、非旁观玩家中距每只妖精最近者；单人即触发者。使用原生 setTarget 和 NeutralMob 怒气 UUID/计时，目标未变不反复重置，没有旧 30 格上限。TriggerPlayer 只存首次触发来源，无有效玩家时清目标及怒气；YH Cirno 继续用原有 8 tick 开场/session。
 - 主要目标是本区域第 4 波 Cirno，核验类型、敌人/Boss/区域 UUID/_spawn_2 标签及 Triggered/Spawned2。EntityEvents.death 确认普通死亡；YH 弹幕击破通常不死亡，使用活动 JAR 公开 isBeaten() 确认。脚本 priority:10 在默认优先级 stage_key_items.js 清理 beaten 实体前观察，确认后取消待执行开场。实体消失、卸载、召唤失败或全局胜利标志均不作为通关证据。
 - 击破时给同实例存活、非旁观玩家各 1 个 kubejs:touhou_return_to_overworld；创造玩家同样可领。MainTargetDefeated 和 ReturnEligible_<UUID> 快照保存在 Boss 区域 attached data；成功后写 ReturnRewarded_<UUID>。多人各一次，重复事件和重载不重复；give 失败每 20 tick 只补未领取者，离开者回同实例可补，胜利后新加入者不补。背包满时 /give 在玩家脚边掉落。物品与 SavedData 不具备跨文件崩溃事务原子性。
@@ -37,7 +38,7 @@
 | 3 | [8,0,27,24,17,43] | [16.5,3.5,35.5] | 8 | fairy×2 + sunflower_fairy×1 |
 | 4 | [13,0,46,19,17,52] | [16.5,3.5,49.5] | 3 | ice_fairy×2 + youkaishomecoming:cirno×1 |
 
-表中是原命令的球形中心与半径。当前四组按上述 Z 平面独立触发，不额外强加清波后解锁规则。所有坐标以 Loquat 区域 origin 平移，当前模板不旋转/镜像；NBT AABB 不作为球形或平面进入事件使用。
+表中是原命令的球形中心与半径。所有世界坐标以 Loquat 区域 origin 平移。第一波阈值在脚本中判断，后续波次由击杀进度控制。
 
 ## 运行契约与持久状态
 
@@ -48,6 +49,7 @@ Loquat 官方 KubeJS binding 提供 LoquatAreaManager。区域 tags 保存波次
 - Encounter、Triggered：波次及已触发标志。
 - TriggerPlayer：首次触发者 UUID，仅作来源记录；目标始终按当前有效玩家重选。
 - Spawned0/1/2、SpawnComplete：逐个生成槽位及全波完成状态；成功的槽位不会因实体死亡而重刷。
+- TrackWaveKills、Killed0/1/2：标记启用清波记录的波次及已确认死亡的槽位，重载时保留。
 - SpawnRetryDue：失败槽位每 20 游戏 tick 重试；成功槽位跳过。
 - OpeningDue、OpeningDone：Boss 成功生成后 8 游戏 tick 开场；重载不重置计时。
 - MainTargetDefeated、ReturnEligible_<UUID>、ReturnRewarded_<UUID>、ReturnRetryDue：确认击破、胜利时领奖人、各人成功发放与失败重试时间。

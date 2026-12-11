@@ -39,7 +39,7 @@ description: 编辑本整合包的 Dynamic Stage 关卡模板、Minecraft 结构
 
 - 结构内区域坐标是相对坐标。通过区域 origin 加本地偏移还原世界坐标；不要硬编码某个实例的世界坐标。当前 Cirno 公式只支持平移；新增旋转/镜像必须同步变换检测中心、生成点和区域几何并验证。
 - 本包 Rhino 中 Vec3 的重映射字段与同名方法会冲突；区域 getOrigin() 后用显式 x()/y()/z()，不能用 Number(origin.x/y/z)。Java host doubles 必须模拟生产环境重映射，而不只是添加同名方法；故障堆栈与负对照见 [运行约束](references/loquat-kubejs.md)。
-- AABB 可承载区域元数据；触发几何按用户指定语义实现：球形 distance 用三维距离平方，沿轴推进用对应平面阈值。进入 AABB 不等价于进入球体，也不等价于越过平面。Cirno 已获授权改为本地 +Z 平面；独立波次仍不加清波解锁锁。
+- AABB 可承载区域元数据。球形 distance 用三维距离平方，沿轴推进用对应平面阈值。进入 AABB、进入球体和越过平面是不同条件。Cirno 第一波使用本地 +Z 平面，后续波次按本实例已生成的敌人是否全部击杀解锁，见 [本包案例](references/cirno-stage1.md)。
 - 状态存区域 attached data，修改后调用 manager.setDirty()。用世界累计游戏时钟的截止 tick 保存延迟；本包 KubeJS LevelMixin 将 Minecraft getGameTime 重命名为脚本 getTime()，不能直接照抄 Java 名称，也不要误用昼夜时间或重启归零的 server tick。避免仅依赖重载后丢失的 JS 变量或 schedule 回调。
 - 实体作用域至少限定维度、区域 UUID 和用途标签；玩家选择使用当前仍符合条件的玩家。不要让全维度随机 Boss、全局清怪或离开的玩家造成串线。
 - 原生仇恨须同步实际 AI target；仅写 AngryAt 不代表 setTarget 已生效。按实体所属模组公开接口处理，不对不同模组 Boss 套同一套怒气 API；本包具体方法与脚本重命名见 [运行约束](references/loquat-kubejs.md)。

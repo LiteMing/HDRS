@@ -12,7 +12,7 @@
   Object.keys(state.users).forEach(id => { delete state.users[id].trace; });
   var TRACE_TICKS = 10;
   var defaults = { enabled: true, window_ms: 500, angle_degrees: 270, cooldown_ticks: 10,
-    protection_ticks: 4, vertical_erase_radius: 3, lateral_impulse: 0.75, booster_lateral_impulse: 7.5,
+    protection_ticks: 8, vertical_erase_radius: 3, lateral_impulse: 0.75, booster_lateral_impulse: 7.5,
     start_speed_degrees: 180, quiet_speed_degrees: 20, rearm_idle_ms: 150,
     reverse_tolerance_degrees: 20, axis_dominance: 1.35 };
   var DamageTags = Java.loadClass('net.minecraft.tags.DamageTypeTags');
@@ -50,6 +50,8 @@
         axis_dominance: bounded(data, 'axis_dominance', 1, 4, false) };
       if (next.protection_ticks > next.cooldown_ticks || next.quiet_speed_degrees >= next.start_speed_degrees)
         throw new Error('保护不能长于冷却，静止门槛必须小于起手门槛');
+      next.danmaku_protection_ticks = typeof data.danmaku_protection_ticks === 'undefined' ? next.protection_ticks
+        : bounded(data, 'danmaku_protection_ticks', 1, 100, true);
       settings = next;
     } catch (error) {
       settings = Object.assign({}, defaults, { enabled: false });
@@ -236,6 +238,15 @@
     }
     return Math.max(0, Math.min(limit, stop - 0.001));
   }
+  function grantProtection(player, ticks) {
+    try {
+      Api.grantDanmakuProtection(player, SOURCE, ticks);
+      return ticks;
+    } catch (error) {
+      console.warn('[YH Dodge] 弹幕保护失败：' + error);
+      return 0;
+    }
+  }
   function performDodge(player, s, at, id, direction, axis, movement) {
     var vertical = direction === 'up' || direction === 'down';
     var blink = movement.booster === 'kubejs:reimu_valkyrie' && vertical;
@@ -248,8 +259,8 @@
       result(player, id, false, '灵力系统未就绪'); return;
     }
     s.ordinaryUntil = at + settings.protection_ticks;
-    movement.protection = payment === 'paid' ? settings.protection_ticks : 0;
-    if (movement.protection) Api.grantDanmakuProtection(player, SOURCE, movement.protection);
+    movement.protection = payment === 'paid'
+      ? grantProtection(player, settings.danmaku_protection_ticks) : 0;
     s.until = at + settings.cooldown_ticks; s.lastId = id;
     // Only at the start, before a Reimu blink. YH radius 0 means unbounded, so skip it.
     if (vertical && settings.vertical_erase_radius > 0) {
@@ -272,6 +283,9 @@
       player.connection.send(new MotionPacket(player));
     }
     result(player, id, true, '', direction, movement);
+    if (movement.source === 'manual' && global.yhRollGrazeTime) {
+      global.yhRollGrazeTime.roll(player, movement.protection);
+    }
     startTrace(player, s, direction, axis, before, movement);
   }
   function maneuverAxis(pose, strafe, lift) {
@@ -347,7 +361,8 @@
       var p = ctx.source.playerOrException;
       p.tell('§b[闪避] §r' + (available && settings.enabled ? '已启用' : '未启用')
         + '；' + settings.angle_degrees + '° / ' + settings.window_ms + ' ms；冷却 '
-        + settings.cooldown_ticks + ' tick；保护 ' + settings.protection_ticks + ' tick；侧向冲量 '
+        + settings.cooldown_ticks + ' tick；原版保护 ' + settings.protection_ticks
+        + ' tick；弹幕保护 ' + settings.danmaku_protection_ticks + ' tick；侧向冲量 '
         + settings.lateral_impulse + ' / Booster ' + settings.booster_lateral_impulse
         + '；Booster=' + (activeBooster(p) || 'off') + '；灵力消耗='
         + (global.yhSpirit ? global.yhSpirit.cost('dodge', 1, p) : '系统未就绪') + '。');

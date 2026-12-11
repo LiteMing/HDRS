@@ -14,17 +14,39 @@ var LoquatAreaManager = { of: function (level) { return Host.manager(level); } }
 function reload() { eval(String(STAGE_SOURCE)); }
 reload();
 function scenario(name, run) { run(); passes++; Host.print('PASS ' + name); }
+var origins = [[2,0,5],[7,0,9],[8,0,27],[13,0,46]];
+function addWave(level, wave, tx, ty, tz) {
+    var o=origins[wave-1], area=Host.area(String(wave),o[0]+tx,o[1]+ty,o[2]+tz);
+    level.manager.items.add(area);
+    return area;
+}
+function addClearedWaves(level, before, tx, ty, tz) {
+    for(var wave=1;wave<before;wave++) {
+        var area=addWave(level,wave,tx,ty,tz);
+        area.data.putBoolean('Triggered',true);
+        area.data.putBoolean('SpawnComplete',true);
+        area.data.putBoolean('TrackWaveKills',true);
+        for(var slot=0;slot<3;slot++) {
+            area.data.putBoolean('Spawned'+slot,true);
+            area.data.putBoolean('Killed'+slot,true);
+        }
+    }
+}
 function setup(id, tx, ty, tz) {
-    var origins = [[2,0,5],[7,0,9],[8,0,27],[13,0,46]];
     var detectors = [[10.5,3.5,13.5],[15.5,3.5,17.5],[16.5,3.5,35.5],[16.5,3.5,49.5]];
-    var i=Number(id)-1, o=origins[i], p=detectors[i];
+    var p=detectors[Number(id)-1];
     var server=Host.server(), level=Host.level('dynamicstage:stg_stage');
-    var area=Host.area(String(id),o[0]+tx,o[1]+ty,o[2]+tz);
-    level.manager.items.add(area); server.levels.add(level); level.time=100;
+    var area=addWave(level,id,tx,ty,tz);
+    addClearedWaves(level,id,tx,ty,tz);
+    server.levels.add(level); level.time=100;
     return {server:server,level:level,area:area,center:[p[0]+tx,p[1]+ty,p[2]+tz]};
 }
 function enter(s) { s.level.players.add(Host.player(s.center[0],s.center[1],s.center[2])); }
 function tick(s,n) { for(var i=0;i<(n||1);i++) { Host.tickAi(s.level); callback({server:s.server}); s.level.time++; } }
+function kill(s, entity) {
+    entity.alive=false;
+    deathCallback({entity:entity,server:s.server});
+}
 scenario('four waves: original types, counts, coordinates; multiplayer single spawn',function(){
     var expected=[
         [['arcadiandream:fairy',9.5,6.5,13.5],['arcadiandream:fairy',11.5,6.5,13.5],['arcadiandream:sunflower_fairy',10.5,7.5,13.5]],
@@ -53,19 +75,17 @@ scenario('four waves: original types, counts, coordinates; multiplayer single sp
         assert(s.area.data.getBoolean('SpawnComplete'),'all slots persisted');
     }
 });
-scenario('all four Z planes include threshold, ignore lateral distance and height within instance',function(){
-    for(var wave=1;wave<=4;wave++) {
-        var s=setup(wave,1024,64,-512);
-        var player=Host.player(1024.1,80.9,s.center[2]-0.001);
-        s.level.players.add(player); tick(s);
-        equal(s.server.entities.size(),0,'wave '+wave+' before plane');
-        player.z=s.center[2]; tick(s);
-        equal(s.server.entities.size(),3,'wave '+wave+' exact plane, far X/Y');
-        equal(s.server.entities.get(0).getTarget(),player,'sole triggering player is enemy');
-        player.z=s.center[2]-2; tick(s,3);
-        player.z=s.center[2]+2; tick(s);
-        equal(s.server.entities.size(),3,'walking back and forward does not respawn');
-    }
+scenario('first Z plane includes the threshold and ignores lateral distance and height within the instance',function(){
+    var s=setup(1,1024,64,-512);
+    var player=Host.player(1024.1,80.9,s.center[2]-0.001);
+    s.level.players.add(player); tick(s);
+    equal(s.server.entities.size(),0,'before plane');
+    player.z=s.center[2]; tick(s);
+    equal(s.server.entities.size(),3,'exact plane, far X/Y');
+    equal(s.server.entities.get(0).getTarget(),player,'sole triggering player is enemy');
+    player.z=s.center[2]-2; tick(s,3);
+    player.z=s.center[2]+2; tick(s);
+    equal(s.server.entities.size(),3,'walking back and forward does not respawn');
 });
 scenario('plane catch-up after teleport/reload; foreign instance and invalid players cannot trigger',function(){
     var s=setup(1,1024,64,-512);
@@ -188,17 +208,62 @@ scenario('dead or untagged fairies are not retargeted or respawned',function(){
     equal(s.server.entities.size(),3,'completed slots do not respawn');
     equal(s.server.summonAttempts,3,'no replacement summons');
 });
-scenario('Z progress catches up crossed waves and does not trigger next plane early',function(){
-    var s=setup(1,0,0,0), origins=[[7,0,9],[8,0,27],[13,0,46]];
-    for(var i=0;i<origins.length;i++) s.level.manager.items.add(Host.area(String(i+2),origins[i][0],0,origins[i][2]));
-    var player=Host.player(31,16,13.499); s.level.players.add(player); tick(s);
-    equal(s.server.entities.size(),0,'before first');
-    player.z=13.5; tick(s); equal(s.server.entities.size(),3,'first plane');
-    player.z=35.5; tick(s); equal(s.server.entities.size(),9,'skipped second plane catches up with third');
-    player.z=49.499; tick(s); equal(s.server.entities.size(),9,'before boss');
-    player.z=49.5; tick(s); equal(s.server.entities.size(),12,'boss plane');
-    for(var entity of s.server.entities) if(!entity.tags.contains('yh_cirno_stage1_boss'))
-        equal(entity.getTarget(),player,'every newly spawned wave acquires same tick');
+scenario('first Z plane starts only wave one; the last kill advances one wave regardless of position',function(){
+    var s=setup(1,1024,64,-512);
+    for(var wave=4;wave>=2;wave--) addWave(s.level,wave,1024,64,-512);
+    var player=Host.player(1055,80,-445);
+    s.level.players.add(player); tick(s,4);
+    equal(s.server.entities.size(),3,'past all old planes only wave one spawns');
+    player.z=-515;
+    for(var wave=1;wave<=3;wave++) {
+        var offset=(wave-1)*3, first=s.server.entities.get(offset);
+        assert(first.isPersistenceRequired(),'clear-gated fairy is persistent');
+        kill(s,first);
+        kill(s,first);
+        kill(s,s.server.entities.get(offset+1));
+        reload(); tick(s);
+        equal(s.server.entities.size(),offset+3,'one survivor still gates next wave');
+        kill(s,s.server.entities.get(offset+2)); tick(s);
+        equal(s.server.entities.size(),offset+6,'exactly one wave unlocks below the first plane');
+        equal(s.server.entities.get(offset+3).getTarget(),player,'new fairy acquires target in the spawn tick');
+        tick(s,2); equal(s.server.entities.size(),offset+6,'no cascade on subsequent ticks');
+    }
+});
+scenario('failed slot and temporarily unloaded survivor both keep the next wave locked',function(){
+    var s=setup(1,0,0,0); addWave(s.level,2,0,0,0);
+    enter(s); s.server.failSlot=2; tick(s);
+    kill(s,s.server.entities.get(0)); kill(s,s.server.entities.get(1));
+    reload(); tick(s,19);
+    equal(s.server.entities.size(),2,'failed slot is still pending');
+    s.server.failSlot=-1; tick(s);
+    equal(s.server.entities.size(),3,'only the failed slot is retried');
+    var survivor=s.server.entities.get(2);
+    s.level.entities.remove(survivor); reload(); tick(s,30);
+    equal(s.server.entities.size(),3,'unload is not a kill');
+    s.level.entities.add(survivor); kill(s,survivor);
+    s.level.players.clear(); tick(s); equal(s.server.entities.size(),3,'empty instance waits');
+    enter(s); tick(s); equal(s.server.entities.size(),6,'rejoin resumes from confirmed clear');
+});
+scenario('clears are isolated by full instance origin even when other waves are already active',function(){
+    var s=setup(1,0,0,0), next=addWave(s.level,2,0,0,0);
+    var other=addWave(s.level,1,2048,0,0), otherNext=addWave(s.level,2,2048,0,0);
+    enter(s); s.level.players.add(Host.player(2058,3.5,13.5)); tick(s);
+    for(var entity of s.server.entities) {
+        if(entity.x<32) kill(s,entity);
+    }
+    tick(s);
+    assert(next.data.getBoolean('SpawnComplete'),'own next wave spawns');
+    assert(!otherNext.data.getBoolean('Triggered'),'foreign wave waits for its own kills');
+    assert(other.data.getBoolean('SpawnComplete'),'foreign initial wave is active');
+});
+scenario('legacy wave counts living tagged enemies and can resume after they die',function(){
+    var s=setup(1,0,0,0), next=addWave(s.level,2,0,0,0);
+    enter(s); tick(s);
+    s.area.data.remove('TrackWaveKills');
+    reload(); tick(s);
+    assert(!next.data.getBoolean('Triggered'),'legacy survivors still block progression');
+    for(var entity of s.server.entities) kill(s,entity);
+    tick(s); assert(next.data.getBoolean('SpawnComplete'),'legacy wave resumes on a live count of zero');
 });
 scenario('independent area UUIDs',function(){
     var s=setup(1,0,0,0), other=Host.area('1',1026,0,5);
@@ -267,6 +332,7 @@ scenario('boss confirmation requires type, own area and exact boss slot',functio
     boss.tags.add(slot); tick(s); equal(player.given.size(),1,'exact main target confirmed');
     var pair=setup(4,0,0,0); enter(pair);
     var otherArea=Host.area('4',1037,0,46), otherPlayer=Host.player(1040,3.5,49.5);
+    addClearedWaves(pair.level,4,1024,0,0);
     pair.level.manager.items.add(otherArea); pair.level.players.add(otherPlayer); tick(pair,9);
     var firstBoss=pair.server.entities.get(2), secondBoss=pair.server.entities.get(5);
     firstBoss.alive=false; deathCallback({entity:firstBoss,server:pair.server});
