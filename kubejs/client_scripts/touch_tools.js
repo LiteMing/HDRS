@@ -277,6 +277,7 @@
             // Rhino throws on missing Java methods when client scripts reload before the JAR is updated.
         }
         drag.pressed = drag.pressApi = false
+        drag.endingPress = null
         drag.tap = null
         drag.stroke = []
         drag.strokeSegment = 0
@@ -294,15 +295,19 @@
     }
     function contact(event) {
         var phase = String(event.getAction()), session = Number(event.getSession())
-        if (phase === 'START') {
-            if (!epoch || event.getStack().isEmpty()) return
+        // ItemDrag only emits START once. Its next live TICK can open a session after a late offer or reload.
+        if (phase === 'START' || (!drag && phase === 'TICK')) {
+            if (!epoch || !mc.player || !(mc.screen instanceof Body)) return
+            var stack = event.getStack()
+            if (stack.isEmpty()) return
             end('cancel')
+            screen = mc.screen
             drag = {session:session, id:++nextId, seq:-1, slot:Number(mc.player.inventory.selected),
                 sampled:-1, stats:{ticks:0, pressed:0, surface:0, stroke:0, taps:0, probe:0, worked:0, sent:0,
                     why:Object.create(null)}}
-            setItem(event.getStack())
-            command('begin',{count:Number(event.getStack().count)})
-            return
+            setItem(stack)
+            command('begin',{count:Number(stack.count)})
+            if (phase === 'START') return
         }
         if (!drag || drag.session !== session) return
         if (phase === 'REPLACED') { setItem(event.getStack()); clearFace(); return }
@@ -314,6 +319,7 @@
             return
         }
         if (phase === 'RELEASE' || phase === 'CANCEL') {
+            if (phase === 'RELEASE' && drag.endingPress) finishPress(drag.endingPress)
             var hit = event.getSurface()
             if (phase === 'RELEASE' && !drag.filling && hit && !drag.surfaceTool) {
                 command('surface',surfaceSample(hit, String(Catalog.folderNameForId(String(hit.modelId())))))
@@ -327,10 +333,13 @@
             return
         }
         if (phase === 'PRESS_START' || phase === 'PRESS_END') {
+            if (phase === 'PRESS_END' && drag.surfaceTool && drag.surfaceTool.onPressEnd) {
+                // end(reason) also emits PRESS_END, after clearing ItemDrag's active session.
+                // Its terminal RELEASE or CANCEL determines whether that press may commit.
+                if (String(DragClient.state()) === 'HAND') drag.endingPress = event
+                else finishPress(event)
+            }
             drag.strokeSegment++
-            // A tool that acts when the left button lets go (the bandage confirms a dragged chain).
-            if (phase === 'PRESS_END' && drag.surfaceTool && drag.surfaceTool.onPressEnd)
-                drag.surfaceTool.onPressEnd(drag, {command:function (p,data) { return command(p,data) }})
             return
         }
         // A press tool can hover for several seconds without sending a work sample.
@@ -365,6 +374,20 @@
                 update(null)
             }
         }
+    }
+    function finishPress(event) {
+        var camera = mc.gameRenderer.getMainCamera().getPosition()
+        var hits = drag.pendingSample && drag.pressed ? workHits(drag.pending) : []
+        var last = event.getSurface()
+        if (last && hits[hits.length - 1] !== last) hits.push(last)
+        drag.pendingSample = false
+        drag.pressId = Number(event.getPressId())
+        var tool = drag.surfaceTool
+        sendWork(camera, hits, !!tool.traceBehindCutout, function (npc, surface, sample) {
+            tool.onFrame(event, drag, npc, surface, {sample:sample, command:command})
+        })
+        drag.pressed = false
+        tool.onPressEnd(drag, {command:command})
     }
     function findActor(id, session) {
         if (mc.player.uuid.equals(id)) return mc.player
@@ -456,14 +479,14 @@
         }
         return sample
     }
-    function sendWork(event, hits, traceCutout, deliver) {
+    function sendWork(camera, hits, traceCutout, deliver) {
         var sent = 0
         if (!hits.length) skip(pressBlocked(drag) ? 'not_pressed' : clientTick - drag.sampled > 1 ? 'stale' : 'no_hit')
         for (var i = 0; i < hits.length; i++) {
             var npc = surfaceActor(hits[i], drag)
             if (!npc) { skip('no_actor'); continue }
             drag.stats.worked++
-            var sample = workSample(event.getCamera().getPosition(), npc, hits[i], traceCutout)
+            var sample = workSample(camera, npc, hits[i], traceCutout)
             // A stroke never connects across presses or across a pressed frame that left the surface.
             if (drag.pressApi) sample.stroke = drag.pressId + '/' + drag.strokeSegment
             drag.target = sample.target
@@ -556,7 +579,7 @@
             var hovered = hit && surfaceActor(hit, drag)
             tool.onHover(drag, hovered || null, hovered ? workSample(event.getCamera().getPosition(), hovered, hit, !!tool.traceBehindCutout) : null)
         }
-        if (!sendWork(event, workHits(hit), !!tool.traceBehindCutout, function (npc, surface, sample) {
+        if (!sendWork(event.getCamera().getPosition(), workHits(hit), !!tool.traceBehindCutout, function (npc, surface, sample) {
             context.sample = sample
             tool.onFrame(event,drag,npc,surface,context)
         })) missWork()
@@ -595,9 +618,7 @@
         use:function(e) {
             if (!epoch || !drag || Number(e.getSession()) !== drag.session || !drag.surfaceTool || !drag.surfaceTool.onUse) return false
             var hit = e.getSurface(), npc = hit && surfaceActor(hit, drag)
-            if (!npc) return false
-            var camera = mc.gameRenderer.getMainCamera().getPosition()
-            var sample = workSample(camera, npc, hit, !!drag.surfaceTool.traceBehindCutout)
+            var sample = npc ? workSample(mc.gameRenderer.getMainCamera().getPosition(), npc, hit, !!drag.surfaceTool.traceBehindCutout) : null
             return drag.surfaceTool.onUse(drag, npc, sample, {command:function (phase,data) { return command(phase,data) }}) === true
         },
         isDragging:function(){return !!drag && mc.screen === screen},

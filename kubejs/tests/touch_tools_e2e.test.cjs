@@ -53,7 +53,7 @@ function permissive(name) {
 const noEvents = new Proxy({}, {get: () => () => {}});
 const withTick = ticks => new Proxy({}, {get: (_, key) => key === 'tick' ? fn => ticks.push(fn) : () => {}});
 
-function world({sleeping = false, raining = false} = {}) {
+function world({sleeping = false, raining = false, handshake = true} = {}) {
     const events = {client: {}, server: {}}, effects = [], logs = [], overlay = [], serverTicks = [];
     const tracking = {player: true};
     let serverTick = 100;
@@ -100,8 +100,10 @@ function world({sleeping = false, raining = false} = {}) {
             mendHole(entity, id, amount) { effects.push(['mendHole', id, amount]); return state; },
             mendPart(entity, id, amount) { effects.push(['mendPart', id, amount]); return state; },
             wrapPath(entity, from, to, maxLength) { effects.push(['wrapPath', from, to, maxLength]); return {points: [...from, ...to], normals: [0, 0, 1, 0, 0, 1], length: 1}; },
-            addWraps(entity, bands) { effects.push(['wrap', bands]); return {wraps: ['r1'], covered: [], wounds: []}; },
+            addWraps(entity, bands) { effects.push(['wrap', bands]); return {wraps: ['r1'], covered: [],
+                wounds: [{bandageable: true, bandaged: true, coverage: 1, heal: 0}]}; },
             coolWounds() { return []; }},
+        bridgeFeedingFact: fact => effects.push(['fact', fact.outcome]),
         restCareTools: {contact: () => true}, restBattleDamageViewers: () => [player]
     };
     const serverClasses = {UUID: {randomUUID: () => 'epoch-1', fromString: String}, LivingEntity: Living,
@@ -140,7 +142,8 @@ function world({sleeping = false, raining = false} = {}) {
     let clientTick = () => {};
     const clientGlobal = {restSurfaceBrush: serverGlobal.restSurfaceBrush,
         restBattleDamageClient: {getState: () => JSON.parse(JSON.stringify(state)), traceBehindCutout: () => null}};
-    const clientClasses = {DragClient: {checkContainerUse() {}, configurePress() {}}, Minecraft: {getInstance: () => mc},
+    let dragState = 'HELD';
+    const clientClasses = {DragClient: {checkContainerUse() {}, configurePress() {}, state: () => dragState}, Minecraft: {getInstance: () => mc},
         BodyInteractionScreen: Body, ModelMorphPreviewApi: {releaseOwned() {}, setOwned() {}}, Player: class {},
         Screen: {hasAltDown: () => false, hasShiftDown: () => false, hasControlDown: () => false},
         EntityBoneAttachmentApi: {findWorldTransform: () => ({orElse: () => null})},
@@ -163,7 +166,7 @@ function world({sleeping = false, raining = false} = {}) {
     for (const file of ['startup_scripts/skin_paths.js', 'client_scripts/surface_tool_bus.js', 'client_scripts/clothes_mending.js',
         'client_scripts/surface_care_tools.js', 'client_scripts/bandage_tool.js', 'client_scripts/touch_tools.js', 'client_scripts/weather_wipe.js'])
         vm.runInContext(read(file), clientContext, {filename: file});
-    clientTick(); // hello -> offer
+    if (handshake) clientTick(); // hello -> offer
     const tool = clientGlobal.restFeedingClient;
     assert.ok(tool && !tool.failed, 'client touch tools loaded');
 
@@ -211,7 +214,12 @@ function world({sleeping = false, raining = false} = {}) {
         }
     }
     const use = hit => tool.use({getSession: () => 7, getSurface: () => hit});
-    return {pick, stroke, hover, hitAt, skinHit, skin, use, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, runServer, tracking,
+    function pressEnd(hit, terminal) {
+        dragState = terminal ? 'HAND' : 'HELD';
+        tool.contact({getAction: () => 'PRESS_END', getSession: () => 7, getPressId: () => 1, getSurface: () => hit});
+        if (terminal) tool.contact({getAction: () => terminal, getSession: () => 7, getSurface: () => hit});
+    }
+    return {pick, stroke, hover, hitAt, skinHit, skin, use, effects, logs, player, overlay, brush: serverGlobal.restSurfaceBrush, held, level, runServer, tracking, pressEnd, clientTick,
         water: serverGlobal.restSurfaceWater, npc, release: () => tool.contact({getAction: () => 'RELEASE',
         getSession: () => 7, getStack: () => held.stack, getSurface: () => null})};
 }
@@ -314,6 +322,35 @@ test('the server expires a bandage drag once Item Drag stops sending ticks', () 
     assert.ok(w.logs.some(line => line.includes('item=kubejs:bandage end=timeout')));
     w.stroke([w.skinHit(0)]);
     assert.ok(w.logs.some(line => line.includes('phase=sample reason=no_drag')));
+});
+
+test('a held bandage survives a late handshake; only an accepted release lays, wears and reports', () => {
+    for (const terminal of ['CANCEL', 'RELEASE', null]) {
+        const w = world({handshake: false});
+        let wear = 0;
+        w.pick('kubejs:bandage', {setDamageValue: () => wear++});
+        w.clientTick();
+        w.stroke([w.skinHit(0)]);
+        // The final pick reaches the tool only on PRESS_END. A cancellation also discards a chain with auto nodes.
+        if (terminal === 'CANCEL') w.stroke([w.skinHit(8)]);
+        w.pressEnd(w.skinHit(8), terminal);
+        w.release();
+        const expected = terminal === 'CANCEL' ? 0 : 1;
+        assert.equal(w.effects.filter(e => e[0] === 'wrap').length, expected, w.logs.join('\n'));
+        assert.equal(w.effects.filter(e => e[1] === 'WOUND_BANDAGED').length, expected);
+        assert.equal(wear, expected);
+    }
+});
+
+test('right-click outside the model cancels a pressed chain without consuming a band', () => {
+    const w = world();
+    w.pick('kubejs:bandage', {setDamageValue: () => assert.fail('cancel consumed the bandage')});
+    assert.equal(w.use(null), false);
+    w.stroke([w.skinHit(0), w.skinHit(8)]);
+    assert.equal(w.use(null), true);
+    w.pressEnd(w.skinHit(8), null);
+    w.release();
+    assert.ok(!w.effects.some(e => e[0] === 'wrap' || e[1] === 'WOUND_BANDAGED'));
 });
 
 test('the bandage chain survives hovering between clicks: two clicks place its points, a right click lays it on the server', () => {

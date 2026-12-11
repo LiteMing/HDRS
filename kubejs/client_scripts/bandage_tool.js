@@ -203,7 +203,7 @@
             if (auto) return false
             context.command('sample', withWrap(sample, 'node'))
             chain = material !== null && graph(sample.model, material) ?
-                {npc: npc, model: sample.model, material: material, nodes: [sample.rest.slice()], segments: [], length: 0, version: 1} : null
+                {npc: npc, model: sample.model, material: material, firstSample: sample, nodes: [sample.rest.slice()], segments: [], length: 0, version: 1} : null
             status = chain ? '' : 'not_skin'
             clearPreview()
             return !!chain
@@ -243,14 +243,17 @@
     function onFrame(event, session, npc, hit, context) {
         var sample = context.sample
         if (!sample) return
-        session.wrapLast = sample
         if (session.wrapPress !== session.pressId) {
             session.wrapPress = session.pressId
             session.wrapAuto = 0
+            session.wrapLast = sample
             addNode(npc, sample, false, context)
             return
         }
-        if (!chain || !moved(chain.nodes[chain.nodes.length - 1], sample.rest, AUTO_SPACING)) return
+        if (!chain || String(npc.uuid) !== String(chain.npc.uuid) || sample.model !== chain.model ||
+                surfaceKey(sample) !== chain.material) return
+        session.wrapLast = sample
+        if (!moved(chain.nodes[chain.nodes.length - 1], sample.rest, AUTO_SPACING)) return
         if (addNode(npc, sample, true, context)) session.wrapAuto++
     }
     function onPressEnd(session, context) {
@@ -265,9 +268,10 @@
     // Right click lays the chain (cancels it while the left button is held); Shift + right click takes back the last
     // connection point, and with no chain takes a laid wrap off.
     function onUse(session, npc, sample, context) {
+        if (!sample && (!chain || (!session.pressed && !Screen.hasShiftDown()))) return false
         if (Screen.hasShiftDown()) {
             if (chain) {
-                if (sample) context.command('sample', withWrap(sample, 'undo'))
+                context.command('sample', withWrap(chain.firstSample, 'undo'))
                 chain.nodes.pop()
                 if (chain.segments.length) chain.length -= chain.segments.pop().length
                 chain.version++
@@ -276,12 +280,13 @@
             return true
         }
         if (session.pressed) {
-            if (chain && sample) context.command('sample', withWrap(sample, 'cancel'))
+            if (chain) context.command('sample', withWrap(chain.firstSample, 'cancel'))
             session.wrapAuto = 0
             dropChain()
             return true
         }
-        if (chain && sample) {
+        if (chain && sample && npc && String(npc.uuid) === String(chain.npc.uuid) &&
+                sample.model === chain.model && surfaceKey(sample) === chain.material) {
             context.command('sample', withWrap(sample, 'end'))
             if (chain.segments.length) dropChain()
         }
