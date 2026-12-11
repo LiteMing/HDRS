@@ -218,3 +218,7 @@ debug/
 kubejs/config/model_semantics_cache/
 # Models whose data was moved into their own folder (tools/export_model_sidecars.cjs): local list, never shipped.
 kubejs/config/model_sidecars.local.json
+
+# Local-only content and generated Xaero config backups
+private-dont-distribute/
+/config/xaero*.txt.backup[0-9]*
