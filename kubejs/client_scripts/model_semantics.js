@@ -180,6 +180,8 @@
     })
 
     ClientEvents.tick(function () {
+        // A paused single-player game stops the server: the batch's deadline waits too.
+        try { if (Client.isPaused && Client.isPaused()) return } catch (ignored) {}
         ticks++
         if (ticks % 5 === 0) Object.keys(pending).forEach(function (modelId) {
             var job = pending[modelId], result

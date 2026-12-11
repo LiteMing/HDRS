@@ -122,6 +122,17 @@
     function repairGarments(garments, summary, names, preset) {
         var notes = [], materials = summary.materials || [], joints = summary.humanoidBones || {}
         if (!garments) return notes
+        // Labels left in Japanese (kana) take the neutral Chinese word of their role.
+        var labels = global.restGarments && global.restGarments.LABELS || {}
+        Object.keys(garments).forEach(function (id) {
+            var g = garments[id]
+            if (/[\u3040-\u30ff]/.test(g.label || '') && labels[g.role]) { notes.push(id + ' label ' + g.label + ' -> ' + labels[g.role]); g.label = labels[g.role] }
+        })
+        // An inner layer never penetrates to an outer one (the answer sometimes points the link the wrong way).
+        Object.keys(garments).forEach(function (id) {
+            var g = garments[id], target = g.penetrateTo && own(garments, g.penetrateTo)
+            if (g.layer === 'inner' && target && target.layer !== 'inner') { notes.push(id + ' inner no longer penetrates to ' + g.penetrateTo); g.penetrateTo = null }
+        })
         // Settled materials are never garments.
         Object.keys(garments).forEach(function (id) {
             var g = garments[id], kept = g.materials.filter(function (m) { return !own(preset, m) })

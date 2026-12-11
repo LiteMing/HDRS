@@ -793,3 +793,14 @@ test('without the rules script nothing is annotated', () => {
     const host = serverHost({rules: false})
     assert.equal(host.global.restModelSemantics.validate({materials: {}}, summary(), null), null)
 })
+
+test('rules: kana labels take the role word, and an inner skirt pointing at the outer one is turned the right way', () => {
+    const host = serverHost(), input = ruleSummary()
+    const g = (role, materials, extra = {}) => ({role, materials, cloth: 'cotton', layer: 'outer', confidence: 0.8, ...extra})
+    const result = host.global.restModelSemantics.validate({garments: {
+        skirt_outer: g('skirt_outer', ['Skirt'], {label: '黒スカート'}),
+        skirt_inner: g('skirt_inner', ['Skirt inner'], {label: '白スカート', layer: 'inner', penetrateTo: 'skirt_outer'})}}, input, null)
+    const gs = JSON.parse(JSON.stringify(result.garments))
+    assert.deepEqual([gs.skirt_outer.label, gs.skirt_outer.penetrateTo], ['外裙', 'skirt_inner'])
+    assert.deepEqual([gs.skirt_inner.label, gs.skirt_inner.penetrateTo], ['内裙', null])
+})

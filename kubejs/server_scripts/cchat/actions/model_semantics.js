@@ -561,13 +561,14 @@
         if (!active) return
         Object.keys(inFlight).forEach(function (hash) {
             var task = inFlight[hash]
-            if (Date.now() - task.started > runtimeConfig.timeoutSeconds * 1000) {
+            // An answer that arrived is taken even past the deadline (the server was paused meanwhile).
+            if (!task.future.isDone()) {
+                if (Date.now() - task.started <= runtimeConfig.timeoutSeconds * 1000) return
                 try { task.future.cancel(true) } catch (ignored) {}
                 delete inFlight[hash]
                 failed(task.players, 'LLM 超时（' + runtimeConfig.timeoutSeconds + ' 秒）')
                 return
             }
-            if (!task.future.isDone()) return
             delete inFlight[hash]
             var why
             try { why = processResult(task) } catch (error) { why = '标注无效：' + error }
