@@ -42,3 +42,12 @@ test('a model that cannot be built (a prop with no skin) leaves nothing in its f
     assert.equal(result.status, 'unsupported');
     assert.equal(fs.existsSync(geometry), false, 'no geometry sidecar left behind');
 });
+
+test('a sidecar with hand data is never replaced by generated data', () => {
+    const {handSidecar} = require('../../tools/build_model_garment_data.cjs');
+    const hand = {modelId: 'm', pmxSha256: 'old', sections: {'battle_damage.json': {models: {}}, 'battle_damage_surface.json': {models: {}}}};
+    assert.equal(handSidecar(hand, 'm'), true);
+    assert.equal(handSidecar({modelId: 'm', sections: {'battle_damage_surface.json': {}}}, 'm'), false);
+    assert.equal(handSidecar(hand, 'other'), false);
+    assert.equal(handSidecar(null, 'm'), false);
+});

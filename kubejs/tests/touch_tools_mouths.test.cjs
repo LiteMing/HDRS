@@ -9,13 +9,12 @@ const root = path.resolve(__dirname, '../..')
 const {read} = require('./pack_files.cjs')
 const profiles = JSON.parse(read('config/feeding_mouths.json'))
 const reimu = '博麗霊夢 ver3.00 -整合包版本'
-const referenceReimu = '不思幻式灵梦r18改'
 const yuyuko = '宝改-幽々子'
 const sanae = '宝改-早苗'
 const fields = ['x', 'y', 'z', 'width', 'height', 'depth']
 const packet = message => ({data: {getString: () => JSON.stringify(message)}})
 
-test('real PMX mouth measurements match the four profiles in flipped head-local coordinates', () => {
+test('real PMX mouth measurements match the three profiles in flipped head-local coordinates', () => {
     const result = spawnSync(process.env.PYTHON || 'python3', ['-B', '-c', `
 import json
 import sys
@@ -37,7 +36,7 @@ print(json.dumps(measurements))
 `], {cwd: root, encoding: 'utf8', env: {...process.env, PYTHONIOENCODING: 'utf-8'}})
     assert.equal(result.status, 0, result.stderr || result.error)
     const measured = JSON.parse(result.stdout)
-    for (const name of [reimu, referenceReimu, yuyuko, sanae]) {
+    for (const name of [reimu, yuyuko, sanae]) {
         const p = profiles[name], {front, face, span} = measured[name]
         assert.equal(p.bone, '頭')
         assert.ok(Math.abs(p.x - front[0]) < .025, name)
@@ -47,8 +46,6 @@ print(json.dumps(measurements))
         assert.ok(p.width >= span - .001, name)
         assert.ok(p.height > .5 && p.depth >= p.width - .061, name)
     }
-    assert.ok(measured[reimu].front.every((value, i) => Math.abs(value - measured[referenceReimu].front[i]) < .001))
-    assert.deepEqual(profiles[reimu], profiles[referenceReimu])
     const calibrated = Object.entries(profiles).filter(([name]) => !name.startsWith('$')).map(([, p]) => p)
     for (const field of fields) {
         const values = calibrated.map(p => p[field]).sort((a, b) => a - b)

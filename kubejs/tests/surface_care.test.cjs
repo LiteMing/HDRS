@@ -8,8 +8,9 @@ const {read} = require('./pack_files.cjs')
 const config = JSON.parse(read('config/skin_care.json'))
 const massage = JSON.parse(read('config/massage_regions.json'))
 // By name: a model whose data lives in its own folder is merged after the pack's models (pack_files.cjs).
-const [original, alternate, sanae, yuyuko] = ['不思幻式灵梦r18改', '博麗霊夢 ver3.00 -整合包版本', '宝改-早苗', '宝改-幽々子']
-for (const name of [original, alternate, sanae, yuyuko]) if (!config.models[name]) throw new Error('skin_care.json has no ' + name)
+// original / alternate: two models with their own skin layouts, for rebinding an NPC from one to the other.
+const [original, alternate, sanae, yuyuko] = ['宝改-幽々子', '博麗霊夢 ver3.00 -整合包版本', '宝改-早苗', '宝改-幽々子']
+for (const name of [alternate, sanae, yuyuko]) if (!config.models[name]) throw new Error('skin_care.json has no ' + name)
 const zones = Object.keys(config.models[original].regions)
 const dirtZones = model => Object.keys({...config.models[model].regions, ...config.models[model].garments})
 const uuid = '137e872d-a64c-4bd2-9616-bb295085e6b2'
@@ -206,7 +207,9 @@ test('massage marks stamp the unified heat channel on the sampled surface', () =
     f.contact({item: massage.ball, path: {}}, 1, original, 'waist', 0, {outcome: 'ITEM_TAP', zone: 'back'})
     const heat = f.surfaceCalls.filter(call => call[0] === 'stampHeat')
     assert.equal(heat.length, 1)
-    assert.equal(heat[0][3], config.models[original].material)
+    // The stamp lands on one of the model's skin materials (幽々子 has two).
+    const skin = config.models[original]
+    assert.ok((skin.materials || [skin.material]).includes(heat[0][3]), heat[0][3])
     assert.equal(heat[0][4], config.models[original].regions.back.center[0])
 })
 function massageServer(model, cfg = massage) {

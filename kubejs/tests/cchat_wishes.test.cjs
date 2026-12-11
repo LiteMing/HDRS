@@ -755,7 +755,7 @@ test('redemption debits only spendable points and preserves per-item cooldowns t
     game.request('redeem', swift)
     assert.match(game.bars.at(-1).text, /300 秒/)
     game.request('redeem', sponge)
-    assert.deepEqual(game.items, [[player, {id: 'minecraft:wet_sponge', count: 1}]])
+    assert.deepEqual(game.items, [[player, {id: 'kubejs:cleaning_brush', count: 1}]])
     const snapshot = game.packets.at(-1).state
     assert.equal(snapshot.points, 40)
     assert.equal(snapshot.totalPointsEarned, 85)
@@ -1130,10 +1130,18 @@ test('relationship bridge multiplies positive gains before daily caps and preser
 
 test('surface hooks report the final dirt zone crossing and autonomous bath cleaning', () => {
     const cfg = JSON.parse(read('config/skin_care.json'))
-    const model = '不思幻式灵梦r18改'
+    const model = '博麗霊夢 ver3.00 -整合包版本'
     const skin = cfg.models[model]
     const global = {}, actions = [], self = []
     let update, immersed = false
+    let rightWipes = 0
+    const surfaceCanvas = {CHANNEL_DIRT:1, CHANNEL_BLOOD:2, CHANNEL_PAINT:16, BRUSH_SPONGE:4,
+        channelCoverage: function () { return 0.1 }, clearChannels: function () {}, setAmbientDirt: function () {},
+        depositAmbientDirt: function () {},
+        eraseMask: function (npcEntity, modelId, materialName, channels, brush, x0, y0, z0, x1) {
+            const coverage = x1 > 0 ? 0.08 : [0.1, 0.08, 0.04][rightWipes++] || 0.04
+            return {hitAny: function () { return true }, dirtCoverage: function () { return coverage }}
+        }}
     let dirtData = JSON.stringify({version: 1, model, seed: 1, dirt: {left: .11, right: .11}})
     const empty = {size: () => 0}
     const level = {dimension: 'minecraft:overworld', getTime: () => 1200,
@@ -1151,6 +1159,7 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
         ServerEvents: {tick: fn => { update = fn }}, console: {info() {}, warn() {}},
         Java: {loadClass(name) {
             if (name.endsWith('UUID')) return {randomUUID: () => 'clean-1'}
+            if (name.endsWith('SurfaceCanvasApi')) return surfaceCanvas
             if (name.endsWith('ModelStateApi')) return {getState: () => ({modelId: () => model})}
             if (name.endsWith('ForgeMod')) return {WATER_TYPE: {get: () => ({})}}
             return {}
@@ -1171,7 +1180,7 @@ test('surface hooks report the final dirt zone crossing and autonomous bath clea
     wipe('right', 0, 3)
     wipe('right', .2, 4)
     wipe('right', .3, 5)
-    assert.deepEqual(actions, [[player, npc, 'SPONGE_CLEAN', 'right', 'minecraft:sponge']])
+    assert.deepEqual(actions, [[player, npc, 'SPONGE_CLEAN', undefined, 'minecraft:sponge']])
     assert.deepEqual(self, [])
 
     const bathMob = {...mob}

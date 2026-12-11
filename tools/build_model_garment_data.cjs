@@ -42,13 +42,21 @@ function itemMetadata(modelId, model, geometry) {
                 hasHideMorph: !!part.hideMorph};
         })};
 }
+// Hand data: any section this tool does not write itself (it writes only the cloth surface samples).
+function handSidecar(data, modelId) {
+    if (!data || typeof data !== 'object' || !data.sections || typeof data.sections !== 'object') return false;
+    if (data.modelId && data.modelId !== modelId) return false;
+    return Object.keys(data.sections).some(file => file !== 'battle_damage_surface.json');
+}
 function writeModelData(row, surface) {
     const files = sidecarPaths(row), previous = readJson(files.modelData);
     const data = previous && previous.modelId === row.modelId && previous.pmxSha256 === row.pmxSha256
         ? previous : {schemaVersion: 1, kind: 'rest-model-data', modelId: row.modelId,
             pmxSha256: row.pmxSha256, generatedBy: 'tools/build_model_garment_data.cjs', partIds: {}, sections: {}};
     data.sections = data.sections || {};
-    data.sections['battle_damage_surface.json'] = {models: {[row.modelId]: surface}};
+    // Sections hold the entry under its parent path (as tools/export_model_sidecars.cjs writes them); the game puts
+    // it under the model id when it merges the sidecar.
+    data.sections['battle_damage_surface.json'] = {models: surface};
     writeJson(files.modelData, data);
     const index = readJson(indexPath) || {schemaVersion: 1, models: []};
     if (!Array.isArray(index.models)) index.models = [];
@@ -62,6 +70,13 @@ function buildRow(row, adapter) {
     if (Object.prototype.hasOwnProperty.call(reasons, row.modelId))
         return {modelId: row.modelId, status: 'configured-skip', reason: String(reasons[row.modelId])};
     if (existing.battleDamage) return {modelId: row.modelId, status: 'already-configured'};
+    // A sidecar holding hand data (exported pack entries: battle damage config, regions, skin care...) is never
+    // replaced by generated data, even when its PMX hash is stale: re-export it instead.
+    const prior = readJson(sidecarPaths(row).modelData);
+    if (handSidecar(prior, row.modelId))
+        return {modelId: row.modelId, status: 'hand-sidecar', reason: 'rest.model_data.json holds hand data (' +
+            Object.keys(prior.sections).join(', ') + ') for PMX ' + String(prior.pmxSha256 || '?').slice(0, 12) +
+            '; re-export it with tools/export_model_sidecars.cjs'};
     const semantics = adapter.readSemantics(row.modelId);
     if (!semantics || semantics.pmxSha256 !== row.pmxSha256)
         return {modelId: row.modelId, status: 'waiting-for-semantics'};
@@ -112,15 +127,16 @@ function main(argv) {
         alreadyConfigured: results.filter(row => row.status === 'already-configured').length,
         configuredSkip: results.filter(row => row.status === 'configured-skip').length,
         noGarments: results.filter(row => row.status === 'no-garments').length,
-        unsupported: results.filter(row => row.status === 'unsupported').length, models: results};
+        unsupported: results.filter(row => row.status === 'unsupported').length,
+        handSidecar: results.filter(row => row.status === 'hand-sidecar').length, models: results};
     const reportPath = args.report ? path.resolve(args.report) : path.join(root, 'scratch/pmx_garment_build_report.json');
     writeJson(reportPath, report);
     console.log(`Garment data: ${report.built} built, ${report.alreadyConfigured} already configured, ` +
         `${report.waitingForSemantics} waiting for LLM semantics, ${report.configuredSkip} configured skips, ` +
-        `${report.noGarments} without garments, ${report.unsupported} unsupported`);
+        `${report.noGarments} without garments, ${report.unsupported} unsupported, ${report.handSidecar} hand sidecars kept`);
     console.log(`wrote ${relative(reportPath)}`);
     return 0;
 }
 
-module.exports = {bodyFit, itemMetadata, buildRow, main};
+module.exports = {bodyFit, itemMetadata, handSidecar, buildRow, main};
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
