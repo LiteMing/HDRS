@@ -140,6 +140,13 @@
             var summary = v.tier === 'hazy' ? '你迷迷糊糊记得，' + who + '趁你意识不清时想' + what + '。这让你很不舒服。'
                 : '你清醒后察觉到，' + who + '趁你昏睡时想' + what + '。这让你很不舒服。'
             emit(npc, playerId, name, summary, 'violation')
+            if (typeof CreatureChatEvents.upsertBond === 'function') {
+                try {
+                    var bond = CreatureChatEvents.upsertBond(String(npc.uuid), playerId,
+                        'rest:neg/boundary/impaired/' + v.tick, 'other', summary)
+                    if (bond && !bond.isSuccess()) console.warn('[Lucidity] violation memory: ' + bond.getMessage())
+                } catch (error) { console.warn('[Lucidity] violation memory failed: ' + error) }
+            }
             if (global.restRelationship && typeof global.restRelationship.settle === 'function') {
                 try {
                     global.restRelationship.settle({npc: String(npc.uuid), player: String(playerId), recognizedName: name || '有位玩家',

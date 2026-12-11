@@ -29,7 +29,7 @@ function world(options = {}) {
     const sent = [];
     const player = {uuid: 'player-1', level, sendData: (channel, data) => sent.push({channel, data: JSON.parse(data.json)}),
         distanceToSqr: () => 4, displayClientMessage() {}};
-    const facts = [], settled = [], fixtures = [], moods = [];
+    const facts = [], settled = [], fixtures = [], moods = [], bonds = [];
     let friendship = 0;
     const metrics = {'rest:mood': 0};
     const ticksFns = [], unload = [];
@@ -58,6 +58,7 @@ function world(options = {}) {
             getFriendshipLevel: () => friendship,
             beginPlayerObservation: () => ({recognizedName: () => 'Tester'}),
             emitPerceptionFixture: (id, json) => { fixtures.push(JSON.parse(json)); return {isSuccess: () => true}; },
+            upsertBond: (...event) => { bonds.push(event); return {isSuccess: () => true}; },
             getRelationMetric: (n, p, key) => metrics[key] || 0,
             addRelationMetric: (n, p, key, delta) => { moods.push(delta); metrics[key] = (metrics[key] || 0) + delta; return metrics[key]; }
         }
@@ -67,7 +68,7 @@ function world(options = {}) {
     const drink = (level) => level ? active.set(effects['youkaishomecoming:drunk'], new Instance(effects['youkaishomecoming:drunk'], 2400, level - 1))
         : active.delete(effects['youkaishomecoming:drunk']);
     return {
-        global, npc, player, sent, facts, settled, fixtures, moods, effects, active, drink,
+        global, npc, player, sent, facts, settled, fixtures, moods, bonds, effects, active, drink,
         hypnotize: on => on ? active.set(effects['youkaishomecoming:hypnosis'], new Instance(effects['youkaishomecoming:hypnosis'], 100, 0)) : active.delete(effects['youkaishomecoming:hypnosis']),
         setFriendship: v => { friendship = v; },
         reading: () => plain(global.restLucidity(npc, player)),
@@ -210,12 +211,15 @@ test('a blocked intimate act is noted once per impaired spell and settled as a b
     assert.equal(w.global.restLucidityViolation(w.npc, w.player, 'graffiti'), false, 'once per spell');
     w.tick(10);
     assert.equal(w.settled.length, 0);
+    assert.equal(w.bonds.length, 0);
     w.drink(0);
     w.tick(10);
     assert.equal(w.settled.length, 1);
     assert.equal(w.settled[0].outcome, 'BOUNDARY_VIOLATION');
     assert.equal(w.settled[0].recognizedName, 'Tester');
     assert.match(w.fixtures.find(f => f.payload.kind === 'violation').summary, /^你迷迷糊糊记得，Tester趁你意识不清时想解开或脱下你的外褂/);
+    assert.equal(w.bonds.length, 1);
+    assert.deepEqual(w.bonds[0].slice(0, 4), ['npc-1', 'player-1', 'rest:neg/boundary/impaired/1000', 'other']);
     // A new spell can be noted again.
     w.drink(5);
     assert.equal(w.global.restLucidityViolation(w.npc, w.player, 'touch'), true);
