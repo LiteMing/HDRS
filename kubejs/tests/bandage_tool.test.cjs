@@ -91,7 +91,8 @@ test('left clicks add connection points along the skin, the chain and the segmen
     f.tool.onHover(session, npc, skinSample(b));
     const live = f.previews.at(-1);
     assert.equal(live.model, model);
-    assert.deepEqual(live.decals.map(d => d.material).sort(), [...config.models[model].woundMaterials].sort());
+    assert.deepEqual([...new Set(live.decals.map(d => d.material))].sort(), [...config.models[model].woundMaterials].sort());
+    assert.ok(live.decals.every(d => d.points.length <= 96), 'dense corridors fit the renderer in consecutive strips');
     assert.equal(live.decals[0].style, 6);
     assert.ok(live.decals[0].opacity < config.wounds.bandage.previewOpacity, 'the cursor segment is fainter');
     assert.equal(live.decals[0].fillGaps, config.wounds.bandage.fillGaps);
@@ -106,7 +107,7 @@ test('left clicks add connection points along the skin, the chain and the segmen
     assert.match(f.tool.hint(session), /连接点 3 · 长 .* · 左键加点 · 右键确认 · Shift\+右键收回上一段/);
     // The placed chain is previewed as the bands the server lays (chainBands of the traced segments).
     f.tool.onHover(session, null, null);
-    const paths = f.global.restSkinPath, g = paths.graph(surface.models[model].skin);
+    const paths = f.global.restSkinPath, g = paths.graph(surface.models[model].skin, surface.models[model].wrapMeshes);
     const seg1 = paths.trace(g, paths.field(g, paths.nearest(g, skinSample(a).rest).index), skinSample(a).rest, skinSample(b).rest, config.wounds.bandage.maxLength);
     const seg2 = paths.trace(g, paths.field(g, paths.nearest(g, skinSample(b).rest).index), skinSample(b).rest, skinSample(c).rest, config.wounds.bandage.maxLength - seg1.length);
     const expected = paths.chainBands([seg1, seg2]);

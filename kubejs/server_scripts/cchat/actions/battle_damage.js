@@ -1,6 +1,6 @@
 // requires: mmdskin
 ;(function () {
-    if (!global.restSkinPath || global.restSkinPath.version !== 6) {
+    if (!global.restSkinPath || global.restSkinPath.version !== 7) {
         console.error('[battle_damage] startup_scripts/skin_paths.js is outdated or missing (/reload does not rerun startup scripts): run /kubejs reload startup_scripts, then /reload; battle damage stays off until then')
         return
     }
@@ -566,6 +566,7 @@
             part.woundMaterial = material
         })
         var surface = surfaceData && own(surfaceData.models, name)
+        model.wrapMeshes = surface && surface.wrapMeshes
         // Skin samples of the wound materials: a wound lands on the skin under the hit, not on a box guess.
         var skin = surface && own(surface, 'skin')
         if (Array.isArray(skin) && skin.length >= 7 && skin.length % 7 === 0 && skin.every(finite)) model.skinSurface = {surface: skin}
@@ -2809,7 +2810,7 @@
     function skinGraph(model, material) {
         var surface = woundSurface(model, material)
         if (!surface || !global.restSkinPath) return null
-        if (!surface.skinGraph) surface.skinGraph = global.restSkinPath.graph(surface.surface)
+        if (!surface.skinGraph) surface.skinGraph = global.restSkinPath.graph(surface.surface,model.wrapMeshes,material)
         return surface.skinGraph
     }
     // The band a wrap from `from` to `to` lays along the skin ({points, normals, length}, at most maxLength long), or
@@ -2817,8 +2818,7 @@
     function wrapPath(npc, from, to, maxLength, material) {
         var entry = active(npc), graph = entry && skinGraph(entry.config, material), paths = global.restSkinPath
         if (!graph || !point(from) || !point(to)) return null
-        var start = paths.nearest(graph, from)
-        return start ? paths.trace(graph, paths.field(graph, start.index), from, to, maxLength) : null
+        return paths.trace(graph, null, from, to, maxLength)
     }
     function validBand(band) {
         if (!band || !Array.isArray(band.points) || !Array.isArray(band.normals)) return false

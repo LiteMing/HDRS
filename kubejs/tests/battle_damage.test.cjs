@@ -988,6 +988,15 @@ test('an inferred wound checks intervening cloth and sees through existing openi
     assert.ok(f.state().injuries.some(w => w.kind === 'cut'), 'an aligned hole in both layers exposes the skin');
 });
 
+test('server lays the close ver3 instep picks on the actual face at the clicked coordinates', () => {
+    const f = setup({...config, __surface: true});
+    const from = [1.1751903057, 0.4812915474, 0.9139867246], to = [1.1849235773, 0.4454933584, 0.9720364988];
+    const band = f.api.wrapPath(f.npc, from, to, 24);
+    assert.ok(band && Math.abs(band.length - Math.hypot(...from.map((v,k) => v-to[k]))) < 1e-6);
+    assert.deepEqual(plain(band.points), [...from, ...to]);
+    assert.ok(f.api.addWraps(f.npc, [band]));
+});
+
 test('exposed bloomers keep wounds, blood and bandages on their own surface after reload', () => {
     const settings = structuredClone(config), material = 'ドロワーズ', rest = [0, 11, 1];
     const row = (z) => [-0.30, 0, 0.30].flatMap(x => [x, 11, z, 0, 0, 1, 0.18]);

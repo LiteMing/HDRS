@@ -40,6 +40,13 @@ function rng(seed) {
     return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
 }
 
+// A pinned prefix keeps the existing sample indices stable when a model folder is renamed.
+function sampleSeed(name, model, part) {
+    const fold = (h, c) => (h * 31 + c.codePointAt(0)) | 0;
+    const prefix = Number.isInteger(model.surfaceSeed) ? model.surfaceSeed : Array.from(name).reduce(fold, 7);
+    return Array.from('/' + part).reduce(fold, prefix);
+}
+
 function partTriangles(pmx, materials) {
     const tris = [];
     for (const m of pmx.materials) {
@@ -222,7 +229,7 @@ function skinSamples(pmx, name, model, spacing = SPACING) {
     const tris = partTriangles(pmx, model.woundMaterials || []);
     if (!tris.length) { console.warn(`  ${name}/skin: no triangles`); return null; }
     const q2 = v => Math.round(v * 100) / 100, flat = [];
-    const samples = samplePart(tris, [...(name + '/skin')].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7), spacing);
+    const samples = samplePart(tris, sampleSeed(name, model, 'skin'), spacing);
     for (const {p, n} of samples) flat.push(...p.map(q2), ...n.map(q2), 0);
     console.log(`  ${name}/skin: ${tris.length} tris, ${samples.length} samples`);
     return flat;
@@ -309,13 +316,61 @@ function addEdges(data, cfg, parsedModels) {
     }
 }
 
+// Faces for local strip routing. Weld UV duplicates by exact rest position, and allow crossings only over
+// edges shared by two consistently oriented faces. Keep separate meshes for each drawable wound surface.
+function wrapMeshes(pmx, model) {
+    const groups = {'': model.woundMaterials || []};
+    for (const material of Object.keys(model.woundSurfaces || {})) groups[material] = [material];
+    const meshes = [];
+    for (const [material, materials] of Object.entries(groups)) {
+        const vertices = [], faces = [], ids = new Map(), edges = new Map();
+        const cells = Object.create(null), largeFaces = [];
+        for (const tri of partTriangles(pmx, materials)) {
+            const corners = tri.p.map(p => {
+                const key = p.join(',');
+                if (!ids.has(key)) {
+                    ids.set(key, vertices.length / 3);
+                    vertices.push(...p.map(v => Math.round(v * 100000) / 100000));
+                }
+                return ids.get(key);
+            });
+            // Runtime face normals should face outwards even on PMX files with reversed winding.
+            if (dot(cross(sub(tri.p[1], tri.p[0]), sub(tri.p[2], tri.p[0])), tri.n[0]) < 0) corners.reverse();
+            const base = faces.length;
+            faces.push(...corners, -1, -1, -1);
+            // Index local picks offline. Include the runtime hit tolerance on both sides of a cell boundary.
+            const lo = [0, 1, 2].map(k => Math.floor(Math.min(...tri.p.map(p => p[k])) - 0.0151));
+            const hi = [0, 1, 2].map(k => Math.floor(Math.max(...tri.p.map(p => p[k])) + 0.0151));
+            if ((hi[0]-lo[0]+1) * (hi[1]-lo[1]+1) * (hi[2]-lo[2]+1) > 64) largeFaces.push(base);
+            else for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) {
+                const key = [x, y, z].join(',');
+                (cells[key] || (cells[key] = [])).push(base);
+            }
+            for (let i = 0; i < 3; i++) {
+                const a = corners[(i + 1) % 3], b = corners[(i + 2) % 3];
+                const key = Math.min(a, b) + '/' + Math.max(a, b);
+                if (!edges.has(key)) edges.set(key, []);
+                edges.get(key).push({a, b, base, i});
+            }
+        }
+        for (const list of edges.values()) {
+            if (list.length !== 2 || list[0].a !== list[1].b || list[0].b !== list[1].a) continue;
+            const [a, b] = list;
+            faces[a.base + 3 + a.i] = b.base;
+            faces[b.base + 3 + b.i] = a.base;
+        }
+        if (faces.length) meshes.push({material, vertices, faces, cells, largeFaces});
+    }
+    return meshes;
+}
+
 function buildModelSurface(pmx, name, model, cfg = {}, spacing = SPACING) {
     const entry = {parts: {}, areas: {}, anchors: {}};
     for (const [id, part] of Object.entries(model.parts || {})) {
         const tris = partTriangles(pmx, part.materials || []);
         if (!tris.length) { console.warn(`  ${name}/${id}: no triangles`); continue; }
         const grid = triangleGrid(tris, 0.25);
-        const seed = [...(name + '/' + id)].reduce((h, c) => (h * 31 + c.codePointAt(0)) | 0, 7);
+        const seed = sampleSeed(name, model, id);
         const samples = samplePart(tris, seed, spacing), flat = [], halves = [];
         let tight = 0;
         let anchored = [];
@@ -346,6 +401,7 @@ function buildModelSurface(pmx, name, model, cfg = {}, spacing = SPACING) {
     }
     const skin = skinSamples(pmx, name, model, spacing);
     if (skin) entry.skin = skin;
+    entry.wrapMeshes = wrapMeshes(pmx, model);
     const data = {spacing, models: {[name]: entry}};
     addConnectivity(data, cfg);
     addEdges(data, {models: {[name]: model}}, {[name]: pmx});
@@ -353,15 +409,39 @@ function buildModelSurface(pmx, name, model, cfg = {}, spacing = SPACING) {
 }
 
 function main() {
+    if (args.includes('--sidecar')) {
+        if (!args.includes('--wrap-mesh-only')) throw Error('--sidecar requires --wrap-mesh-only');
+        const file = path.resolve(args[args.indexOf('--sidecar') + 1]);
+        const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const model = data.sections?.['battle_damage.json']?.models;
+        const surface = data.sections?.['battle_damage_surface.json']?.models;
+        if (!model?.pmx || !surface?.skin) throw Error('Expected a configured model and its skin samples in this sidecar');
+        const pmx = path.resolve(root, model.pmx);
+        const crypto = require('node:crypto');
+        if (crypto.createHash('sha256').update(fs.readFileSync(pmx)).digest('hex') !== data.pmxSha256)
+            throw Error('PMX hash differs from the sidecar: ' + pmx);
+        surface.wrapMeshes = wrapMeshes(readPmx(pmx), model);
+        const temp = file + '.' + crypto.randomUUID() + '.tmp';
+        try {
+            fs.writeFileSync(temp, JSON.stringify(data, null, 2) + '\n', {flag: 'wx'});
+            fs.renameSync(temp, file);
+        } finally { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
+        console.log('wrote wrap meshes for ' + data.modelId);
+        return;
+    }
     const cfg = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/config/battle_damage.json'), 'utf8'));
     const target = path.join(root, 'kubejs/config/battle_damage_surface.json');
-    if (args.includes('--skin-only')) {
+    if (args.includes('--skin-only') || args.includes('--wrap-mesh-only')) {
         const data = JSON.parse(fs.readFileSync(target, 'utf8'));
         for (const [name, model] of Object.entries(cfg.models)) {
             const file = path.join(root, model.pmx);
             if (!data.models[name] || !fs.existsSync(file)) { console.warn(`skip ${name}`); continue; }
-            const skin = skinSamples(readPmx(file), name, model);
-            if (skin) data.models[name].skin = skin; else delete data.models[name].skin;
+            const pmx = readPmx(file);
+            if (args.includes('--wrap-mesh-only')) data.models[name].wrapMeshes = wrapMeshes(pmx, model);
+            else {
+                const skin = skinSamples(pmx, name, model);
+                if (skin) data.models[name].skin = skin; else delete data.models[name].skin;
+            }
         }
         fs.writeFileSync(target, JSON.stringify(data));
         console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
@@ -390,5 +470,5 @@ function main() {
     console.log(`wrote ${path.relative(root, target)} (${fs.statSync(target).size} bytes)`);
 }
 
-module.exports = {readPmx, partTriangles, samplePart, physicsShare, buildModelSurface};
+module.exports = {readPmx, partTriangles, samplePart, physicsShare, buildModelSurface, wrapMeshes};
 if (require.main === module) main();

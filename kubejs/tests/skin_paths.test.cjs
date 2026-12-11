@@ -18,6 +18,87 @@ function seeded(seed) {
     return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
+test('two picks inside one real instep triangle lay a straight strip on both Reimu models', () => {
+    const {readPmx, partTriangles} = require('../../tools/build_damage_surface.cjs');
+    const models = require('./pack_files.cjs').readJson('config/battle_damage.json').models;
+    const paths = load();
+    for (const [name, model] of Object.entries(models).filter(([name]) => name.startsWith('博麗霊夢'))) {
+        const data = surface.models[name], g = paths.graph(data.skin, data.wrapMeshes);
+        const old = paths.graph(data.skin);
+        const measured = [];
+        let count = 0, worstBefore = 1, worstAfter = 1;
+        for (const t of partTriangles(readPmx(path.join(root, model.pmx)), model.woundMaterials)) {
+            if (!t.p.every(p => p[0] > 0 && p[1] < 1.4) || t.n[0][1] < 0.5) continue;
+            const inside = (s, u) => t.p[0].map((v, k) => s*v + u*t.p[1][k] + 0.15*t.p[2][k]);
+            const a = inside(.7,.15), b = inside(.15,.7);
+            const chord = Math.hypot(...a.map((v,k) => v-b[k]));
+            if (chord < .05) continue;
+            const before = paths.trace(old, null, a, b, 24);
+            const start = performance.now();
+            const band = paths.trace(g, null, a, b, 24);
+            measured.push(performance.now() - start);
+            if (before) worstBefore = Math.max(worstBefore, before.length/chord);
+            assert.ok(band, name + ' ' + JSON.stringify(a));
+            assert.ok(Math.abs(band.length-chord) < 0.00005, name + ' same PMX face');
+            assert.ok(Math.hypot(...band.points.slice(-3).map((v,k) => v-b[k])) < 1e-6);
+            worstAfter = Math.max(worstAfter,band.length/chord);
+            count++;
+        }
+        measured.sort((a,b) => a-b);
+        console.log('INSTEP', name, count, 'pairs; worst path/chord', worstBefore.toFixed(2), '->', worstAfter.toFixed(2),
+            'p50/p95 ms', ...[.50,.95].map(q => measured[Math.floor((count-1)*q)].toFixed(3)));
+        assert.ok(count >= 20 && worstBefore > 4, name + ' reproduces the long detour above minimum band length');
+        assert.equal(g.links, undefined, 'local routes do not build the sample graph');
+    }
+});
+
+test('nearby points on adjacent real foot faces cross their shared edge without a detour', () => {
+    const paths = load(), names = Object.keys(surface.models).filter(name => name.startsWith('博麗霊夢'));
+    for (const name of names) {
+        const data = surface.models[name], g = paths.graph(data.skin, data.wrapMeshes), mesh = g.mesh;
+        const point = id => mesh.vertices.slice(3*id,3*id+3);
+        const distance = (a,b) => Math.hypot(...a.map((v,k) => v-b[k]));
+        let checked = 0;
+        for (let f = 0; f < mesh.faces.length && checked < 100; f+=6) {
+            const tri = mesh.faces.slice(f,f+3);
+            if (!tri.every(id => point(id)[1] < 1.4 && point(id)[0] > 0)) continue;
+            for (let i = 0; i < 3; i++) {
+                const other = mesh.faces[f+3+i];
+                if (other <= f) continue;
+                const opposite = mesh.faces.slice(other,other+3).find(id => !tri.includes(id));
+                if (opposite === undefined) continue;
+                const edgeA = point(tri[(i+1)%3]), edgeB = point(tri[(i+2)%3]);
+                const mid = edgeA.map((v,k) => (v+edgeB[k])/2);
+                const inside = id => point(id).map((v,k) => 0.35*v + 0.65*mid[k]);
+                const a = inside(tri[i]), b = inside(opposite);
+                if (distance(a,b) < .05) continue;
+                const result = paths.trace(g,null,a,b,24);
+                assert.ok(result && result.length <= distance(a,mid)+distance(b,mid)+1e-5, name + ' adjacent faces');
+                checked++;
+            }
+        }
+        assert.ok(checked >= 20, name + ' adjacent pairs: ' + checked);
+    }
+});
+
+test('UV duplicates share an edge, a folded strip follows the hinge, and disconnected thin layers stay apart', () => {
+    const {wrapMeshes} = require('../../tools/build_damage_surface.cjs');
+    const paths = load();
+    const triangles = [[[0,0,0],[1,0,0],[0,1,0]], [[0,1,0],[1,0,0],[0.5,0.5,-0.6]],
+        [[0,0,0.04],[1,0,0.04],[0,1,0.04]]];
+    const vertices = triangles.flatMap((tri,i) => tri.map(([x,y,z]) => ({position:[x,y,-z], normal:i === 1 ? [1,1,0] : [0,0,-1]})));
+    const mesh = wrapMeshes({vertices, materials:[{name:'skin', triangles:vertices.map((_,i) => i)}]}, {woundMaterials:['skin']});
+    const g = paths.graph([0,0,0,0,0,1,0, 0.3,0.3,0,0,0,1,0],mesh);
+    const a = [.2,.2,0], b = [.5,.5,-.4];
+    const band = paths.trace(g,null,a,b,10);
+    assert.ok(band);
+    assert.equal(band.points.length,9);
+    assert.ok(Math.abs(band.points[3]+band.points[4]-1)<1e-7 && band.points[5] === 0);
+    assert.ok(Math.abs(band.length-(Math.hypot(.3,.3)+.4)) < 1e-6);
+    assert.ok(Math.abs(paths.trace(g,null,a,b,.1).length-.1) < 1e-8);
+    assert.equal(paths.trace(g,null,a,[.22,.2,.04],10),null);
+});
+
 test('bands follow the skin between two points of one island, smooth, within 32 points', () => {
     const paths = load();
     for (const [name, data] of Object.entries(surface.models)) {

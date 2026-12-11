@@ -1,14 +1,20 @@
-// Shortest paths over a model's skin samples (battle_damage_surface.json "skin": x, y, z, nx, ny, nz, _ per
-// sample), shared by the server (authoritative bandage wraps) and the client (their live preview), so both draw
-// the same band. Samples link within REACH when each lies near the other's tangent plane: a limb resting against
-// the torso, or skin across a clothed gap, stays apart. Plain arrays only (KubeJS Rhino).
+// Shared by authoritative bandage wraps and the live preview. Close picks follow adjacent PMX faces.
+// Long spans and models with sample-only data use tangent-plane links between skin samples.
 ;(function () {
     var REACH = 0.45, SLAB = 0.15, BEND = 0.35
     function key(x, y, z) { return x + ',' + y + ',' + z }
 
     // {flat, n, links: per sample [neighbour, length, ...], island: per sample component id}
-    function graph(flat) {
-        var n = Math.floor(flat.length / 7), grid = Object.create(null), links = new Array(n), island = new Array(n)
+    function graph(flat, meshes, material) {
+        var g = {flat: flat, n: Math.floor(flat.length / 7), mesh: null}
+        if (meshes) for (var i = 0; i < meshes.length; i++) {
+            if (meshes[i].material === (material || '') && meshes[i].cells) { g.mesh = meshes[i]; break }
+        }
+        if (!g.mesh) linkSamples(g)
+        return g
+    }
+    function linkSamples(g) {
+        var flat = g.flat, n = g.n, grid = Object.create(null), links = new Array(n), island = new Array(n)
         var i, j, k, a
         for (i = 0; i < n; i++) {
             links[i] = []
@@ -46,7 +52,8 @@
             }
             count++
         }
-        return {flat: flat, n: n, links: links, island: island}
+        g.links = links
+        g.island = island
     }
 
     function nearest(g, p) {
@@ -60,6 +67,7 @@
 
     // Distances and predecessors from one sample to every sample of its island (binary-heap Dijkstra).
     function field(g, start) {
+        if (!g.links) linkSamples(g)
         var dist = new Array(g.n), prev = new Array(g.n), heap = [], i
         for (i = 0; i < g.n; i++) { dist[i] = Infinity; prev[i] = -1 }
         dist[start] = 0
@@ -138,12 +146,118 @@
         return out
     }
 
+    function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+    function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+    function mix(a, b, t) { return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])] }
+    function unit(v) { var l = Math.sqrt(dot(v, v)) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
+    function vertex(mesh, face, corner) {
+        var k = mesh.faces[face + corner] * 3
+        return [mesh.vertices[k], mesh.vertices[k + 1], mesh.vertices[k + 2]]
+    }
+    function faceNormal(mesh, f) {
+        var a = vertex(mesh,f,0), u = sub(vertex(mesh,f,1),a), v = sub(vertex(mesh,f,2),a)
+        return unit([u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]])
+    }
+    function faceAt(mesh, p) {
+        var cell = mesh.cells[key(Math.floor(p[0]),Math.floor(p[1]),Math.floor(p[2]))] || []
+        var best = -1, least = 0.015 * 0.015
+        for (var i = 0; i < cell.length + mesh.largeFaces.length; i++) {
+            var f = i < cell.length ? cell[i] : mesh.largeFaces[i-cell.length]
+            var a = vertex(mesh,f,0), u = sub(vertex(mesh,f,1),a), v = sub(vertex(mesh,f,2),a), w = sub(p,a)
+            var uu = dot(u,u), vv = dot(v,v), uv = dot(u,v), wu = dot(w,u), wv = dot(w,v)
+            var det = uu*vv - uv*uv
+            if (det <= 1e-16) continue
+            var s = (vv*wu - uv*wv)/det, t = (uu*wv - uv*wu)/det
+            if (s < -1e-5 || t < -1e-5 || s+t > 1.00001) continue
+            var x = w[0]-s*u[0]-t*v[0], y = w[1]-s*u[1]-t*v[1], z = w[2]-s*u[2]-t*v[2]
+            var depth = x*x + y*y + z*z
+            if (depth < least) { best = f; least = depth }
+        }
+        return best
+    }
+    // Minimise |left-crossing| + |crossing-right| on one shared edge by unfolding its two faces.
+    function crossing(edge, left, right) {
+        var u = sub(left,edge.a), v = sub(right,edge.a), l = dot(u,edge.dir), r = dot(v,edge.dir)
+        var h = Math.sqrt(Math.max(0,dot(u,u)-l*l)), j = Math.sqrt(Math.max(0,dot(v,v)-r*r))
+        var d = h+j > 1e-9 ? (l*j+r*h)/(h+j) : (l+r)*0.5
+        return mix(edge.a,edge.b,Math.max(0,Math.min(1,d/edge.length)))
+    }
+    // Short picks use the actual PMX face corridor. Each crossing stays on a shared geometric edge,
+    // including UV seams. A path around a toe gap must pass through connected faces.
+    function meshTrace(g, from, to, limit) {
+        var mesh = g.mesh, delta = sub(to,from), chord = Math.sqrt(dot(delta,delta))
+        if (!mesh || chord > 1.5) return undefined
+        var start = faceAt(mesh,from), end = faceAt(mesh,to)
+        if (start < 0 || end < 0) return undefined
+        var incoming = Object.create(null), queue = [start], head = 0
+        incoming[start] = -1
+        while (incoming[end] === undefined && head < queue.length) {
+            var f = queue[head++]
+            for (var i = 0; i < 3; i++) {
+                var next = mesh.faces[f+3+i]
+                if (next < 0 || incoming[next] !== undefined) continue
+                var a = vertex(mesh,f,(i+1)%3), b = vertex(mesh,f,(i+2)%3), edge = sub(b,a)
+                var t = Math.max(0,Math.min(1,dot(sub(from,a),edge)/dot(edge,edge)))
+                var closest = sub(mix(a,b,t),from)
+                // Limit the search for close picks to their neighbourhood.
+                if (dot(closest,closest) > (chord+1.5)*(chord+1.5)) continue
+                incoming[next] = f+i
+                queue.push(next)
+            }
+        }
+        if (incoming[end] === undefined) return null
+        var edges = [], normals = [faceNormal(mesh,end)]
+        for (var face = end; face !== start;) {
+            var slot = incoming[face], side = slot % 6
+            face = slot-side
+            var ea = vertex(mesh,face,(side+1)%3), eb = vertex(mesh,face,(side+2)%3), dir = sub(eb,ea)
+            edges.push({a:ea,b:eb,dir:unit(dir),length:Math.sqrt(dot(dir,dir))})
+            normals.push(faceNormal(mesh,face))
+        }
+        edges.reverse(); normals.reverse()
+        var points = [from], pointNormals = [normals[0]]
+        for (var e = 0; e < edges.length; e++) {
+            points.push(crossing(edges[e],from,to))
+            pointNormals.push(unit(mix(normals[e],normals[e+1],0.5)))
+        }
+        points.push(to); pointNormals.push(normals[normals.length-1])
+        for (var pass = 0; pass < 8; pass++) {
+            var change = 0
+            for (var step = 0; step < edges.length; step++) {
+                var k = pass % 2 ? edges.length-step-1 : step
+                var p = crossing(edges[k],points[k],points[k+2]), diff = sub(p,points[k+1])
+                change = Math.max(change,dot(diff,diff))
+                points[k+1] = p
+            }
+            if (change < 1e-10) break
+        }
+        var out = from.slice(), ns = pointNormals[0].slice(), total = 0
+        for (var n = 1; n < points.length; n++) {
+            var diff = sub(points[n],points[n-1]), length = Math.sqrt(dot(diff,diff))
+            if (length < 1e-8) continue
+            var fraction = Math.min(1,(limit-total)/length)
+            out.push.apply(out,mix(points[n-1],points[n],fraction))
+            ns.push.apply(ns,unit(mix(pointNormals[n-1],pointNormals[n],fraction)))
+            total += length*fraction
+            if (total >= limit) break
+        }
+        return total > 1e-3 ? {points:out,normals:ns,length:total} : null
+    }
+
     /**
      * The band from `from` (whose field this is) to `to` along the skin: {points, normals (flat x, y, z), length}
-     * with 2-32 points, smoothed onto the skin, at most maxLength long; null when the two points lie on separate
-     * skin islands.
+     * up to maxLength long. chainBands splits a dense face corridor to fit the renderer's point limit.
      */
     function trace(g, fieldFrom, from, to, maxLength) {
+        var limit = isFinite(maxLength) && maxLength > 0 ? maxLength : Infinity
+        var local = meshTrace(g,from,to,limit)
+        if (local !== undefined) return local
+        if (!fieldFrom) {
+            var anchor = nearest(g,from)
+            if (!anchor) return null
+            if (!g.lastField || g.lastField.start !== anchor.index) g.lastField = field(g,anchor.index)
+            fieldFrom = g.lastField
+        }
         var end = nearest(g, to)
         if (!end || g.island[end.index] !== g.island[fieldFrom.start] || !isFinite(fieldFrom.dist[end.index])) return null
         var chain = [], at = end.index, f = g.flat
@@ -158,7 +272,6 @@
             if (toStart > 0.15 && toEnd > 0.15) raw.push(p)
         }
         raw.push(finish)
-        var limit = isFinite(maxLength) && maxLength > 0 ? maxLength : Infinity
         var length = Math.min(arc(raw), limit)
         if (!(length > 1e-3)) return null
         var count = Math.max(2, Math.min(32, Math.ceil(length / 0.3) + 1))
@@ -450,7 +563,7 @@
         return pieces
     }
 
-    global.restSkinPath = {version: 6, cutBand: cutBand, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
+    global.restSkinPath = {version: 7, cutBand: cutBand, graph: graph, nearest: nearest, field: field, trace: trace, distanceTo: distanceTo,
         decalFrame: decalFrame, coverage: coverage, cutAngle: cutAngle, chainBands: chainBands,
         bandageStrip: bandageStrip, reach: REACH}
 })()

@@ -1,7 +1,7 @@
 // priority: -15
 // requires: mmdskin
 ;(function () {
-    if (!global.restSkinPath || global.restSkinPath.version !== 6) {
+    if (!global.restSkinPath || global.restSkinPath.version !== 7) {
         console.error('[injury_care] startup_scripts/skin_paths.js is outdated or missing (/reload does not rerun startup scripts): run /kubejs reload startup_scripts, then /reload; bandaging and cleaning stays off until then')
         return
     }

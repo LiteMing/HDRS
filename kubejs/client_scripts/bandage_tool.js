@@ -17,7 +17,7 @@
         } catch (ignored) {}
     }
     if (!bus) return
-    if (!paths || paths.version !== 6) {
+    if (!paths || paths.version !== 7) {
         log('error', '[Bandage] startup_scripts/skin_paths.js is outdated or missing: run /kubejs reload startup_scripts; the bandage tool stays off until then')
         return
     }
@@ -49,7 +49,7 @@
     var fullHealCoverage = Math.max(0.05, Math.min(1, Number(bandage.fullHealCoverage) || 0.8))
     var surfaces = null, graphs = Object.create(null)
     // chain: the connection points being laid {npc, model, nodes: rest points, segments: traced bands between them,
-    // length, field: paths from the last point, version}; shown: what the preview was drawn for.
+    // length, version}; shown: what the preview was drawn for.
     var chain = null, shown = null, status = ''
     // A dragged press places a connection point every this far along the skin.
     var AUTO_SPACING = Math.max(0.2, Number(bandage.autoSpacing) || 0.5)
@@ -79,7 +79,7 @@
                 for (var i = 0; i < aliases.length && !skin; i++) skin = own(data.parts, aliases[i])
             }
         }
-        modelGraphs[key] = Array.isArray(skin) && skin.length >= 14 ? paths.graph(skin) : false
+        modelGraphs[key] = Array.isArray(skin) && skin.length >= 14 ? paths.graph(skin,data.wrapMeshes,material) : false
         return modelGraphs[key]
     }
     // Use an empty key for the model's skin group, and a separate key for each cloth wound surface.
@@ -203,7 +203,7 @@
             if (auto) return false
             context.command('sample', withWrap(sample, 'node'))
             chain = material !== null && graph(sample.model, material) ?
-                {npc: npc, model: sample.model, material: material, nodes: [sample.rest.slice()], segments: [], length: 0, field: null, version: 1} : null
+                {npc: npc, model: sample.model, material: material, nodes: [sample.rest.slice()], segments: [], length: 0, version: 1} : null
             status = chain ? '' : 'not_skin'
             clearPreview()
             return !!chain
@@ -221,7 +221,6 @@
         chain.nodes.push(sample.rest.slice())
         chain.segments.push(band)
         chain.length += band.length
-        chain.field = null
         chain.version++
         status = ''
         return true
@@ -231,8 +230,7 @@
     function traceFrom(rest, limit) {
         if (!(limit > 0.05)) return null
         var g = graph(chain.model, chain.material), last = chain.nodes[chain.nodes.length - 1]
-        if (!chain.field) chain.field = paths.field(g, paths.nearest(g, last).index)
-        return paths.trace(g, chain.field, last, rest, limit)
+        return paths.trace(g, null, last, rest, limit)
     }
     function dropChain() {
         clearPreview()
@@ -272,7 +270,6 @@
                 if (sample) context.command('sample', withWrap(sample, 'undo'))
                 chain.nodes.pop()
                 if (chain.segments.length) chain.length -= chain.segments.pop().length
-                chain.field = null
                 chain.version++
                 if (!chain.nodes.length) dropChain()
             } else if (sample) context.command('sample', withWrap(sample, 'remove'))
@@ -303,11 +300,12 @@
         if (session.pressed) here = null
         if (shown && shown.version === chain.version && (here ? shown.rest && !moved(shown.rest, here, 0.04) : !shown.rest)) return
         var bands = paths.chainBands(chain.segments), live = here ? traceFrom(here, reach() - chain.length) : null
+        var cursorBands = live ? paths.chainBands([live]) : []
         var decals = []
         var materials = chain.material ? [chain.material] : (own(cfg.models, chain.model).woundMaterials || [])
         materials.forEach(function (material) {
             bands.forEach(function (band) { decals.push(paths.bandageStrip(bandage, material, band, halfWidth, 0, previewOpacity)) })
-            if (live) decals.push(paths.bandageStrip(bandage, material, live, halfWidth, 0, previewOpacity * 0.6))
+            cursorBands.forEach(function (band) { decals.push(paths.bandageStrip(bandage, material, band, halfWidth, 0, previewOpacity * 0.6)) })
         })
         if (decals.length) Preview.set(chain.npc, chain.model, JSON.stringify(decals.slice(0, 64)))
         else Preview.clear(chain.npc, chain.model)
