@@ -14,6 +14,7 @@
     'use strict'
 
     var INDEX = 'kubejs/config/model_sidecars.local.json', MODEL_DIR = '3d-skin/EntityPlayer/', FILE = 'rest.model_data.json'
+    var VARIANT_PREFIX = '@pmx_'
     var GEOMETRY = {
         'battle_damage_surface.json': function (entry, rename) {
             Object.keys(entry).forEach(function (key) { if (key !== 'skin' && plain(entry[key])) entry[key] = renameKeys(entry[key], rename) })
@@ -46,6 +47,22 @@
         return typeof value === 'string' && value.length > 0 && value.length <= 128 && value.indexOf('..') < 0 &&
             value.indexOf('/') < 0 && value.indexOf('\\') < 0
     }
+    function modelFolder(modelId) {
+        if (modelId.indexOf(VARIANT_PREFIX) !== 0) return modelId
+        var key = modelId.slice(VARIANT_PREFIX.length)
+        if (!/^[0-9a-f]{64}$/.test(key)) return ''
+        try {
+            var Catalog = Java.loadClass('com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry')
+            var folder = String(Catalog.folderNameForId(modelId) || '')
+            return validModelId(folder) && folder !== modelId ? folder : ''
+        } catch (missing) { return '' }
+    }
+    function sidecarPath(modelId) {
+        var folder = modelFolder(modelId)
+        if (!validModelId(folder)) return ''
+        var variant = modelId.indexOf(VARIANT_PREFIX) === 0 ? modelId.slice(VARIANT_PREFIX.length) : ''
+        return MODEL_DIR + folder + '/' + (variant ? 'rest.model_data.' + variant + '.json' : FILE)
+    }
     function models(read) {
         if (!read && index) return index
         var value = readJson(INDEX, read), list = value && Array.isArray(value.models) ? value.models.filter(validModelId) : []
@@ -55,7 +72,8 @@
     function sidecar(modelId, read) {
         if (!validModelId(modelId)) return null
         if (!read && Object.prototype.hasOwnProperty.call(cache, modelId)) return cache[modelId]
-        var value = readJson(MODEL_DIR + modelId + '/' + FILE, read)
+        var file = sidecarPath(modelId)
+        var value = file && readJson(file, read)
         if (!value || value.kind !== 'rest-model-data' || value.schemaVersion !== 1 || value.modelId !== modelId || !plain(value.sections)) value = null
         if (!read) cache[modelId] = value
         return value
@@ -91,5 +109,6 @@
         return cfg
     }
 
-    global.restModelSidecars = {merge: merge, models: models, sidecar: sidecar, FILE: FILE, INDEX: INDEX, GEOMETRY_FILES: Object.keys(GEOMETRY)}
+    global.restModelSidecars = {merge: merge, models: models, sidecar: sidecar, sidecarPath: sidecarPath,
+        modelFolder: modelFolder, FILE: FILE, INDEX: INDEX, GEOMETRY_FILES: Object.keys(GEOMETRY)}
 })()

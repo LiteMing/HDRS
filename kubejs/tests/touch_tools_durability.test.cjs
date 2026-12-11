@@ -80,23 +80,23 @@ function assertContinues(f) {
 }
 
 test('damage 0 to 1 with a null tag keeps both sample and server-tick cleaning-brush drag paths alive', () => {
-    const sample = setup('kubejs:cleaning_brush', {}, true);
+    const sample = setup('kubejs:body_brush', {}, true);
     sample.held.values = {Damage:1};
     assertContinues(sample);
-    const tick = setup('kubejs:cleaning_brush', {}, true);
+    const tick = setup('kubejs:body_brush', {}, true);
     tick.held.values = {Damage:1};
     tick.tick();
     assertContinues(tick);
 });
 
 test('water rinse damage 1 to 0 keeps the cleaning-brush drag alive', () => {
-    const f = setup('kubejs:cleaning_brush', {Damage:1}, true);
+    const f = setup('kubejs:body_brush', {Damage:1}, true);
     f.held.values = {};
     assertContinues(f);
 });
 
 test('broken tools and non-Damage tag changes cancel the drag', () => {
-    const broken = setup('kubejs:cleaning_brush', {}, true);
+    const broken = setup('kubejs:body_brush', {}, true);
     broken.held.empty = true;
     broken.input(1, 'sample');
     assert.equal(broken.contacts.length, 0);
@@ -109,9 +109,9 @@ test('broken tools and non-Damage tag changes cancel the drag', () => {
 
 test('brush work ends stay authored and brushes get no receiver that would feed back into their own pick', () => {
     const cleaningEnd = JSON.parse(fs.readFileSync(path.join(root,
-        'kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json'), 'utf8'));
-    // The flat brush touches with the centre of its bristle pad (y 0, injury_care_items.js), pressed straight down.
-    assert.deepEqual(cleaningEnd, {tip: [8, 0, 8], base: [3.41, 14.09, 8]});
+        'kubejs/assets/kubejs/itemdrag/work_ends/body_brush.json'), 'utf8'));
+    // The body brush presses with the centre of the bristle face turned toward the surface.
+    assert.deepEqual(cleaningEnd, {tip: [8, 3.35, 6.25], base: [8, 3.35, 8.1]});
 
     function guideFor(item) {
         const receivers = {}, guides = [], eye = new Vec(0, 0, 0)
@@ -119,7 +119,7 @@ test('brush work ends stay authored and brushes get no receiver that would feed 
             getMainCamera: () => ({getPosition: () => eye})
         }}
         const descriptor = {id: 'surface_brush',
-            containerRefill: item === 'kubejs:cleaning_brush', needsProbe: true, skipMouthGuide: true, trigger: 'press',
+            containerRefill: item === 'kubejs:body_brush', needsProbe: true, skipMouthGuide: true, trigger: 'press',
             match: id => id === item,
             onFrame() {}, onClear() {}}
         const classes = {DragClient: {checkContainerUse() {}}, Minecraft: {getInstance: () => mc},
@@ -143,5 +143,5 @@ test('brush work ends stay authored and brushes get no receiver that would feed 
             setWorldReceiver: (...args) => guides.push(args)})
         return guides
     }
-    assert.equal(guideFor('kubejs:cleaning_brush').length, 0)
+    assert.equal(guideFor('kubejs:body_brush').length, 0)
 });

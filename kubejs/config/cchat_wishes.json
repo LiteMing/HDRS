@@ -50,8 +50,8 @@
       "trigger": "SPONGE_CLEAN",
       "amount": 1,
       "points": 15,
-      "title": "泥泞清拭",
-      "description": "在角色沾上泥渍后，用湿海绵帮她擦拭干净。",
+      "title": "清洁污渍",
+      "description": "用身体刷擦去伙伴身上的污渍。",
       "category": "bond"
     },
     {
@@ -554,7 +554,7 @@
       "completeActions": ["SPONGE_CLEAN"],
       "selfCompleteAction": "SELF_BATH_CLEAN",
       "reward": {"metrics": {"rest:affection": 1.25, "rest:trust": 0.48, "rest:mood": 25}, "points": 20},
-      "perception": "你身上沾了泥渍，很想找水池泡一泡，或者有信任的人拿湿海绵帮忙擦干净。",
+      "perception": "你身上沾了泥渍，很想找水池泡一泡，或者有信任的人拿身体刷帮忙擦干净。",
       "selfCompletePerception": "你自己在水池里把身上的泥渍洗干净了，舒坦了许多。"
     },
     {
@@ -816,11 +816,11 @@
     },
     {
       "id": "rest:redeem_wet_sponge",
-      "title": "洁净湿海绵",
-      "description": "兑换一块湿海绵，用于帮沾泥或淋雨的角色擦拭。",
+      "title": "身体刷",
+      "description": "兑换一把身体刷，用于擦拭伙伴身上的污渍或血迹。",
       "cost": 20,
       "cooldownTicks": 6000,
-      "reward": {"items": [{"id": "minecraft:wet_sponge", "count": 1}]}
+      "reward": {"items": [{"id": "kubejs:body_brush", "count": 1}]}
     },
     {
       "id": "rest:redeem_bandage",

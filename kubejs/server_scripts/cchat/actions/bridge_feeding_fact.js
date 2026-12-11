@@ -17,7 +17,7 @@
         ITEM_CONTACT: '用{food}碰到了你',
         ITEM_TAP: '用{food}快速敲了一下你的{region}',
         MASSAGE_ROLL: '用{food}在你的{region}缓缓滚压了一遍',
-        SPONGE_CLEAN: '用{food}擦净了你身上的脏污',
+        SPONGE_CLEAN: '用{food}擦净了你身上的污渍',
         WOUND_BANDAGED: '为你包扎了{region}的伤口',
         WOUND_COOLED: '为你冷敷了{region}伤处',
         BLOOD_CLEANED: '擦拭了你{region}处的血污',

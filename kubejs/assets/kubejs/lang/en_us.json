@@ -1,4 +1,5 @@
 {
+  "item.kubejs.body_brush": "Body Brush",
   "item.kubejs.ointment": "Ointment",
   "item.kubejs.fairy_wings": "Fairy Wings",
   "item.kubejs.windcut": "Windcut Flight Rig",
@@ -10,6 +11,7 @@
   "tooltip.kubejs.booster.fast.performance": "Thrust added: 1.70 blocks/tick; momentum retained: 40%; spirit: 20/s.",
   "tooltip.kubejs.booster.slow.performance": "Thrust added: 0.46 blocks/tick; momentum retained: 60%; spirit: 20/s.",
   "tooltip.kubejs.booster.dodge": "Roll dodge cooldown: 0.5 seconds.",
+  "tooltip.kubejs.booster.incarnation": "Right-click air to toggle Incarnation. Enabled gear glints and changes your model when worn.",
   "tooltip.kubejs.fairy_wings.floating": "Back accessory: grants Floating I. Sneak to descend; hold jump to slow falling.",
   "tooltip.kubejs.fairy_wings.health": "-50% max health (multiply base)",
   "item.kubejs.reimu_valkyrie": "Reimu Valkyrie Armor",

@@ -70,6 +70,7 @@ function world({sleeping = false, raining = false, handshake = true} = {}) {
         username: 'Little_Ming', inventory: {selected: 0, removeItem() {}}, inventoryMenu: {broadcastChanges() {}},
         offHandItem: {id: 'minecraft:air', getItem: () => null},
         isAlive: () => true, isSpectator: () => false, isUsingItem: () => false, isSleeping: () => false,
+        getBoundingBox: () => new AABB(.2, 64, 1.9, .8, 65.8, 2.5), getId: () => 1, chunkPosition: () => 0,
         getEyePosition: () => new Vec3(.5, 65.62, 2.2), displayClientMessage() {},
         sendData: (channel, data) => events.client[channel] && events.client[channel]({data: {getString: () => data.json}})});
     // Object.assign copies getter values, so define the live main hand separately.
@@ -91,8 +92,8 @@ function world({sleeping = false, raining = false, handshake = true} = {}) {
             hiddenByDamage: false, hidden: false}]));
     let state = {version: 2, model: modelName, parts, holes: [hole], injuries: [], bloodStains: []};
     const Canvas = {CHANNEL_DIRT: 1, CHANNEL_BLOOD: 2, CHANNEL_PAINT: 16, BRUSH_SPONGE: 4, BRUSH_PEN: 3,
-        stampPaint: (...args) => { effects.push(['paint', args[2]]); return {hitAny: () => true}; },
-        eraseMask: (...args) => { effects.push(['erase', args[2], args[12]]); return {hitAny: () => true, removedDirt: () => .1,
+        stampPaint: (...args) => { effects.push(['paint', args[2], args[10]]); return {hitAny: () => true}; },
+        eraseMask: (...args) => { effects.push(['erase', args[2], args[12], args[0].uuid]); return {hitAny: () => true, removedDirt: () => .1,
             removedBlood: () => 0, removedPaint: () => 0, removedPaintRgb: () => 0, dirtCoverage: () => 0}; },
         stampFluid() {}, fluidPigment: () => 0};
     const serverGlobal = {
@@ -110,7 +111,7 @@ function world({sleeping = false, raining = false, handshake = true} = {}) {
     const serverClasses = {UUID: {randomUUID: () => 'epoch-1', fromString: String}, LivingEntity: Living,
         BodyInteractionApi: {canReach: () => true, entityReach: () => 4, register() {}, unregister() {}}, Vec3,
         ItemStack: {isSameItemSameTags: (a, b) => a === b},
-        SurfaceCanvasApi: Canvas, DyeItem, BucketItem, CompoundTag, Component: {literal: String},
+        SurfaceCanvasApi: Canvas, EntityHitboxScale: {of: () => 1}, DyeItem, BucketItem, CompoundTag, Component: {literal: String},
         ForgeRegistries: {FLUIDS: {getKey: fluid => fluid}}, Fluids: {EMPTY: 'minecraft:empty'}};
     const serverContext = vm.createContext({global: serverGlobal, Utils: {server},
         console: {info: m => logs.push(String(m)), log: m => logs.push(String(m)), warn: m => logs.push(String(m)), error: m => logs.push('ERROR ' + m)},
@@ -187,26 +188,28 @@ function world({sleeping = false, raining = false, handshake = true} = {}) {
             getMaxDamage: () => 96, getDamageValue: () => 0, setDamageValue() {}, isDamageableItem: () => true, ...extra};
         tool.contact({getAction: () => 'START', getSession: () => 7, getStack: () => held.stack});
     }
-    function contactTick(hit, pressed, pressId) {
+    function contactTick(hit, pressed, pressId, probeRadius) {
         tool.contact({getAction: () => 'TICK', getSession: () => 7, getStack: () => held.stack, getBlockHit: () => null,
-            getSurface: () => hit, getTick: () => serverTick, getProbe: () => null,
+            getSurface: () => hit, getTick: () => serverTick,
+            getProbe: () => probeRadius == null ? null : {radius: () => probeRadius},
             isPressed: () => pressed, getPressId: () => pressId, getGuideDepth: () => -1,
             getStroke: () => ({size: () => pressed ? 1 : 0, get: () => hit})});
         render();
     }
-    function stroke(hits, pressId = 1) {
+    function stroke(hits, pressId = 1, probeRadius) {
         for (const hit of hits) {
             serverTick++;
-            contactTick(hit, true, pressId);
+            contactTick(hit, true, pressId, probeRadius);
         }
     }
     const runServer = (ticks = 1) => { for (let i = 0; i < ticks; i++) { serverTick++; serverTicks.forEach(fn => fn({server})); } };
     // A pick on the skin: a skin sample's rest point, rendered where the sleeve is (inside the NPC's box).
     const skin = JSON.parse(read('config/battle_damage_surface.json')).models[modelName].skin;
-    const skinHit = index => ({entityId: () => clientNpc.uuid, modelId: () => modelName,
+    const skinHit = (index, self = false) => ({entityId: () => self ? clientPlayer.uuid : clientNpc.uuid, modelId: () => modelName,
         material: () => model.materialNames.indexOf(model.skinMaterials[0]), materialName: () => model.skinMaterials[0],
         restPosition: () => new Vec3(...skin.slice(index * 7, index * 7 + 3)),
-        modelPosition: () => new Vec3(...skin.slice(index * 7, index * 7 + 3)), worldPosition: () => new Vec3(...sleeveWorld)});
+        modelPosition: () => new Vec3(...skin.slice(index * 7, index * 7 + 3)),
+        worldPosition: () => self ? new Vec3(.5, 65.2, 2.2) : new Vec3(...sleeveWorld)});
     function hover(hit, ticks, pressId = 0) {
         for (let i = 0; i < ticks; i++) {
             runServer();
@@ -239,20 +242,38 @@ for (const sleeping of [false, true]) {
 
     test(`the cleaning brush erases through client and server${sleeping ? ' on a sleeping NPC' : ''}`, () => {
         const w = world({sleeping});
-        w.pick('kubejs:cleaning_brush');
+        w.pick('kubejs:body_brush');
         w.stroke([w.hitAt(0), w.hitAt(.2)]);
         assert.ok(w.effects.some(e => e[0] === 'erase'), w.logs.join('\n'));
         assert.ok(!w.logs.some(line => /dropped|ERROR/.test(line)), w.logs.join('\n'));
     });
 }
 
-test('a dye in the offhand turns the brush stroke into paint on the server', () => {
+test('the player can scrub their own model through consecutive strokes without an NPC care receipt', () => {
+    const w = world();
+    let damage = 0;
+    w.pick('kubejs:body_brush', {getDamageValue: () => damage, setDamageValue: value => { damage = value; }});
+    w.stroke([w.skinHit(0, true), w.skinHit(1, true)]);
+    w.release();
+    const erases = w.effects.filter(e => e[0] === 'erase');
+    assert.deepEqual(erases.map(e => e[3]), [playerId, playerId], w.logs.join('\n'));
+    assert.equal(damage, 1);
+    assert.ok(!w.effects.some(e => e[0] === 'fact'));
+    assert.ok(!w.logs.some(line => /stack_changed|dropped|ERROR/.test(line)), w.logs.join('\n'));
+});
+
+test('the Item Drag brush size changes the width of dyed strokes on the server', () => {
     const w = world();
     w.player.offHandItem.id = 'minecraft:red_dye';
     w.player.offHandItem.getItem = () => new DyeItem();
-    w.pick('kubejs:cleaning_brush');
-    w.stroke([w.hitAt(0), w.hitAt(.2)]);
-    assert.ok(w.effects.some(e => e[0] === 'paint'), w.logs.join('\n'));
+    w.pick('kubejs:body_brush');
+    w.stroke([w.hitAt(0)], 1, .018);
+    w.stroke([w.hitAt(.2)], 1, .036);
+    w.stroke([w.hitAt(.3)], 1, .0045);
+    w.stroke([w.hitAt(.35)], 1, .001);
+    w.stroke([w.hitAt(.4)]);
+    const widths = w.effects.filter(e => e[0] === 'paint').map(e => Number(e[2].toFixed(6)));
+    assert.deepEqual(widths, [.2, .4, .029881, .015, .14], w.logs.join('\n'));
     assert.ok(!w.effects.some(e => e[0] === 'erase'));
 });
 
@@ -260,7 +281,7 @@ test('an offhand water bucket soaks the touched material through to the client r
     const w = world();
     w.player.offHandItem.id = 'minecraft:water_bucket';
     w.player.offHandItem.getItem = () => new BucketItem('minecraft:water');
-    w.pick('kubejs:cleaning_brush');
+    w.pick('kubejs:body_brush');
     w.stroke([w.hitAt(0), w.hitAt(.3)]);
     w.runServer();
     const douses = w.overlay.filter(e => e[0] === 'douse');
@@ -275,7 +296,7 @@ test('an offhand water bucket soaks the touched material through to the client r
 
 test('a dry brush wipes rain off an NPC on the client and soaks up water on the server', () => {
     const w = world({raining: true});
-    w.pick('kubejs:cleaning_brush');
+    w.pick('kubejs:body_brush');
     w.stroke([w.hitAt(0), w.hitAt(.3), w.hitAt(.6), w.hitAt(.9)]);
     assert.ok(w.overlay.some(e => e[0] === 'wipe'), w.logs.join('\n'));
     assert.ok(w.brush.wetness(w.held.stack, w.level.getTime()) > 0, 'the brush got wetter');
@@ -287,7 +308,7 @@ test('doused water lives on the server: late viewers get it with its age, and it
     w.player.offHandItem.id = 'minecraft:water_bucket';
     w.player.offHandItem.getItem = () => new BucketItem('minecraft:water');
     w.tracking.player = false;
-    w.pick('kubejs:cleaning_brush');
+    w.pick('kubejs:body_brush');
     w.stroke([w.hitAt(0), w.hitAt(.3)]);
     w.runServer(60);
     assert.equal(w.overlay.filter(e => e[0] === 'douse').length, 0, 'nobody tracks the NPC yet');
@@ -303,7 +324,7 @@ test('doused water lives on the server: late viewers get it with its age, and it
 
 test('a dry brush gains wetness only on wet spots, and wet spots clean more strongly', () => {
     const w = world();
-    w.pick('kubejs:cleaning_brush');
+    w.pick('kubejs:body_brush');
     w.stroke([w.hitAt(0), w.hitAt(.3), w.hitAt(.6)]);
     assert.equal(w.brush.wetness(w.held.stack, w.level.getTime()), 0, 'wiping a dry NPC leaves the brush dry');
     const before = w.effects.length, dry = w.effects.filter(e => e[0] === 'erase').at(-1)[2];

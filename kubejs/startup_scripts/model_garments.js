@@ -20,6 +20,7 @@
     var MAX_GARMENTS = 32, MAX_MATERIALS = 48, MAX_STAGE_MORPHS = 8, MAX_REGION_BONES = 8
     var CACHE_DIR = 'kubejs/config/model_semantics_cache', OVERRIDE_DIR = 'kubejs/config/model_semantics_overrides'
     var MODEL_DIR = '3d-skin/EntityPlayer/'
+    var VARIANT_PREFIX = '@pmx_'
 
     function own(obj, key) { return obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null }
     function has(list, value) { return list.indexOf(value) >= 0 }
@@ -237,6 +238,24 @@
             value.indexOf('/') < 0 && value.indexOf('\\') < 0
     }
     function validHash(value) { return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) }
+    function variantKey(modelId) {
+        return typeof modelId === 'string' && modelId.indexOf(VARIANT_PREFIX) === 0 && validHash(modelId.slice(VARIANT_PREFIX.length))
+            ? modelId.slice(VARIANT_PREFIX.length) : ''
+    }
+    function modelFolder(modelId) {
+        if (!variantKey(modelId)) return modelId
+        try {
+            var Catalog = Java.loadClass('com.shiroha.mmdskin.asset.catalog.ModelCatalogEntry')
+            var folder = String(Catalog.folderNameForId(modelId) || '')
+            return validModelId(folder) && folder !== modelId ? folder : ''
+        } catch (missing) { return '' }
+    }
+    function modelAsset(modelId, name) {
+        var folder = modelFolder(modelId)
+        if (!validModelId(folder)) return ''
+        var variant = variantKey(modelId)
+        return MODEL_DIR + folder + '/' + name + (variant ? '.' + variant : '') + '.json'
+    }
     // The garment layers of one model: LLM cache (by PMX hash) < pack override (by PMX hash) < author sidecar
     // (model.semantics.json in the model folder: MmdSkin reads it as schemaVersion 1 and ignores garments).
     function readSemantics(modelId, read) {
@@ -248,7 +267,9 @@
         var cached = validHash(hash) ? read(CACHE_DIR + '/' + hash + '.json') : null
         if (cached && cached.pmxSha256 !== hash) cached = null
         var override = validHash(hash) ? read(OVERRIDE_DIR + '/' + hash + '.json') : null
-        var author = read(MODEL_DIR + modelId + '/model.semantics.json')
+        var author = read(modelAsset(modelId, 'model.semantics'))
+        if (author && validHash(hash) && author.pmxSha256 !== hash) author = null
+        if (!validHash(hash) && author && validHash(author.pmxSha256)) hash = author.pmxSha256
         if (!cached && !override && !author) return null
         var materials = {}
         ;[cached, override, author].forEach(function (layer) {
@@ -261,11 +282,11 @@
     function readGeometry(modelId, hash, read) {
         read = read || readJson
         if (!validModelId(modelId)) return null
-        var value = read(MODEL_DIR + modelId + '/model.geometry.json')
+        var value = read(modelAsset(modelId, 'model.geometry'))
         if (!value && validHash(hash)) value = read(CACHE_DIR + '/' + hash + '.geometry.json')
         if (!value || value.kind !== 'rest-garment-geometry' || value.schemaVersion !== 1 || !plainObject(value.garments)) return null
         // A sidecar made from another PMX would put holes in the wrong place: rerun tools/build_garment_geometry.cjs.
-        if (validHash(hash) && validHash(value.pmxSha256) && value.pmxSha256 !== hash) return null
+        if (validHash(hash) && value.pmxSha256 !== hash) return null
         return value
     }
 
@@ -426,6 +447,7 @@
         cleanText: cleanText, nameOk: nameOk, namesFromSummary: namesFromSummary, namesFromGeometry: namesFromGeometry,
         validateGarments: validateGarments, mergeGarments: mergeGarments, forMmdSkin: forMmdSkin,
         readSemantics: readSemantics, readGeometry: readGeometry, deriveBattleDamage: deriveBattleDamage,
-        settingsFrom: settingsFrom, erosionRulesByRole: erosionRulesByRole, splitOwners: splitOwners, baseRole: baseRole
+        settingsFrom: settingsFrom, erosionRulesByRole: erosionRulesByRole, splitOwners: splitOwners, baseRole: baseRole,
+        variantKey: variantKey, modelFolder: modelFolder, modelAsset: modelAsset
     }
 })()

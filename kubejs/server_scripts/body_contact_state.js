@@ -9,7 +9,8 @@
     var drunkEffect = new ResourceLocation('youkaishomecoming:drunk')
     var FieldOfView = Java.loadClass('com.owlmaddie.controls.look.FieldOfView')
     var Vision = Java.loadClass('com.owlmaddie.perception.observer.VisionObserver')
-    var cfg = JsonIO.read('kubejs/config/lucidity.json') || {}
+    // Keep the config in Rhino's own arrays so array callbacks receive JavaScript functions.
+    var cfg = JSON.parse(String(JsonIO.readString('kubejs/config/lucidity.json') || '{}')) || {}
 
     function num(value, fallback) { var n = Number(value); return isFinite(n) ? n : fallback }
     var drunkValues = Array.isArray(cfg.drunkValues) && cfg.drunkValues.length === 6 ? cfg.drunkValues.map(Number) : [100, 90, 75, 55, 40, 20]

@@ -69,7 +69,7 @@ function setup(item, toolId, trigger, options = {}) {
             getCamera: () => ({getPosition: () => vec(0, 0, 0)})})};
 }
 
-for (const [item, toolId] of [['kubejs:graffiti_brush', 'graffiti_brush'], ['kubejs:cleaning_brush', 'injury_care']]) {
+for (const [item, toolId] of [['kubejs:graffiti_brush', 'graffiti_brush'], ['kubejs:body_brush', 'injury_care']]) {
     test(`${item} samples an NPC surface while the touch screen focuses the player`, () => {
         const f = setup(item, toolId);
         f.tool.contact(f.event('START', null));
@@ -94,7 +94,7 @@ test('brushes never fall back to the mouth guide on an Item Drag build without w
     assert.equal(f.bones.length, 0);
 });
 
-for (const [item, toolId] of [['kubejs:graffiti_brush', 'graffiti_brush'], ['kubejs:cleaning_brush', 'injury_care']]) {
+for (const [item, toolId] of [['kubejs:graffiti_brush', 'graffiti_brush'], ['kubejs:body_brush', 'injury_care']]) {
     test(`${item} only works while the left button presses it on Item Drag 0.6`, () => {
         const f = setup(item, toolId, 'press');
         f.tool.contact(f.event('START', null));

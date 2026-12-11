@@ -47,11 +47,24 @@ public class SurfaceBrushRhinoCheck {
         cx.addToScope(scope, "TagClass", new NativeJavaClass(cx, scope, Tag.class));
         cx.evaluateString(scope, """
                 var global = {};
+                var player, brushId, target, removed = 0, receipts = [];
+                var canvas = {
+                    eraseMask: function (npc) {
+                        check(npc === target, 'paint canvas targets the brushed actor');
+                        removed++;
+                        return {hitAny: function () { return true; }, removedDirt: function () { return 1; },
+                            removedBlood: function () { return 1; }, removedPaint: function () { return 0; },
+                            removedPaintRgb: function () { return 0; }};
+                    }
+                };
                 var Java = {loadClass: function (id) {
                     if (id === 'net.minecraft.nbt.CompoundTag') return TagClass;
+                    if (id === 'com.shiroha.mmdskin.api.SurfaceCanvasApi') return canvas;
+                    if (id === 'java.util.UUID') return {randomUUID: function () { return 'test-receipt'; }};
                     if (id === 'net.minecraft.world.item.DyeItem' || id === 'net.minecraft.world.item.BucketItem') return function () {};
                     return {};
                 }};
+                var JsonIO = {readString: function () { return '{}'; }};
                 function check(value, label) { if (!value) throw new Error(label); }
                 """, "brush_host", 1, null);
         Path script = Path.of(args[0], "startup_scripts", "surface_brush_state.js");
@@ -74,6 +87,40 @@ public class SurfaceBrushRhinoCheck {
                 level.now = 341;
                 check(brush.mode(player).key === 'dry', 'brush dries');
                 """, "brush_checks", 1, null);
-        System.out.println("PASS surface brush KubeJS NBT and clock aliases");
+
+        cx.evaluateString(scope, """
+                var brushId = brush.matches('kubejs:body_brush') ? 'kubejs:body_brush' : 'kubejs:cleaning_brush';
+                global.restSkinPath = {version: 7};
+                global.restCareTools = {contact: function () { return true; }};
+                global.bridgeFeedingFact = function (fact) { receipts.push(fact.outcome); };
+                stack.setNbt(null);
+                player = {uuid:'player', level:level, inventoryMenu:{broadcastChanges:function () {}},
+                    mainHandItem: {id:brushId, getNbt:function () { return stack.getNbt(); },
+                        setNbt:function (tag) { stack.setNbt(tag); },
+                        getDamageValue:function () { return stack.getDamageValue(); },
+                        setDamageValue:function (value) { stack.setDamageValue(value); },
+                        getMaxDamage:function () { return stack.getMaxDamage(); },
+                        copyWithCount:function () { return {damage:stack.getDamageValue()}; }}};
+                """, "brush_contact_host", 1, null);
+        Path care = Path.of(args[0], "server_scripts", "cchat", "actions", "injury_care.js");
+        cx.evaluateString(scope, Files.readString(care), care.toString(), 1, null);
+        cx.evaluateString(scope, """
+                function scrub(npc, drag, x, tick) {
+                    target = npc;
+                    check(global.restInjuryCare.contact(player, npc, drag,
+                        {target:npc.uuid, model:'test', materialName:'skin', rest:[x,0,0]}, tick), 'erase accepted');
+                    check(drag.stack.damage === stack.getDamageValue(), 'drag tracks the worn and pigmented brush');
+                }
+                var drag = {item:brushId, id:1};
+                scrub(player, drag, 0, 340);
+                scrub(player, drag, .1, 341);
+                check(removed === 2 && stack.getDamageValue() === 1 && receipts.length === 0, 'consecutive self-cleaning samples');
+                var companion = {uuid:'companion', level:level};
+                var careDrag = {item:brushId, id:2};
+                scrub(companion, careDrag, 0, 342);
+                scrub(companion, careDrag, .1, 343);
+                check(receipts.join(',') === 'SPONGE_CLEAN,BLOOD_CLEANED', 'each cleaning result is reported once');
+                """, "brush_contact_checks", 1, null);
+        System.out.println("PASS surface brush KubeJS NBT, clock aliases and self-cleaning through installed Rhino");
     }
 }

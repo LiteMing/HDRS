@@ -57,7 +57,7 @@ class BucketItem {
 }
 
 function brushStack(damage = 0) {
-    return {id: 'kubejs:cleaning_brush', count: 1, damage,
+    return {id: 'kubejs:body_brush', count: 1, damage,
         getDamageValue() { return this.damage; }, getMaxDamage() { return 96; },
         isEmpty() { return false; }, copyWithCount() { return this; },
         setDamageValue(value) { this.damage = value; }, getNbt() { return this.tag; },
@@ -168,6 +168,7 @@ function setup(options = {}) {
             if (simple === 'SurfaceCanvasApi' && options.surfaceCanvasAvailable === false) throw Error('class is absent');
             return ({BlockPos, ClipContext, Block: {OUTLINE:'outline'}, Fluid: {SOURCE_ONLY:'source'}, InteractionHand: {MAIN_HAND:'main'},
                 FluidTags: {WATER: 'water'}, SurfaceCanvasApi:canvas,
+                EntityHitboxScale: {of: () => options.entityScale || 1},
                 Vec3, Component, CompoundTag, DyeItem, BucketItem, Fluids: {EMPTY:'minecraft:empty'},
                 ForgeRegistries: {FLUIDS:{getKey:String, tags: () => ({
                     getTag: tag => ({contains: fluid => tag === 'water' && fluid === 'minecraft:water'})
@@ -305,10 +306,10 @@ test('connection points go on skin only and need a reachable path; a sneaking ri
     assert.match(f.messages.at(-1), /拆下/);
 });
 
-test('the cleaning brush removes dirt, blood and paint, consumes durability, and rinses in source water', () => {
+test('the body brush removes dirt, blood and paint, consumes durability, and rinses in source water', () => {
     const f = setup();
     f.player.mainHandItem = brushStack(9);
-    const drag = {item: 'kubejs:cleaning_brush', stack: null};
+    const drag = {item: 'kubejs:body_brush', stack: null};
     f.canvas.removedDirtAmount = 0.25
     assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 20), true);
     assert.equal(f.player.mainHandItem.damage, 10);
@@ -316,7 +317,7 @@ test('the cleaning brush removes dirt, blood and paint, consumes durability, and
     assert.equal(f.canvas.eraseCalls.length, 1);
     assert.equal(f.canvas.eraseCalls[0][3], 19, 'the brush clears dirt, blood and paint channels together');
     assert.equal(f.facts[0].outcome, 'SPONGE_CLEAN');
-    assert.equal(f.facts[0].itemName, '清洁刷');
+    assert.equal(f.facts[0].itemName, '身体刷');
     assert.equal(f.api.contact(f.player, f.npc, drag, sample(f.npc), 25), true,
         'continued cleaning remains active without charging durability on every sample');
     assert.equal(f.player.mainHandItem.damage, 10);
@@ -336,7 +337,7 @@ test('the cleaning brush removes dirt, blood and paint, consumes durability, and
     assert.equal(drag.stack, f.player.mainHandItem);
 });
 
-test('right-clicking a source-water block rinses the cleaning brush outside item dragging', () => {
+test('right-clicking a source-water block rinses the body brush outside item dragging', () => {
     const f = setup();
     f.player.mainHandItem = brushStack(12);
     let cancelled = false;
@@ -351,7 +352,7 @@ test('right-clicking a source-water block rinses the cleaning brush outside item
     const clean = setup();
     clean.player.mainHandItem = brushStack();
     cancelled = false;
-    clean.itemEvents['kubejs:cleaning_brush']({player: clean.player, hand:'main',
+    clean.itemEvents['kubejs:body_brush']({player: clean.player, hand:'main',
         cancel() { cancelled = true; }});
     assert.equal(cancelled, true);
     assert.match(clean.messages[0], /洗净并蘸水/);
@@ -376,7 +377,8 @@ test('rinsing requires a reachable, permitted water source at the first hit', ()
 test('a saturated brush paints the weighted pigment and water restores wet cleaning', () => {
     const f = setup(), held = f.player.mainHandItem = brushStack(93);
     const drag = {item: held.id, id: 2};
-    const apply = (x,tick) => f.api.contact(f.player,f.npc,drag,{...sample(f.npc),rest:[x,14,0],stroke:'1/1'},tick);
+    const apply = (x,tick) => f.api.contact(f.player,f.npc,drag,
+        {...sample(f.npc),rest:[x,14,0],stroke:'1/1',itemDragRadius:.027},tick);
     f.canvas.removedPaintAmount = 1;
     f.canvas.removedPaintRgb = 0xff0000;
     assert.equal(apply(0,10),true);
@@ -386,6 +388,7 @@ test('a saturated brush paints the weighted pigment and water restores wet clean
     assert.equal(held.damage,95);
     assert.equal(held.getNbt().getCompound('RestSurfaceBrush').getInt('Rgb'),0x4000bf);
     assert.equal(apply(.4,21),true);
+    assert.equal(f.canvas.paintCalls[0][10],.3,'collected pigment uses the same brush width as dye');
     assert.equal(f.canvas.paintCalls[0][12],0x4000bf);
     assert.deepEqual(f.canvas.paintCalls[0].slice(4,10),[.4,14,0,.4,14,0]);
     assert.equal(f.canvas.eraseCalls.length,2);
@@ -401,6 +404,21 @@ test('a saturated brush paints the weighted pigment and water restores wet clean
     assert.equal(f.brush.mode(f.player).key,'dry','the brush dries out after half a minute');
     assert.equal(apply(.6,23),false);
     assert.equal(f.water.douses.length,1);
+});
+
+test('graffiti width accounts for the target scale and stays within the canvas limit', () => {
+    const f = setup({modelConfig: () => ({...model, renderScale: 2}), entityScale: 2});
+    f.npc.isBaby = () => true;
+    const held = f.player.mainHandItem = brushStack();
+    const drag = {item: held.id, id: 101};
+    f.player.offHandItem = {id: 'minecraft:red_dye', getItem: () => new DyeItem(0xff0000)};
+    function stamp(radius) {
+        assert.equal(f.api.contact(f.player, f.npc, drag, {...sample(f.npc), itemDragRadius: radius}, 10), true);
+        return f.canvas.paintCalls.at(-1)[10];
+    }
+    assert.ok(Math.abs(stamp(.036) - .2) < 1e-12);
+    assert.equal(stamp(.5), .45);
+    for (const invalid of [undefined, 0, -1, NaN, Infinity, '.036']) assert.equal(stamp(invalid), .14);
 });
 
 test('dye and liquid bucket modes use the live offhand and do not change the brush load', () => {
@@ -423,10 +441,11 @@ test('dye and liquid bucket modes use the live offhand and do not change the bru
     assert.equal(f.canvas.eraseCalls.length,0);
 });
 
-test('server and client tool registries recognize only the cleaning-brush ID', () => {
-    const f = setup(), descriptor = f.surfaceTools.cleaning_brush
+test('server and client tool registries recognize only the body-brush ID', () => {
+    const f = setup(), descriptor = f.surfaceTools.body_brush
     assert.equal(descriptor.containerRefill, true)
-    assert.equal(descriptor.match('kubejs:cleaning_brush'), true)
+    assert.equal(descriptor.match('kubejs:body_brush'), true)
+    assert.equal(descriptor.match('kubejs:cleaning_brush'), false)
     assert.equal(descriptor.match('kubejs:blood_cleaner'), false)
     assert.equal(descriptor.match('kubejs:graffiti_brush'), false)
 
@@ -437,20 +456,64 @@ test('server and client tool registries recognize only the cleaning-brush ID', (
         ClientEvents: {loggedOut() {}}, ItemEvents: {tooltip() {}}})
     vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/surface_care_tools.js'), 'utf8'), client)
     const clientDescriptor = clientTools.surface_brush
-    assert.equal(clientDescriptor.match('kubejs:cleaning_brush'), true)
+    assert.equal(clientDescriptor.match('kubejs:body_brush'), true)
+    assert.equal(clientDescriptor.match('kubejs:cleaning_brush'), false)
     assert.equal(clientDescriptor.match('kubejs:blood_cleaner'), false)
     assert.equal(clientDescriptor.match('kubejs:graffiti_brush'), false)
     // Cold items are their own tool (the client side lives in bandage_tool.js, with the wound outline).
     assert.equal(f.surfaceTools.cold_compress.match('minecraft:snowball'), true)
 });
 
-test('the cleaning brush is admitted as a refill container and forwards hover/use to injury care', () => {
+test('Forge remaps the old cleaning brush to the registered body brush', () => {
+    const oldBrush = 'kubejs:cleaning_brush';
+    const bodyBrush = {id: 'kubejs:body_brush'};
+    const registryKey = {};
+    const changes = [];
+    let handleMissingMappings;
+    const context = {
+        global: {},
+        ResourceLocation: class {
+            constructor(id) { this.id = id; }
+        },
+        Java: {loadClass(name) {
+            if (name.endsWith('.KubeJS')) return {getStartupScriptManager: () => ({firstLoad: true})};
+            if (name.endsWith('$Keys')) return {ITEMS: registryKey};
+            if (name.endsWith('.ForgeRegistries')) return {ITEMS: {getValue(key) {
+                assert.equal(key.id, bodyBrush.id);
+                return bodyBrush;
+            }}};
+            if (name === 'java.util.ArrayList') return class {
+                constructor(values) { this.values = values; }
+                size() { return this.values.length; }
+                get(index) { return this.values[index]; }
+            };
+            return {};
+        }},
+        ForgeEvents: {onEvent(name, callback) {
+            assert.equal(name, 'net.minecraftforge.registries.MissingMappingsEvent');
+            handleMissingMappings = callback;
+        }}
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'kubejs/startup_scripts/surface_brush_state.js'), 'utf8'), context);
+    handleMissingMappings({getMappings(key, namespace) {
+        assert.equal(key, registryKey);
+        assert.equal(namespace, 'kubejs');
+        return [oldBrush, 'kubejs:graffiti_brush', 'kubejs:other_item'].map(id => ({
+            getKey: () => id,
+            remap: item => changes.push([id, item]),
+            ignore: () => changes.push([id, 'ignored']),
+        }));
+    }});
+    assert.deepEqual(changes, [[oldBrush, bodyBrush], ['kubejs:graffiti_brush', 'ignored']]);
+});
+
+test('the body brush is admitted as a refill container and forwards hover/use to injury care', () => {
     const checkContainerUse = [], clientPackets = [], playerResponses = [], serverPackets = [], receivers = {};
     const pos = {getX: () => 1, getY: () => 2, getZ: () => 3, equals(other) { return other === pos; }};
     const blockHit = {getBlockPos: () => pos, getLocation: () => ({x: () => 1, y: () => 2, z: () => 3})};
-    const stack = {id: 'kubejs:cleaning_brush', count: 1, damage: 12, isEmpty: () => false,
+    const stack = {id: 'kubejs:body_brush', count: 1, damage: 12, isEmpty: () => false,
         isEdible: () => false, getUseDuration: () => 0, copyWithCount() { return this; },
-        getHoverName: () => ({getString: () => '清洁刷'}), getDamageValue() { return this.damage; },
+        getHoverName: () => ({getString: () => '身体刷'}), getDamageValue() { return this.damage; },
         getMaxDamage: () => 96, setDamageValue(value) { this.damage = value; }};
     const player = {uuid: 'player', inventory: {selected: 0}, inventoryMenu: {broadcastChanges() {}},
         mainHandItem: stack, isAlive: () => true, isSpectator: () => false,
@@ -471,7 +534,7 @@ test('the cleaning brush is admitted as a refill container and forwards hover/us
         Stage: {AFTER_ENTITIES: 'after'}};
     const clientReceivers = {};
     const clientTool = {id:'injury_care',containerRefill:true,needsProbe:true,allowSleeping:true,
-        match: id => id === 'kubejs:cleaning_brush',hint: () => '',onFrame() {},onClear() {},onRelease() {}};
+        match: id => id === 'kubejs:body_brush',hint: () => '',onFrame() {},onClear() {},onRelease() {}};
     const clientContext = vm.createContext({global: {restSurfaceToolBusClient:{resolve:() => clientTool}}, console, Date,
         Java: {loadClass: name => clientClasses[name.split(/[.$]/).pop()]}, Platform: {isLoaded: () => false},
         ClientEvents: {tick() {}, loggedOut() {}},
@@ -479,7 +542,7 @@ test('the cleaning brush is admitted as a refill container and forwards hover/us
     vm.runInContext(fs.readFileSync(path.join(root, 'kubejs/client_scripts/touch_tools.js'), 'utf8'), clientContext);
 
     let refills = 0;
-    const serverTool = {id:'injury_care',containerRefill:true,allowSleeping:true,match:id => id === 'kubejs:cleaning_brush',
+    const serverTool = {id:'injury_care',containerRefill:true,allowSleeping:true,match:id => id === 'kubejs:body_brush',
         canRefill: () => false, refill: () => { refills++; stack.damage = 0; return true; },onSample() {}};
     const global = {restSurfaceToolBus:{resolve:() => serverTool}};
     class Living {}
@@ -519,7 +582,7 @@ test('the cleaning brush is admitted as a refill container and forwards hover/us
     assert.equal(stack.damage, 0);
 });
 
-test('care items are craftable, the bandage roll, cleaning brush and ointment jar have durability, and no recipe consumes a sponge', () => {
+test('care items are craftable, the bandage roll, body brush and ointment jar have durability, and no recipe consumes a sponge', () => {
     const registered = {};
     const startup = vm.createContext({JsonIO: {read: file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))},
         StartupEvents: {registry(type, fn) {
@@ -540,35 +603,39 @@ test('care items are craftable, the bandage roll, cleaning brush and ointment ja
     // A roll: one per slot, worn by the length it lays.
     assert.equal(registered.bandage.stackSize, 1);
     assert.equal(registered.bandage.maxDamage, config.wounds.bandage.durability);
-    assert.equal(registered.cleaning_brush.name, '表面刷');
-    assert.equal(registered.cleaning_brush.maxDamage, 96);
-    assert.deepEqual(Object.keys(registered).sort(), ['bandage', 'cleaning_brush', 'ointment']);
+    assert.equal(registered.body_brush.name, '身体刷');
+    assert.equal(registered.body_brush.maxDamage, 96);
+    assert.deepEqual(Object.keys(registered).sort(), ['bandage', 'body_brush', 'ointment']);
     assert.equal(registered.ointment.name, '药膏');
     assert.equal(registered.ointment.stackSize, 1);
     assert.equal(registered.ointment.maxDamage, config.wounds.salve.durability);
     assert.ok(registered.ointment.model.elements.length >= 3, 'a jar, its salve and a lid');
     assert.ok(registered.bandage.model.elements.length > 0);
-    assert.ok(registered.cleaning_brush.model.elements.length > 0);
-    // A flat brush: a wide, thin back over a bristle pad (not a block on a stick), the handle leaning off it.
-    const [back, pad] = registered.cleaning_brush.model.elements;
-    assert.ok(back.to[0] - back.from[0] >= 8 && back.to[1] - back.from[1] <= 3, 'wide and flat');
-    assert.equal(pad.from[1], 0);
-    assert.ok(registered.cleaning_brush.model.elements.some(e => e.rotation && e.rotation.angle), 'an angled handle');
-    const brushEnd = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json'), 'utf8'));
-    assert.equal(brushEnd.tip[1], pad.from[1], 'the pad touches');
+    const brushModel = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/assets/kubejs/models/item/body_brush.json'), 'utf8'));
+    const back = brushModel.elements.find(element => element.name === 'Back center');
+    const pad = brushModel.elements.find(element => element.name === 'Bristles center');
+    const handle = brushModel.elements.find(element => element.name === 'Handle');
+    const neck = brushModel.elements.find(element => element.name === 'Back neck');
+    assert.ok(handle.to[1] - handle.from[1] > 2 * (back.to[0] - back.from[0]));
+    assert.equal(handle.from[1], neck.to[1], 'the handle extends from the end of the back');
+    assert.equal(handle.to[2], back.to[2], 'the handle runs in the plane of the back');
+    assert.equal(pad.to[2], back.from[2], 'short bristles sit against the back');
+    const brushEnd = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/assets/kubejs/itemdrag/work_ends/body_brush.json'), 'utf8'));
+    assert.deepEqual(brushEnd.tip, [(pad.from[0] + pad.to[0]) / 2, (pad.from[1] + pad.to[1]) / 2, pad.from[2]]);
+    assert.deepEqual(brushEnd.base, [brushEnd.tip[0], brushEnd.tip[1], back.to[2]], 'press along the bristle face normal');
     const jarEnd = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/assets/kubejs/itemdrag/work_ends/ointment.json'), 'utf8'));
     assert.ok(jarEnd.tip[1] > jarEnd.base[1], 'the jar dabs with its mouth');
     const bandageRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/bandage.json'), 'utf8'));
-    const cleanerRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/cleaning_brush.json'), 'utf8'));
+    const cleanerRecipe = JSON.parse(fs.readFileSync(path.join(root, 'kubejs/data/kubejs/recipes/body_brush.json'), 'utf8'));
     const recipes = [];
     vm.runInNewContext(fs.readFileSync(path.join(root, 'kubejs/server_scripts/items/recipes.js'), 'utf8'), {
         ServerEvents: {recipes: fn => fn({custom() {}, shapeless: (result, ingredients) => ({id: id => recipes.push([id, result, [...ingredients]])})})}
     });
     assert.deepEqual(recipes, [['kubejs:ointment', 'kubejs:ointment', ['minecraft:honey_bottle', '#minecraft:small_flowers', 'minecraft:bowl']]]);
-    const recipeIds = ['kubejs:bandage', 'kubejs:cleaning_brush', 'kubejs:ointment'];
+    const recipeIds = ['kubejs:bandage', 'kubejs:body_brush', 'kubejs:ointment'];
     assert.equal(bandageRecipe.result.item, 'kubejs:bandage');
     assert.equal(bandageRecipe.result.count, 1);
-    assert.equal(cleanerRecipe.result.item, 'kubejs:cleaning_brush');
+    assert.equal(cleanerRecipe.result.item, 'kubejs:body_brush');
     assert.notEqual(bandageRecipe.result.item, 'minecraft:bandage');
     assert.notEqual(cleanerRecipe.result.item, 'minecraft:blood_cleaner');
     assert.equal(new Set(recipeIds).size, recipeIds.length);
@@ -753,7 +820,7 @@ test('miscare: a wrap over a bruise only, a bandage off a healing wound, a dry b
     assert.deepEqual(f.facts.at(-1).outcome, 'WOUND_MISCARE');
     assert.equal(f.facts.at(-1).penalty, 4);
     // A dry brush straight over a cut: once per drag.
-    const g = setup(), drag = {id: 32, item: 'kubejs:cleaning_brush'};
+    const g = setup(), drag = {id: 32, item: 'kubejs:body_brush'};
     g.player.mainHandItem = brushStack();
     g.global.restBattleDamage.woundsAt = () => [{id: 'w1', kind: 'cut'}];
     g.api.contact(g.player, g.npc, drag, sample(g.npc), 10);
@@ -764,7 +831,7 @@ test('miscare: a wrap over a bruise only, a bandage off a healing wound, a dry b
     const h = setup();
     h.player.mainHandItem = brushStack();
     h.global.restBattleDamage.woundsAt = () => [{id: 'w1', kind: 'bruise'}];
-    h.api.contact(h.player, h.npc, {id: 33, item: 'kubejs:cleaning_brush'}, sample(h.npc), 10);
+    h.api.contact(h.player, h.npc, {id: 33, item: 'kubejs:body_brush'}, sample(h.npc), 10);
     assert.equal(h.facts.filter(fact => fact.outcome === 'WOUND_MISCARE').length, 1);
 });
 

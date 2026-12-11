@@ -25,3 +25,4 @@
    - Provider 命中按精确 token 前缀统计，不按语义、NPC 身份或本地稳定性标签推断。共享 output/base/Bridge 协议要先于 public/private、玩家、角色和请求动态区块；私聊强制合同不能放在所有私聊的首 candidate。
    - public/urge 不得为了缓存收益接收私聊专属字段。提示词重排必须保持 offer、allowlist、parser 和 required/预算语义不变，并以最终已解析 candidate 顺序定位插入边界。
    - 复核必须同时记录 provider `cache_hit_tokens` 和离线 tokenizer LCP，区分同角色同 voice、跨角色和跨 voice addon；llm-core stable-prefix 仅是本地诊断。取舍、测试入口和未完成实机命中率回执记录在 CChat 的 `docs/plans/`，不把偶发 Bridge voice 格式问题混入缓存修复。
+- 改动触摸工具（`touch_tools*`、`clothes_mending`、`injury_care`、`surface_care_tools`、`surface_brush_state`、工具总线）或它们调用的 MmdSkin / Item Drag 接口后，提交前必须跑 `pwsh -File kubejs/tests/run_touch_regression.ps1` 并全部通过。`touch_tools_e2e` 让真实客户端脚本直连真实服务端脚本，笔画必须落到服务端效果（缝合、擦除、上色）才算过。

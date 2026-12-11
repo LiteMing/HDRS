@@ -47,7 +47,10 @@ function world(options = {}) {
         global, Object, Array, String, Number, Math, JSON, Date, isFinite,
         console: {info() {}, warn() {}, error() {}},
         Java: {loadClass: name => classes[name.split('.').pop()]},
-        JsonIO: {read: file => options.config || JSON.parse(read(file.replace(/^kubejs\//, ''))), readString: file => read(file.replace(/^kubejs\//, ''))},
+        JsonIO: {
+            read: file => options.config || JSON.parse(read(file.replace(/^kubejs\//, ''))),
+            readString: file => options.config ? JSON.stringify(options.config) : read(file.replace(/^kubejs\//, ''))
+        },
         Ingredient: {of: tag => ({test: stack => (stack.tags || []).includes(tag.slice(1))})},
         Utils: {server: {get tickCount() { return ticks; },
             getPlayerList: () => ({getPlayers: () => ({size: () => 1, get: () => player}), getPlayer: () => player})}},

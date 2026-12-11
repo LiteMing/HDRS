@@ -20,19 +20,7 @@ StartupEvents.registry('item', function (event) {
                 piece([7,7,4], [9,9,12], 'cloth')
             ],
             display: {gui: {rotation: [25,35,0], scale: [1.05,1.05,1.05]}}})
-    // A flat scrubbing brush: a wide, thin wooden back with a bristle pad under it, and a handle leaning off one end
-    // (kubejs/assets/kubejs/itemdrag/work_ends/cleaning_brush.json: the pad's centre touches, the handle's end is held).
-    event.create('cleaning_brush').displayName('表面刷').maxStackSize(1).maxDamage(96)
-        .modelJson({parent: 'minecraft:block/block',
-            textures: {handle: 'minecraft:block/spruce_planks', back: 'minecraft:block/stripped_spruce_log', bristles: 'minecraft:block/yellow_wool',
-                band: 'minecraft:block/light_blue_wool', particle: 'minecraft:block/yellow_wool'},
-            elements: [
-                piece([3,1,6], [13,3,10], 'back'),
-                piece([3.5,0,6.5], [12.5,1,9.5], 'bristles'),
-                piece([3,2.4,5.9], [13,2.9,10.1], 'band'),
-                piece([7.25,3,7.25], [8.75,15,8.75], 'handle', {origin: [8,3,8], axis: 'z', angle: 22.5})
-            ],
-            display: {gui: {rotation: [25,35,0], scale: [1.05,1.05,1.05]}}})
+    event.create('body_brush').displayName('身体刷').maxStackSize(1).maxDamage(96)
     // Ointment jar: worn by rubbing (battle_damage.json wounds.salve.durability), touches with its open mouth.
     var salveDurability = Math.max(1, Math.floor(Number(wounds && wounds.salve && wounds.salve.durability) || 48))
     event.create('ointment').displayName('药膏').maxStackSize(1).maxDamage(salveDurability)

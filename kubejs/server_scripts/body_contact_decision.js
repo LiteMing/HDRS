@@ -92,7 +92,9 @@
             var value = bounded(data.getCharacterProp(field), 420)
             if (value) persona[field] = value
         })
-        var state = global.bodyContactState(npc, player)
+        var readState = global.bodyContactState
+        if (typeof readState !== 'function') return null
+        var state = readState(npc, player)
         var observed = kind === 'tool_request' ? state : observedState || state
         var name = ''
         if (kind === 'rematch') {

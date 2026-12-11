@@ -5,7 +5,7 @@ const {test} = require('node:test');
 const {exportModel, check, removeMember, insertMember, partIdsFor, loadSidecars} = require('../../tools/export_model_sidecars.cjs');
 const {readJson} = require('./pack_files.cjs');
 
-const reimu = '博麗霊夢 ver3.00 · 触摸与战损', yuyuko = '宝改-幽々子';
+const reimu = '博麗霊夢 ver3.00 -整合包版本', yuyuko = '宝改-幽々子';
 const plain = v => JSON.parse(JSON.stringify(v));
 
 test('the shipped models export to unified-id sidecars that read back to the same pack entries', () => {
@@ -45,6 +45,19 @@ test('merge adds a sidecar model only where the pack has none, renaming geometry
     // Without a local list nothing is merged.
     assert.deepEqual(plain(lib.merge('battle_damage.json', {models: {}}, () => null)), {models: {}});
 });
+
+test('PMX variants resolve their individual data file under the shared model folder', () => {
+    const variant = '@pmx_' + 'b'.repeat(64), folder = 'multi-pmx'
+    const expectedPath = '3d-skin/EntityPlayer/' + folder + '/rest.model_data.' + 'b'.repeat(64) + '.json'
+    const sidecar = {schemaVersion: 1, kind: 'rest-model-data', modelId: variant, partIds: {},
+        sections: {'battle_damage.json': {models: {pmx: 'variant'}}}}
+    const lib = loadSidecars(undefined, {folderNameForId: id => id === variant ? folder : id})
+    const read = file => file.endsWith('model_sidecars.local.json') ? {models: [variant]} :
+        file === expectedPath ? sidecar : null
+    assert.equal(lib.sidecarPath(variant), expectedPath)
+    assert.deepEqual(plain(lib.merge('battle_damage.json', {models: {}}, read)).models[variant], {pmx: 'variant'})
+    assert.equal(lib.sidecarPath('@pmx_bad'), '')
+})
 
 test('removing a model from a hand-formatted config keeps every other byte', () => {
     const text = '{\r\n  "a": 1,\r\n  "models": {\r\n    "x": {"p": [1, 2]},\r\n    "y": {\r\n      "q": "}"\r\n    },\r\n    "z": 3\r\n  },\r\n  "b": {"models": {"y": 1}}\r\n}\r\n';

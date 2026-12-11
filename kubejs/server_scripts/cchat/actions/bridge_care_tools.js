@@ -8,7 +8,7 @@
     var cold = ((JSON.parse(String(JsonIO.readString('kubejs/config/battle_damage.json'))).wounds || {}).cold || {}).items || {}
     Object.keys(cold).forEach(function (item) { items[item] = 'cold' })
     var proposals = {sponge:'用海绵擦拭', massage:'用按摩球按摩', mending:'用裁缝针修补衣物',
-        bandage:'包扎伤口', cold:'冷敷烫伤或瘀伤', cleaning:'用清洁刷擦拭污渍或血迹', graffiti:'在身上涂鸦',
+        bandage:'包扎伤口', cold:'冷敷烫伤或瘀伤', cleaning:'用身体刷擦拭污渍或血迹', graffiti:'在身上涂鸦',
         ointment:'给伤处涂药膏'}
     var reviewTicks = 200
     var reviews = Object.create(null), live = true
@@ -132,7 +132,9 @@
         if (player === npc) return true
         var visit = global.restCareToolVisit && global.restCareToolVisit(player,npc,tool)
         if (!visit) return false
-        var state = global.bodyContactState(npc,player)
+        var readState = global.bodyContactState
+        if (typeof readState !== 'function') return false
+        var state = readState(npc,player)
         var impaired = state.impaired === true || state.sleeping === true || state.hypnotized === true || state.beaten === true ||
             (typeof global.restBodyContactBeaten === 'function' && global.restBodyContactBeaten(npc) === true)
         if (impaired) {

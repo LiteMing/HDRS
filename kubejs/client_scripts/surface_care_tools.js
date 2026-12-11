@@ -6,6 +6,13 @@
     function sample(event,session,npc,hit,context) {
         if (context && context.sample && context.command) context.command('sample',context.sample)
     }
+    function brushSample(event,session,npc,hit,context) {
+        if (context && context.sample && session.probe) {
+            var radius = Number(session.probe.radius())
+            if (radius > 0 && isFinite(radius)) context.sample.itemDragRadius = radius
+        }
+        sample(event,session,npc,hit,context)
+    }
     // The brush's mode as {status, controls}: the hint line reads status, Smart Key Prompts the controls
     // ([keys, key label, action]); hint() joins them for a screen without prompts.
     function brushState() {
@@ -33,7 +40,7 @@
             return [state.status].concat(rows.map(function (row) { return row[1]+row[2] })).join(' · ')
         },
         status:function () { return brushState().status },
-        controls:function () { return brushState().controls },onFrame:sample})
+        controls:function () { return brushState().controls },onFrame:brushSample})
     bus.register('skin_sponge',{id:'skin_sponge',sponge:true,match:function (id) {
         return id === 'minecraft:sponge' || id === 'minecraft:wet_sponge'
     },allowSleeping:true,skipMouthGuide:true,traceBehindCutout:true,needsProbe:true,trigger:'press',
@@ -49,7 +56,7 @@ ItemEvents.tooltip(function (event) {
         '用于割伤和刺伤；盖住 80% 以上全速愈合 · 烫伤和瘀伤缠了反而好得慢，请用冰或湿刷冷敷',
         '按缠的长度消耗耐久'
     ])
-    event.add('kubejs:cleaning_brush', [
+    event.add('kubejs:body_brush', [
         '触摸模式中按住左键清洁，刷毛饱和后用擦下来的混色上色',
         '副手染料上色，副手水桶打湿表面（像淋过雨），其它液体桶刷出痕迹',
         '右键水源洗净并蘸水 · 干刷可擦干水渍，擦多了刷子会变湿'

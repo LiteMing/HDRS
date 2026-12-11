@@ -1,9 +1,18 @@
+## CChat 关系数值管理指令
+
+- `cchat/actions/cchat_relation_admin.js` 提供权限等级 2 的 `/cchat_script relation`。可读取、设置或增减好感、信赖与气氛，默认使用准星目标和执行者，也可指定 NPC 与在线玩家。
+- 命令沿用关系账本的迁移、持久化与实际差值反馈。回归覆盖权限、目标选择、上下限和错误处理。
+
 ## 伤口护理与清醒值
 
-- `cchat/actions/battle_damage.js` 持久化伤口首次全覆盖的护理回执和药效时限。`cchat/actions/injury_care.js` 通过工具总线处理绷带、冷敷、药膏和清洁刷，并向 `cchat/actions/bridge_feeding_fact.js` 和心愿运行时报告动作。`client_scripts/bandage_tool.js` 显示当前伤口和剩余药效，`startup_scripts/injury_care_items.js` 注册物品和模型。
+- `cchat/actions/battle_damage.js` 持久化伤口首次全覆盖的护理回执和药效时限。`cchat/actions/injury_care.js` 通过工具总线处理绷带、冷敷、药膏和身体刷，并向 `cchat/actions/bridge_feeding_fact.js` 和心愿运行时报告动作。`client_scripts/bandage_tool.js` 显示当前伤口和剩余药效，`startup_scripts/injury_care_items.js` 注册物品和模型。
 - `cchat/wishes/cchat_wish_core.js` 和 `cchat/wishes/cchat_wish_runtime.js` 接入 `injury_care` 状态提供者。开放伤口和烫瘀伤触发对应心愿，护理完成或伤口愈合后结束。`bridge_feeding_relationship.js` 结算护理回执，接受醒后回放的正向 `scale`。
 - `body_contact_state.js` 读取醉酒、战败、催眠与睡眠，`body_contact_lucidity.js` 管理叫醒、醒后回放、边界回执与宿醉。醒后通过原有关系结算记录一次越界，并写入 `rest:neg/boundary/impaired/` 羁绊。`touch_dialogue_focus.js`、`body_contact_decision.js` 和 `cchat/dialogue/body_morph_urge.js` 用清醒状态约束接触与衣物审批。`cchat/dialogue/cchat_pmx_touch_urge.js` 在不清醒时停发普通接触奖励，`cchat/actions/touch_tools.js` 在投喂前检查饮品资格。
 - `cchat/actions/bridge_relation_display.js` 在关系槽后附加情境图标。`client_scripts/cchat_relation_feedback.js` 和 `client_scripts/cchat_relation_details.js` 分别接收情境变化和当前状态。深层友谊设计见 [深层友谊与考验](FRIENDSHIP_TRIALS_DESIGN.md)。
+- 身体刷替换旧清洁刷 ID，Forge 缺失映射保留已有存档物品。涂鸦宽度按 Item Drag 探针和目标模型比例计算。工具动作、擦洗反馈、合成和心愿兑换共用身体刷。
+- 身体接触脚本从 JSON 文本读取醉酒等级数组。审批和护理检查遇到暂不可用的状态读取器时，等待脚本加载完成。
+- `startup_scripts/massage_ball.js` 注册带有体素外壳的按摩球，配方使用黏液球和羊毛。`cchat/actions/bridge_feeding_seat.js` 将喂食面板的就座切换接到现有座位服务，并在起身时释放姿势。
+- 模型数据脚本按 PMX 变体标识定位模型目录及各自的 sidecar，按哈希核对语义与战损几何。衣物状态识别普通版灵梦当前使用的目录名。
 
 ## CChat 私聊关系印象
 

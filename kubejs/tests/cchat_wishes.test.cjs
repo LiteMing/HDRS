@@ -755,8 +755,7 @@ test('redemption debits only spendable points and preserves per-item cooldowns t
     game.request('redeem', swift)
     assert.match(game.bars.at(-1).text, /300 秒/)
     game.request('redeem', sponge)
-    const rewardItem = config().redemptions.find(entry => entry.id === 'rest:redeem_wet_sponge').reward.items[0]
-    assert.deepEqual(game.items, [[player, rewardItem]])
+    assert.deepEqual(game.items, [[player, {id: 'kubejs:body_brush', count: 1}]])
     const snapshot = game.packets.at(-1).state
     assert.equal(snapshot.points, 40)
     assert.equal(snapshot.totalPointsEarned, 85)

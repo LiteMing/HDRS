@@ -7,7 +7,7 @@ const vm = require('node:vm')
 const {read} = require('./pack_files.cjs')
 const id = n => '71790000-0000-4000-8000-' + String(n).padStart(12, '0')
 const sponge = 'minecraft:sponge', ball = 'kubejs:massage_ball', needle = 'kubejs:sewing_needle'
-const bandage = 'kubejs:bandage', cleaner = 'kubejs:cleaning_brush'
+const bandage = 'kubejs:bandage', cleaner = 'kubejs:body_brush'
 const accept = {allow: true, classification: 'APPROPRIATE', stop: false}
 
 function game(item, config = JSON.parse(read('config/care_tool_thresholds.json'))) {

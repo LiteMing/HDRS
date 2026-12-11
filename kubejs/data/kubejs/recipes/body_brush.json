@@ -6,5 +6,5 @@
     "S": {"item": "minecraft:stick"},
     "I": {"item": "minecraft:iron_nugget"}
   },
-  "result": {"item": "kubejs:cleaning_brush"}
+  "result": {"item": "kubejs:body_brush"}
 }

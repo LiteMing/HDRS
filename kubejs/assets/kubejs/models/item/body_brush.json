@@ -1,0 +1,174 @@
+{
+  "ambientocclusion": false,
+  "gui_light": "front",
+  "textures": {"brush": "kubejs:item/body_brush", "particle": "#brush"},
+  "elements": [
+    {
+      "name": "Back toe",
+      "from": [6.675, 0.4, 7.2], "to": [9.325, 1.05, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "up": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "south": {"uv": [1.5094, 5.9062, 4.4906, 6.6375], "texture": "#brush"},
+        "north": {"uv": [3.5, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Back lower shoulder",
+      "from": [5.95, 1.05, 7.2], "to": [10.05, 1.85, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "up": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "south": {"uv": [0.6938, 5.0062, 5.3063, 5.9062], "texture": "#brush"},
+        "north": {"uv": [3.5, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Back center",
+      "from": [5.6, 1.85, 7.2], "to": [10.4, 4.85, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "up": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "south": {"uv": [0.3, 1.6313, 5.7, 5.0062], "texture": "#brush"},
+        "north": {"uv": [3.5, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Back upper shoulder",
+      "from": [5.95, 4.85, 7.2], "to": [10.05, 5.65, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "up": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "south": {"uv": [0.6938, 0.7312, 5.3063, 1.6313], "texture": "#brush"},
+        "north": {"uv": [3.5, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Back neck",
+      "from": [6.675, 5.65, 7.2], "to": [9.325, 6.3, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "up": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "south": {"uv": [1.5094, 0.0, 4.4906, 0.7312], "texture": "#brush"},
+        "north": {"uv": [3.5, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Bristles toe",
+      "from": [6.85, 0.57, 6.25], "to": [9.15, 1.19, 7.2],
+      "faces": {
+        "north": {"uv": [7.5338, 5.2364, 10.4663, 5.8936], "texture": "#brush"},
+        "east": {"uv": [6.0, 8.5, 7.5, 10.5], "texture": "#brush"},
+        "west": {"uv": [7.5, 8.5, 9.0, 10.5], "texture": "#brush"},
+        "up": {"uv": [6.0, 8.5, 8.875, 10.5], "texture": "#brush"},
+        "down": {"uv": [6.0, 8.5, 8.875, 10.5], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Bristles lower shoulder",
+      "from": [6.16, 1.19, 6.25], "to": [9.84, 1.96, 7.2],
+      "faces": {
+        "north": {"uv": [6.654, 4.4202, 11.346, 5.2364], "texture": "#brush"},
+        "east": {"uv": [6.0, 8.5, 7.5, 10.5], "texture": "#brush"},
+        "west": {"uv": [7.5, 8.5, 9.0, 10.5], "texture": "#brush"},
+        "up": {"uv": [6.0, 8.5, 10.6, 10.5], "texture": "#brush"},
+        "down": {"uv": [6.0, 8.5, 10.6, 10.5], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Bristles center",
+      "from": [5.8100000000000005, 1.96, 6.25], "to": [10.19, 4.74, 7.2],
+      "faces": {
+        "north": {"uv": [6.2078, 1.4734, 11.7922, 4.4202], "texture": "#brush"},
+        "east": {"uv": [6.0, 8.5, 7.5, 10.5], "texture": "#brush"},
+        "west": {"uv": [7.5, 8.5, 9.0, 10.5], "texture": "#brush"},
+        "up": {"uv": [6.0, 8.5, 11.475, 10.5], "texture": "#brush"},
+        "down": {"uv": [6.0, 8.5, 11.475, 10.5], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Bristles upper shoulder",
+      "from": [6.16, 4.74, 6.25], "to": [9.84, 5.5, 7.2],
+      "faces": {
+        "north": {"uv": [6.654, 0.6678, 11.346, 1.4734], "texture": "#brush"},
+        "east": {"uv": [6.0, 8.5, 7.5, 10.5], "texture": "#brush"},
+        "west": {"uv": [7.5, 8.5, 9.0, 10.5], "texture": "#brush"},
+        "up": {"uv": [6.0, 8.5, 10.6, 10.5], "texture": "#brush"},
+        "down": {"uv": [6.0, 8.5, 10.6, 10.5], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Bristles neck",
+      "from": [6.85, 5.5, 6.25], "to": [9.15, 6.13, 7.2],
+      "faces": {
+        "north": {"uv": [7.5338, 0.0, 10.4663, 0.6678], "texture": "#brush"},
+        "east": {"uv": [6.0, 8.5, 7.5, 10.5], "texture": "#brush"},
+        "west": {"uv": [7.5, 8.5, 9.0, 10.5], "texture": "#brush"},
+        "up": {"uv": [6.0, 8.5, 8.875, 10.5], "texture": "#brush"},
+        "down": {"uv": [6.0, 8.5, 8.875, 10.5], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Handle",
+      "from": [7.28, 6.3, 7.2], "to": [8.72, 16.3, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "up": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "north": {"uv": [13.0, 0.0, 15.0, 11.0], "texture": "#brush"},
+        "south": {"uv": [13.0, 0.0, 15.0, 11.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Hanging loop left",
+      "from": [7.08, 16.3, 7.2], "to": [7.58, 17.45, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "north": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "south": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Hanging loop right",
+      "from": [8.42, 16.3, 7.2], "to": [8.92, 17.45, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "north": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "south": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    },
+    {
+      "name": "Hanging loop end",
+      "from": [7.08, 17.45, 7.2], "to": [8.92, 17.95, 8.1],
+      "faces": {
+        "west": {"uv": [0.5, 11.5, 1.5, 12.5], "texture": "#brush"},
+        "east": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "up": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "down": {"uv": [0.5, 9.0, 1.5, 10.0], "texture": "#brush"},
+        "north": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"},
+        "south": {"uv": [3.0, 9.0, 4.0, 10.0], "texture": "#brush"}
+      }
+    }
+  ],
+  "display": {
+    "gui": {"rotation": [12, -153, -137], "translation": [0.45, 0.9, 0], "scale": [0.91, 0.91, 0.91]},
+    "fixed": {"rotation": [0, 16, -12], "translation": [0, 0, 0], "scale": [0.67, 0.67, 0.67]},
+    "ground": {"rotation": [0, 25, 0], "translation": [0, 3, 0], "scale": [0.38, 0.38, 0.38]},
+    "thirdperson_righthand": {"rotation": [0, 76, -125], "translation": [-0.8, 3.03, 3.83], "scale": [0.65, 0.65, 0.65]},
+    "firstperson_righthand": {"rotation": [0, 76, -155], "translation": [0.67, 4.05, 2.62], "scale": [0.75, 0.75, 0.75]}
+  }
+}

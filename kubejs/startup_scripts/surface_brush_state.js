@@ -6,7 +6,7 @@
     var Registry = Java.loadClass('net.minecraftforge.registries.ForgeRegistries')
     var Canvas = Java.loadClass('com.shiroha.mmdskin.api.SurfaceCanvasApi')
     var CompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag')
-    var item = 'kubejs:cleaning_brush'
+    var item = 'kubejs:body_brush'
     var tagKey = 'RestSurfaceBrush'
     // Wetness 0..1 is stored with the game time it was set and dries linearly over dryTicks.
     var dryTicks = 600, wetThreshold = .6
@@ -93,11 +93,15 @@
             Java.loadClass('dev.latvian.mods.kubejs.KubeJS').getStartupScriptManager().firstLoad) {
         var Keys = Java.loadClass('net.minecraftforge.registries.ForgeRegistries$Keys')
         var ArrayList = Java.loadClass('java.util.ArrayList')
+        var newBrush = new ResourceLocation(item)
         ForgeEvents.onEvent('net.minecraftforge.registries.MissingMappingsEvent',function (event) {
             var mappings = new ArrayList(event.getMappings(Keys.ITEMS,'kubejs'))
             for (var i = 0; i < mappings.size(); i++) {
                 var mapping = mappings.get(i)
-                if (String(mapping.getKey()) === 'kubejs:graffiti_brush') mapping.ignore()
+                var key = String(mapping.getKey())
+                // Remap the item type in saved stacks while retaining their damage and brush NBT.
+                if (key === 'kubejs:cleaning_brush') mapping.remap(Registry.ITEMS.getValue(newBrush))
+                else if (key === 'kubejs:graffiti_brush') mapping.ignore()
             }
         })
     }
