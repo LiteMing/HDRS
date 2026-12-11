@@ -38,6 +38,14 @@
     var mmdSkinMaxBytes = 24000
     var revision = 0
     function garmentsLib() { return global.restGarments || null }
+    // model_semantics_rules.js (priority 10, loads first): presets and garment repairs. Without it nothing is annotated.
+    var rulesWarned = false
+    function rulesLib() {
+        var rules = global.restModelRules
+        if (rules && rules.VERSION === 1) return rules
+        if (!rulesWarned) { rulesWarned = true; console.error('[ModelSemantics] model_semantics_rules.js missing or not version 1: annotation disabled') }
+        return null
+    }
 
     function defaults(source) {
         return {
@@ -161,6 +169,10 @@
 
     function validateAnnotation(raw, summary, previous) {
         if (!raw || typeof raw !== 'object' || !summary || typeof summary !== 'object') return null
+        var rules = rulesLib()
+        if (!rules) return null
+        // Skin, face, hair and body parts settled by rule: the LLM did not see them and its answer cannot change them.
+        var preset = rules.presetMaterials(summary), fixes = []
         var allowed = keysFromSummary(summary), result = {
             schemaVersion: 2, pmxSha256: summary.pmxSha256, modelId: summary.modelId,
             source: 'llm', updatedAt: new Date().toISOString(), bones: {}, morphs: {}, materials: {}, boneParts: {},
@@ -179,9 +191,14 @@
         // Garment-level semantics (schemaVersion 2): unified roles over this model's own material and morph names.
         var lib = garmentsLib(), garmentErrors = []
         if (lib) {
-            var checked = lib.validateGarments(garmentObject(raw.garments), lib.namesFromSummary(summary, summary.allMorphNames))
-            result.garments = checked.garments
+            var names = lib.namesFromSummary(summary, summary.allMorphNames)
+            var checked = lib.validateGarments(garmentObject(raw.garments), names)
             garmentErrors = checked.errors
+            // Rule repairs (sleeves sharing a material, inner skirts, hide morphs), validated again like the answer.
+            fixes = rules.repairGarments(checked.garments, summary, names, preset)
+            var repaired = lib.validateGarments(checked.garments, names)
+            result.garments = repaired.garments
+            garmentErrors = garmentErrors.concat(repaired.errors)
         }
         // Materials: garment materials come from their garment (one source, the answer does not repeat them); the
         // others are compact strings "role:part[:L|:R][!]" (! = sensitive).
@@ -213,13 +230,18 @@
         var sourceMaterials = raw.materials && typeof raw.materials === 'object' ? raw.materials : {}
         Object.keys(sourceMaterials).forEach(function (key) {
             var value = sourceMaterials[key]
-            if (result.materials[key] || typeof value !== 'string' || value.length > 40) return
+            if (result.materials[key] || preset[key] || typeof value !== 'string' || value.length > 40) return
             var sensitive = /!$/.test(value)
             if (sensitive) value = value.slice(0, -1)
             var bits = value.split(':'), role = bits[0], side = bits[2] === 'L' ? 'left' : bits[2] === 'R' ? 'right' : ''
             if (bits.length < 2 || bits.length > 3 || (bits.length === 3 && !side) || !has(roleValues, role) || role === 'garment') return
             setMaterial(key, role, bits[1], side, role === 'accessory' ? 'accessory' : 'none', sensitive)
         })
+        Object.keys(preset).forEach(function (key) {
+            var p = preset[key]
+            setMaterial(key, p.role, p.part, p.side, 'none', p.sensitive)
+        })
+        if (fixes.length) result.ruleFixes = fixes
         if (garmentErrors.length) result.garmentErrors = garmentErrors.slice(0, 24)
         if (lib && byteLength(JSON.stringify(lib.forMmdSkin(result))) > mmdSkinMaxBytes) return null
         if (byteLength(JSON.stringify(result)) > runtimeConfig.maxOutputBytes) return null
@@ -383,7 +405,7 @@
             'morphs：键为表情通道（' + channels.join(',') + '），值取自 morphs 的名称；vowel/mouth 不用 panel 1、2，brow 不用 2、3，eye 不用 1、3。'
         if (lib) text += 'garments：把衣料材质归成衣物，键为 role，同 role 多件时加 #2、#3（如 skirt_outer#2）。值 {role,label,materials,cloth,layer,side?,penetrateTo?,morphs?,region?,confidence}：' +
             'role 取 ' + lib.ROLES.join(',') + '；cloth 取 ' + lib.CLOTHS.join(',') + '；layer 取 ' + lib.LAYERS.join(',') + '；side 为 left 或 right，没有就省略；' +
-            'label 是最多 24 字的中性中文衣物名，必须译成中文，不要照抄日文或英文材质名；confidence 为 0 到 1 的把握度，没把握就给低值或不写这件。皮肤、脸、头发不是衣物。一个材质只属于一件衣物；' +
+            'label 是最多 24 字的中性中文衣物名，必须译成中文，不要照抄日文或英文材质名；confidence 为 0 到 1 的把握度，没把握就给低值或不写这件。皮肤、脸、头发不是衣物；规则已标好的皮肤、脸、头发、角、尾、翼不在 materials 表里，不要输出它们。一个材质只属于一件衣物；' +
             '一个材质含几件衣物时（如和服材质含两只长袖），这几件都要在 materials 里列出该材质，除一件外都给 region:{bones,minWeight}，即该材质里对 bones 及其子骨骼权重不低于 minWeight（默认 0.5）的顶点，bones 取上臂等骨骼名；两只袖子共用一个材质时左右袖各成一件。' +
             '里层（衬裙、内衣、打底）单独成件，layer 为 inner，外层用 penetrateTo 指向它。' +
             'penetrateTo 是被刺穿后露出的里层衣物 id，不得成环。morphs：hide 是让这件衣物消失的形态（如 裸足、靴消し、上着off 这类名字，morphs 表里它淡化的正是这件的材质），务必在 morphs 和 allMorphNames 里找；stage 是按损坏递增的战损形态列表；loosen 是松开它的形态列表；variants 是其他款式 {小写键:形态名}。名称只能取自 morphs 或 allMorphNames。'
@@ -397,8 +419,11 @@
     // counts, the hollow-geometry metrics the server applies itself). The full summary stays for validation.
     function promptSummary(summary) {
         var round = function (value, digits) { var f = Math.pow(10, digits); return Math.round(Number(value) * f) / f }
+        var rules = rulesLib(), preset = rules ? rules.presetMaterials(summary) : {}
         var materials = summary.materials || [], byIndex = Object.create(null)
         materials.forEach(function (m) { byIndex[m.index] = m.name })
+        // Materials the rules settle (skin, face, hair, horns...) stay out of the table.
+        var shown = materials.filter(function (m) { return !preset[m.name] })
         var out = {modelName: summary.modelName || '', humanoidBones: summary.humanoidBones || {},
             unresolvedJoints: summary.unresolvedJoints || []}
         if (summary.modelNameEn && summary.modelNameEn !== summary.modelName) out.modelNameEn = summary.modelNameEn
@@ -418,7 +443,7 @@
             if (extra.length) out.allMorphNames = extra
         }
         out.materialCols = ['name', 'y0', 'y1', 'x', 'z', 'bones', 'skin', 'in', 'tex']
-        out.materials = materials.map(function (m) {
+        out.materials = shown.map(function (m) {
             var tex = String(m.texture || '').replace(/^.*[\/\\]/, '').replace(/\.[a-z0-9]+$/i, '')
             if (/^\d*$/.test(tex)) tex = ''
             var name = m.nameEn && m.nameEn !== m.name ? m.name + ' / ' + m.nameEn : m.name
@@ -489,7 +514,8 @@
         // Which provider answered, how long it took and what it cost (prompt / answer tokens).
         try { by = ' by ' + response.provider() + '/' + response.model() + ' ' + (Number(response.latencyMs()) / 1000).toFixed(1) + 's tokens=' + response.promptTokens() + '+' + response.completionTokens() } catch (ignored) {}
         console.info('[ModelSemantics] Annotated ' + annotation.modelId + ': garments=' + garments +
-            (annotation.garmentErrors ? ', dropped=' + annotation.garmentErrors.length + ' (' + annotation.garmentErrors.slice(0, 3).join('; ') + ')' : '') + by)
+            (annotation.garmentErrors ? ', dropped=' + annotation.garmentErrors.length + ' (' + annotation.garmentErrors.slice(0, 3).join('; ') + ')' : '') +
+            (annotation.ruleFixes ? ', fixes=' + annotation.ruleFixes.join('; ') : '') + by)
         var projected = mmdSkinJson(annotation)
         task.players.forEach(function (requester) { reply(requester.player, annotation.pmxSha256, requester.modelId, clientJson(projected, requester.modelId)) })
         return ''

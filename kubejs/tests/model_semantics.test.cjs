@@ -9,6 +9,7 @@ const pack = path.join(__dirname, '..')
 const serverFile = path.join(pack, 'server_scripts/cchat/actions/model_semantics.js')
 const clientFile = path.join(pack, 'client_scripts/model_semantics.js')
 const garmentsFile = path.join(pack, 'startup_scripts/model_garments.js')
+const rulesFile = path.join(pack, 'server_scripts/cchat/actions/model_semantics_rules.js')
 const joints = 'HEAD NECK SPINE CHEST UPPER_CHEST HIPS LEFT_SHOULDER RIGHT_SHOULDER LEFT_UPPER_ARM RIGHT_UPPER_ARM LEFT_LOWER_ARM RIGHT_LOWER_ARM LEFT_HAND RIGHT_HAND LEFT_UPPER_LEG RIGHT_UPPER_LEG LEFT_LOWER_LEG RIGHT_LOWER_LEG LEFT_FOOT RIGHT_FOOT LEFT_TOES RIGHT_TOES LEFT_EYE RIGHT_EYE'.split(' ')
 const channels = 'vowel_a vowel_i vowel_u vowel_e vowel_o mouth_smile mouth_grin mouth_cat mouth_frown mouth_pout mouth_smile_l mouth_smile_r brow_happy brow_happy_l brow_happy_r brow_up brow_up_l brow_up_r brow_down brow_down_l brow_down_r brow_angry brow_angry_l brow_angry_r brow_sad brow_sad_l brow_sad_r eye_smile eye_gentle eye_gentle_l eye_gentle_r eye_half eye_half_l eye_half_r eye_serious eye_surprise eye_shy eye_wink_l eye_wink_r pupil_small blush pale sweat'.split(' ')
 const hash = 'a'.repeat(64)
@@ -108,6 +109,7 @@ function ArrayList(values) { this.values = !values ? [] : Array.isArray(values) 
     vm.createContext(context)
     context.JsonIO = {readString: file => store[file] ? JSON.stringify(store[file]) : null, read: () => cacheConfig}
     if (options.garments !== false) vm.runInContext(fs.readFileSync(garmentsFile, 'utf8'), context, {filename: garmentsFile})
+    if (options.rules !== false) vm.runInContext(fs.readFileSync(rulesFile, 'utf8'), context, {filename: rulesFile})
     vm.runInContext(fs.readFileSync(serverFile, 'utf8'), context, {filename: serverFile})
     function request(player, value, requestServer = server) {
         listeners['rest:model_semantics_req']({player, server: requestServer, data: {getString: () => JSON.stringify(value)}})
@@ -694,18 +696,19 @@ test('an answer in a markdown fence is accepted, and a failed request names ever
 
 test('compact material answers: role:part, :L/:R sides, ! sensitive; malformed ones and "garment" without a garment are dropped', () => {
     const host = serverHost(), input = summary()
-    input.materials = ['肌', '左目', '髪', '飾り', 'bad1', 'bad2', 'bad3', '着物'].map((name, index) => ({index, name}))
+    // Names the rules do not settle (they would win over the answer): the compact format itself is under test.
+    input.materials = ['材質2', 'パーツA', 'パーツB', '飾り', 'bad1', 'bad2', 'bad3', '着物'].map((name, index) => ({index, name}))
     const result = host.global.restModelSemantics.validate({materials: {
-        '肌': 'skin_base:胸部!', '左目': 'face:眼睛:L', '髪': 'hair:刘海', '飾り': 'accessory:发饰:R',
+        '材質2': 'skin_base:胸部!', 'パーツA': 'face:眼睛:L', 'パーツB': 'hair:刘海', '飾り': 'accessory:发饰:R',
         bad1: 'garment:裙子', bad2: 'face:脸:X', bad3: {role: 'face', part: '脸', side: '', layer: 'none', sensitive: false}
     }, garments: {outer_top: {role: 'outer_top', label: '和服', materials: ['着物'], cloth: 'silk', layer: 'outer', confidence: 0.9},
         sleeve_left: {role: 'sleeve_left', label: '袖', materials: ['着物'], cloth: 'silk', layer: 'outer', side: 'left',
             region: {bones: ['頭部'], minWeight: 0.5}, confidence: 0.9}}}, input, null)
     const m = result.materials
-    assert.deepEqual([m['肌'].role, m['肌'].part, m['肌'].sensitive], ['skin_base', '胸部', true])
-    assert.deepEqual([m['左目'].side, m['左目'].layer], ['left', 'none'])
+    assert.deepEqual([m['材質2'].role, m['材質2'].part, m['材質2'].sensitive], ['skin_base', '胸部', true])
+    assert.deepEqual([m['パーツA'].side, m['パーツA'].layer], ['left', 'none'])
     assert.deepEqual([m['飾り'].side, m['飾り'].layer], ['right', 'accessory'])
-    assert.equal(m['髪'].part, '刘海')
+    assert.equal(m['パーツB'].part, '刘海')
     for (const bad of ['bad1', 'bad2', 'bad3']) assert.equal(Object.hasOwn(m, bad), false, bad)
     // One material held by the torso and a sleeve region: the garment without a region names it, no side.
     assert.deepEqual([m['着物'].role, m['着物'].part, m['着物'].side], ['garment', '和服', ''])
@@ -737,4 +740,56 @@ test('garments answered as a list are taken by role (a repeated role gets #2)', 
         {role: 'footwear', label: '靴子', materials: ['靴'], cloth: 'leather', layer: 'footwear', confidence: 0.9}]}, input, null)
     assert.deepEqual(Object.keys(result.garments).sort(), ['footwear', 'skirt_outer', 'skirt_outer#2'])
     assert.equal(result.materials['裙2'].part, '衬裙')
+})
+
+function ruleSummary() {
+    const s = summary()
+    s.humanoidBones = {HEAD: '頭', HIPS: '下半身', SPINE: '上半身', LEFT_UPPER_ARM: '左腕', RIGHT_UPPER_ARM: '右腕', LEFT_EYE: '左目', RIGHT_EYE: '右目'}
+    const m = (name, topBones, extra = {}) => ({name, en: '', verts: 100, minY: 0, maxY: 1, cx: 0, cz: 0, topBones, ...extra})
+    s.materials = [
+        m('材質1', ['下半身', '上半身', '頭'], {texture: 'body.png', verts: 9000}), m('顔', ['頭']), m('瞳', ['左目', '右目']),
+        m('照れ', ['頭']), m('袖口', ['頭']), m('前髪', ['頭']), m('髪飾り', ['頭']), m('右断面', ['右角根本', '右角']),
+        m('Black', ['左腕捩', '右腕捩', '左手捩']), m('Skirt', ['下半身']), m('Skirt inner', ['下半身']), m('靴', ['左足首', '右足首']),
+        m('上着', ['上半身'])].map((x, index) => ({index, ...x}))
+    s.morphs = [{index: 0, name: '上着off', en: '', panel: 4, kind: '', mats: [{materialIndex: 12, effectiveAlphaDelta: -1}]}]
+    s.allMorphNames = ['裸足', '上着off']
+    return s
+}
+
+test('rules settle skin, face, hair and horns by name, bones and texture, and the LLM table leaves them out', () => {
+    const host = serverHost(), input = ruleSummary()
+    const preset = host.global.restModelRules.presetMaterials(input)
+    assert.deepEqual(Object.fromEntries(Object.entries(preset).map(([k, v]) => [k, v.role + ':' + v.part + (v.side ? ':' + v.side : '')])), {
+        '材質1': 'skin_base:身体皮肤', 顔: 'face:脸', 瞳: 'face:眼睛', 照れ: 'face:脸红', 前髪: 'hair:前发', 右断面: 'other:角:right'})
+    const result = host.global.restModelSemantics.validate({materials: {顔: 'accessory:饰件', 袖口: 'accessory:袖口'}}, input, null)
+    assert.equal(result.materials['顔'].role, 'face')
+    assert.equal(result.materials['材質1'].role, 'skin_base')
+    assert.equal(result.materials['袖口'].role, 'accessory')
+    host.request(host.player(true), {summary: JSON.stringify(input), reason: 'manual', force: true})
+    const table = JSON.parse(host.prompt[1].parts[0].text).materials.map(row => row[0])
+    assert.deepEqual(table, ['袖口', '髪飾り', 'Black', 'Skirt', 'Skirt inner', '靴', '上着'])
+})
+
+test('rules repair garments: a material on both arms becomes two sleeves, an inner skirt its own garment, hide morphs by fade or name', () => {
+    const host = serverHost(), input = ruleSummary()
+    const g = (role, materials, extra = {}) => ({role, label: '衣物', materials, cloth: 'cotton', layer: 'outer', confidence: 0.8, ...extra})
+    const result = host.global.restModelSemantics.validate({garments: {
+        accessory: g('accessory', ['Black'], {layer: 'accessory'}), skirt_outer: g('skirt_outer', ['Skirt', 'Skirt inner']),
+        footwear: g('footwear', ['靴'], {layer: 'footwear'}), outer_top: g('outer_top', ['上着', '顔'])}}, input, null)
+    const gs = JSON.parse(JSON.stringify(result.garments))
+    assert.equal(gs.accessory, undefined)
+    assert.deepEqual([gs.sleeve_left.materials, gs.sleeve_left.side, gs.sleeve_left.region], [['Black'], 'left', {bones: ['左腕'], minWeight: 0.5}])
+    assert.deepEqual([gs.sleeve_right.materials, gs.sleeve_right.side, gs.sleeve_right.region], [['Black'], 'right', undefined])
+    assert.deepEqual([gs.skirt_outer.materials, gs.skirt_outer.penetrateTo], [['Skirt'], 'skirt_inner'])
+    assert.deepEqual([gs.skirt_inner.materials, gs.skirt_inner.layer], [['Skirt inner'], 'inner'])
+    assert.equal(gs.footwear.morphs.hide, '裸足')
+    assert.equal(gs.outer_top.morphs.hide, '上着off')
+    assert.deepEqual(gs.outer_top.materials, ['上着'])
+    assert.equal(result.materials['顔'].role, 'face')
+    assert.ok(result.ruleFixes.some(note => /sleeves/.test(note)))
+})
+
+test('without the rules script nothing is annotated', () => {
+    const host = serverHost({rules: false})
+    assert.equal(host.global.restModelSemantics.validate({materials: {}}, summary(), null), null)
 })
