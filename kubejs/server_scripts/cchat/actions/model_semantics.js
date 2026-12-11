@@ -19,7 +19,12 @@
     var configPath = 'kubejs/config/model_semantics.json'
     var cacheDir = 'kubejs/config/model_semantics_cache'
     var indexPath = cacheDir + '/index.json'
-    var runtimeConfig = defaults(JsonIO.read(configPath) || {})
+    // JsonIO.read hands back a Java Map whose strings and numbers are Java objects: === against a JS value is false,
+    // so the index check failed on every reload (the index was reset and cache hits never matched). Plain JSON instead.
+    function readJson(file) {
+        try { var text = JsonIO.readString(file); return text ? JSON.parse(String(text)) : null } catch (missing) { return null }
+    }
+    var runtimeConfig = defaults(readJson(configPath) || {})
     var index = readIndex()
     var entries = Object.create(null)
     var inFlight = Object.create(null)
@@ -45,7 +50,7 @@
             // The pack keeps the whole schemaVersion 2 document (garments too); MmdSkin gets the v1 view.
             maxOutputBytes: boundedNumber(source.maxOutputBytes, 48000, 1024, 48000),
             maxMorphNameBytes: boundedNumber(source.maxMorphNameBytes, 6000, 0, 8000),
-            maxTokens: boundedNumber(source.maxTokens, 8192, 256, 8192),
+            maxTokens: boundedNumber(source.maxTokens, 16384, 256, 32768),
             timeoutSeconds: boundedNumber(source.timeoutSeconds, 90, 5, 120)
         }
     }
@@ -66,7 +71,7 @@
     function readIndex() {
         try {
             KubeJSPaths.dir(cacheDir)
-            var value = JsonIO.read(indexPath)
+            var value = readJson(indexPath)
             if (value && value.schemaVersion === 1 && value.modelToHash) return value
         } catch (ignored) {}
         return {schemaVersion: 1, modelToHash: {}}
@@ -92,7 +97,7 @@
         if (!validHash(hash)) return null
         if (Object.prototype.hasOwnProperty.call(entries, hash)) return entries[hash]
         try {
-            var item = JsonIO.read(cacheDir + '/' + hash + '.json')
+            var item = readJson(cacheDir + '/' + hash + '.json')
             if (item && item.pmxSha256 === hash) { entries[hash] = item; return item }
         } catch (ignored) {}
         entries[hash] = null

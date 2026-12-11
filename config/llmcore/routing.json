@@ -56,7 +56,7 @@
       "route": "sisuo-gemini-4/gemini-4-argon"
     },
     "MODEL_SEMANTICS": {
-      "route": "gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.8-flash > deepseek/deepseek-v4-flash > sisuo-gemini-4/gemini-4-argon"
+      "route": "gemini-3.6-flash/%E6%8C%89%E6%AC%A1-anti-gemini-3.8-flash > deepseek/deepseek-v4-flash"
     },
     "CHAT": {
       "route": "deepseek/deepseek-v4-flash"

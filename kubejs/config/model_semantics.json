@@ -7,6 +7,6 @@
   "maxSummaryBytes": 12000,
   "maxOutputBytes": 48000,
   "maxMorphNameBytes": 6000,
-  "maxTokens": 8192,
+  "maxTokens": 16384,
   "timeoutSeconds": 90
 }

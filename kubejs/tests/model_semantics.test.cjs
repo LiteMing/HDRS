@@ -78,6 +78,8 @@ function ArrayList(values) { this.values = !values ? [] : Array.isArray(values) 
         'dev.latvian.mods.kubejs.KubeJSPaths': {dir() {}},
         'dev.latvian.mods.kubejs.util.JsonIO': {
             read(file) { return file === 'kubejs/config/model_semantics.json' ? cacheConfig : store[file] || null },
+            // The script reads plain JSON text (a Java Map from read() does not compare === with JS values).
+            readString(file) { const value = this.read(file); return value ? JSON.stringify(value) : null },
             write(file, value) { store[file] = JSON.parse(JSON.stringify(value)); writes[file] = store[file] }
         },
         'vibe.liteming.llmcore.SharedLlmRuntime': {current: () => ({isPresent: () => true, get: () => orchestrator})},
